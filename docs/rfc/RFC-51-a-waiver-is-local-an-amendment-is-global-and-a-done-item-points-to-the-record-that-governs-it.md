@@ -289,8 +289,12 @@ Options:
   ways to close it, the maintainer's choice: limit the re-pin route to items whose text delegates
   its scope to the governing section ("as `SPEC-2` §Next action specifies"), or keep the
   `scope-changed-by-decision` waiver on any item whose own text is no longer met, alongside the
-  re-pin. The second is what `AGENTS.md:250-251` requires today (keep the original text and waive
-  it); the first narrows that rule to items with no delegating text and needs `AGENTS.md` changed.
+  re-pin. The second follows `AGENTS.md:250-251` (keep the original text and waive it) but cannot
+  stand as the rules are: a waiver beside resolving pinned evidence is reported by
+  `status.waived-item-stale` ("its evidence now resolves: remove the waiver", Motivation), a warning
+  that fails CI, so it needs an `ADR-96` amendment that lets a waiver stand beside a governing pin.
+  The first narrows the `AGENTS.md` rule to items with no delegating text and needs `AGENTS.md`
+  changed.
 
 - **5c. Waivers only for not-yet-delivered items.** Retires `not-applicable`,
   `superseded-by-decision` and `scope-changed-by-decision` and needs an `ADR-96` amendment. Dropped:
