@@ -1,0 +1,25 @@
+schema_version: 1
+risk:
+  classes:
+    - { name: records, approvals: 0 }
+    - { name: engine, approvals: 0 }
+    - { name: guarded, approvals: 1 }
+  default: guarded
+  # The paths urzua's authority table protects, the files a release rewrites, and the
+  # instructions agents follow here: a person merges any change to them.
+  protected:
+    - ".claude/**"
+    - ".claude-plugin/**"
+    - "plugins/**"
+    - ".git-hooks/**"
+    - ".github/**"
+    - "knope.toml"
+    - ".urzua/config.yaml"
+    - ".urzua/templates/**"
+    - "rust/Cargo.toml"
+    - "rust/Cargo.lock"
+    - "CHANGELOG.md"
+    - "AGENTS.md"
+  match:
+    - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
+    - { paths: ["rust/**", "scripts/**", "ts/**", "platform/**", "Makefile"], class: engine }
