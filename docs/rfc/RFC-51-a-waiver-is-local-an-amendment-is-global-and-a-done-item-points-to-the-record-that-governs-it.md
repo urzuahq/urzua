@@ -210,7 +210,11 @@ Options:
   spaces is open); and `spec` pinned on Done items (today `require_pin` is `[code, test]` and the
   `spec` drift policy is `acknowledge`, `.urzua/config.yaml:824-830`, an `ADR-97` amendment). An
   in-place edit of that section then makes the item's pin stale, CI fails on a stale pin, and the
-  re-pin needs a reason a reviewer reads (`diff.pin-changed-unattested`, `SPEC-8`). This anchors
+  re-pin needs a reason a reviewer reads (`diff.pin-changed-unattested`, `SPEC-8`). The stop holds
+  only for an item whose `spec:` locator carries a pin: `embodiment.pin-stale` already judges any
+  pinned locator whatever its kind (`stale_pins`, `rust/crates/urzua-core/src/fix.rs:829`), and it
+  is `warn` under `fail_on: warning`, so a stale pin fails CI today; the `acknowledge` drift policy
+  applies only to renewal. An unpinned `spec:` locator has no stop. This anchors
   the claim instead of moving it, and is also point 4's stop. Cost: every governing-section edit
   forces a re-pin on every item that points at it; an `ADR-97` amendment; 1 of 385 `spec:` locators
   pinned today, so pinning is opt-in per item, not a migration.
@@ -224,7 +228,8 @@ resolver. Migration: none forced; the maintainer said items with no governing re
 are, and rewriting Done item text is forbidden by `AGENTS.md:250-251`.
 
 Open questions: does the item still restate the requirement briefly, so a reader without the spec
-knows what was promised? Is a stale pin on a governing section a blocking finding or a warning?
+knows what was promised? A stale pin on a governing section fails CI today as a warning under
+`fail_on: warning`; should it be an error of its own, so the gate holds if `fail_on` is relaxed?
 
 ### 4. A stop on silent narrowing
 
@@ -277,6 +282,15 @@ Options:
   > governing section, change that section and re-pin the item with a reason that quotes the
   > decision; never narrow it in a revision row. Where it has none, keep the item's text and waive it
   > `scope-changed-by-decision` (`ADR-96`). Never rewrite the item to fit what was built.
+
+  Gap in this wording: an item whose own text makes a universal claim ("every command carries
+  `next_action`", `MILE-72`) and points at a section that later excludes some commands is re-pinned,
+  keeps its text and carries no waiver, so it stays Done while its text is false as written. Two
+  ways to close it, the maintainer's choice: limit the re-pin route to items whose text delegates
+  its scope to the governing section ("as `SPEC-2` §Next action specifies"), or keep the
+  `scope-changed-by-decision` waiver on any item whose own text is no longer met, alongside the
+  re-pin. The second is what `AGENTS.md:250-251` requires today (keep the original text and waive
+  it); the first narrows that rule to items with no delegating text and needs `AGENTS.md` changed.
 
 - **5c. Waivers only for not-yet-delivered items.** Retires `not-applicable`,
   `superseded-by-decision` and `scope-changed-by-decision` and needs an `ADR-96` amendment. Dropped:
