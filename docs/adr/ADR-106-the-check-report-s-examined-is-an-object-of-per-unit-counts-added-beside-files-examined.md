@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M83BCJG7VB8XYRZ0EVTRK3QJ
-Status: Proposed
+Status: Accepted
 Date: 2026-11-23
+Accepted-on: 2026-11-28
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
@@ -75,3 +76,4 @@ having no removal date is deliberate: removing it is a rename of the output cont
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-23 | Drafted from `MILE-358`'s first Done means item, quoting the maintainer's addition-only acceptance of 2026-11-23. Left `Proposed`: acceptance is the maintainer's. | **structural** |
+> | 2026-11-28 | Status changed from Proposed to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #6, "Accept ADR-106 (examined is per-unit counts)": answered "accept" (recorded via page by beauwilliams@github). | **substantive** |
