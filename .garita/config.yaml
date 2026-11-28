@@ -5,9 +5,12 @@ risk:
     - { name: engine, approvals: 0 }
     - { name: guarded, approvals: 1 }
   default: guarded
-  # The paths urzua's authority table protects, the files a release rewrites, and the
-  # instructions agents follow here: a person merges any change to them.
+  # A person merges any change to these: urzua's protected paths (authority.gates in
+  # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
+  # and toolchain settings, anything that could hold or expose a secret, the review
+  # configuration, this file, and the instructions agents follow here.
   protected:
+    # urzua's protected paths
     - ".claude/**"
     - ".claude-plugin/**"
     - "plugins/**"
@@ -16,9 +19,27 @@ risk:
     - "knope.toml"
     - ".urzua/config.yaml"
     - ".urzua/templates/**"
+    # release: what a release rewrites and how it is cut
     - "rust/Cargo.toml"
     - "rust/Cargo.lock"
+    - "rust/release.toml"
     - "CHANGELOG.md"
+    # installers
+    - "scripts/install.sh"
+    - "scripts/install-test.sh"
+    # supply chain and toolchain
+    - "rust/deny.toml"
+    - "rust/rust-toolchain.toml"
+    - "rust/crates/*/Cargo.toml"
+    # secrets, and what decides whether one is tracked
+    - "**/.env"
+    - "**/.env.*"
+    - "**/*.pem"
+    - "**/*.key"
+    - ".gitignore"
+    # review configuration, this policy, and the agent instructions
+    - ".coderabbit.yaml"
+    - ".garita/**"
     - "AGENTS.md"
   match:
     - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
