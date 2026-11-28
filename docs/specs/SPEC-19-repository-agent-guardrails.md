@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.35'
+Version: '0.36'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -310,3 +310,4 @@ and this section claims only what each place does.
 > | 2026-11-17 | Bumped to `0.34`. The claim for `in_session: ask` states that an approval is a local record a shell can forge, reported by the post-command check, and that the pull request check is the control to rely on. Decided by the builder on 2026-11-17, pending maintainer review. **Why:** a security review of the pull request that builds it. | **substantive** |
 > | 2026-11-17 | Bumped to `0.35`. The claim for `in_session: ask` describes the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the rows of 2026-11-17 for `0.33` and `0.34` describe intermediate states the merged change does not contain (a stored approval and a report of approvals a shell command wrote); `0.35` describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
+> | 2026-11-28 | Bumped to `0.36`. `AGENTS.md`'s list of protected paths names every path `authority.gates` in `.urzua/config.yaml` protects: `.claude-plugin`, `plugins`, `.github/actions`, `.github/scripts` and `knope.toml` are added. The rule is unchanged; the prose had fallen behind the configuration. **Why:** an agent changed `.github/actions/urzua-gate` in pull request 659 while the prose list left that path out. | **structural** |
