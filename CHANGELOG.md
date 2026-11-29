@@ -4,6 +4,12 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.17 (2026-11-29)
+
+### Fixes
+
+- The editor hook no longer crashes on an MCP tool call whose input holds a line starting with multi-byte characters, such as box-drawing or block glyphs. Before, a string of five bytes or more whose fifth byte fell inside a character made the hook fail with "byte index 5 is not a char boundary", and the call was refused as not judged. Such a string is now read like any other.
+
 ## 0.4.16 (2026-11-28)
 
 ### Fixes
