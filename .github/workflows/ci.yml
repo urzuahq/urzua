@@ -65,10 +65,12 @@ jobs:
       # change when the release surface does.
       - name: does this PR touch what an installer receives?
         id: scope
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
-          git fetch origin "${{ github.event.pull_request.base.ref }}"
-          changed=$(git diff --name-only "origin/${{ github.event.pull_request.base.ref }}"...HEAD)
+          git fetch origin "$BASE_REF"
+          changed=$(git diff --name-only "origin/$BASE_REF"...HEAD)
           while IFS= read -r prefix; do
             case "$prefix" in ''|\#*) continue ;; esac
             if printf '%s\n' "$changed" | grep -q "^$(printf '%s' "$prefix" | sed 's/[][\.*^$/]/\\&/g')"; then
@@ -88,10 +90,12 @@ jobs:
         id: optout
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if gh pr view "${{ github.event.pull_request.number }}" \
-               --repo "${{ github.repository }}" --json labels \
+          if gh pr view "$PR_NUMBER" \
+               --repo "$REPO" --json labels \
                --jq '.labels[].name' | grep -qx 'no-changeset'; then
             echo "no-changeset label present -- this PR declares it has nothing to tell an installer"
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -101,10 +105,12 @@ jobs:
       # opt-out alone would run this on exactly the PRs the scope step exempted.
       - name: verify this PR adds a .changeset fragment (ADR-0029)
         if: steps.scope.outputs.affects == 'true' && steps.optout.outputs.skip != 'true'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
-          git fetch origin "${{ github.event.pull_request.base.ref }}"
-          added=$(git diff --name-only --diff-filter=A "origin/${{ github.event.pull_request.base.ref }}"...HEAD -- '.changeset/*.md' || true)
+          git fetch origin "$BASE_REF"
+          added=$(git diff --name-only --diff-filter=A "origin/$BASE_REF"...HEAD -- '.changeset/*.md' || true)
           if [ -z "$added" ]; then
             echo "no .changeset/*.md fragment added -- run 'knope document-change', or label this PR 'no-changeset' if there's nothing to tell an installer"
             exit 1
@@ -120,6 +126,7 @@ jobs:
       # the newest tag, and a shallow checkout has neither.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       # BUG-93. Both defects it guards against reached main unattended, and
       # `make ci` only runs when a human runs it -- which was not in either
