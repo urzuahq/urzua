@@ -2,6 +2,13 @@
   "status": "ok",
   "path": "docs/adr/ADR-1-a.md",
   "governing_records": [],
+  "evidenced_by": [
+    {
+      "path": "src/a.rs",
+      "tier": "code",
+      "source": "realized-by"
+    }
+  ],
   "population": {
     "unit": "record",
     "eligible": 13,
