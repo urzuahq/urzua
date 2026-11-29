@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M7PGQA4BNM2BCTVDTZC49N62
-Status: Proposed
+Status: Accepted
 Date: 2026-11-18
+Accepted-on: 2026-11-28
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment: Not started
@@ -64,3 +65,4 @@ Moderate. The removal is a break by decision, so a script that calls `urzua boar
 > | 2026-11-18 | The Consequences say what was built: a served request does not run `urzua check` (it links `/check`, one run at a time, cached against the digest), the page and the export behind it are cached against the digest, connections are threaded up to a cap, and `--allowed-host` is available. The Decision is unchanged. **Why:** the Consequences said each request ran `urzua check`, which the served page does not do. | **substantive** |
 > | 2026-11-18 | Amendment added: the page is drawn as an application shell in the urzua brand, and `urzua board --prompt` prints a prompt for building a view of one's own. The Decision is unchanged. **Why:** the maintainer asked on 2026-11-18 for a board that is not opinionated, looks like a proper web page and offers a prompt for an agent to build a view (`MILE-349`). | **substantive** |
 > | 2026-11-23 | Reworked in place while `Proposed`: the decision is now that `urzua board` leaves the engine and the board is the first ecosystem client, a Rust binary in this repository reading only published JSON, removed from the engine with no alias, the export gaining its version and declared data first. The title, Options, Decision, Reversibility, Consequences and References changed; the 2026-11-18 amendment is dropped, as its text described the command now being removed (it stays in git history). **Why:** the maintainer's answers of 2026-11-23: "maybe somehow we should pull the board out of urzua? Like basically the 'client' for the ecosystem?"; "Rust second binary (Recommended)"; "Break it, we are only users"; "Export first, then client (Recommended)" (`RFC-50`). `Status` stays `Proposed`. | **substantive** |
+> | 2026-11-28 | Status changed from Proposed to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #8, "Decide RFC-50 (polyrepo) and ADR-103 (board leaves the engine)": answered "accept both" (recorded via page by beauwilliams@github). | **substantive** |

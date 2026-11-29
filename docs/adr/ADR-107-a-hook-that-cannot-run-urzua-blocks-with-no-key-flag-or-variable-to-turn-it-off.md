@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M85PSJ029AHNXTWXMF6YXP19
-Status: Proposed
+Status: Accepted
 Date: 2026-11-24
+Accepted-on: 2026-11-28
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
@@ -79,3 +80,4 @@ Moderate, and cheap in code: the new behaviour is a smaller template and a remov
 > | 2026-11-24 | Replaced the relayed acceptance with the maintainer's words from the contract's RFC-4 revision row; reframed the post-command question (a hook that runs after the fact prints the `not-run` report and cannot block; `on_unjudged` plays no part); marked the `ADR-89` amendments it relies on as pending maintainer review. Still Proposed. | **substantive** |
 > | 2026-11-24 | The `*)` branch of `.git-hooks/pre-commit` prints the `not-run` literal itself when urzua left no report. Still Proposed. | **structural** |
 > | 2026-11-24 | Added item 6 and resolved the "no configuration found" question: the contract's RFC-4 section 5.1 gained the sentence that a hook that can tell without running the tool that it has nothing to govern lets the action through and prints nothing, whether or not the binary is there (contract commit ae741b8), and the maintainer confirmed it on 2026-11-24 at 03:17 UTC with "Yes to both". A session with no configuration is ungoverned and silent; a governed session without the binary blocks, including the case that reads as open; git hooks always block. Item 3 and the Decision's scope say "governed". Still Proposed. | **substantive** |
+> | 2026-11-28 | Status changed from Proposed to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #7, "Accept ADR-107 (a hook that cannot run urzua blocks)": answered "accept" (recorded via page by beauwilliams@github). | **substantive** |

@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M83CRMXBVEABZM1S2VM9CYDF
-Status: Draft
+Status: Accepted
 Date: 2026-11-23
+Accepted-on: 2026-11-28
 Author: beauwilliams
 Supersedes / Superseded-by:
 ---
@@ -372,3 +373,4 @@ the Proposal.
 > | 2026-11-23 | Review fixes, labelled as the author's proposal: the snapshot envelope gains `name`, checked against its filename; the committed snapshot set is the sibling declaration, an undeclared qualifier is a `warn`, a private sibling is a stub snapshot, a rename is caught by `check --base`; open question 10 added. A local `check` reads a present checkout, as the Q3 answer says. Refresh justified under `RFC-27` §2; `MILE-24` stays ecosystem as a whole. Two typos fixed. | **structural** |
 > | 2026-11-23 | Review wording: the amendment's class quoted from its definition, a paraphrased answer no longer in quotation marks, the refresh argument names the workspace file and the service `refs refresh` needs, and the `MILE-24` sentence states the edge relation instead of "never its work". | **structural** |
 > | 2026-11-23 | Folded in the maintainer's answers to the last two questions, quoted: Q9, "Maybe as a principle it's better to default to decisions being configurable", so the pinning policy is a per-repository config option (new section 9a) and not fixed by the engine; Q10, "Snapshot files only (Recommended)", so the committed snapshot set is the whole declaration. Questions 9 and 10 move to Answered, none stays open, and section 8 records the board client's shape and the export-first order. The deciding ADRs are not written; no status changes. | **structural** |
+> | 2026-11-28 | Status changed from Draft to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #8, "Decide RFC-50 (polyrepo) and ADR-103 (board leaves the engine)": answered "accept both" (recorded via page by beauwilliams@github). | **substantive** |

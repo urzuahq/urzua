@@ -5,7 +5,7 @@ Phase: '1'
 Track: integrations
 Implements: ADR-107
 Depends-on: MILE-359, MILE-365, MILE-367
-Blocked-on: ADR-107 being accepted by the maintainer (it is Proposed)
+Blocked-on: —
 ---
 # 368 — Git hooks and the editor hook's fallback block when urzua cannot run, and hooks.on_not_run is removed
 
@@ -38,3 +38,4 @@ Contract 1.1 (the published agent CLI contract's RFC-4) is taken whole: urzua pr
 > |---|---|---|
 > | 2026-11-24 | Filed as planned work: nothing built, no evidence yet. It is one piece of conforming to the published agent CLI contract 1.1, whose RFC-4 the maintainer accepted: "I accept RFC, and yes allow option can be outside rule" (the contract's RFC-4, revision row of 2026-11-24). | **substantive** |
 > | 2026-11-24 | Added a Done-means item (additive; no existing item rewritten): the no-configuration session is ungoverned and silent with or without the binary, per `ADR-107` item 6 and the maintainer's "Yes to both" (2026-11-24, 03:17 UTC) on the contract's RFC-4 section 5.1 at commit ae741b8. | **substantive** |
+> | 2026-11-29 | `Blocked-on` cleared: `ADR-107` is Accepted, by the maintainer's page decision #7 of 2026-11-28 ("accept"), in the same pull request. The remaining waits are the `Depends-on` milestones. `Status` stays `Planned`. | **structural** |
