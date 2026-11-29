@@ -23,7 +23,9 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A push to main groups by commit, so a third push while one run is queued
+  # cannot replace the queued run and leave a main commit with no result.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   # Only a new commit on a pull request cancels a run, so a second event for the
   # same commit (a label) never cancels a correct run (BUG-222). A push to main
   # is never cancelled: the deploy-gating run for each main commit must finish.

@@ -2,7 +2,7 @@
 Stable-Id: 01M85B7YFF7ATC30EKAN8RYKGW
 Status: Fixed
 Found-in: 'reviewing ci.yml: workflow_dispatch is a trigger, the changeset job runs on pull_request only and the gate allows it to skip on every other event'
-Realized-by: code:.github/workflows/ci.yml@sha256:d7e1bf9840e867dfa7246e3cd261ddf2e4cd1914cb239d63b8f380ac4379d6de
+Realized-by: code:.github/workflows/ci.yml@sha256:a3d931b50eb4417ac47f6e6a55c8da3287854f0505a2e3c2950f4ef75f4d159c
 ---
 # 223 — A manual ci run on a pull request branch lands in its own concurrency group and can leave a green ci over a failed changeset gate
 
@@ -72,3 +72,4 @@ diffs against `github.event.pull_request.base.ref`. Also change alongside it, in
 > |---|---|---|
 > | 2026-11-24 | `Status` set to Fixed: `ci.yml` drops `workflow_dispatch`, so no manual run can post a `ci` over a pull request's changeset gate; `Realized-by` pins the workflow. **Why:** the fix landed in the pull request that carries this row. | **substantive** |
 > | 2026-11-24 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: .github/workflows/ci.yml@sha256:d7e1bf9840e8 Reason: ci.yml: the pull_request types drop edited, workflow_dispatch is removed, and cancel-in-progress is true only for a pull_request synchronize event; this is the fix the record describes **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-11-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` d7e1bf9840e8 -> a3d931b50eb4. Reason: ci.yml: the concurrency group is per commit on a push to main (github.sha) and stays per ref otherwise, with a two-line comment saying why; on:, cancel-in-progress, permissions and every job are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
