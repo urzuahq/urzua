@@ -111,12 +111,30 @@ pub(crate) fn build_from(
     } else {
         Checklists::new()
     };
+    let (back_pointed, evidence_notice) = match crate::commands::fix::back_pointer_evidence(
+        repo_root,
+        &session.discovered,
+        config,
+        records,
+    ) {
+        Ok(evidence) => (evidence, None),
+        Err(e) => (
+            Default::default(),
+            Some(Notice::new(
+                NoticeSeverity::Warning,
+                "export.evidenced-by",
+                format!("the `Verifies:` comments could not be read, so `evidenced_by` lists `Realized-by` locators only: {e}"),
+            )),
+        ),
+    };
     let mut exported: Vec<ExportedRecord> = records
         .iter()
         .zip(model.records)
         .map(|(record, view)| {
             let checklist = checklists.get(&record.path);
-            exported_record(record, config, full_text, view, checklist, options)
+            let mut out = exported_record(record, config, full_text, view, checklist, options);
+            out.evidenced_by = urzua_core::rules::evidenced_by(record, config, &back_pointed);
+            out
         })
         .collect();
     exported.sort_by(|a, b| {
@@ -128,7 +146,8 @@ pub(crate) fn build_from(
             })
             .then_with(|| a.path.cmp(&b.path))
     });
-    let notices = apply_filter(&mut exported, config, filter);
+    let mut notices = apply_filter(&mut exported, config, filter);
+    notices.extend(evidence_notice);
 
     let types = config
         .sorted_type_names()
@@ -327,6 +346,7 @@ fn exported_record(
             })
             .collect(),
         raw_text: options.raw_text.then(|| text.to_string()),
+        evidenced_by: Vec::new(),
         view,
     }
 }

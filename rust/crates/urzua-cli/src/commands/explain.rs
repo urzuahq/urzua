@@ -144,8 +144,10 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         config,
         records,
         repo_root,
+        discovered,
         ..
     } = Session::open(config_path)?;
+    let path = record_id_path(&records, &repo_root, path);
     let parsed = locator::parse_locator(&path)
         .map_err(|e| format!("'{path}': {e}"))
         .failing(urzua_core::report::FailureKind::Usage)?;
@@ -205,15 +207,54 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         )));
     }
 
+    let evidenced_by = match records
+        .iter()
+        .find(|r| r.path == std::path::Path::new(&parsed.path))
+    {
+        Some(record) if parsed.scope.is_none() => {
+            let back_pointed = crate::commands::fix::back_pointer_evidence(
+                &repo_root,
+                &discovered,
+                &config,
+                &records,
+            )
+            .failing(urzua_core::report::FailureKind::Environment)?;
+            Some(urzua_core::rules::evidenced_by(
+                record,
+                &config,
+                &back_pointed,
+            ))
+        }
+        _ => None,
+    };
+
     Ok(ExplainReport {
         status: ReportStatus::Ok,
         path: parsed.path.clone(),
         governing_records,
         scope,
         coverage,
+        evidenced_by,
         population,
         notices,
     })
+}
+
+/// A record id (`ADR-12`) names its record's file, as `urzua graph` and the
+/// pointer fields resolve one; a path that exists in the tree always wins, so
+/// a file spelled like an id is still explained as a file.
+fn record_id_path(
+    records: &[urzua_core::record::Record],
+    repo_root: &std::path::Path,
+    arg: String,
+) -> String {
+    if repo_root.join(&arg).exists() {
+        return arg;
+    }
+    let (index, _) = urzua_core::rules::build_index_reporting_collisions(records);
+    index
+        .get(&urzua_core::values::RecordId::new(&arg))
+        .map_or(arg, |r| r.path.to_string_lossy().into_owned())
 }
 
 // BUG-176: explain shows the files a directory or glob pin covers

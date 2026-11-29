@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.178'
+Version: '0.179'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:d6cf0c6d8e5582206100d3a1f08601359c442e64202a8ff2035952987516ea2b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:042aba542b2465b552d39b0c7b1e4223c8ad8a933e03d7914458bc83608aca2d, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f38ba80819e3e3ea0ff24074442c2912f33b655dc5c51edd97bdd1ba8ad3b604, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:042aba542b2465b552d39b0c7b1e4223c8ad8a933e03d7914458bc83608aca2d, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -640,6 +640,31 @@ Two details carry weight:
   - `embodiment.back-pointer-decision-accepted`: a source back-pointer is judged against the cited
     type's `implementable` list. A type that omits it uses the rule's `accepted_statuses` option;
     with neither, the status is reported as unjudgeable, never passed (`MILE-133`).
+
+### Accepted records nothing cites: `evidence.accepted-uncited` (`MILE-378`)
+
+Opt-in, off unless declared. Every option is declared; the engine names no type, status or tier:
+
+```yaml
+rules:
+  evidence.accepted-uncited:
+    level: info
+    types: [adr, spec]           # optional; omitted, every type
+    statuses: [Accepted, Shipped] # optional; omitted, each type's declared `statuses.success`
+    tiers: [test]                 # required: the evidence tiers that count
+```
+
+- `types` is the option every record rule takes. `statuses` lists status values compared as written;
+  omitted, each record is judged against its own type's `statuses.success`, so a type that declares
+  none contributes no record. A status no record holds is not an error: the rule reports eligible 0.
+- `tiers` names evidence categories (`test`, `code`, `spec`, `record`, as `embodiment.tiers` uses
+  them); an unknown name is refused at load, and an empty list is refused as a rule that can never
+  report.
+- A record is cited at a tier when its own `Realized-by` holds a locator of that category, read only
+  for a category the `embodiment` declaration names, or, for `test`, when a `Verifies:` comment in a
+  file under `embodiment.back-pointer-resolution`'s `test_paths` names it. Those comments are read
+  only while that rule is enabled. The locator need not resolve; `embodiment.locator-exists` judges
+  that.
 
 ## External ids: `citation.resolution`'s `external_ids`
 
@@ -3129,3 +3154,5 @@ proves this configuration produces the three findings.
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` 26eec9c1f475 -> 69a7014fd422. Reason: own_config_integration.rs: section.decided-body-changed is removed from NOT_YET_RELEASED now that release 0.4.13 carries it and the configuration declares it; the test logic is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` 69a7014fd422 -> 042aba542b24. Reason: own_config_integration.rs changed only by emptying NOT_YET_RELEASED now that status.children-agreement is declared in the configuration; the tests those specs pin it for are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-22 | Bumped to `0.178`. A resolver's member entry may declare a `kind`, validated at load (charset, unique within the resolver), and a symbol scope may end in `[kind]` to try only the entries of that kind; an undeclared kind is reported, an unsuffixed scope resolves as before. Grammar, resolution, reasons and vectors 25-29 added. **Why:** `MILE-352` / `ADR-74` amendment of 2026-11-22: a field and a method of one name (`Population::unreadable`) could only be pinned by line range. The maintainer chose this spelling (2026-11-22, AskUserQuestion answer to the orchestrating agent): question "MILE-352: ... How should a locator tell them apart? Any grammar change is an ADR-74 amendment you'd accept.", answer "Declared kind suffix (Recommended)". | **substantive** |
+> | 2026-11-29 | Bumped to `0.179`. Documented `evidence.accepted-uncited` and its options `types`, `statuses` (omitted: each type's declared `success`) and `tiers` (required). **Why:** `MILE-378` -- an accepted record that no test cites was reported by nothing. | **substantive** |
+> | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d6cf0c6d8e55 -> f38ba80819e3. Reason: Read the diff of each pinned file; MILE-378 adds evidenced_by and the evidence.accepted-uncited rule, and no existing behaviour changes. rules.rs: declares the evidence module and the rule id constant. rules/table.rs: one RuleDef entry for the rule (options statuses, tiers; population record). rules/catalog.rs: the rule id in the catalog list. rules/back_pointer.rs: the evidence collector also records each Verifies: citation's file and line in a new test_citations map; the existing code and test sets are unchanged. config.rs: the statuses and tiers rule options and their option-table entries. report.rs: an optional evidenced_by on the explain report and an evidenced_by list on each exported record. commands/explain.rs: a record id resolves to its record's path (a path that exists wins) and a record path gains evidenced_by. commands/export.rs: each exported record carries evidenced_by, with a notice if the Verifies: comments cannot be read. commands/check.rs: the back-pointer sources are read when this rule is the only one selected. tests/check_integration.rs: the every-rule fixture declares tiers for the new rule. SPEC-3: a new section documents the rule's options. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

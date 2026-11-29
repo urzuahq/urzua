@@ -29,6 +29,13 @@
           "open": 0,
           "under-way": 0
         },
+        "evidenced_by": [
+          {
+            "path": "src/a.rs",
+            "source": "realized-by",
+            "tier": "code"
+          }
+        ],
         "fields": {
           "Embodiment": "Implemented",
           "Realized-by": "code:src/a.rs",
@@ -84,6 +91,7 @@
           "open": 0,
           "under-way": 0
         },
+        "evidenced_by": [],
         "fields": {
           "Bogus": "yes",
           "Status": "Accepted"
@@ -133,6 +141,13 @@
           "open": 0,
           "under-way": 0
         },
+        "evidenced_by": [
+          {
+            "path": "src/a.rs",
+            "source": "realized-by",
+            "tier": "code"
+          }
+        ],
         "fields": {
           "Embodiment": "Verified",
           "Parent": [
@@ -200,6 +215,7 @@
           "open": 0,
           "under-way": 0
         },
+        "evidenced_by": [],
         "fields": {},
         "gated_moves": [],
         "header": [],

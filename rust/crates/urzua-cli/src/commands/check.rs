@@ -1827,6 +1827,7 @@ fn read_comment_sources(
         rules::RULE_EMBODIMENT_BACK_POINTER_RESOLUTION,
         rules::RULE_EMBODIMENT_CONSISTENCY,
         rules::RULE_STATUS_DELIVERY_AGREEMENT,
+        rules::RULE_EVIDENCE_ACCEPTED_UNCITED,
     ]) {
         let reported = wanted(&[rules::RULE_EMBODIMENT_BACK_POINTER_RESOLUTION]);
         crate::discovery::read_back_pointer_sources(

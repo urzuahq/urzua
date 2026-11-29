@@ -1575,6 +1575,10 @@ pub struct ExplainReport {
     /// (`BUG-176`), when the config accepts that kind of locator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<CoverageExplanation>,
+    /// Every test or proof that cites the record, when `path` is a record
+    /// file or the argument was a record id (`MILE-378`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidenced_by: Option<Vec<crate::rules::EvidenceEntry>>,
     /// The records read to answer, as `check` reports a rule's population
     /// (`BUG-169`): an empty answer from an unread corpus is not the same as
     /// an empty answer from a read one.
@@ -1701,6 +1705,10 @@ pub struct ExportedRecord {
     pub sections: Option<Vec<ExportedSectionEntry>>,
     /// Text between the header and the first section; `null` as `sections`.
     pub preamble: Option<String>,
+    /// Every test or proof that cites the record (`MILE-378`): its
+    /// `Realized-by` locators at a declared tier and the `Verifies:` comments
+    /// under `test_paths` that name it. `[]` when nothing cites it.
+    pub evidenced_by: Vec<crate::rules::EvidenceEntry>,
     /// What a view of the record needs: title, fields, state, waits, parent and
     /// children, references, link.
     #[serde(flatten)]
