@@ -279,6 +279,17 @@ by searching every loaded snapshot, and reports a collision as an ambiguous refe
 picking one. The org view, in the client, shows two repositories sharing a `stable_id`.
 ULIDs make that unlikely but not impossible, since records can be copied between repositories.
 
+## Amendment (2026-11-29): ADR-103 is Accepted
+
+Section 8 says `ADR-103` "is reworked separately (it stays `Proposed`)", and open question 4 says it
+is "being reworked separately". Both were true when this RFC was written. Since then `ADR-103` has been
+reworked as section 8 describes: the board is the first ecosystem client, a binary in this repository
+that reads only published JSON. It was accepted on 2026-11-28, on the same status-page answer that
+accepted this RFC (decision #8, "accept both"). `ADR-103` is therefore no longer `Proposed`; it is the
+accepted decision this RFC defers to. Section 8's text is left as it was. This RFC still sets no
+status of its own. Added on the maintainer's answer on the org status page on 2026-11-29, decision
+#218: "yes, amend it".
+
 ## Alternatives considered
 
 - **An org-level merged config.** Rejected by the maintainer's direction ("configs never merge").
@@ -374,3 +385,4 @@ the Proposal.
 > | 2026-11-23 | Review wording: the amendment's class quoted from its definition, a paraphrased answer no longer in quotation marks, the refresh argument names the workspace file and the service `refs refresh` needs, and the `MILE-24` sentence states the edge relation instead of "never its work". | **structural** |
 > | 2026-11-23 | Folded in the maintainer's answers to the last two questions, quoted: Q9, "Maybe as a principle it's better to default to decisions being configurable", so the pinning policy is a per-repository config option (new section 9a) and not fixed by the engine; Q10, "Snapshot files only (Recommended)", so the committed snapshot set is the whole declaration. Questions 9 and 10 move to Answered, none stays open, and section 8 records the board client's shape and the export-first order. The deciding ADRs are not written; no status changes. | **structural** |
 > | 2026-11-28 | Status changed from Draft to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #8, "Decide RFC-50 (polyrepo) and ADR-103 (board leaves the engine)": answered "accept both" (recorded via page by beauwilliams@github). | **substantive** |
+> | 2026-11-29 | Added the amendment "ADR-103 is Accepted": section 8 and open question 4 said ADR-103 stays Proposed, and it was accepted on 2026-11-28. **Why:** the maintainer's answer on the org status page on 2026-11-29, decision #218, "yes, amend it" (recorded via page). | **structural** |
