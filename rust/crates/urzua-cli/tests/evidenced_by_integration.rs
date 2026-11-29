@@ -226,3 +226,31 @@ fn export_carries_evidenced_by_per_record() {
     );
     assert_eq!(of("ADR-4")["evidenced_by"], serde_json::json!([]));
 }
+
+#[cfg(unix)]
+#[test]
+fn explain_falls_back_to_realized_by_when_a_verifies_source_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture("unreadable", "");
+    let file = dir.join("src/tests/t.rs");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&file).is_ok() {
+        return;
+    }
+    let v = run(&dir, &["explain", "docs/adr/ADR-1-a.md"]);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(v["status"], "ok", "{v}");
+    assert_eq!(
+        evidenced(&v),
+        [entry("src/tests/t.rs", Some(2), "test", "realized-by")],
+        "{v}"
+    );
+    assert!(
+        v["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["subject"] == "explain.evidenced-by"),
+        "{v}"
+    );
+}

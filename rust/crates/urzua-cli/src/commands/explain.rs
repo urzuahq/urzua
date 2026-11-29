@@ -212,13 +212,22 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         .find(|r| r.path == std::path::Path::new(&parsed.path))
     {
         Some(record) if parsed.scope.is_none() => {
-            let back_pointed = crate::commands::fix::back_pointer_evidence(
+            let back_pointed = match crate::commands::fix::back_pointer_evidence(
                 &repo_root,
                 &discovered,
                 &config,
                 &records,
-            )
-            .failing(urzua_core::report::FailureKind::Environment)?;
+            ) {
+                Ok(evidence) => evidence,
+                Err(e) => {
+                    notices.push(Notice::new(
+                        NoticeSeverity::Warning,
+                        "explain.evidenced-by",
+                        format!("the `Verifies:` comments could not be read, so `evidenced_by` lists `Realized-by` locators only: {e}"),
+                    ));
+                    Default::default()
+                }
+            };
             Some(urzua_core::rules::evidenced_by(
                 record,
                 &config,
