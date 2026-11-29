@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M7GY8BQHCMJHNR6VJ18H4FG7
-Status: Planned
+Status: InProgress
 Phase: '2'
 Track: integrations
 Blocked-on: null
@@ -17,12 +17,15 @@ The harness research of 2026-11-16 compared the hook, approval, sandbox and audi
 
 ## Done means
 
-- A plugin installs the same hooks as `urzua harness install`, and `urzua harness status` recognises a plugin install.
+- A plugin installs the same hooks as `urzua harness install`, and `urzua harness status` recognises a plugin install. — evidence: test:rust/crates/urzua-cli/src/harness/hook/plugin_tests.rs#the_plugin_registers_what_the_install_does_but_with_the_timeout_at_the_top_of_its_range_because_it_cannot_read_the_repository@sha256:f4771bd0e34c09c1a77e5d30b2dac195db02df19efb8ee451292b8e84720b810, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs#status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cannot_see@sha256:5fe84c774d2dcab51db2998b7045b70eae6fc5137a95b705e9513881095bc852
 - The agent harness page documents the managed, force-enabled setup for one agent, tested.
-- The plugin and the bundle are built from one source, checked in CI.
+- The plugin and the bundle are built from one source, checked in CI. — evidence: test:rust/crates/urzua-cli/src/harness/hook/plugin_tests.rs#the_plugin_registers_what_the_install_does_but_with_the_timeout_at_the_top_of_its_range_because_it_cannot_read_the_repository@sha256:f4771bd0e34c09c1a77e5d30b2dac195db02df19efb8ee451292b8e84720b810
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-16 | Initial record, `Status: Planned`. **Why:** Filed from the harness research of 2026-11-16, which the maintainer asked for that day. | **structural** |
+> | 2026-11-29 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 0 file-level, 2 scoped. Evidence: rust/crates/urzua-cli/src/harness/hook/plugin_tests.rs#the_plugin_registers_what_the_install_does_but_with_the_timeout_at_the_top_of_its_range_because_it_cannot_read_the_repository@sha256:f4771bd0e34c, rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs#status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cannot_see@sha256:5fe84c774d2d Reason: pull request 584 shipped the Claude Code plugin; plugin_tests.rs asserts the plugin's committed hooks and commands are generated from the bundle (one source, run in CI), and harness_binary_hook_integration.rs asserts urzua harness status reports a plugin registration **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-11-29 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 3 items resolved) computes to Verified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
+> | 2026-11-29 | Items 1 and 3 delivered by pull request 584, which shipped the Claude Code plugin (`.claude-plugin/marketplace.json`, `plugins/claude-code`) and its tests; evidence added to those items. Item 2, documenting a managed, force-enabled setup for one agent with a test, remains, so the milestone is partly delivered. **Why:** a review of the site research on 2026-11-29 found the record still Planned while the plugin ships in v0.4.17. | **structural** |
