@@ -1,0 +1,13 @@
+id: an-accepted-record-nothing-cites-is-reported
+corpus: corpus-ap
+# ADR-1 is accepted and nothing cites it; ADR-2 is cited by a `Covers:`
+# comment only, and ADR-3 is not accepted, so only ADR-1 is reported.
+invocation: [check]
+expect_exit: 1
+expect_rules_ran:
+  - evidence.accepted-uncited
+expect_findings:
+  - {rule: evidence.accepted-uncited, file: docs/adr/ADR-1-uncited.md, message_contains: "nothing cites it at the test tier"}
+expect_no_findings:
+  - {rule: evidence.accepted-uncited, file: docs/adr/ADR-2-cited-by-a-comment.md}
+  - {rule: evidence.accepted-uncited, file: docs/adr/ADR-3-not-accepted.md}

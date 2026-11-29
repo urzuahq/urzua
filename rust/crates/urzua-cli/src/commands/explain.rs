@@ -207,35 +207,18 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         )));
     }
 
-    let evidenced_by = match records
-        .iter()
-        .find(|r| r.path == std::path::Path::new(&parsed.path))
-    {
-        Some(record) if parsed.scope.is_none() => {
-            let back_pointed = match crate::commands::fix::back_pointer_evidence(
+    let evidenced_by = (parsed.scope.is_none())
+        .then(|| {
+            evidenced_by(
                 &repo_root,
                 &discovered,
                 &config,
                 &records,
-            ) {
-                Ok(evidence) => evidence,
-                Err(e) => {
-                    notices.push(Notice::new(
-                        NoticeSeverity::Warning,
-                        "explain.evidenced-by",
-                        format!("the `Verifies:` comments could not be read, so `evidenced_by` lists `Realized-by` locators only: {e}"),
-                    ));
-                    Default::default()
-                }
-            };
-            Some(urzua_core::rules::evidenced_by(
-                record,
-                &config,
-                &back_pointed,
-            ))
-        }
-        _ => None,
-    };
+                &parsed.path,
+                &mut notices,
+            )
+        })
+        .flatten();
 
     Ok(ExplainReport {
         status: ReportStatus::Ok,
@@ -247,6 +230,39 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         population,
         notices,
     })
+}
+
+/// The record at `path`'s citing evidence; `None` when `path` is no record. An
+/// unreadable `Verifies:` source is a warning, so `Realized-by` is still listed.
+fn evidenced_by(
+    repo_root: &std::path::Path,
+    discovered: &urzua_io::DiscoveredFiles,
+    config: &urzua_core::config::Config,
+    records: &[urzua_core::record::Record],
+    path: &str,
+    notices: &mut Vec<Notice>,
+) -> Option<Vec<urzua_core::rules::EvidenceEntry>> {
+    let record = records
+        .iter()
+        .find(|r| r.path == std::path::Path::new(path))?;
+    let back_pointed = match crate::commands::fix::back_pointer_evidence(
+        repo_root, discovered, config, records,
+    ) {
+        Ok(evidence) => evidence,
+        Err(e) => {
+            notices.push(Notice::new(
+                    NoticeSeverity::Warning,
+                    "explain.evidenced-by",
+                    format!("the `Verifies:` comments could not be read, so `evidenced_by` lists `Realized-by` locators only: {e}"),
+                ));
+            Default::default()
+        }
+    };
+    Some(urzua_core::rules::evidenced_by(
+        record,
+        config,
+        &back_pointed,
+    ))
 }
 
 /// A record id (`ADR-12`) names its record's file, as `urzua graph` and the

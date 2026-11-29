@@ -27,7 +27,7 @@ pub(crate) const TOP_OPTIONAL: [(&str, &str); 1] =
 
 /// The keys of each record in the export, and those present only in some
 /// cases.
-pub(crate) const RECORD_KEYS: [&str; 25] = [
+pub(crate) const RECORD_KEYS: [&str; 26] = [
     "type",
     "path",
     "id",
@@ -53,6 +53,7 @@ pub(crate) const RECORD_KEYS: [&str; 25] = [
     "refers_to",
     "unresolved_refs",
     "referred_by",
+    "evidenced_by",
 ];
 pub(crate) const RECORD_OPTIONAL: [(&str, &str); 2] = [
     ("raw_text", "unless --no-text or --no-raw-text"),

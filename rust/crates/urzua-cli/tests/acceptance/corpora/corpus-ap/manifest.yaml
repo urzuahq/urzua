@@ -1,0 +1,12 @@
+# Never reflow or normalize these fixtures: whitespace and wrapping are the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; it declares evidence.accepted-uncited over every type at the test tier, with `Covers:` as its test back-pointer marker; not a record.
+  - path: src/tests/t.rs
+    irregularity: none -- a test file whose `Covers:` comment names ADR-2; not a record.
+  - path: docs/adr/ADR-1-uncited.md
+    irregularity: Accepted, and nothing cites it.
+  - path: docs/adr/ADR-2-cited-by-a-comment.md
+    irregularity: none -- Accepted, cited only by the `Covers:` comment.
+  - path: docs/adr/ADR-3-not-accepted.md
+    irregularity: none -- Proposed, so outside the rule's population.

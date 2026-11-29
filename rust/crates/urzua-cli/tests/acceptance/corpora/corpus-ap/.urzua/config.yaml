@@ -1,0 +1,25 @@
+schema_version: 2
+embodiment:
+  drift: Drift detected
+  tiers:
+    - {state: Verified, evidence: test, claims_built: true}
+    - {state: Implemented, evidence: code, claims_built: true}
+    - {state: Specified, evidence: spec}
+  none: Not started
+record_types:
+  adr:
+    dir: "docs/adr"
+    required_fields: []
+    known_fields: ["Status", "Realized-by"]
+    statuses:
+      values: [Proposed, Accepted]
+      success: [Accepted]
+rules:
+  embodiment.back-pointer-resolution:
+    verifies_marker: "Covers:"
+    level: error
+    back_pointer_paths: [src]
+    test_paths: [src/tests]
+  evidence.accepted-uncited:
+    level: error
+    tiers: [test]
