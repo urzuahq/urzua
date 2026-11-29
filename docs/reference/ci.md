@@ -7,24 +7,35 @@ Action for this, and one extra step is worth adding if your records pin evidence
 
 ```yaml
 name: urzua
-on: [pull_request]
-permissions:
-  contents: read
-  pull-requests: write   # for the comment; without it the comment is skipped with a warning
+on: [pull_request, merge_group]
+permissions: {}
 jobs:
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write   # for the comment; without it the comment is skipped with a warning
     steps:
       - uses: actions/checkout@<sha>
         with:
+          persist-credentials: false
           fetch-depth: 0   # drift reads history; a shallow checkout fails with that reason
       - uses: urzuahq/urzua/.github/actions/urzua-gate@<sha>
         with:
-          version: v0.4.7                      # an exact release tag
-          base-ref: ${{ github.base_ref }}     # empty outside pull requests
+          version: v0.4.17                     # an exact release tag
+          base-ref: ${{ github.base_ref }}     # empty in a merge queue: the action reads the base from the merge_group event
 ```
 
-Pin the action itself to a commit sha, as you would any third-party action.
+Pin the action itself to a commit sha, as you would any third-party action. Grant permissions on the
+job, not the workflow, so a job that needs no write access gets none. `persist-credentials: false`
+keeps the checkout's token out of the repository's git config, where any later step could read it.
+
+**In a merge queue.** With `merge_group` in `on:`, the gate also runs on the commit the queue builds.
+`github.base_ref` is empty there, and the action takes the base branch from the `merge_group` event
+itself, so the same `base-ref` line works on both events. That needs the action at `v0.4.16` or later;
+pinned at an earlier commit, it runs no `--base` check in a queue. A queue run has no pull request number, so it posts no
+comment and writes no actors file.
 
 **Which version.** `version` must name a release that ships every rule and config key your config
 uses. A config written from these pages can be ahead of the latest release (see [Install](install.md));
@@ -71,7 +82,7 @@ posted on every run.
 | `sha256` | none | Optional sha256 of the release archive for this platform, checked in addition to the attestation. |
 | `repository` | `urzuahq/urzua` | The repository the release and its attestation come from. |
 | `binary` | none | Path to an already-built `urzua`, used instead of installing a release. |
-| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. |
+| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
 | `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`. |
 | `annotate` | `true` | Emit inline annotations. |
