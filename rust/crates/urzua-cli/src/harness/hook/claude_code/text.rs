@@ -160,7 +160,10 @@ pub fn as_paths(value: &str, max_path: usize) -> (Option<String>, Vec<String>) {
         }
         return (None, lines);
     }
-    if value.len() >= 5 && value[..5].eq_ignore_ascii_case("file:") {
+    if value
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+    {
         extras.push(super::super::normpath(&value));
         value = unquote(&url_path(&value));
         if value.is_empty() {
@@ -202,5 +205,14 @@ mod tests {
         assert_eq!(as_paths("file:/a;p", 4096).0.unwrap(), "/a");
         assert_eq!(as_paths("https://x/y", 4096).0, None);
         assert_eq!(as_paths(" a\0b ", 4096).0.unwrap(), "a");
+    }
+
+    #[test]
+    fn a_value_whose_fifth_byte_is_inside_a_character_is_read_not_a_panic() {
+        let line = "▪▪▪ urzua            blog/  start/  github↗";
+        assert_eq!(as_paths(line, 4096).0.as_deref(), Some(line));
+        let (whole, lines) = as_paths(&format!("{line}\n▪▪▪ docs/"), 4096);
+        assert_eq!(whole, None);
+        assert_eq!(lines[..2], [line, "▪▪▪ docs/"]);
     }
 }

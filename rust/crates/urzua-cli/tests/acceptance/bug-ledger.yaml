@@ -108,3 +108,5 @@
   reason: "the fallback envelope printed when a report cannot be serialised; no input makes a report fail to serialise, so no corpus can reach it, and the main.rs unit test builds the envelope from a real serde error"
 - bug: BUG-235
   reason: "a shell commit hook choosing its base during a merge; no urzua command over a corpus runs the hook, so a test of the script is the evidence"
+- bug: BUG-239
+  reason: "the editor hook's reader of an MCP tool's input panicking on a multi-byte string; only an agent host's hook payload reaches it, which no urzua command run over a corpus sends, so the unit test of as_paths is the evidence"
