@@ -256,9 +256,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-nextest
       - name: cargo nextest, shard ${{ matrix.shard }} (and no leaked fixture directories)
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           .github/scripts/test-no-leak.test.sh
-          .github/scripts/ci-tests.sh nextest '${{ matrix.shard }}'
+          .github/scripts/ci-tests.sh nextest "$SHARD"
       # nextest does not run doctests; one shard does.
       - name: doctests
         if: matrix.shard == '1/3'
@@ -294,7 +296,9 @@ jobs:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: acceptance, shard ${{ matrix.shard }}
-        run: .github/scripts/ci-tests.sh acceptance '${{ matrix.shard }}' "$RUNNER_TEMP/acceptance.proven"
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: .github/scripts/ci-tests.sh acceptance "$SHARD" "$RUNNER_TEMP/acceptance.proven"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: acceptance-proven-${{ strategy.job-index }}
