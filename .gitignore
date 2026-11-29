@@ -35,3 +35,4 @@ build.log
 # Python
 __pycache__/
 *.pyc
+.garita/receipts/
