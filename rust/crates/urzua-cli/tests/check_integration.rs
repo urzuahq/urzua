@@ -3535,6 +3535,7 @@ fn every_header_reading_rule_reports_a_header_none_type_as_out_of_scope() {
                 "{id}: {{level: error, back_pointer_paths: [\"docs/claims\"], extensions: [\"md\"]}}"
             ),
             "date.field-valid" => format!("{id}: {{level: error, date_fields: [\"Date\"]}}"),
+            "evidence.accepted-uncited" => format!("{id}: {{level: error, tiers: [test]}}"),
             "embodiment.claim-expired" => {
                 format!("{id}: {{level: error, anchor_field: Date, periods: [{{type: note, days: 30}}]}}")
             }

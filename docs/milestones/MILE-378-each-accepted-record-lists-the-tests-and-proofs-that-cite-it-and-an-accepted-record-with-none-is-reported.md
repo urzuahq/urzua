@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M8M0QB97QV7JXE2A0YHC81QS
-Status: Planned
+Status: InProgress
 Phase: '1'
 Track: embodiment-model
 Implements: RFC-5
@@ -28,14 +28,17 @@ Today the reverse direction is half built. A `Verifies: ADR-12` comment in a tes
 
 ## Done means
 
-- `urzua explain` on an accepted record lists the tests that cite it, from `Realized-by` and from `Verifies:` comments. An integration test in `rust/crates/urzua-cli/tests/` covers a record cited only through `Realized-by`, only through a `Verifies:` comment, both, and neither.
-- With `evidence.accepted-uncited` declared, a fixture's accepted record with no citing test is reported with the record as its location, and one cited only by a `Verifies:` comment is not. The report's population shows eligible against examined, so a declaration that matches no record is not read as a clean pass.
-- `urzua export` carries `evidenced_by` per record, and the export schema documents it.
+- `urzua explain` on an accepted record lists the tests that cite it, from `Realized-by` and from `Verifies:` comments. An integration test in `rust/crates/urzua-cli/tests/` covers a record cited only through `Realized-by`, only through a `Verifies:` comment, both, and neither. — evidence: test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_a_record_cited_only_through_realized_by@sha256:6ee4fa90646c32680547bdb5fc998f2e580a5942756e3aad7b601910b9eeb5ba, test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_a_record_cited_only_through_a_verifies_comment@sha256:544cc62f882a189e0a60db65223a6112494b9706fe072b96ca8c27b7afa3bb08, test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_both_sources_and_accepts_a_record_id@sha256:b5ba32e4ff1f2c3022f870e27a540342bf74384ad80569833f4713c424e4e574, test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_nothing_for_an_uncited_record_and_no_key_for_a_source_file@sha256:3dfbe8e8d46b08cd482a7d75ff41556311cd80118fd7b11435ccd614e5777a3e
+- With `evidence.accepted-uncited` declared, a fixture's accepted record with no citing test is reported with the record as its location, and one cited only by a `Verifies:` comment is not. The report's population shows eligible against examined, so a declaration that matches no record is not read as a clean pass. — evidence: test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#the_rule_reports_an_accepted_record_no_test_cites@sha256:7df576b32aaf3afaf90eabfc9baac2e3847b9a841378a3358fbe8cfde34ff1ad, test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#a_declaration_matching_no_record_reports_eligible_zero@sha256:aa564b4a03af26f7b2b6d55e36607fce434c149dbc9ee6aeda7f7b4e6bf3474b
+- `urzua export` carries `evidenced_by` per record, and the export schema documents it. — evidence: test:rust/crates/urzua-cli/tests/evidenced_by_integration.rs#export_carries_evidenced_by_per_record@sha256:b36942bcced576634ad9d9d93b4bfda582392edc62cd1a4cc672c8bc376644a5, spec:docs/specs/SPEC-1-cli.md
 - This repository's `.urzua/config.yaml` declares the rule at `info` over accepted ADRs and shipped specs, and `urzua check` on this repository reports the real count.
-- SPEC-2's rule table and SPEC-3 document the rule and its options.
+- SPEC-2's rule table and SPEC-3 document the rule and its options. — evidence: spec:docs/specs/SPEC-2-urzua-check.md, spec:docs/specs/SPEC-3-configuration.md
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-29 | Filed as Planned. | **structural** |
+> | 2026-11-29 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 7 locators pinned, 0 file-level, 7 scoped. Evidence: rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_a_record_cited_only_through_realized_by@sha256:6ee4fa90646c, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_a_record_cited_only_through_a_verifies_comment@sha256:544cc62f882a, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_both_sources_and_accepts_a_record_id@sha256:b5ba32e4ff1f, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#explain_lists_nothing_for_an_uncited_record_and_no_key_for_a_source_file@sha256:3dfbe8e8d46b, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#the_rule_reports_an_accepted_record_no_test_cites@sha256:7df576b32aaf, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#a_declaration_matching_no_record_reports_eligible_zero@sha256:aa564b4a03af, rust/crates/urzua-cli/tests/evidenced_by_integration.rs#export_carries_evidenced_by_per_record@sha256:b36942bcced5 Reason: First pins for the tests this PR adds as MILE-378's delivered evidence **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-11-29 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (4 of 5 items resolved) computes to Specified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
+> | 2026-11-29 | Partly delivered: `evidenced_by` on `explain` and `export`, the `evidence.accepted-uncited` rule and its SPEC-2, SPEC-3 and SPEC-1 documentation. Remaining: this repository's `.urzua/config.yaml` declaring the rule at `info` (a protected path, so the maintainer's change; a proposed declaration reports 72 of 125 eligible records). | **structural** |

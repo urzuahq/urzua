@@ -645,6 +645,9 @@ pub struct BackPointerEvidence {
     pub code: HashSet<PathBuf>,
     /// `Verifies:` in a file under a `test_paths` entry: test tier (`MILE-146`).
     pub test: HashSet<PathBuf>,
+    /// Each `Verifies:` comment behind `test`, by the record it cites: the
+    /// citing file and its 1-indexed line, in scan order (`MILE-378`).
+    pub test_citations: HashMap<PathBuf, Vec<(PathBuf, usize)>>,
     /// Lines a declared `ignore_marker` kept out of the evidence (`ADR-80`
     /// amendment), so a command that reports no population can still say so.
     pub excused_lines: usize,
@@ -747,6 +750,11 @@ pub fn back_pointer_evidence(
             for pointer in verifies.kept {
                 if let Some(record) = index.get(&crate::values::RecordId::new(&pointer.id)) {
                     evidence.test.insert(record.path.clone());
+                    evidence
+                        .test_citations
+                        .entry(record.path.clone())
+                        .or_default()
+                        .push((pointer.file, pointer.line));
                 }
             }
         }

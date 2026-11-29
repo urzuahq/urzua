@@ -1035,6 +1035,14 @@ pub struct RuleSetting {
     /// success statuses needs no fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_statuses: Option<Vec<String>>,
+    /// The statuses `evidence.accepted-uncited` judges; omitted means each
+    /// type's declared `success` statuses (`MILE-378`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<Vec<String>>,
+    /// The evidence tiers that count as citing a record for
+    /// `evidence.accepted-uncited` (`MILE-378`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<Vec<crate::embodiment_model::Evidence>>,
     /// Prefixed ids that are not records of this repository (`MILE-156`): an
     /// exact id (`RFC-4122`) or an inclusive numeric range (`PREFIX-LOW..HIGH`)
     /// under a declared record prefix, for a public standard number sharing a
@@ -2865,6 +2873,18 @@ const RULE_OPTIONS: &[RuleOption] = &[
     RuleOption {
         name: "date_order",
         consequence_if_missing: "names no date ordering and can never report",
+        optional: false,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
+        name: "statuses",
+        consequence_if_missing: "judges each type's declared success statuses",
+        optional: true,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
+        name: "tiers",
+        consequence_if_missing: "names no evidence tier and can never report",
         optional: false,
         fallback_for_undeclared_statuses: false,
     },

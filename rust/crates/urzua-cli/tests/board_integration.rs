@@ -729,6 +729,7 @@ fn the_export_without_its_new_keys_has_the_keys_it_had() {
         "unresolved_refs",
         "referred_by",
         "link",
+        "evidenced_by",
     ];
     for r in e["records"].as_array().unwrap() {
         let mut keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();

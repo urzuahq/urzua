@@ -120,6 +120,13 @@
       "raw_text": "---\nStatus: Accepted\nAuthor: a\nEmbodiment: Implemented\nRealized-by: code:src/a.rs\n---\n# ADR-1: A\n\nA second commit touches this record.\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [
+        {
+          "path": "src/a.rs",
+          "tier": "code",
+          "source": "realized-by"
+        }
+      ],
       "title": "A",
       "title_is_fallback": false,
       "fields": {
@@ -166,6 +173,7 @@
       "raw_text": "---\nStatus: Accepted\n---\n# ADR-2: B\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "B",
       "title_is_fallback": false,
       "fields": {
@@ -219,6 +227,7 @@
       "raw_text": "---\nStatus: Draft\nAuthor: c\nDepends-on: ADR-9\n---\n# ADR-3: C\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "C",
       "title_is_fallback": false,
       "fields": {
@@ -270,6 +279,7 @@
       "raw_text": "---\nStatus: Open\n---\n# a\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "a",
       "title_is_fallback": false,
       "fields": {
@@ -318,6 +328,7 @@
       "raw_text": "---\nStatus: Met\n---\n# b\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "b",
       "title_is_fallback": false,
       "fields": {
@@ -365,6 +376,7 @@
       "raw_text": "---\nStatus: Done\n---\n# 1 — A\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "A",
       "title_is_fallback": false,
       "fields": {
@@ -413,6 +425,13 @@
       "raw_text": "---\nStatus: Planned\nRealized-by: test:tests/t.rs\n---\n# 2 — B\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [
+        {
+          "path": "tests/t.rs",
+          "tier": "test",
+          "source": "realized-by"
+        }
+      ],
       "title": "B",
       "title_is_fallback": false,
       "fields": {
@@ -466,6 +485,7 @@
       "raw_text": "---\nStatus: InProgress\nDepends-on: FACT-1, MILE-2\n---\n# 3 — C\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "C",
       "title_is_fallback": false,
       "fields": {
@@ -521,6 +541,7 @@
       "raw_text": "---\nStatus: Planned\n---\n# a\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "a",
       "title_is_fallback": false,
       "fields": {
@@ -573,6 +594,7 @@
       "raw_text": "---\nStatus: Done\nDepends-on: TASK-1\n---\n# b\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "b",
       "title_is_fallback": false,
       "fields": {
@@ -630,6 +652,7 @@
       "raw_text": "---\nStatus: Planned\nDepends-on: FACT-1\n---\n# c\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "c",
       "title_is_fallback": false,
       "fields": {
@@ -687,6 +710,7 @@
       "raw_text": "---\nStatus: Planned\nDepends-on: FACT-2\n---\n# d\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "d",
       "title_is_fallback": false,
       "fields": {
@@ -747,6 +771,7 @@
       "raw_text": "---\nRule: header.required-fields\nScope: docs/adr/ADR-2-b.md\nReason: the fixture needs one waived finding\n---\n# 1\n",
       "sections": null,
       "preamble": null,
+      "evidenced_by": [],
       "title": "WAIVER-1",
       "title_is_fallback": true,
       "fields": {
