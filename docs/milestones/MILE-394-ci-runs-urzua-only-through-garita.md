@@ -17,12 +17,12 @@ This repository's CI and commit hook run urzua through garita, so one verdict de
 
 The approved plan has CI, the commit hook and the harness all call garita, so a path rule and a record rule cannot disagree between them.
 
-The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
+The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan, as the org orchestrator summarised it: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
 
 ## Done means
 
 - The records gate and the commit hook invoke garita, and a planted record violation still fails the gate through garita.
-- No workflow or hook in this repository runs `urzua check` except through garita.
+- The records-gate workflow and the pre-commit hook run no `urzua check` except through garita; the editor hook moves with MILE-395.
 
 > **Revision log**
 >

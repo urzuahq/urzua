@@ -2,10 +2,10 @@
 Stable-Id: 01M8STS0J9Q5Y2JSKDEWQ42CBB
 Status: Planned
 Phase: '1'
-Track: integrations
-Blocked-on: —
+Track: harness
+Blocked-on: garita's judge query is not built yet
 Implements: ADR-109
-Depends-on: MILE-390
+Depends-on: MILE-390, MILE-391
 ---
 # 392 — The harness calls urzua and garita only through their JSON command lines
 
@@ -17,7 +17,7 @@ The harness code inside urzua calls the urzua engine and garita only through the
 
 The approved plan moves the harness out of urzua later. A seam that is already a process boundary makes that move a relocation, not a rewrite.
 
-The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
+The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan, as the org orchestrator summarised it: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
 
 ## Done means
 

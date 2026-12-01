@@ -2,7 +2,7 @@
 Stable-Id: 01M8STS44NNEE0YVZ6EQJH6FNG
 Status: Planned
 Phase: '1'
-Track: integrations
+Track: harness
 Blocked-on: garita's judge query is not wired into the harness yet
 Implements: ADR-109
 Depends-on: MILE-392
@@ -17,7 +17,7 @@ The harness leaves urzua for agent-harness-kit, and urzua removes its `harness` 
 
 The plan's end state: one harness that calls garita, not a harness inside one of the tools it judges with.
 
-The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
+The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." The approved plan, as the org orchestrator summarised it: the harness calls garita, which returns one verdict from tool adapters, urzua first; CI, the commit hook and the harness all call garita; GitHub is the approvals ledger.
 
 ## Done means
 
