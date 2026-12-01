@@ -1,0 +1,29 @@
+---
+Stable-Id: 01M8RD63W4JV66R8ZD8599PZEV
+Status: Planned
+Phase: '1'
+Track: accountability-identity
+Blocked-on: —
+---
+# 387 — urzua doctor warns when pull requests are opened by an App or bot while authority accepts only the author as evidence
+
+## What
+
+`urzua doctor` warns when a repository's workflows open pull requests under an App or bot identity while `authority.evidence` accepts only `pr-author`. Under that combination, a gated change in such a pull request can never be cleared: its author is the App, which no decider group names, and an approval by a decider does not count.
+
+## Why
+
+This repository's own release pull requests are opened by an App: `prepare-release.yml` mints a token with `actions/create-github-app-token`, and #678 was authored by `app/urzua-release`. `authority` here declares no `evidence`, so only `pr-author` counts (`rust/crates/urzua-core/src/authority.rs`). A release pull request that touched a gated path, such as `knope.toml` or `.urzua/config.yaml`, would fail `diff.decider-required` with no way for the maintainer to clear it but to re-author the change. The same combination stopped a consuming repository's pull request on 2026-12-01, reported through the org orchestrator. Nothing reports it before it bites.
+
+## Done means
+
+- `urzua doctor` reports a warning naming the workflow file and step when a workflow under `.github/workflows` creates a GitHub App token (`actions/create-github-app-token`) or opens pull requests with `GITHUB_TOKEN`, and `authority` declares gates while its `evidence` is absent or only `pr-author`. The message names both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity.
+- With `evidence` including `pr-approver`, or no `authority` gates, or no such workflow step, doctor reports nothing new. An integration test shows the warning and each silent case.
+- The check reads only files in the repository and fetches nothing.
+- `SPEC-15` documents the check with a revision row.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's page decision of 2026-12-01 to count approvals as evidence; the case is this repository's App-authored release pull requests. | **structural** |
