@@ -9,11 +9,11 @@ Blocked-on: RFC-53 -- whether a built-in may name a format is decided there
 
 ## What
 
-urzua ships a catalogue of named built-in prose rules that a repository turns on by name and configures, and that its own declared rules (`MILE-384`) extend. The Y-statement shape (MADR's short-form decision sentence) and `table-min-rows` become catalogue entries instead of special cases of `sections`.
+urzua ships a catalogue of named built-in prose rules that a repository turns on by name and configures, and that its own declared rules (`MILE-384`) extend. The Y-statement shape (the decision sentence of this repository's MADR-lite structure, `RFC-1`) and `table-min-rows` become catalogue entries instead of special cases of `sections`.
 
 ## Why
 
-The engine already ships prose checks, each wired through its own key: the `y-statement` and `table-min-rows` shapes under `sections.required`, the closing verbs of `claim.status-agreement`, and the placeholder words of `field.quality` (`MILE-233` moved their vocabularies into configuration one at a time). A repository cannot list them in one place, and a new one means another key. A catalogue gives one place to list, turn on and configure them, with the same matcher custom rules use (`RFC-53`).
+The engine already ships prose checks, each wired through its own key: the `y-statement` and `table-min-rows` shapes under `sections.required`, the closing verbs of `claim.status-agreement`, and the placeholder words of `field.quality` (`MILE-233` moved their vocabularies into configuration one at a time). A repository cannot list them in one place, and a new one means another key. A catalogue gives one place to list, turn on and configure them, with the same matcher custom rules (`MILE-384`) and field patterns (`MILE-381`) use (`RFC-53`).
 
 ## Done means
 
@@ -27,4 +27,5 @@ The engine already ships prose checks, each wired through its own key: the `y-st
 >
 > | Date | Change | Class |
 > |---|---|---|
-> | 2026-12-01 | Initial record. **Why:** the maintainer on 2026-12-01, relayed through the org orchestrator, set prose rules as a direction: urzua ships built-in prose rules, MADR-lite among them, and a repository adds its own regexes in configuration, extending the built-ins. | **structural** |
+> | 2026-12-01 | Initial record. **Why:** the maintainer's direction of 2026-12-01, given in the org orchestrator's thread and relayed in its words: "urzua ships a built-in set of prose/format rules (regex or parser based). MADR-lite becomes one built-in rule among them, not a special case." and "A repo can add its own custom rules in config (user-configured regexes), extending the built-ins rather than replacing them." The relay is not the maintainer's own wording. | **structural** |
+> | 2026-12-01 | Review fixes: AGENTS.md quoted in full (a PR or review citation also satisfies it), the proposal placed as `RFC-33`'s `pattern` function in the vocabulary `ADR-53` left open, the Y-statement's origin corrected, and the revision row's source stated. | **structural** |
