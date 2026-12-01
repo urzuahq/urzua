@@ -659,9 +659,9 @@ harness:
     hook_timeout_seconds: 120
 # Who may accept a record and change a protected path (ADR-89 section 4, MILE-200, SPEC-3). CI reads
 # this through diff.decider-required and the actors file the gate action writes; the evidence is the
-# pull request's author (`pr-author`, the default: a host bars an author from approving their own
-# pull request, so `pr-approver` could never be met by one maintainer). That proves authorship only:
-# agents here run under the maintainer's token, so the rule cannot tell an agent from the maintainer.
+# pull request's author or a current approver (`pr-author`, `pr-approver`). Agents author pull
+# requests as the urzuahq-agents App, which is no decider, so a gated change of theirs needs a
+# decider's approval on its head commit; one the maintainer authors still passes on authorship.
 # The bypasses (a Bash write, a shell edit of the guardrails, a pull request that changes its own
 # workflow, an agent acting as the maintainer) are the accepted risk of ADR-89 section 4.
 authority:
@@ -671,6 +671,7 @@ authority:
   # No waiver record can silence diff.decider-required: a gated change is cleared by a decider, not
   # by a record the same pull request writes (ADR-89, amendment of 2026-11-09, gate waivers).
   waivable: never
+  evidence: [pr-author, pr-approver]
   deciders:
     maintainers: {logins: [beauwilliams]}
   gates:
