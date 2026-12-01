@@ -17,7 +17,7 @@ Add `RFC-33`'s `pattern` function to the rule vocabulary `ADR-53` left open, app
 - **Prose readers exist, each wired on its own.** Each of these reads text with its own matcher and its own configuration key:
   - the `y-statement` and `table-min-rows` section shapes (`RFC-17`);
   - the closing verbs of `claim.status-agreement`;
-  - the placeholder words of `field.quality`, and its `{pattern: …}` placeholder entries (`MILE-162`).
+  - the placeholder words of `field.quality`, and the `{pattern: …}` entries of `statuses.pending` that `field.pending` reads (`MILE-162`).
 
   `MILE-233` moved their vocabularies into configuration one by one. Nothing lets a repository declare a new one without changing the engine. `SPEC-1` counts that as failure: a team keeps a script beside urzua for every prose convention urzua cannot express.
 - **Public precedent.** Prose linters such as Vale and markdownlint ship built-in rules and let a project add its own patterns. Neither reads a record's type, status or sections, so neither can scope a rule to "the Decision section of an accepted ADR".
@@ -38,7 +38,7 @@ Add `RFC-33`'s `pattern` function to the rule vocabulary `ADR-53` left open, app
    - urzua ships named prose rules, based on regular expressions or the parser.
    - The Y-statement shape is the first entry and keeps its configurable `phrases`. `table-min-rows` is the second.
    - Built-ins are listed by `urzua rules`, and each runs only when named.
-4. **Field patterns share the matcher.** `MILE-381`'s per-field `pattern`, `forbid_pattern` and `max_length`, and `MILE-162`'s placeholder patterns, use the same pattern engine and the same load-time validation. A pattern then means one thing everywhere.
+4. **Field patterns share the matcher.** `MILE-381`'s per-field `pattern`, `forbid_pattern` and `max_length`, and `MILE-162`'s pending patterns, use the same pattern engine and the same load-time validation. A pattern then means one thing everywhere.
 
 ## Open questions
 

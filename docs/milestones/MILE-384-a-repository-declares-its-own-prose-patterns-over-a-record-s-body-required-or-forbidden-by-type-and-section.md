@@ -13,7 +13,7 @@ A repository declares its own prose rules in `.urzua/config.yaml`: a name, a sco
 
 ## Why
 
-AGENTS.md requires a revision row recording a maintainer's decision to quote "the maintainer's instruction, or cite the PR or review where they gave it", because an unquoted "maintainer decision, <date>" cannot be checked later. Before this record, twenty files under `docs/` carried that phrase with a date, and only a reader checks whether a quote or a citation goes with each. The convention is this repository's own, and no rule can express it without a change to the engine. `RFC-53` proposes the rule model; `MILE-381` covers patterns on header fields with the same matcher.
+AGENTS.md requires a revision row recording a maintainer's decision to quote the maintainer's instruction or cite the PR or review where they gave it ("quotes the maintainer's instruction, or cites the PR or review where they gave it"), because an unquoted "maintainer decision, <date>" cannot be checked later. Before this record, twenty files under `docs/` carried that phrase with a date, and only a reader checks whether a quote or a citation goes with each. The convention is this repository's own, and no rule can express it without a change to the engine. `RFC-53` proposes the rule model; `MILE-381` covers patterns on header fields with the same matcher.
 
 ## Done means
 
