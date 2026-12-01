@@ -363,3 +363,107 @@ fn the_question_says_how_many_other_lines_the_approved_edit_changes() {
         "{input}"
     );
 }
+
+/// A session started in one repository edits a record of another (`BUG-246`):
+/// the other repository's gate issues the challenge and keeps it, so the hooks
+/// on the question tool find it there whatever the session's repository is.
+#[test]
+fn a_session_in_one_repository_approves_a_gated_move_in_another() {
+    let plain = common::TempDir::new("urzua-askq-x-plain");
+    git(&plain, &["init", "-q"]);
+    let outside = common::TempDir::new("urzua-askq-x-outside");
+    let sessions = [
+        ("outside any repository", outside),
+        ("asking", repo("x-session-ask", &config(ASK))),
+        ("not asking", repo("x-session", &config(""))),
+        ("ungoverned", plain),
+    ];
+    for (what, session) in &sessions {
+        let issuer = repo(
+            &format!("x-issuer-{}", what.replace(' ', "-")),
+            &config(ASK),
+        );
+        let edit_from_session = |n: &str| {
+            let extra = serde_json::json!({"cwd": &**session, "tool_use_id": n});
+            hook(
+                session,
+                "edit",
+                &payload(&issuer, "Write", BYPASS, extra),
+                "Alice",
+            )
+        };
+        let v = edit_from_session("toolu_x1");
+        let (d, r) = decision(&v);
+        assert_eq!(d, "deny", "{what}: {v}");
+        let input = question_of(r);
+        assert_eq!(
+            ask(session, &input, "toolu_xq"),
+            serde_json::Value::Null,
+            "{what}"
+        );
+        let said = answer(
+            session,
+            &input,
+            "toolu_xq",
+            &approve_label(&input),
+            serde_json::json!({}),
+        );
+        assert!(
+            said.to_string().contains("recorded the person's approval"),
+            "{what}: {said}"
+        );
+        let v = edit_from_session("toolu_x2");
+        let h = &v["hookSpecificOutput"];
+        assert_eq!(h["permissionDecision"], "allow", "{what}: {v}");
+        let written = h["updatedInput"]["content"].as_str().unwrap();
+        assert!(written.contains("Status: Accepted"), "{what}: {written}");
+        assert!(
+            written.contains("answering urzua's question"),
+            "{what}: {written}"
+        );
+    }
+}
+
+/// A question naming a repository that is not the one that issued it finds no
+/// challenge, so its answer approves nothing.
+#[test]
+fn a_question_naming_another_repository_records_nothing() {
+    let issuer = repo("x-named-issuer", &config(ASK));
+    let other = repo("x-named-other", &config(ASK));
+    let input = refused_with_question(&issuer);
+    let q = text(&input);
+    let (head, _) = q.rsplit_once(" Repository: ").expect(&q);
+    let forged = format!(
+        "{head} Repository: {}",
+        other.canonicalize().unwrap().display()
+    );
+    let mut moved = input.clone();
+    moved["questions"][0]["question"] = serde_json::json!(forged);
+    let asked = ask(&issuer, &moved, "toolu_q");
+    let (d, r) = decision(&asked);
+    assert_eq!(d, "deny", "{r}");
+    assert!(r.contains("names no open urzua challenge"), "{r}");
+    assert_eq!(decision(&edit(&issuer)).0, "deny");
+}
+
+/// A repository whose path holds a quote is named exactly, so its question
+/// can still be answered.
+#[test]
+fn a_repository_path_with_a_quote_can_be_approved() {
+    let dir = repo("q-o'brien", &config(ASK));
+    let input = refused_with_question(&dir);
+    assert!(text(&input).contains("o'brien"), "{input}");
+    assert_eq!(ask(&dir, &input, "toolu_q"), serde_json::Value::Null);
+    let said = answer(
+        &dir,
+        &input,
+        "toolu_q",
+        &approve_label(&input),
+        serde_json::json!({}),
+    );
+    assert!(
+        said.to_string().contains("recorded the person's approval"),
+        "{said}"
+    );
+    assert_eq!(decision(&edit(&dir)).0, "allow");
+}
