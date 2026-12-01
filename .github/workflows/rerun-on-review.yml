@@ -5,8 +5,9 @@ name: re-run ci on review
 # This re-runs that `pull_request` run of ci.yml instead of running ci.yml on the
 # review event: every job, the changeset gate included, is judged again under its
 # own event, so a review can never post a green `ci` that skipped a gate (BUG-223).
-# A submitted review re-runs the failed jobs (and the jobs that depend on them); a
-# dismissed one re-runs every job, so a withdrawn approval fails the gate again.
+# Every job is re-run, not only failed ones, so a review that withdraws an approval
+# (changes requested, or a dismissal) turns a green gate red again. Comment-only
+# reviews change no evidence (actors.sh ignores them) and re-run nothing.
 # It runs the pull request's own copy of this file, so a pull request can delete
 # it; that only costs the re-run, never a gate.
 on:
@@ -22,8 +23,9 @@ permissions:
 
 jobs:
   rerun:
+    if: github.event.action == 'dismissed' || github.event.review.state != 'commented'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       actions: write
       contents: read
@@ -33,7 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
           id="$(gh run list -R "$REPO" --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
@@ -43,10 +44,12 @@ jobs:
             exit 0
           fi
           # A run still in progress may already have read the reviews; wait for it,
-          # then re-run, so the gate reads the review this event reports.
-          gh run watch -R "$REPO" "$id" --exit-status >/dev/null 2>&1 || true
-          if [ "$ACTION" = "dismissed" ]; then
-            gh run rerun -R "$REPO" "$id"
-          else
-            gh run rerun -R "$REPO" "$id" --failed || echo "run $id has no failed job to re-run"
+          # polling once a minute to spare the token's request quota.
+          gh run watch -R "$REPO" "$id" --interval 60 >/dev/null || true
+          status="$(gh run view -R "$REPO" "$id" --json status --jq .status)"
+          if [ "$status" != "completed" ]; then
+            echo "::error::ci run $id is still $status; it was not re-run"
+            exit 1
           fi
+          gh run rerun -R "$REPO" "$id"
+          echo "re-ran every job of ci run $id"
