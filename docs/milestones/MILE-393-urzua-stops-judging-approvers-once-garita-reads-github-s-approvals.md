@@ -22,6 +22,7 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 ## Done means
 
 - `urzua check --base` no longer reads `--actors` approvers to pass or fail a gated move, and a test shows the same move reported as needing its group whatever the approvers and the pull request's author are (`pr-author` evidence is dropped with the approvers).
+- `authority.evidence` and the gate action's `actors.sh` are removed, and `urzua check --actors` is refused with a message naming garita.
 - This repository's records-gate workflow takes its approval verdict from a garita step, and `diff.decider-required` no longer appears in that workflow's pass/fail logic.
 
 > **Revision log**
