@@ -98,6 +98,11 @@ pub(super) fn ask_or_refuse(j: &Judging<'_>, request: &Request, refused: Verdict
     }
 }
 
+/// Why the prompt route writes no signed approval: urzua never sees
+/// the host's answer, and a signature made before it would stand for a move
+/// the person may decline.
+const NO_PROMPT_EVIDENCE: &str = "urzua does not see the answer to this prompt, so no signed approval is written for the pull request check, which reports this move unless a decider authors or approves the pull request.";
+
 /// Config text as the prompt may show it.
 fn shown(text: &str) -> String {
     receipt::sanitize_config(text, 120)
@@ -153,7 +158,7 @@ fn prepare(
     // values checked against the configuration; the record's own title, which
     // the agent wrote, follows, marked as such and sanitised.
     let reason = format!(
-        "urzua: approve a gated move? {id} moves {} to {field} '{to}'. {gate_text}: only the decider group '{group}' may decide. Approving writes the whole file as shown, including any change to its body, with a revision-log row recording that the move was approved in this agent session by {login}. Approving also writes a row recording this as approved in an agent session, unverified{fills}. Decline unless you are in '{group}' and mean to make this move. The record's own title, as the agent wrote it: {}",
+        "urzua: approve a gated move? {id} moves {} to {field} '{to}'. {gate_text}: only the decider group '{group}' may decide. Approving writes the whole file as shown, including any change to its body, with a revision-log row recording that the move was approved in this agent session by {login}. Approving also writes a row recording this as approved in an agent session, unverified{fills}. {NO_PROMPT_EVIDENCE} Decline unless you are in '{group}' and mean to make this move. The record's own title, as the agent wrote it: {}",
         from.replacen("from '", &format!("from {field} '"), 1),
         receipt::sanitize(&title, 80)
     );
@@ -302,6 +307,15 @@ fn with_row(
     })
 }
 
+/// The approval signed and written for the pull request check, as a sentence
+/// for the verdict: where it is, or that none was written and why.
+fn evidence(root: &Path, payload: &super::super::attest::Payload) -> String {
+    match super::super::attest::sign_and_write(root, payload) {
+        Ok(file) => format!(" A signed approval the pull request check verifies is written to {file}; commit it with the record."),
+        Err(why) => format!(" No evidence for the pull request check was written: {why}. The pull request check will report this move unless a decider authors or approves the pull request; to have an approval in the session count there, configure an SSH signing key in git (gpg.format ssh, user.signingkey) whose public key is a signing key on the decider's account."),
+    }
+}
+
 /// The question route (`ADR-105`): the edit consumes the person's approval of
 /// this very move when one is on file, else the refusal hands the agent the
 /// question to ask.
@@ -352,10 +366,26 @@ fn by_answer(
         if let Some(v) = judge_receipt(j, path, &with) {
             return Ok(v);
         }
+        let evidence = evidence(
+            j.repo_root,
+            &super::super::attest::Payload {
+                date: urzua_io::today(),
+                field: mv.field.clone(),
+                from: left.to_string(),
+                id: id.clone(),
+                kind: super::super::attest::KIND_STATUS.to_string(),
+                login: login.clone(),
+                nonce: c.nonce.clone(),
+                path: rel.replace('\\', "/"),
+                schema: 1,
+                sha256: urzua_io::sha256_hex_of_str(&with),
+                to: to.clone(),
+            },
+        );
         let mut v = Verdict::new(
             "approved",
             Some(path),
-            format!("urzua harness (acceptance): the person approved {id} moving to '{to}' by answering urzua's question {}; the edit is written with its receipt row.", c.nonce),
+            format!("urzua harness (acceptance): the person approved {id} moving to '{to}' by answering urzua's question {}; the edit is written with its receipt row.{evidence}", c.nonce),
         );
         v.extra = Some(Box::new(super::Extra::Ask { content: with }));
         return Ok(v);

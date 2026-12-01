@@ -178,6 +178,7 @@ fn in_the_manual_mode_the_hook_asks_with_a_reason_it_wrote_and_the_edit_carries_
         "'Proposed'",
         "'Accepted'",
         "'maintainers'",
+        "urzua does not see the answer to this prompt, so no signed approval is written for the pull request check",
     ] {
         assert!(r.contains(want), "{want} not in {r}");
     }

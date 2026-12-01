@@ -157,6 +157,9 @@ pub struct RuleCtx<'a> {
     /// make, read only where the configuration asks the person in the agent
     /// session and there is no actors file (`ADR-102`).
     pub session_receipts: Option<&'a HashSet<PathBuf>>,
+    /// The signed session approvals in the head, each checked by the caller
+    /// against the actors file's signing keys; read only with an actors file.
+    pub session_approvals: Option<&'a [crate::authority::SessionApproval]>,
     /// The base revision's `authority` table (`authority.decider_table`);
     /// `Absent` on a run with no `--base`.
     pub base_authority: &'a crate::authority::BaseAuthority,

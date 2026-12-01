@@ -2523,6 +2523,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
                 DeciderEvidence {
                     actors: c.actors,
                     receipts: c.session_receipts,
+                    approvals: c.session_approvals,
                 },
                 c.base_authority,
                 &opts,

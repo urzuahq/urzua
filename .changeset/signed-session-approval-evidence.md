@@ -1,0 +1,6 @@
+---
+default: minor
+closes: []
+---
+
+A decider's in-chat approval of a gated status move now counts as evidence in CI, even when an App or agent authored the pull request (BUG-247). When the question route of `acceptance.in_session: ask` writes the approved edit, it signs the approval with your git SSH signing key (`gpg.format ssh`, `user.signingkey`; a key held only by ssh-agent works) and writes it to `.urzua/approvals/<record-id>-<nonce>.json`, to commit with the record. `urzua check --base --actors` clears the move when the signature verifies against the keys the actors file's new optional `signing_keys` lists for that login, the record's head content is exactly what was signed, and the login is in the gate's decider group of the table judged. A forged, copied, edited or stale approval leaves the finding and says why. With no key configured the edit is still written with its receipt row, and the message says no evidence was written and why. The host's permission prompt route signs nothing. `urzua doctor` reports whether an approval signing key is configured and whether it is a presence key (`sk-` type); a plain key unlocked in ssh-agent can be used by an agent on the same machine.

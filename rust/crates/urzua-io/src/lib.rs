@@ -9,6 +9,7 @@
 
 mod date;
 pub mod git;
+pub mod sshsig;
 
 use date::{Date, ParseError};
 use git::GitRun;

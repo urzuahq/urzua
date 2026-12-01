@@ -102,6 +102,24 @@ choose. The rule for the answer is one rule: the answer the host reports must eq
 exactly. Choosing that option meets it; free text the person types that repeats the label exactly, nonce included,
 cannot be told apart from choosing it and meets it too; any other text, an empty answer or a timeout does not.
 
+## Amendment (2026-12-01): an approval signed with a presence key is evidence the pull request check verifies
+
+The Decision calls in-session approval "a guard for the normal case" that a hook, a host program or a shell command
+answering in the person's place gets past, and the receipt row is text the pull request check does not rely on. That
+stays true of the receipt row, of the prompt route and of an approval signed with a plain key. It is narrowed for one
+case: an approval on the question route signed with a presence key.
+
+When the approved edit is written, the harness signs the approval (the record's path and id, the field, the statuses
+left and entered, the nonce, the login, the date and the sha256 of the record as written) with the git SSH signing key
+and writes it to `.urzua/approvals/` (`SPEC-3`). With an actors file listing the login's SSH signing keys,
+`diff.decider-required` counts it for that status move when the signature verifies, the head content of the record is
+what was signed and the login is in the gate's group. With a presence key (`sk-` type) every signature needs a touch on
+the device, so a party that answers the question in the person's place still gets the edit written with its receipt
+row but not a signature the check counts. A touch proves someone at the device signed, not that they read what they
+signed: the device does not show it. A plain key unlocked in ssh-agent, or a key file with no passphrase, can be used by
+an agent on the same machine, so for it the original statement holds unchanged. The host's permission prompt route
+signs nothing, because urzua does not see its answer.
+
 ## Reversibility
 
 Easy. The route only runs under `in_session: ask` where no prompt is shown, and only once the hooks on the question
@@ -131,3 +149,4 @@ model), `SPEC-24` (the adapter contract), `SPEC-3` (configuration), `MILE-353` (
 > | 2026-11-20 | Drafted as Proposed. **Why:** the maintainer said on 2026-11-20 "we should support both ... the current way is not working for any of the repos I work on", and chose "Trust them (Recommended)" for the trust question. | **substantive** |
 > | 2026-11-20 | Revised while Proposed: the question says how many other lines the edit changes and which date fields it fills, and the difference from the prompt route is stated; the answer rule is stated as one rule. **Why:** an independent review of #612 found that the person never sees the content in the question route and that the answer rule read as two rules. | **substantive** |
 > | 2026-11-20 | Recorded as approved in an agent session, not verified: ADR-105 Status moved from 'Proposed' to 'Accepted' (gate: type adr to Accepted, Rejected, Superseded, Retired, by 'maintainers'); by beauwilliams, answering urzua's question 3c4f55f5a39c in an agent session under the host 't3-code', as the host session reported them (name read from gh); the pull request check does not rely on it. | **structural** |
+> | 2026-12-01 | Added an `## Amendment (2026-12-01): an approval signed with a presence key is evidence the pull request check verifies`, narrowing the guard-for-the-normal-case statement for that case; the Decision text is unchanged. The amendment's content was decided by the builder on 2026-12-01, pending maintainer review. **Why:** `BUG-247`; the maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "My in-chat approval counts as proof. That's the whole point of it. We spent ages building this, so it should work reliably." | **substantive** |

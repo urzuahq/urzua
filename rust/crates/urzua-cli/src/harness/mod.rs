@@ -13,6 +13,7 @@
 //! Nothing here names an agent: an adapter is a directory of the bundle, found by
 //! its name.
 
+pub(crate) mod attest;
 mod block;
 mod bundle;
 mod gate;
@@ -1755,6 +1756,10 @@ pub(crate) fn doctor_checks(
             "harness.outside_writes is not declared while guardrails are enabled, so an edit-tool write into a linked worktree of this repository (for example one at an older commit that holds no gates) is not judged by this repository's gates; set `outside_writes: shared` under harness (allow keeps today's behaviour, deny refuses any write outside the repository except under allow_paths)".to_string(),
         ));
     }
+    if harness.enabled("acceptance") && harness.in_session() == urzua_core::harness::InSession::Ask
+    {
+        out.push(approval_key_check(root));
+    }
     for g in GUARDRAILS {
         if harness.enabled(g.name)
             && harness.on_unjudged(g.name) == urzua_core::harness::OnUnjudged::Deny
@@ -1767,6 +1772,29 @@ pub(crate) fn doctor_checks(
         }
     }
     out
+}
+
+/// Whether an in-session approval can be signed for the pull request check,
+/// and how much the key proves.
+fn approval_key_check(root: &Path) -> (Level, &'static str, String) {
+    const CHECK: &str = "approval-signing-key";
+    match urzua_io::sshsig::configured_signing_key(root) {
+        Err(why) => (
+            Level::Warn,
+            CHECK,
+            format!("no approval signing key is configured ({why}), so an approval given in an agent session is written with its receipt row but no signed approval, and the pull request check still reports the move; set gpg.format ssh and user.signingkey to a key listed as an SSH signing key on the decider's account"),
+        ),
+        Ok(key) if key.is_presence_key() => (
+            Level::Ok,
+            CHECK,
+            format!("in-session approvals are signed with {}, a presence key: each signature needs a touch on the device", key.describe()),
+        ),
+        Ok(key) => (
+            Level::Ok,
+            CHECK,
+            format!("in-session approvals are signed with {}, which is not a presence key (sk- type): while it is unlocked, in ssh-agent or as a key file with no passphrase, an agent on the same machine can sign with it as well as the person can", key.describe()),
+        ),
+    }
 }
 
 #[cfg(test)]

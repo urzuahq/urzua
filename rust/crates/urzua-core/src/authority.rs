@@ -715,6 +715,31 @@ pub struct Actors {
     /// The logins whose approval is current for the head commit. An approval
     /// given before a later push is not listed by the gate action.
     pub approvers: Vec<String>,
+    /// Each login's SSH signing keys as the host lists them, which a
+    /// session approval's signature is verified against.
+    pub signing_keys: BTreeMap<String, Vec<String>>,
+}
+
+/// A decider's in-session approval of a gated move, as the caller read it from
+/// the head and checked it: the signed payload's claims, and why
+/// it cannot count when the caller found it cannot (unreadable, a payload that
+/// does not parse, a record whose head content is not what was signed, a
+/// signature that does not verify against the login's listed keys). The rule
+/// matches the claims against the move and the decider group; the engine
+/// itself runs nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionApproval {
+    /// The attestation file, repository-relative.
+    pub file: String,
+    pub path: String,
+    pub id: String,
+    pub field: String,
+    pub from: String,
+    pub to: String,
+    pub login: String,
+    /// `None` when the file parsed, the head content hashes to the signed
+    /// hash and the signature verifies against one of the login's keys.
+    pub rejected: Option<String>,
 }
 
 /// `rel` with `.` and empty segments dropped and `..` applied, so `./x`,
@@ -969,11 +994,12 @@ mod tests {
         let gate = a.gates[0].clone();
         let author = Actors {
             pr_author: Some("ALICE".into()),
-            approvers: vec![],
+            ..Actors::default()
         };
         let approver = Actors {
             pr_author: Some("mallory".into()),
             approvers: vec!["bob".into()],
+            ..Actors::default()
         };
         assert!(a.satisfied(&gate, &author));
         assert!(!a.satisfied(&gate, &approver));

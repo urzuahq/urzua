@@ -11,7 +11,9 @@
 //! means something.
 
 use super::*;
-use crate::authority::{Actors, AuthorityDecl, BaseAuthority, DeciderTable, EvidenceKind, Gate};
+use crate::authority::{
+    Actors, AuthorityDecl, BaseAuthority, DeciderTable, EvidenceKind, Gate, SessionApproval,
+};
 use crate::config::RelationRole;
 use crate::report::{census, Outcome};
 
@@ -61,10 +63,17 @@ fn kinds_text(authority: &AuthorityDecl) -> String {
 /// a receipt row for the move they make. A receipt row is text in the record:
 /// anything able to edit the record can write it, so it lowers the finding to
 /// `info` and says so, and CI, which has the actors file, never reads it.
+///
+/// `approvals` are the signed session approvals the caller read from the head
+/// and checked against the actors file's signing keys. One clears
+/// a gated status move, whatever `evidence` declares, when its claims match the
+/// move and its login is in the gate's group of the table judged; it never
+/// clears a protected path, a deletion or a departure.
 #[derive(Clone, Copy, Default)]
 pub struct DeciderEvidence<'a> {
     pub actors: Option<&'a Actors>,
     pub receipts: Option<&'a HashSet<PathBuf>>,
+    pub approvals: Option<&'a [SessionApproval]>,
 }
 
 /// One gated change found in the diff.
@@ -74,6 +83,16 @@ struct Gated<'a> {
     /// What changed, for the message: a status move or a protected path.
     what: String,
     variant: &'static str,
+    /// For a move from a committed status: the record's id, the status field
+    /// and the statuses left and entered, which a session approval must name.
+    moved: Option<Moved>,
+}
+
+struct Moved {
+    id: Option<String>,
+    field: String,
+    from: String,
+    to: String,
 }
 
 /// The status a changed record holds now, by its type's declared status field.
@@ -122,6 +141,7 @@ fn gated_changes<'a>(
                 gate,
                 what: format!("the record was deleted while {field} was '{status}'"),
                 variant: "gated-deletion-without-decider",
+                moved: None,
             });
         }
     }
@@ -130,6 +150,7 @@ fn gated_changes<'a>(
             if let Some(status) = current_status(record, config) {
                 let field = relation_field_name(config, &record.record_type, RelationRole::Status);
                 for gate in authority.status_gates(&record.record_type, status) {
+                    let mut moved = None;
                     let what = match committed.and_then(|c| c.get(&record.path)) {
                         Some(CommittedStatus::Status(old))
                             if crate::authority::same_status(old, status) =>
@@ -137,6 +158,12 @@ fn gated_changes<'a>(
                             continue
                         }
                         Some(CommittedStatus::Status(old)) => {
+                            moved = Some(Moved {
+                                id: record_id(record),
+                                field: field.to_string(),
+                                from: old.clone(),
+                                to: status.to_string(),
+                            });
                             format!("{field} moved from '{old}' to '{status}'")
                         }
                         Some(CommittedStatus::New) => {
@@ -151,6 +178,7 @@ fn gated_changes<'a>(
                         gate,
                         what,
                         variant: "gated-move-without-decider",
+                        moved,
                     });
                 }
             }
@@ -163,6 +191,7 @@ fn gated_changes<'a>(
                     gate,
                     what: "a protected path changed".to_string(),
                     variant: "gated-path-without-decider",
+                    moved: None,
                 });
             }
         }
@@ -210,6 +239,7 @@ fn leaving_gated<'a>(
                 ),
             },
             variant: "gated-departure-without-decider",
+            moved: None,
         })
         .collect()
 }
@@ -250,13 +280,96 @@ fn judged_tables<'a>(
     }
 }
 
+/// Whether `a` is a session approval of the move `g` makes, by a login in the
+/// gate's group of the table judged: `Ok` clears the move, `Err` says why this
+/// approval does not.
+fn approval_clears(g: &Gated<'_>, judged: &Judged<'_>, a: &SessionApproval) -> Result<(), String> {
+    if let Some(why) = &a.rejected {
+        return Err(why.clone());
+    }
+    let Some(m) = &g.moved else {
+        return Err("a session approval clears only a status move".to_string());
+    };
+    let path = g.path.to_string_lossy().replace('\\', "/");
+    if a.path != path {
+        return Err(format!("it approves '{}', not this record", a.path));
+    }
+    if m.id.as_deref() != Some(a.id.as_str()) {
+        return Err(format!(
+            "it names the record id '{}', not this record's",
+            a.id
+        ));
+    }
+    if a.field != m.field
+        || !crate::authority::same_status(&a.from, &m.from)
+        || !crate::authority::same_status(&a.to, &m.to)
+    {
+        return Err(format!(
+            "it approves {} moving from '{}' to '{}', not this move",
+            a.field, a.from, a.to
+        ));
+    }
+    if !judged.table.in_group(g.gate, &a.login) {
+        return Err(format!(
+            "its signer '{}' is not in the decider group '{}'{}",
+            a.login,
+            g.gate.by,
+            judged.label.map_or(String::new(), |l| format!(" of {l}"))
+        ));
+    }
+    Ok(())
+}
+
+/// What the session approvals say about a move that stays a finding: each
+/// one that names this record, and why it does not clear the move.
+fn approvals_text(g: &Gated<'_>, judged: &Judged<'_>, approvals: &[SessionApproval]) -> String {
+    if g.variant != "gated-move-without-decider" {
+        return String::new();
+    }
+    let path = g.path.to_string_lossy().replace('\\', "/");
+    let id = g.moved.as_ref().and_then(|m| m.id.clone());
+    let relevant: Vec<String> = approvals
+        .iter()
+        .filter(|a| {
+            a.path == path
+                || id.as_deref().is_some_and(|id| {
+                    a.id == id
+                        || Path::new(&a.file)
+                            .file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{id}-")))
+                })
+        })
+        .filter_map(|a| {
+            approval_clears(g, judged, a)
+                .err()
+                .map(|why| format!("{}: {why}", a.file))
+        })
+        .collect();
+    if relevant.is_empty() {
+        "; no signed session approval of this move is in .urzua/approvals (the agent harness writes one only where the decider approved the move in the session with an SSH signing key configured in git)".to_string()
+    } else {
+        format!(
+            "; the signed session approvals naming this record do not clear it: {}",
+            relevant.join("; ")
+        )
+    }
+}
+
 fn finding_for(
     g: &Gated<'_>,
     judged: &Judged<'_>,
-    actors: Option<&Actors>,
+    (actors, approvals): (Option<&Actors>, &[SessionApproval]),
     opts: &DeciderRequiredOpts,
     receipt: bool,
 ) -> Option<Finding> {
+    if actors.is_some()
+        && g.variant == "gated-move-without-decider"
+        && approvals
+            .iter()
+            .any(|a| approval_clears(g, judged, a).is_ok())
+    {
+        return None;
+    }
     let group = &g.gate.by;
     let gate_text = match judged.label {
         Some(label) => format!("{}, in {label}", g.gate.describe()),
@@ -278,11 +391,12 @@ fn finding_for(
         ),
         (Some(actors), _) => (
             format!(
-                "{}: {} (gate: {gate_text}), and {} -- none is in the decider group '{group}' (evidence accepted: {})",
+                "{}: {} (gate: {gate_text}), and {} -- none is in the decider group '{group}' (evidence accepted: {}){}",
                 g.path.display(),
                 g.what,
                 evidence_text(judged.table, actors),
-                kinds_text(judged.table)
+                kinds_text(judged.table),
+                approvals_text(g, judged, approvals)
             ),
             None,
         ),
@@ -328,7 +442,12 @@ pub fn decider_required(
     base: &BaseAuthority,
     opts: &DeciderRequiredOpts,
 ) -> (RuleExecution, Vec<Finding>) {
-    let DeciderEvidence { actors, receipts } = evidence;
+    let DeciderEvidence {
+        actors,
+        receipts,
+        approvals,
+    } = evidence;
+    let approvals = approvals.unwrap_or_default();
     const RULE_ID: &str = RULE_DIFF_DECIDER_REQUIRED;
     let (Some(changed), Some(head)) = (changed, config.authority.as_ref()) else {
         return not_applicable(RULE_ID);
@@ -351,7 +470,7 @@ pub fn decider_required(
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
-            findings.extend(finding_for(g, &judged, actors, opts, receipt));
+            findings.extend(finding_for(g, &judged, (actors, approvals), opts, receipt));
         }
     }
     let population = census(PopulationUnit::ChangedPath, paths, |path| {
@@ -393,7 +512,7 @@ mod tests {
     fn actors(author: &str) -> Actors {
         Actors {
             pr_author: Some(author.to_string()),
-            approvers: vec![],
+            ..Actors::default()
         }
     }
 
@@ -415,7 +534,7 @@ mod tests {
             },
             DeciderEvidence {
                 actors: who,
-                receipts: None,
+                ..DeciderEvidence::default()
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts {
@@ -573,7 +692,7 @@ mod tests {
             },
             DeciderEvidence {
                 actors: Some(who),
-                receipts: None,
+                ..DeciderEvidence::default()
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts::default(),

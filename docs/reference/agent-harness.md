@@ -255,6 +255,28 @@ gated move whose record carries a receipt row for that move is reported at `info
 agent session and not verified, where it would otherwise be an error. A receipt row for a gated move is a row of the record's declared revision log, read as that log with its date and class columns, that is in the head copy and not in the base copy the check compares against (the record at the merge base), whose narrative begins "Recorded as approved in an agent session, not verified" followed by this record's id, the status the move leaves and the status it enters (`<id> <field> moved from '<from>' to '<to>'`), and whose date is the date the check reads for that row's change: the day of the commit that added it (the later of its author and committer days), or the evaluation date while it is uncommitted. The row is text and unverified: the name in it is not checked. With `require_evidence` off nothing changes.
 CI, which has the actors file, never reads the row.
 
+**A signed approval the pull request check counts.** When the question route writes the approved edit, it also signs
+the approval with your git SSH signing key and writes it to `.urzua/approvals/<record-id>-<nonce>.json`; commit that
+file with the record. Configure the key once:
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519_sk.pub   # or key::<public key> for a key held only by ssh-agent
+```
+
+and add its public key on GitHub as an SSH **signing** key (Settings, SSH and GPG keys). The gate action's actors file
+then lists that key for your login, and `diff.decider-required` clears the move when the signature verifies, the
+record's committed content is exactly what was signed, and your login is in the gate's group of the table judged; a
+pull request an App or agent authored then passes with your in-chat approval as its evidence. A copied, edited or
+re-signed file, a record changed after the approval, an approval committed by an earlier pull request or a signer the
+judged table does not name leaves the finding, which says why. With no key configured the edit is still written with
+its receipt row and the message says no evidence was written, and why. The host's permission prompt signs nothing,
+because urzua does not see its answer: under Manual mode the pull request check still needs a decider as author or
+approver. `urzua doctor` reports whether a key is configured and whether it is a presence key (`sk-` type). Use one: a
+plain key unlocked in ssh-agent, or a key file with no passphrase, can be used by an agent on the same machine to sign an
+approval you never gave. A touch on a presence key proves someone at the device signed, not that they read what they
+signed.
+
 **The git directory.** Wherever `protected-paths` is on, with the mode on or off, the edit tools are refused any write
 under a git directory: the repository's `.git`, a `.git` pointer file, and the resolved git and common directory of the
 path's repository wherever they are (a separate git directory, a symlinked `.git`, a submodule's, a bare repository's).
@@ -266,7 +288,7 @@ relies on local `require_evidence` should not turn the mode on. A prompt can be 
 and the payload does not show it: a headless run with a permission-prompt tool, a `PermissionRequest` hook, an SDK
 permission callback, or a `permissions.allow` rule; the adapter reads only `permission_mode` and `agent_id`. The name is
 whatever `gh` or `git config` reports. **The pull request check, with the gate action's actors file naming a login in the
-decider group, is the control.**
+decider group or verifying a decider's signed approval, is the control.**
 
 `outside_writes` decides how a write outside the session's repository is judged: `allow` (leave it to
 that repository), `shared` (also judge a file of a linked worktree of the same repository by the

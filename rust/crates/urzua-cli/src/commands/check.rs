@@ -111,6 +111,9 @@ struct Context<'a> {
     /// The changed records carrying a receipt row, read only on a run with no
     /// actors file (`ADR-102`).
     session_receipts: Option<HashSet<PathBuf>>,
+    /// The signed session approvals in the head, checked against the actors
+    /// file's signing keys; read only with an actors file.
+    session_approvals: Option<Vec<urzua_core::authority::SessionApproval>>,
     /// The base revision's `authority` table (`authority.decider_table`).
     base_authority: urzua_core::authority::BaseAuthority,
     /// The checkout's config with the base revision's stricter decider-gate
@@ -395,6 +398,7 @@ impl<'a> Context<'a> {
             deleted_records: &self.deleted_records,
             actors: self.actors.as_ref(),
             session_receipts: self.session_receipts.as_ref(),
+            session_approvals: self.session_approvals.as_deref(),
             base_authority: &self.base_authority,
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
@@ -410,10 +414,16 @@ impl<'a> Context<'a> {
 }
 
 /// The actors file's identities; a run with one never reads the receipt rows
-/// (`ADR-102`).
+/// (`ADR-102`), and reads the signed session approvals the change adds
+/// instead, each checked against the signing keys the file lists,
+/// on a `--base` run.
 fn attach_actors(context: &mut Context<'_>, actors: Option<urzua_core::authority::Actors>) {
-    if actors.is_some() {
+    if let Some(a) = &actors {
         context.session_receipts = None;
+        context.session_approvals = context
+            .changed_paths
+            .as_deref()
+            .map(|changed| crate::harness::attest::read_changed(&context.repo_root, changed, a));
     }
     context.actors = actors;
 }
@@ -2601,6 +2611,7 @@ fn load_context<'a>(
             deleted_records: diff.deleted_records,
             actors: None,
             session_receipts: diff.receipts,
+            session_approvals: None,
             base_authority: diff.base_authority,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,
@@ -2762,7 +2773,9 @@ fn load_pull_ref_claims(
 }
 
 /// Reads the actors file the gate action writes (`MILE-200`): JSON,
-/// `{"schema": 1, "pr_author": LOGIN, "approvers": [LOGIN, ...]}`. A file that
+/// `{"schema": 1, "pr_author": LOGIN, "approvers": [LOGIN, ...]}`, and
+/// optionally `"signing_keys": {LOGIN: [PUBLIC KEY, ...]}`, the SSH signing
+/// keys the host lists for a login. A file that
 /// cannot be read, is not JSON or does not have that shape is a could-not-run:
 /// a run told who made a change and unable to read it must not pass as if it
 /// had not been told.
@@ -2799,9 +2812,37 @@ fn read_actors(path: &Path) -> Result<urzua_core::authority::Actors, Failure> {
             ))
         }
     };
+    let mut signing_keys = std::collections::BTreeMap::new();
+    match value.get("signing_keys") {
+        None | Some(serde_json::Value::Null) => {}
+        Some(serde_json::Value::Object(map)) => {
+            for (login, keys) in map {
+                let list = keys
+                    .as_array()
+                    .and_then(|l| {
+                        l.iter()
+                            .map(|k| k.as_str().map(str::to_string))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or_else(|| {
+                        said(
+                            "signing_keys must map each login to a list of public key strings"
+                                .to_string(),
+                        )
+                    })?;
+                signing_keys.insert(login.trim().to_string(), list);
+            }
+        }
+        Some(_) => {
+            return Err(said(
+                "signing_keys must map each login to a list of public key strings".to_string(),
+            ))
+        }
+    }
     Ok(urzua_core::authority::Actors {
         pr_author,
         approvers,
+        signing_keys,
     })
 }
 
