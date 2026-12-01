@@ -17,7 +17,7 @@ This repository's own release pull requests are opened by an App: `prepare-relea
 
 ## Done means
 
-- `urzua doctor` reports a warning naming the workflow file and step for a pull-request-opening step (one that runs `gh pr create`, uses `peter-evans/create-pull-request`, or runs `knope prepare-release`, the list kept in one place in the code) whose token is the output of an `actions/create-github-app-token` step or is `github.token` / `secrets.GITHUB_TOKEN`, when `authority` declares gates and its `evidence` is absent or only `pr-author`. A step that mints an App token for anything else is not reported. The message names both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity.
+- `urzua doctor` reports a warning naming the workflow file and step for a pull-request-opening step (one that runs `gh pr create`, uses `peter-evans/create-pull-request`, or runs `knope <workflow>` where that workflow in `knope.toml` has a `CreatePullRequest` step; the list kept in one place in the code) whose token is the output of an `actions/create-github-app-token` step or is `github.token` / `secrets.GITHUB_TOKEN`. The token is read from the step's `with.token`, else from `GH_TOKEN` or `GITHUB_TOKEN` in `env` at step, job, then workflow level, else the action's default (`github.token` for `peter-evans/create-pull-request`); what is matched is the value expression, not the variable's name, so `GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}` is an App token, when `authority` declares gates and its `evidence` is absent or only `pr-author`. A step that mints an App token for anything else is not reported. The message names both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity.
 - With `evidence` including `pr-approver`, or no `authority` gates, or no such workflow step, doctor reports nothing new. An integration test shows the warning and each silent case.
 - The check reads only files in the repository and fetches nothing.
 - `SPEC-15` documents the check with a revision row.
@@ -26,4 +26,4 @@ This repository's own release pull requests are opened by an App: `prepare-relea
 >
 > | Date | Change | Class |
 > |---|---|---|
-> | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's page decision 509 of 2026-12-01 ("a: count my approval"), relayed through the org orchestrator; the case is this repository's App-authored release pull requests. | **structural** |
+> | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's answer to its decision page 509 of 2026-12-01 ("a: count my approval"); the case is this repository's App-authored release pull requests. | **structural** |
