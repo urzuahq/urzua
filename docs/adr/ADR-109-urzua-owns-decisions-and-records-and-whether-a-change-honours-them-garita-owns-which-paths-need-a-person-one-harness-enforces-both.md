@@ -1,0 +1,73 @@
+---
+Stable-Id: 01M8RF61DEV9FPXXQ8685AYFFK
+Status: Proposed
+Date: 2026-12-01
+Author: beauwilliams
+Deciders: beauwilliams
+Embodiment:
+Supersedes / Superseded-by:
+---
+# 109 — urzua owns decisions and records and whether a change honours them; garita owns which paths need a person; one harness enforces both
+
+## Context
+
+`ADR-101` says urzua "makes sure only the right person can accept a decision". `ADR-89` section 4 carried that out with two kinds of gate in `authority`:
+- status gates: an ADR or RFC moving to `Accepted`;
+- path gates: `.github/**`, `.claude/**`, `.urzua/config.yaml` and the rest of the protected list.
+
+Path gates are not about records. They say which files need a person, which is risk policy, and garita already declares that. Its `risk` section names classes, their approval counts and a protected set, matched against the merge base (garita `RFC-3`, `RFC-9`).
+
+This repository states the overlap twice. `.garita/config.yaml` lists "urzua's protected paths" beside its own, and `.urzua/config.yaml`'s `authority.gates` lists the same paths again. A path added to one and not the other is gated by one tool only.
+
+An "ask mode" on urzua's `protected-paths` guardrail, requested the same day, would have grown that duplicate. The maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this."
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. Keep path gates in urzua and add ask mode there | Works within one tool, now | Two policies for the same paths; urzua grows a risk engine its mission does not name |
+| B. Path policy in garita; urzua keeps records and status gates; one harness asks the person for both | Each fact declared once; urzua stays a records engine | garita needs named approvers and evidence it can verify, and the harness must read garita's policy |
+
+## Decision
+
+*In the context of two tools that both gate what an agent may change, facing the same protected paths declared in both, we decided on option B, to achieve one declaration per fact, accepting that path approval in the agent session waits on garita's approvers and evidence.*
+
+Under option B:
+- **urzua owns** decisions and records, and whether a change honours them.
+- **garita owns** risk: which paths need a person, and whom.
+- **One harness**, urzua's, raises the challenge in the agent session for both. For a path it asks garita's policy whether a person is needed, and who.
+- **One signed attestation** of the person's answer is evidence both tools verify: urzua for a status move, garita for a path.
+
+Scope of urzua's features:
+- **Core** (records and decisions): record types, fields, statuses and relations as configuration, with every `check` rule over them. Evidence and drift: `Realized-by` pins, `fix`, `reverify`, `status.delivery-agreement`. Status gates and `diff.decider-required` for status moves. The `acceptance` guardrail with its in-session challenge, receipts and signed attestation. Waivers and the override log. `new`, `waive`, `explain`, `graph`, `roadmap`, `board`, `export`, `index`, `refs`, `migrate`, `init`. The JSON report contract and the read-only MCP server.
+- **Supporting**, shipped by urzua for the core: the agent harness (editor hook, session-start, post-command reporting of record and status changes, the agent plugin), the gate action, `hooks`, `doctor`, `describe` and `rules`. The harness's challenge and attestation machinery serve both tools.
+- **Out**, moving to garita's policy: path gates in `authority.gates` and the policy half of the `protected-paths` guardrail, which is which paths need whom. Ask mode inside urzua's guardrail is not built; a harness challenge driven by garita's policy takes its place.
+
+Unchanged: the harness's own files (`.urzua/cache`, the harness lock, the override log, the git directory) stay refused to an agent by urzua, since they protect the harness itself, not a risk class. A Bash write is still reported and never allowed.
+
+## Reversibility
+
+Moderate. Until garita can name approvers and verify evidence, the path gates stay in urzua and nothing is removed. If garita's side never lands, option A remains open, with the work done for status moves unchanged.
+
+## Consequences
+
+- garita needs:
+  - named approvers per class, not only a count;
+  - a per-path policy query cheap enough for a hook, read from the merge base;
+  - verification of the shared attestation (its planned `RFC-5`).
+- urzua's harness gains a policy source for paths: garita's answer when garita is configured. Without one, it refuses as today.
+- `authority.gates` path entries and `diff.decider-required`'s path half are removed from urzua once garita enforces the same paths with evidence. This repository's duplicate list goes with them.
+- `ADR-101`'s "only the right person can accept a decision" now reads as decisions, meaning records. `ADR-89` section 4's path gates are superseded by garita's policy in the same step.
+
+## References
+
+- `ADR-101`, mission and principles.
+- `ADR-89` section 4 and its amendments: authority and the guardrails.
+- `ADR-102` and `ADR-105`: the in-session challenge.
+- garita `RFC-3` (risk classes) and `RFC-9` (protected by default).
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-01 | Drafted, `Status: Proposed`. **Why:** the maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this." Acceptance is the maintainer's. | **substantive** |
