@@ -13,11 +13,11 @@ Supersedes / Superseded-by:
 
 `ADR-101` says urzua "makes sure only the right person can accept a decision". `ADR-89` section 4 carried that out with two kinds of gate in `authority`:
 - status gates: an ADR or RFC moving to `Accepted`;
-- path gates: `.github/**`, `.claude/**`, `.urzua/config.yaml` and the rest of the protected list.
+- path gates: `.github/workflows`, `.claude`, `.urzua/config.yaml` and the rest of the protected list.
 
 Path gates are not about records. They say which files need a person, which is risk policy, and garita already declares that. Its `risk` section names classes, their approval counts and a protected set, matched against the merge base (garita `RFC-3`, `RFC-9`).
 
-This repository states the overlap twice. `.garita/config.yaml` lists "urzua's protected paths" beside its own, and `.urzua/config.yaml`'s `authority.gates` lists the same paths again. A path added to one and not the other is gated by one tool only.
+This repository states the overlap twice. `.garita/config.yaml` lists "urzua's protected paths" beside its own, and `.urzua/config.yaml`'s `authority.gates` lists them again (garita's set is wider, `.github/**` where urzua names three directories under it). A path added to one and not the other is gated by one tool only.
 
 An "ask mode" on urzua's `protected-paths` guardrail, requested the same day, would have grown that duplicate. The maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this."
 
@@ -43,7 +43,7 @@ Scope of urzua's features:
 - **Supporting**, shipped by urzua for the core: the agent harness (editor hook, session-start, post-command reporting of record and status changes, the agent plugin), the gate action, `hooks`, `doctor`, `describe` and `rules`. The harness's challenge machinery serves both tools.
 - **Out**, moving to garita's policy: path gates in `authority.gates` and the policy half of the `protected-paths` guardrail, which is which paths need whom. Ask mode inside urzua's guardrail is not built; a harness challenge driven by garita's policy takes its place.
 
-Unchanged: the harness's own files (`.urzua/cache`, the harness lock, the override log, the git directory) stay refused to an agent by urzua, since they protect the harness itself, not a risk class. A Bash write is still reported and never allowed.
+Unchanged: the harness's own files (`.urzua/cache`, the harness lock, the override log, the git directory) stay refused to an agent by urzua, since they protect the harness itself, not a risk class. A Bash write is not prevented: the post-command check reports one to a protected path, and not one to the files the harness keeps.
 
 ## Reversibility
 
