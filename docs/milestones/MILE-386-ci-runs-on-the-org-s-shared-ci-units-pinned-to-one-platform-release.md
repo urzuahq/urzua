@@ -28,3 +28,4 @@ The aggregate gate, the tool-pin checks and the install actions each existed her
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer asked on 2026-12-01, relayed through the org orchestrator, for every piece of work given to this repository to be written down as a record; this one had none. | **structural** |
+> | 2026-12-01 | The sources in the maintainer's own words. The adoption: status page decision 135, "Should urzua adopt platform's shared CI?", answered "yes, after the current queue" by beauwilliams@github on 2026-11-28T23:42Z (via: page). The record itself: the maintainer, relayed verbatim by the org orchestrator on 2026-12-01 from a voice transcript: "So all the work that I've given to you, we should be writing milestone tickets, right? And so those should be going into each repo where it's got it right." | **structural** |
