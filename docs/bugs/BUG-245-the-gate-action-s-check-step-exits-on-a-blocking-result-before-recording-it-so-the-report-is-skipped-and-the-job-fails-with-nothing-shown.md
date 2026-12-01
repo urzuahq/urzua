@@ -13,9 +13,9 @@ In `.github/actions/urzua-gate/action.yml`, the `run urzua check` step declares 
 When `urzua check` exits 1 (blocking findings), the line `"$BIN" check >"$out/check.json"` ends the step there:
 - `check_code` is never written to `$GITHUB_OUTPUT`, and neither are the `--base` run, `base_code` or `dir`;
 - the step fails, and `report findings`, which has no `if:` condition, is skipped as any step after a failure is;
-- no annotation, step summary or pull request comment is written, and the job fails with an empty log.
+- no annotation, step summary or pull request comment is written, and the `verdict` step (no `if:` either) is skipped too, so the job fails showing only the step's exit code, with no finding or verdict.
 
-Exit 2 ends the step the same way. The action's own comment says "Every run is kept and reported before the verdict is given", and a blocking result is exactly when that matters most.
+Exit 2 ends the step the same way, and so do the step's own `|| exit 2` lines for an unresolvable binary or working directory, which leave nothing for the report either. The action's own comment says "Every run is kept and reported before the verdict is given", and a blocking result is exactly when that matters most.
 
 ## Why nothing caught it
 
