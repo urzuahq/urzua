@@ -378,7 +378,9 @@ for anyone writing an adapter for another agent.
 
 `urzua doctor` reports whether the harness is declared and installed (`harness-config`,
 `harness-installed`), which registration is in effect (`harness-registration`: the repository's settings,
-the plugin, both or none, as far as the settings files it can read show), anything an older release left
+the plugin, both or none, as far as the settings files it can read show; it warns when only the repository's settings
+register the hooks while `acceptance` or `protected-paths` is on, because a session opened in a parent directory or in
+another repository does not load them, so enable the plugin in your user settings), anything an older release left
 (`harness-leftover`), and warns when a guardrail is enabled without `outside_writes` declared.
 `urzua harness status` should print `"status": "ok"`; its `registration` field says the same as
 `harness-registration`.

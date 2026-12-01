@@ -1738,7 +1738,12 @@ pub(crate) fn doctor_checks(
     for name in &adapters {
         if let Some(r) = presence::registration(root, name) {
             out.push((
-                if r.in_effect == "none" {
+                // Repository settings load only in a session opened in this
+                // repository, so a gated edit from any other session is unjudged.
+                if r.in_effect == "none"
+                    || (r.in_effect == "repository-settings"
+                        && (harness.enabled("acceptance") || harness.enabled("protected-paths")))
+                {
                     Level::Warn
                 } else {
                     Level::Ok

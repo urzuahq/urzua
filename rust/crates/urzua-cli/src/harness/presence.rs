@@ -112,7 +112,7 @@ pub fn registration(root: &Path, adapter: &str) -> Option<Registration> {
         .and_then(|p| plugin_enabled(root, p));
     let (in_effect, note) = match (repository_settings, &plugin_enabled_in) {
         (true, Some(_)) => ("both", "both register the same hooks; the hook judges each call once and the second registration prints the first one's answer"),
-        (true, None) => ("repository-settings", "the hooks run for a session the agent opened in this repository"),
+        (true, None) => ("repository-settings", "the hooks run only for a session the agent opened in this repository: a session opened in a parent directory or in another repository does not load them, so its edits here are not judged; enable the agent plugin in the user's settings so every session loads them"),
         (false, Some(_)) => ("plugin", "a settings file enables the plugin; whether the agent has it installed on this machine is not something the binary can read"),
         (false, None) => ("none", "no hook entry of urzua is in the repository's settings and no settings file this binary reads enables the plugin: no guardrail runs for an agent here"),
     };

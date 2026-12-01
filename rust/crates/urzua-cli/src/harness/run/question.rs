@@ -179,7 +179,7 @@ pub(crate) fn issue(
     } = *mv;
     let shown_rel = super::super::receipt::sanitize(rel, 120);
     let shown_from = super::super::receipt::sanitize(from, 40);
-    let shown_root = super::super::receipt::sanitize(&root.to_string_lossy(), 4096);
+    let shown_root = super::super::receipt::sanitize_config(&root.to_string_lossy(), 4096);
     let question = format!(
         "{PREFIX}{nonce}: approve {id} moving {field} from '{shown_from}' to '{to}'? {gate}: only the decider group '{group}' may decide. Approving lets the agent's next edit of {shown_rel} write the content it proposed, with a revision-log row recording this approval by you. {extent} Decline unless you are in '{group}' and mean to make this move.{REPOSITORY}{shown_root}"
     );
@@ -282,8 +282,8 @@ pub(crate) fn nonce_of(question: &str) -> Option<&str> {
     Some(rest.split(':').next().unwrap_or(""))
 }
 
-/// The repository root an urzua question names. A root that sanitizing
-/// changed names no repository, so its challenge is never found.
+/// The repository root an urzua question names. No challenge is issued for a
+/// root the question cannot show exactly (`ask.rs`).
 pub(crate) fn root_of(question: &str) -> Option<&str> {
     nonce_of(question)?;
     question.rsplit_once(REPOSITORY).map(|(_, r)| r)

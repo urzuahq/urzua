@@ -371,7 +371,9 @@ fn the_question_says_how_many_other_lines_the_approved_edit_changes() {
 fn a_session_in_one_repository_approves_a_gated_move_in_another() {
     let plain = common::TempDir::new("urzua-askq-x-plain");
     git(&plain, &["init", "-q"]);
+    let outside = common::TempDir::new("urzua-askq-x-outside");
     let sessions = [
+        ("outside any repository", outside),
         ("asking", repo("x-session-ask", &config(ASK))),
         ("not asking", repo("x-session", &config(""))),
         ("ungoverned", plain),
@@ -442,4 +444,26 @@ fn a_question_naming_another_repository_records_nothing() {
     assert_eq!(d, "deny", "{r}");
     assert!(r.contains("names no open urzua challenge"), "{r}");
     assert_eq!(decision(&edit(&issuer)).0, "deny");
+}
+
+/// A repository whose path holds a quote is named exactly, so its question
+/// can still be answered.
+#[test]
+fn a_repository_path_with_a_quote_can_be_approved() {
+    let dir = repo("q-o'brien", &config(ASK));
+    let input = refused_with_question(&dir);
+    assert!(text(&input).contains("o'brien"), "{input}");
+    assert_eq!(ask(&dir, &input, "toolu_q"), serde_json::Value::Null);
+    let said = answer(
+        &dir,
+        &input,
+        "toolu_q",
+        &approve_label(&input),
+        serde_json::json!({}),
+    );
+    assert!(
+        said.to_string().contains("recorded the person's approval"),
+        "{said}"
+    );
+    assert_eq!(decision(&edit(&dir)).0, "allow");
 }
