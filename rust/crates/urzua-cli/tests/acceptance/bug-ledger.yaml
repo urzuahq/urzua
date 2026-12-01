@@ -110,3 +110,7 @@
   reason: "a shell commit hook choosing its base during a merge; no urzua command over a corpus runs the hook, so a test of the script is the evidence"
 - bug: BUG-239
   reason: "the editor hook's reader of an MCP tool's input panicking on a multi-byte string; only an agent host's hook payload reaches it, which no urzua command run over a corpus sends, so the unit test of as_paths is the evidence"
+- bug: BUG-243
+  reason: "SPEC-18's prose naming the maintainer as the decider for Shipped, which no gate declares; documentation wording, which no corpus run reads"
+- bug: BUG-246
+  reason: "the question hooks looking a challenge up in the session's repository instead of the one that issued it; only an agent host's hook payloads for a session in one directory editing a record in another reach it, which no urzua command run over a corpus sends, so harness_ask_question_integration is the evidence"

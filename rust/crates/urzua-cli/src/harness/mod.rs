@@ -1737,14 +1737,24 @@ pub(crate) fn doctor_checks(
     }
     for name in &adapters {
         if let Some(r) = presence::registration(root, name) {
+            // Project settings load only in a session opened in this
+            // repository, so only the user's settings cover a gated edit from
+            // a session opened anywhere else.
+            let gated = harness.enabled("acceptance") || harness.enabled("protected-paths");
+            let user_wide = r.user_wide;
+            let project_plugin = r.plugin_enabled_in.is_some() && !user_wide;
+            let mut message = format!("{name}: {} ({})", r.in_effect, r.note);
+            if gated && project_plugin {
+                message.push_str(&format!("; the plugin is enabled only in {}, which a session opened in a parent directory or in another repository does not read either, so enable it in the user's settings", r.plugin_enabled_in.as_deref().unwrap_or_default()));
+            }
             out.push((
-                if r.in_effect == "none" {
+                if r.in_effect == "none" || (gated && !user_wide) {
                     Level::Warn
                 } else {
                     Level::Ok
                 },
                 "harness-registration",
-                format!("{name}: {} ({})", r.in_effect, r.note),
+                message,
             ));
         }
     }
