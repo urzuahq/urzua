@@ -21,6 +21,10 @@ use super::super::hook::pinned_git;
 
 /// How every urzua question begins; the challenge's nonce follows.
 pub(crate) const PREFIX: &str = "urzua approval ";
+/// What every urzua question ends with, before the root of the repository
+/// whose gate issued it: the hooks on the question tool find the challenge in
+/// that repository's store, which need not be the session's.
+pub(crate) const REPOSITORY: &str = " Repository: ";
 /// The choice that declines.
 pub(crate) const DECLINE: &str = "Decline";
 /// Seconds a challenge may wait to be asked and answered.
@@ -141,6 +145,8 @@ pub(crate) struct Move<'a> {
     /// What else the edit writes, as urzua counted it, shown to the person.
     pub extent: &'a str,
     pub group: &'a str,
+    /// The root of the repository whose gate issued the challenge.
+    pub root: &'a Path,
 }
 
 /// Stores a pending challenge for `mv` and returns it with the exact input of
@@ -169,11 +175,13 @@ pub(crate) fn issue(
         gate,
         group,
         extent,
+        root,
     } = *mv;
     let shown_rel = super::super::receipt::sanitize(rel, 120);
     let shown_from = super::super::receipt::sanitize(from, 40);
+    let shown_root = super::super::receipt::sanitize(&root.to_string_lossy(), 4096);
     let question = format!(
-        "{PREFIX}{nonce}: approve {id} moving {field} from '{shown_from}' to '{to}'? {gate}: only the decider group '{group}' may decide. Approving lets the agent's next edit of {shown_rel} write the content it proposed, with a revision-log row recording this approval by you. {extent} Decline unless you are in '{group}' and mean to make this move."
+        "{PREFIX}{nonce}: approve {id} moving {field} from '{shown_from}' to '{to}'? {gate}: only the decider group '{group}' may decide. Approving lets the agent's next edit of {shown_rel} write the content it proposed, with a revision-log row recording this approval by you. {extent} Decline unless you are in '{group}' and mean to make this move.{REPOSITORY}{shown_root}"
     );
     let approve = format!("Approve {nonce}");
     let challenge = Challenge {
@@ -248,10 +256,6 @@ pub(crate) struct Asked {
 #[derive(Deserialize, Default)]
 pub(crate) struct QuestionRequest {
     #[serde(default)]
-    pub cwd: Option<String>,
-    #[serde(default)]
-    pub project_dir: Option<String>,
-    #[serde(default)]
     pub session: Option<String>,
     #[serde(default)]
     pub call: Option<String>,
@@ -276,6 +280,29 @@ pub(crate) struct QuestionRequest {
 pub(crate) fn nonce_of(question: &str) -> Option<&str> {
     let rest = question.strip_prefix(PREFIX)?;
     Some(rest.split(':').next().unwrap_or(""))
+}
+
+/// The repository root an urzua question names. A root that sanitizing
+/// changed names no repository, so its challenge is never found.
+pub(crate) fn root_of(question: &str) -> Option<&str> {
+    nonce_of(question)?;
+    question.rsplit_once(REPOSITORY).map(|(_, r)| r)
+}
+
+/// The approvals store of the repository the urzua question in `r` names,
+/// when that repository is governed, uses `in_session: ask`, and is the
+/// top of a real git working tree.
+fn issuing_store(r: &QuestionRequest, config: Option<PathBuf>) -> Option<PathBuf> {
+    let root = r.questions.iter().find_map(|q| root_of(&q.question))?;
+    let root = Path::new(root).canonicalize().ok()?;
+    if super::nearest_governed_root(&root).as_deref() != Some(root.as_path()) {
+        return None;
+    }
+    let ws = crate::session::Workspace::open(std::slice::from_ref(&root), config).ok()?;
+    let asks = ws.config.harness.as_ref().is_some_and(|h| {
+        h.enabled("acceptance") && h.in_session() == urzua_core::harness::InSession::Ask
+    });
+    store(&ws.repo_root).filter(|_| asks)
 }
 
 /// Before the question tool runs: `Ok(None)` for a call holding no urzua
@@ -379,19 +406,7 @@ pub(crate) fn run_event(config: Option<PathBuf>, answered: bool) -> std::process
     if !r.questions.iter().any(|q| nonce_of(&q.question).is_some()) {
         return quiet();
     }
-    let hint: Vec<PathBuf> = r
-        .project_dir
-        .iter()
-        .chain(r.cwd.iter())
-        .map(PathBuf::from)
-        .collect();
-    let Ok(ws) = crate::session::Workspace::open(&hint, config) else {
-        return quiet();
-    };
-    let asks = ws.config.harness.as_ref().is_some_and(|h| {
-        h.enabled("acceptance") && h.in_session() == urzua_core::harness::InSession::Ask
-    });
-    let Some(dir) = store(&ws.repo_root).filter(|_| asks) else {
+    let Some(dir) = issuing_store(&r, config) else {
         return quiet();
     };
     const P: &str = "urzua harness (acceptance)";
@@ -448,6 +463,7 @@ mod tests {
             gate: "adr-acceptance",
             group: "maintainers",
             extent: "",
+            root: Path::new("/repo"),
         };
         issue(d, NONCE, &mv, "bodyhash", "s1").unwrap().0
     }

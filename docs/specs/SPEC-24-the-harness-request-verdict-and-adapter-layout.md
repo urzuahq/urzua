@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:2db2d2f81be6cf0a0afda7d4e8676b3b75c332223d5ec498a6fc8f3dc75ca509, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:156c7e3cd816cc1f607fb306c6cd4889d09bb7fa37b35aa779c6e00bbb602ba3, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:ee6810f41c18332ec468d6046367d1772d9544a134b1cc889901f11207d4c049, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:484e47ab922ce0d60e7c959c730a566c4124f2cf1da7123db2b570c64858fd62, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:7d40e94209ce2351c1b9c5c55cddbbd53d8a0e58bb8917ae1a4430b27701cac8, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:897f11dd094adaf4e5c850f9661b1ec5424be3346602462709d0c340aa5ac6e7, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:90c7028c3b150ea5b98ffc8102b50901e403ce25d449c7e2e83dc612f206d420, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:fddd0bf75898cd1770b25966c7ec69889e696996c13f27a2339da8a512cfff98, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:a4c124f789a121fae855e36d661ae61b1d4c69f7b74a94a2832808304ee113b8, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:1b1b03c6b3ce4bdc03e973340747ef2eaac308b48f2f8c50efe4f360af56243f, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:823f46bd30d23132132e74ed6fd316b9675b24befd772024cd1ba3fbc481396b, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.65'
+Version: '0.66'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -90,16 +90,18 @@ agent's tools become a request is the adapter's.
 ### The question route (`ADR-105`)
 
 `urzua harness run question` runs before the agent's question tool and `urzua harness run answer` after it. Each reads
-`{cwd, project_dir, session, call, subagent, host, questions: [{question, labels, multi}]}`, with `prefilled` (the tool
+`{session, call, subagent, host, questions: [{question, labels, multi}]}`, with `prefilled` (the tool
 input already carries answers) before the call and `answers` (question text to the chosen label, read from the tool's
 result, never its input) and `timed_out` (the host closed the question on an idle timeout) after it. A call holding no
-question that begins `urzua approval ` is `allow` with nothing to say, as is any call outside a repository with
-`acceptance` on and `in_session: ask`. Before the call, `block` refuses an urzua question that is prefilled (its
+question that begins `urzua approval ` is `allow` with nothing to say, as is one whose question does not end with
+` Repository: <root>` naming a governed git repository with `acceptance` on and `in_session: ask`. That root is the
+repository whose gate issued the challenge, which need not be the session's (`BUG-246`): the challenge is looked up in its
+store, so a session started in one repository can approve a gated move in another. Before the call, `block` refuses an urzua question that is prefilled (its
 challenge is withdrawn), reworded, offered with other choices than `Approve <nonce>` and `Decline`, asked beside other
 questions, from a subagent or another session, or whose challenge is not open; otherwise the challenge is marked asked by
 `call`. After the call, the verdict is `allow` and `message` says what was recorded: an approval only for the exact
 approve label of a challenge asked by the same call in the same session, not timed out; anything else withdraws the
-challenge. The question does not show the file, so it states how many lines of the record the edit changes besides the status line and the date fields it fills. A prefilled question withdraws its challenge only when it comes from the challenge's own session. Challenges live in `<git common dir>/urzua/approvals/<nonce>.json` for ten minutes, approvals for five. The
+challenge. The question does not show the file, so it states how many lines of the record the edit changes besides the status line and the date fields it fills. A prefilled question withdraws its challenge only when it comes from the challenge's own session. Challenges live in the issuing repository's `<git common dir>/urzua/approvals/<nonce>.json` for ten minutes, approvals for five. The
 Claude Code adapter registers both hooks with the matcher `AskUserQuestion`, takes `host` from `CLAUDE_CODE_ENTRYPOINT`
 and relays a `block` as PreToolUse `deny` and the after-message as PostToolUse context. Without the binary both hooks
 exit quietly: nothing is marked asked, so nothing is approved.
@@ -390,3 +392,4 @@ with this amendment records the correction.
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/mod.rs` 9518cc117b25 -> 59e115f925fb. Reason: Read the diff of rust/crates/urzua-cli/src/harness/mod.rs against main. rust/crates/urzua-cli/src/harness/mod.rs: HarnessReport gains an optional error_kind (environment on a refusal, usage for an unknown adapter), and open keeps the Failure so a config failure keeps its kind; nothing else changed. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/mod.rs` 59e115f925fb -> a799d164a1c3. Reason: Read the diff of rust/crates/urzua-cli/src/harness/mod.rs against main. rust/crates/urzua-cli/src/harness/mod.rs: not_run takes a Failure instead of a bare message; the harness refusals are tagged environment. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/mod.rs` c8d326a8e7c4 -> 484e47ab922c. Reason: Read the diff of each pinned file against its pin. harness/mod.rs: the harness report gains a not-run kind, environment for a refusal and usage for a wrong request, serialised as error_kinds through optional_error_kinds; open and not_run take a Failure instead of a String; no verdict changed. The claims the record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-01 | The question route finds a challenge in the store of the repository whose gate issued it, named at the end of the question, instead of the session's repository; the request no longer reads `cwd` or `project_dir`. **Why:** `BUG-246`, a session started in one repository could not approve a gated move in another. | **substantive** |

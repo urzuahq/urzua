@@ -381,6 +381,7 @@ fn by_answer(
             gate: &gate_text,
             group: &group,
             extent: &extent(j, mv, &content, &filled),
+            root: j.repo_root,
         },
         &body,
         session,
