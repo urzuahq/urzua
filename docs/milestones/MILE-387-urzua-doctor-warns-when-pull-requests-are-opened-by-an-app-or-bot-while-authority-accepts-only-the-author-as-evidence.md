@@ -9,7 +9,7 @@ Blocked-on: —
 
 ## What
 
-`urzua doctor` warns when a repository's workflows open pull requests under an App or bot identity while `authority.evidence` accepts only `pr-author`. Under that combination, a gated change in such a pull request can never be cleared: its author is the App, which no decider group names, and an approval by a decider does not count.
+`urzua doctor` warns when a repository's workflows open pull requests under an App or bot identity while `authority.evidence` accepts only `pr-author`. Under that combination, a gated change in such a pull request cannot be cleared by a decider's approval: its author is the App, which no decider group names, and an approval by a decider does not count.
 
 ## Why
 
@@ -17,7 +17,7 @@ This repository's own release pull requests are opened by an App: `prepare-relea
 
 ## Done means
 
-- `urzua doctor` reports a warning naming the workflow file and step when a workflow under `.github/workflows` creates a GitHub App token (`actions/create-github-app-token`) or opens pull requests with `GITHUB_TOKEN`, and `authority` declares gates while its `evidence` is absent or only `pr-author`. The message names both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity.
+- `urzua doctor` reports a warning naming the workflow file and step for a pull-request-opening step (one that runs `gh pr create`, uses `peter-evans/create-pull-request`, or runs `knope prepare-release`, the list kept in one place in the code) whose token is the output of an `actions/create-github-app-token` step or is `github.token` / `secrets.GITHUB_TOKEN`, when `authority` declares gates and its `evidence` is absent or only `pr-author`. A step that mints an App token for anything else is not reported. The message names both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity.
 - With `evidence` including `pr-approver`, or no `authority` gates, or no such workflow step, doctor reports nothing new. An integration test shows the warning and each silent case.
 - The check reads only files in the repository and fetches nothing.
 - `SPEC-15` documents the check with a revision row.
@@ -26,4 +26,4 @@ This repository's own release pull requests are opened by an App: `prepare-relea
 >
 > | Date | Change | Class |
 > |---|---|---|
-> | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's page decision of 2026-12-01 to count approvals as evidence; the case is this repository's App-authored release pull requests. | **structural** |
+> | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's page decision 509 of 2026-12-01 ("a: count my approval"), relayed through the org orchestrator; the case is this repository's App-authored release pull requests. | **structural** |
