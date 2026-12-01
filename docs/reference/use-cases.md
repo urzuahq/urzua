@@ -885,7 +885,7 @@ fails the job and is shown as NOT RUN with its reason: a gate that did not run i
 the action writes the pull request's author and approvers to a file for `diff.decider-required`.
 
 **Say the limit.** `diff.decider-required` checks the pull request's author or a current approver, whichever the
-authority table's declared `evidence` names (the author by default), against the gate's decider group. That is
+authority table's declared `evidence` names (the author or an approver by default), against the gate's decider group. That is
 authorship or approval, not who actually decided; agents under the maintainer's token look like the maintainer. A distinct
 agent identity with `CODEOWNERS` and branch protection is not configured here. Detail: [CI](ci.md).
 

@@ -1,0 +1,15 @@
+id: a-gated-move-an-app-authored-and-a-decider-approved-is-accepted
+corpus: corpus-o
+bugs: [BUG-247]
+# The same move in a pull request an App opened, so its author is in no group,
+# approved by alice. The config declares no evidence, which reads as pr-author
+# or pr-approver, so the decider's approval clears the move.
+commits:
+  - write:
+      docs/adr/ADR-1-queue.md: "---\nStatus: Accepted\n---\n# ADR-1: Queue\n\nprose\n"
+invocation: [check, --base, base, --actors, actors-app-approved.json]
+expect_exit: 0
+expect_no_findings:
+  - {rule: diff.decider-required}
+expect_rules_ran:
+  - diff.decider-required

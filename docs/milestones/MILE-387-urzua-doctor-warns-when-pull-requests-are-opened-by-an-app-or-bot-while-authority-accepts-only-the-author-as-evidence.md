@@ -27,3 +27,4 @@ This repository's own release pull requests are opened by an App: `prepare-relea
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** requested through the org orchestrator with the maintainer's answer to its decision page 509 of 2026-12-01 ("a: count my approval"); the case is this repository's App-authored release pull requests. | **structural** |
+> | 2026-12-01 | Note, the item text kept: with `evidence` undeclared the default is now `[pr-author, pr-approver]` (`BUG-247`), so the absent case no longer accepts only the author and the warning is for an explicit `evidence: [pr-author]` alone. **Why:** the maintainer's decision 627 (d) of 2026-12-01, relayed by the org orchestrator: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah.". | **structural** |

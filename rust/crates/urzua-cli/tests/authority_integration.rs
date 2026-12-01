@@ -61,7 +61,7 @@ fn json(out: &Output) -> serde_json::Value {
 // ------------------------------------------------------------- the table
 
 #[test]
-fn a_well_formed_authority_table_loads_and_evidence_defaults_to_the_pr_author() {
+fn a_well_formed_authority_table_loads_with_no_evidence_declared() {
     let dir = fixture("loads", &config());
     let out = urzua(&dir, &["check"]).output().unwrap();
     // The fixture holds nothing a rule examines, so the run is `not-run`, but the
@@ -557,9 +557,8 @@ fn a_gated_move_authored_by_someone_else_is_an_error_naming_the_record_and_the_g
     std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
     let actors = write_actors(
         &dir,
-        serde_json::json!({"schema": 1, "pr_author": "mallory", "approvers": ["alice"]}),
+        serde_json::json!({"schema": 1, "pr_author": "mallory", "approvers": ["mallory"]}),
     );
-    // An approval by a decider does not count under the default `pr-author` evidence.
     let (code, v) = check_base(&dir, &["--actors", &actors]);
     assert_eq!(code, 1, "{v}");
     let found = decider_findings(&v);
@@ -594,6 +593,38 @@ fn an_approver_counts_only_when_the_evidence_names_pr_approver() {
     let (code, v) = check_base(&dir, &["--actors", &stale]);
     assert_eq!(code, 1, "{v}");
     assert_eq!(decider_findings(&v).len(), 1, "{v}");
+}
+
+/// An App opens the pull request, so its author is in no group; a decider approves it.
+fn app_authored_config_change(dir: &Path) -> String {
+    let changed = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap() + "# edited\n";
+    std::fs::write(dir.join(".urzua/config.yaml"), changed).unwrap();
+    write_actors(
+        dir,
+        serde_json::json!({"schema": 1, "pr_author": "app/urzua-release", "approvers": ["alice"]}),
+    )
+}
+
+#[test]
+fn an_app_authored_gated_change_approved_by_a_decider_passes_with_the_default_evidence() {
+    let dir = fixture("app-approved", &config());
+    let actors = app_authored_config_change(&dir);
+    let (code, v) = check_base(&dir, &["--actors", &actors]);
+    assert_eq!(code, 0, "{v}");
+    assert!(decider_findings(&v).is_empty(), "{v}");
+    assert_eq!(decider_status(&v), "ran", "{v}");
+}
+
+#[test]
+fn an_app_authored_gated_change_is_refused_under_an_explicit_author_only_evidence() {
+    let cfg = config().replace("  gates:", "  evidence: [pr-author]\n  gates:");
+    let dir = fixture("app-author-only", &cfg);
+    let actors = app_authored_config_change(&dir);
+    let (code, v) = check_base(&dir, &["--actors", &actors]);
+    assert_eq!(code, 1, "{v}");
+    let found = decider_findings(&v);
+    assert_eq!(found.len(), 1, "{v}");
+    assert_eq!(found[0]["file"], ".urzua/config.yaml");
 }
 
 #[test]

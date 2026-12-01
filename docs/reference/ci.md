@@ -84,7 +84,7 @@ posted on every run.
 | `binary` | none | Path to an already-built `urzua`, used instead of installing a release. |
 | `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
-| `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`. |
+| `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`. Either one in the gate's group clears a gated change unless `authority.evidence` says otherwise; `evidence: [pr-author]` counts the author alone. |
 | `annotate` | `true` | Emit inline annotations. |
 | `comment` | `true` | Post the summary as a pull request comment. Acts only when `pr-number` is set. |
 | `pr-number` | the event's pull request | The pull request to comment on. |

@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.36'
+Version: '0.37'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -204,8 +204,8 @@ and this section claims only what each place does.
   The row is unverified text in the record; the pull request check is the control.
 - **In CI, the evidence is authorship.** `diff.decider-required` (`SPEC-2`), fed an `--actors` file the gate
   action (`.github/actions/urzua-gate`, input `actors: "true"`) writes from the GitHub API, requires the pull
-  request's author, the default `pr-author` evidence, to be in the `maintainers` group for every gated move
-  and path. With a single maintainer it proves authorship only: it cannot tell an agent acting under the
+  request's author or a current approver (`evidence: [pr-author, pr-approver]`, the default) to be in the
+  `maintainers` group for every gated move and path. With a single maintainer it proves authorship only: it cannot tell an agent acting under the
   maintainer's token from the maintainer. A local run has no file and reports `info`, so the maintainer,
   working by hand, can still accept a record and commit it.
 - **Accepted risk.** The maintainer decided on 2026-11-05: "We just need to clearly document this for now
@@ -311,3 +311,4 @@ and this section claims only what each place does.
 > | 2026-11-17 | Bumped to `0.35`. The claim for `in_session: ask` describes the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the rows of 2026-11-17 for `0.33` and `0.34` describe intermediate states the merged change does not contain (a stored approval and a report of approvals a shell command wrote); `0.35` describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-11-28 | Bumped to `0.36`. `AGENTS.md`'s list of protected paths names every path `authority.gates` in `.urzua/config.yaml` protects: `.claude-plugin`, `plugins`, `.github/actions`, `.github/scripts` and `knope.toml` are added. The rule is unchanged; the prose had fallen behind the configuration. **Why:** an agent changed `.github/actions/urzua-gate` in pull request 659 while the prose list left that path out. | **structural** |
+> | 2026-12-01 | Bumped to `0.37`. The CI claim names the pull request's author or a current approver, per this repository's `evidence` and the default. **Why:** `BUG-247`, under the maintainer's decision 627 (d) of 2026-12-01, relayed by the org orchestrator: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah.". | **substantive** |

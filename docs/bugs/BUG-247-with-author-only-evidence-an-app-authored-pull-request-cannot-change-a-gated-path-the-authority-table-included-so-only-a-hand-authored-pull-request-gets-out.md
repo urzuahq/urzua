@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M8RDYMFCDP5BHXYBVVYNRRTP
-Status: Open
+Status: Fixed
 Found-in: "urzua 0.4.18, this repository's own authority table on 2026-12-01: once agents opened pull requests as an App, the change adding pr-approver to evidence had to be authored by the maintainer by hand"
-Realized-by:
+Realized-by: test:rust/crates/urzua-cli/tests/authority_integration.rs#an_app_authored_gated_change_approved_by_a_decider_passes_with_the_default_evidence@sha256:f30685baa7bedaad11a96cfc33ed37d463bbea179dda9bce00603fc4afba1424, test:rust/crates/urzua-cli/tests/authority_integration.rs#an_app_authored_gated_change_is_refused_under_an_explicit_author_only_evidence@sha256:79d790da6854068b2639b00da7ecda189561234fd825c0fbc224470c2f7db707, code:rust/crates/urzua-core/src/authority.rs@sha256:b7bdf2fa4f409ba2afb9868c9369f7cc6e253c5ada0afe3223f9d245ee5896e3
 ---
 # 247 — With author-only evidence an App-authored pull request cannot change a gated path, the authority table included, so only a hand-authored pull request gets out
 
@@ -33,6 +33,15 @@ The default and the receipts were designed while agents ran under the maintainer
    - *Cost:* small and narrow. It is a special case in the rule, and the table's own `evidence` no longer fully describes what clears it.
    - *What a pull request could grant itself:* nothing a base decider did not approve. But the approval clears every change the pull request makes to the table, deciders and gates included. Other gated changes in the same pull request still need the declared evidence. It guarantees a repository can always get out of the lockout by approval. It does not bring the say into the chat.
 
+## Fix
+
+Option 2, safer defaults, chosen under the maintainer's decision 627 (d) of 2026-12-01, relayed by the org orchestrator: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." The option agreed: "d: chat gates the session, the GitHub approval is CI proof".
+
+- The in-chat answer gates the agent session and writes its receipt. The GitHub approval is the evidence in CI.
+- With `evidence` undeclared the default is `[pr-author, pr-approver]` (`authority.rs`, `DEFAULT_EVIDENCE`), so a decider's approving review clears a pull request an App or bot opened. An explicit `evidence:` is read as written, and `evidence: [pr-author]` still refuses that pull request.
+- The `urzua doctor` warning planned in `MILE-387` is for an explicit `evidence: [pr-author]` only.
+- No in-chat approval is CI evidence. Option 1 is not built; its parked branch `engine/session-approval-evidence` is the starting point for the milestone filed in pull request #699 (approving a gated move with a touch key).
+
 ## References
 
 - `rust/crates/urzua-core/src/rules/decider.rs`: `judged_tables`, `DeciderEvidence` and the evidence text.
@@ -44,3 +53,6 @@ The default and the receipts were designed while agents ran under the maintainer
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Open`. **Why:** the maintainer, relayed by the org orchestrator on 2026-12-01: "file a bug because this is a bug"; the fix is left open with three options for the maintainer to choose from. | **structural** |
+> | 2026-12-01 | Added `## Fix`: option 2, the default `evidence` becomes `[pr-author, pr-approver]`. **Why:** the maintainer's decision 627 (d) of 2026-12-01, relayed by the org orchestrator: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." | **substantive** |
+> | 2026-12-01 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 1 file-level, 2 scoped. Evidence: rust/crates/urzua-cli/tests/authority_integration.rs#an_app_authored_gated_change_approved_by_a_decider_passes_with_the_default_evidence@sha256:f30685baa7be, rust/crates/urzua-cli/tests/authority_integration.rs#an_app_authored_gated_change_is_refused_under_an_explicit_author_only_evidence@sha256:79d790da6854, rust/crates/urzua-core/src/authority.rs@sha256:b7bdf2fa4f40 Reason: Pinned the tests that show an App-authored gated change cleared by a decider's approval under the default evidence and refused under an explicit evidence: [pr-author], and authority.rs, which holds DEFAULT_EVIDENCE **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-01 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |

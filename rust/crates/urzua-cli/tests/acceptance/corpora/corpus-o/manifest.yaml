@@ -6,6 +6,8 @@ fixtures:
   - path: docs/adr/ADR-2-stream.md
     irregularity: none -- a Proposed record the case leaves alone.
   - path: actors-outsider.json
-    irregularity: the actors file the gate writes for a pull request authored by someone outside the maintainers group (an approval by a decider does not count under the default evidence); not a record.
+    irregularity: the actors file the gate writes for a pull request authored by someone outside the maintainers group and approved only by its author; not a record.
   - path: actors-decider.json
     irregularity: the actors file for a pull request authored by a maintainer; not a record.
+  - path: actors-app-approved.json
+    irregularity: the actors file for a pull request an App authored and a maintainer approved; not a record.

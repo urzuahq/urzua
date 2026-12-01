@@ -1,8 +1,8 @@
 id: a-gated-move-authored-outside-the-group-is-reported
 corpus: corpus-o
 # ADR-1 moves from Proposed to Accepted after the base commit. The pull request's
-# author is mallory, who is not in the maintainers group, and the default
-# evidence is the author, so a decider's approval does not make the move valid.
+# author is mallory, who is not in the maintainers group, and the only approval
+# is mallory's own, so no evidence names a decider.
 commits:
   - write:
       docs/adr/ADR-1-queue.md: "---\nStatus: Accepted\n---\n# ADR-1: Queue\n\nprose\n"

@@ -296,12 +296,14 @@ pub struct AuthorityDecl {
     pub waivable: Option<Waivable>,
     pub deciders: BTreeMap<String, DeciderGroup>,
     /// The kinds of host evidence that may name a decider; any one suffices.
-    /// `pr-author` unless declared: `pr-approver` can never be satisfied by a
-    /// single maintainer, because a host bars an author from approving their own
-    /// pull request.
+    /// [`DEFAULT_EVIDENCE`] unless declared, so a decider's approval clears a
+    /// pull request an App or bot authored (`BUG-247`).
     pub evidence: Vec<EvidenceKind>,
     pub gates: Vec<Gate>,
 }
+
+/// What `authority.evidence` reads as when it is not declared.
+pub const DEFAULT_EVIDENCE: [EvidenceKind; 2] = [EvidenceKind::PrAuthor, EvidenceKind::PrApprover];
 
 const KEYS: &str = "deciders, evidence, gates, decider_table, waivable";
 
@@ -429,7 +431,7 @@ fn evidence_from_value(value: &yaml_serde::Value) -> Result<Vec<EvidenceKind>, S
     let names = string_list(value, "authority.evidence")?;
     if names.is_empty() {
         return Err(problem(
-            "authority.evidence is empty: name pr-author, pr-approver or both, or omit it for pr-author",
+            "authority.evidence is empty: name pr-author, pr-approver or both, or omit it for both",
         ));
     }
     let mut out = Vec::new();
@@ -508,7 +510,7 @@ impl AuthorityDecl {
             decider_table: None,
             waivable: None,
             deciders: BTreeMap::new(),
-            evidence: vec![EvidenceKind::PrAuthor],
+            evidence: DEFAULT_EVIDENCE.to_vec(),
             gates: Vec::new(),
         }
     }
@@ -534,7 +536,7 @@ impl AuthorityDecl {
             decider_table: None,
             waivable: None,
             deciders: BTreeMap::new(),
-            evidence: vec![EvidenceKind::PrAuthor],
+            evidence: DEFAULT_EVIDENCE.to_vec(),
             gates: Vec::new(),
         };
         for (k, v) in map {
@@ -832,7 +834,10 @@ mod tests {
     #[test]
     fn a_table_reads_back_with_the_default_evidence() {
         let a = parse(OK).unwrap();
-        assert_eq!(a.evidence, [EvidenceKind::PrAuthor]);
+        assert_eq!(
+            a.evidence,
+            [EvidenceKind::PrAuthor, EvidenceKind::PrApprover]
+        );
         assert_eq!(a.gates.len(), 2);
         assert!(a.has_status_gate() && a.has_path_gate());
         assert_eq!(a.gated_types().into_iter().collect::<Vec<_>>(), ["adr"]);
@@ -975,6 +980,7 @@ mod tests {
             pr_author: Some("mallory".into()),
             approvers: vec!["bob".into()],
         };
+        a.evidence = vec![EvidenceKind::PrAuthor];
         assert!(a.satisfied(&gate, &author));
         assert!(!a.satisfied(&gate, &approver));
         a.evidence = vec![EvidenceKind::PrApprover];
