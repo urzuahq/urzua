@@ -313,7 +313,31 @@ fn status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cann
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         v["registration"][0].clone()
     };
+    let doctor = |dir: &Path| {
+        let out = common::urzua()
+            .arg("doctor")
+            .current_dir(dir)
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["check"] == "harness-registration")
+            .unwrap()
+            .clone()
+    };
     assert_eq!(status(&dir)["in_effect"], "repository-settings");
+    // A session opened outside the repository does not load its settings, so
+    // its gated edits would go unjudged.
+    let only_here = doctor(&dir);
+    assert_eq!(only_here["status"], "warn", "{only_here}");
+    assert!(
+        only_here.to_string().contains("parent directory"),
+        "{only_here}"
+    );
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::write(
         home.join(".claude/settings.json"),
@@ -323,6 +347,7 @@ fn status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cann
     let r = status(&dir);
     assert_eq!(r["in_effect"], "both", "{r}");
     assert_eq!(r["plugin_enabled_in"], "~/.claude/settings.json");
+    assert_eq!(doctor(&dir)["status"], "ok");
     // A project setting that disables it outranks the user's.
     let settings = std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap();
     std::fs::write(
@@ -343,6 +368,21 @@ fn status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cann
         "{r}"
     );
     std::fs::write(dir.join(".claude/settings.json"), settings).unwrap();
+    // A plugin enabled only in the project's files is not loaded by a session
+    // opened outside it either.
+    std::fs::remove_file(home.join(".claude/settings.json")).unwrap();
+    std::fs::write(
+        dir.join(".claude/settings.local.json"),
+        r#"{"enabledPlugins": {"urzua@urzua": true}}"#,
+    )
+    .unwrap();
+    assert_eq!(status(&dir)["in_effect"], "both");
+    let project_only = doctor(&dir);
+    assert_eq!(project_only["status"], "warn", "{project_only}");
+    assert!(
+        project_only.to_string().contains("enabled only in"),
+        "{project_only}"
+    );
 }
 
 #[test]
