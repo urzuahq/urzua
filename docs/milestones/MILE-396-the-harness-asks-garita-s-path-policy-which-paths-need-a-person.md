@@ -11,7 +11,7 @@ Depends-on: MILE-392
 
 ## What
 
-For an edit to a path, urzua's harness asks garita's path policy whether a person is needed and who, instead of reading `authority.gates` path entries and the `protected-paths` list from `.urzua/config.yaml`.
+For an edit to a path, urzua's harness asks garita's path policy whether a person is needed and who, instead of reading the `paths:` entries of `authority.gates` in `.urzua/config.yaml`, which the `protected-paths` guardrail enforces.
 
 ## Why
 
@@ -22,7 +22,7 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 ## Done means
 
 - The harness's verdict for a path edit comes from garita's policy query, and a test with a stub policy shows `allow`, `ask` and `refuse` each reaching the agent unchanged.
-- A parity fixture runs every path in this repository's current `protected-paths` list through both urzua's gate and garita's policy and fails on any difference, and it passes before the switch.
+- A parity fixture runs every path in this repository's current `authority.gates` `paths:` entries through both urzua's gate and garita's policy and fails on any difference, and it passes before the switch.
 
 > **Revision log**
 >

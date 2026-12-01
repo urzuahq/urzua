@@ -11,7 +11,7 @@ Depends-on: MILE-396
 
 ## What
 
-Once garita's policy and GitHub's rulesets enforce the paths, urzua removes path gates from `authority.gates` and the policy half of the `protected-paths` guardrail, and keeps refusing the files the harness keeps for itself.
+Once garita's policy and GitHub's rulesets enforce the paths, urzua removes path gates from `authority.gates` and the policy half of the `protected-paths` guardrail, and keeps refusing the files the harness keeps for itself. It applies to whichever harness serves this repository at the time, urzua's or agent-harness-kit's after MILE-395.
 
 ## Why
 
@@ -21,8 +21,8 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 
 ## Done means
 
-- `.urzua/config.yaml` declares no path gate and no protected path other than the harness's own files, and `urzua check` reports a config finding if one is declared.
-- A planted agent edit to `.github/workflows/` is still refused in the session, by garita's policy through the harness, and a planted edit to `.urzua/harness.lock` is still refused by urzua.
+- `.urzua/config.yaml` declares no `paths:` entry in `authority.gates`, and `urzua check` reports a config finding if one is declared.
+- A planted agent edit to `.github/workflows/` is still refused in the session, by garita's policy through the harness, and a planted edit to `.urzua/harness.lock` is still refused as a file the harness keeps for itself.
 - The changelog names the removal and the garita replacement.
 
 > **Revision log**
