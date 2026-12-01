@@ -1,0 +1,37 @@
+*                               @beauwilliams
+/*.md
+/docs/
+/.changeset/
+/rust/
+/scripts/
+/ts/
+/platform/
+/Makefile
+/.claude/                       @beauwilliams
+/.claude-plugin/                @beauwilliams
+/plugins/                       @beauwilliams
+/.git-hooks/                    @beauwilliams
+/.github/                       @beauwilliams
+/knope.toml                     @beauwilliams
+/.urzua/                        @beauwilliams
+/rust/Cargo.toml                @beauwilliams
+/rust/Cargo.lock                @beauwilliams
+/rust/release.toml              @beauwilliams
+/CHANGELOG.md                   @beauwilliams
+/scripts/install.sh             @beauwilliams
+/scripts/install-test.sh        @beauwilliams
+/rust/deny.toml                 @beauwilliams
+/rust/rust-toolchain.toml       @beauwilliams
+/rust/crates/*/Cargo.toml       @beauwilliams
+.env                            @beauwilliams
+.env.*                          @beauwilliams
+*.pem                           @beauwilliams
+*.key                           @beauwilliams
+/.gitignore                     @beauwilliams
+/.coderabbit.yaml               @beauwilliams
+/.garita/                       @beauwilliams
+/AGENTS.md                      @beauwilliams
+*.tla                           @beauwilliams
+*.TLA                           @beauwilliams
+*.qnt                           @beauwilliams
+*.QNT                           @beauwilliams
