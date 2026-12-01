@@ -15,9 +15,17 @@ name: ci
 # There is no `workflow_dispatch`: a manual run on a PR branch lands in its own
 # concurrency group and can post a green `ci` over a failed changeset gate
 # (BUG-223).
+# `pull_request_review` re-runs the gate when a review is submitted or dismissed,
+# so a decider's approval (`pr-approver` evidence, BUG-247) clears a gated change
+# without a manual re-run, and a dismissed one fails it again. It runs the pull
+# request's own copy of this file, so a pull request can delete the trigger; that
+# only costs the re-run, never the gate: diff.decider-required still runs on every
+# pull_request event and judges deciders from the base branch's table.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
   merge_group:
   push:
     branches: [main]

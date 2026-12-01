@@ -154,7 +154,8 @@ jobs:
         id: base
         working-directory: .
         env:
-          PR_BASE: ${{ github.base_ref }}
+          # github.base_ref is set only for pull_request events; a review event carries the base in its payload.
+          PR_BASE: ${{ github.base_ref || github.event.pull_request.base.ref }}
           QUEUE_BASE: ${{ github.event.merge_group.base_ref }}
         run: echo "ref=${PR_BASE:-${QUEUE_BASE#refs/heads/}}" >> "$GITHUB_OUTPUT"
       - name: urzua gate (SPEC-0002 Phase A exit criterion -- self-hosting)
