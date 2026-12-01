@@ -328,6 +328,10 @@ fn by_answer(
     let (who, login) = decider(j, gate, mv)?;
     let (id, to, _, _) = shown_move(j, gate, mv, &content)?;
     let left = mv.from.as_deref().unwrap_or_default();
+    let root = j.repo_root.to_string_lossy();
+    if receipt::sanitize_config(&root, 4096) != root {
+        return Err(format!("The repository's path ({}) holds characters urzua's question cannot show exactly, so the hooks on the question tool could not find the challenge; a person in the gate's group makes the move outside the agent harness.", receipt::sanitize_config(&root, 4096)));
+    }
     let dir = question::store(j.repo_root)
         .ok_or("The repository's git directory could not be found, so no approval can be kept.")?;
     let body = urzua_io::sha256_hex_of_str(&content);
@@ -381,6 +385,7 @@ fn by_answer(
             gate: &gate_text,
             group: &group,
             extent: &extent(j, mv, &content, &filled),
+            root: j.repo_root,
         },
         &body,
         session,

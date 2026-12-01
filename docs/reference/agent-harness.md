@@ -235,11 +235,11 @@ Approving writes that file; declining writes nothing. Nothing is stored and no h
 
 **Where the host shows no prompt** (`bypassPermissions`, `acceptEdits`, `auto`, `dontAsk`, `plan`; `ADR-105`), the same
 mode answers the main session's gated Write, Edit or MultiEdit with a refusal that holds the exact input of one
-AskUserQuestion call. Its question begins `urzua approval <nonce>:` and names the record, the move, the gate and the
-group; its choices are `Approve <nonce>` and `Decline`. urzua's hook before the call refuses it if its input already
+AskUserQuestion call. Its question begins `urzua approval <nonce>:`, names the record, the move, the gate and the
+group, and ends with `Repository: <root>`, the repository whose gate asked; its choices are `Approve <nonce>` and `Decline`. urzua's hook before the call refuses it if its input already
 carries `answers`, or if the wording or choices were changed; urzua's hook after the call reads the answer from the
-tool's result. Choosing `Approve <nonce>` keeps a one-use approval in `<git common dir>/urzua/approvals` for five
-minutes; the agent's retry of the same edit, with the same content, in the same session, is then written without a
+tool's result. Choosing `Approve <nonce>` keeps a one-use approval in that repository's `<git common dir>/urzua/approvals` for five
+minutes, so a session started in one repository can approve a move in another; the agent's retry of the same edit, with the same content, in the same session, is then written without a
 prompt, with the receipt row above naming the question and the host (`answering urzua's question <nonce> in an agent
 session under the host '<CLAUDE_CODE_ENTRYPOINT>'`). A decline, free text, an idle timeout or a question urzua's hook did
 not see first approves nothing. The two hooks are added by `urzua harness install`; until it is run again the question
@@ -378,7 +378,9 @@ for anyone writing an adapter for another agent.
 
 `urzua doctor` reports whether the harness is declared and installed (`harness-config`,
 `harness-installed`), which registration is in effect (`harness-registration`: the repository's settings,
-the plugin, both or none, as far as the settings files it can read show), anything an older release left
+the plugin, both or none, as far as the settings files it can read show; it warns when only the repository's settings
+register the hooks while `acceptance` or `protected-paths` is on, because a session opened in a parent directory or in
+another repository does not load them, so enable the plugin in your user settings), anything an older release left
 (`harness-leftover`), and warns when a guardrail is enabled without `outside_writes` declared.
 `urzua harness status` should print `"status": "ok"`; its `registration` field says the same as
 `harness-registration`.
