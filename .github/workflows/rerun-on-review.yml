@@ -29,6 +29,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      pull-requests: read
     steps:
       - name: re-run the pull request's ci run for its head commit
         env:
