@@ -21,7 +21,7 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 
 ## Done means
 
-- `urzua check --base`, and `urzua check --stdin-path` for a proposed edit, on a planted gated move each report the finding with rule, record, field, from and to status, gate, group id and logins, and the logins come from the base revision, not the head.
+- `urzua check --base`, and `urzua check --stdin-path` for a proposed edit, on a planted gated move each report the finding with rule, record, field, from and to status, gate, group id and logins, and the logins come from the base revision under `--base`, and from the committed `HEAD` configuration, not the proposed content, under `--stdin-path`.
 - The finding's JSON shape is documented in `docs/reference/` and covered by a test that fails if a field is dropped.
 - A CI step in this repository runs garita's judge on a planted gated move and its log shows the needs-group finding taken from urzua's report.
 

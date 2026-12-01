@@ -22,7 +22,7 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 ## Done means
 
 - The records gate and the commit hook invoke garita, and a planted record violation still fails the gate through garita.
-- The records-gate workflow and the pre-commit hook run no `urzua check` except through garita; the editor hook moves with MILE-395.
+- The records-gate workflow and the pre-commit hook run no `urzua check` except through garita; the editor hook moves with MILE-395, and the pre-push hook and `make ci` keep calling urzua directly as local developer checks.
 
 > **Revision log**
 >
