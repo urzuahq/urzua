@@ -12,7 +12,7 @@ When `urzua fix --apply` writes a status a record's delivery items compute, its 
 
 > recomputed `Status` from `the Done means items (4 of 4 items resolved) computes to Specified` -- stated `Planned` disagreed with the computed value `Done`.
 
-The status written is `Done`. `Specified` is the lowest evidence tier among the resolved items (`DeliveryJudgement::tier` in `rust/crates/urzua-core/src/rules/delivery_items.rs`; one MILE-319 item cites a `spec:` locator), not a status. `fix.rs` builds the evidence text as `"{evidence} computes to {tier}"`, so the row says the items compute to one value and then names a different computed value. A reader checking the row cannot tell which one the engine meant. At least 21 revision rows in this repository carry the wording, among them rows reading "11 of 11 items resolved ... computes to Specified" beside a computed `Done`.
+The status written is `Done`. `Specified` is the lowest evidence tier among the resolved items (`DeliveryJudgement::tier` in `rust/crates/urzua-core/src/rules/status.rs`, from `ItemsJudgement::tier` in `rust/crates/urzua-core/src/rules/delivery_items.rs`; one MILE-319 item cites a `spec:` locator), not a status. `fix.rs` builds the evidence text as `"{evidence} computes to {tier}"`, so the row says the items compute to one value and then names a different computed value. A reader checking the row cannot tell which one the engine meant. At least 21 revision rows in this repository carry the wording, among them rows reading "11 of 11 items resolved ... computes to Specified" beside a computed `Done`.
 
 ## Why nothing caught it
 
