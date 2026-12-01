@@ -33,7 +33,7 @@ Govern agent skill files (a folder holding `SKILL.md` and its attachments) and a
 - Folder identity has no number. Does a slug id need its own RFC before `MILE-380` is built?
 - Is a single-file command the same type as a folder skill, or a second type?
 - What may an eval result file prove, and at which tier?
-- Does `ADR-101`'s mission need an amendment to name agent instructions, or does "the decisions behind it" already cover them? That is the maintainer's call.
+- Does `ADR-101`'s mission need an amendment to name agent instructions, or does "the decisions behind it" already cover them? Answered by the maintainer on 2026-12-01 (decision 451, "B: amendment"): when this RFC is accepted, `ADR-101` gets a dated amendment naming the instructions agents run on (skills, commands) as governed records, its Decision text unchanged, and the ADR accepting this RFC cites the amendment.
 - Where does this sit against `MILE-102`, which is the Phase 1 priority?
 
 ## Non-goals
@@ -54,3 +54,4 @@ Govern agent skill files (a folder holding `SKILL.md` and its attachments) and a
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Draft`. **Why:** the maintainer asked on 2026-12-01 to "expand the urzua vision to also skill change management and validation as a record candidate". | **structural** |
+> | 2026-12-01 | Recorded the maintainer's answer to the `ADR-101` question (decision 451, 2026-12-01: "B: amendment"); `Status` unchanged. | **structural** |
