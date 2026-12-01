@@ -8,7 +8,7 @@ worth reporting issues against.
 ## Reporting a vulnerability
 
 Please do not open a public GitHub issue for a security report. Instead, use GitHub's private
-[security advisory](../../security/advisories/new) feature for this repository, or contact the
+[security advisory](https://github.com/urzuahq/urzua/security/advisories/new) feature for this repository, or contact the
 maintainers directly if that isn't available to you.
 
 Include what you'd include in any good bug report: the affected version/commit, a reproduction
