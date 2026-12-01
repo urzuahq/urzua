@@ -65,8 +65,8 @@ jobs:
           # The commit `verify` tested, not the default ref.
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      # The pin and its checksum live in one place (.github/actions/install-knope).
-      - uses: ./.github/actions/install-knope
+      # The pin and its checksum live in one place, the platform install-knope unit.
+      - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
 
       - name: configure git identity for the release tag
         run: |

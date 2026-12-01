@@ -63,8 +63,8 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      # The pin and its checksum live in one place (.github/actions/install-knope).
-      - uses: ./.github/actions/install-knope
+      # The pin and its checksum live in one place, the platform install-knope unit.
+      - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
 
       # knope.toml's prepare-release runs `cargo check` to regenerate
       # Cargo.lock after the version bump (BUG-0014), so this job needs a

@@ -67,35 +67,15 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Supply-chain and unused-dependency gates (MILE-176). Pinned prebuilt
       # binaries with a checksum, so CI does not compile them on every run.
-      - name: install cargo-deny and cargo-machete (pinned, checksummed)
-        working-directory: .
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
-          curl -sSLf --retry 5 --retry-all-errors --retry-delay 5 -o deny.tgz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.19.4/cargo-deny-0.19.4-x86_64-unknown-linux-musl.tar.gz
-          curl -sSLf --retry 5 --retry-all-errors --retry-delay 5 -o machete.tgz https://github.com/bnjbvr/cargo-machete/releases/download/v0.9.1/cargo-machete-v0.9.1-x86_64-unknown-linux-musl.tar.gz
-          echo "3bd58b784e83715b86ddbc9deac591890372ec77fda5741bb0826970b958506f  deny.tgz" | sha256sum -c -
-          echo "640b0814480b401e4e72201e52a13e1311b8eb8d7c27faa08bbe9886f252f26d  machete.tgz" | sha256sum -c -
-          tar -xzf deny.tgz --strip-components=1 --wildcards '*/cargo-deny'
-          tar -xzf machete.tgz --strip-components=1 --wildcards '*/cargo-machete'
-          echo "$PWD" >> "$GITHUB_PATH"
+      - uses: urzuahq/platform/ci/actions/install-cargo-tools@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
       - name: cargo machete (unused dependencies)
         run: cargo machete
       - name: cargo deny (advisories, bans, licenses, sources)
         run: cargo deny check
       # The release tool must tolerate the structured claim field a changeset
-      # fragment carries (`closes`). The pin and checksum are written once, in
-      # .github/actions/install-knope, which the two release workflows use too;
-      # the pin test fails when a workflow carries its own copy, and the compat
-      # test reads the version from the action and fails if the installed one
-      # differs, so a knope upgrade re-runs it.
-      - uses: ./.github/actions/install-knope
-      - name: knope is pinned in one place
-        working-directory: .
-        run: .github/scripts/knope-pin.test.sh
-      - name: nextest is pinned in one place
-        working-directory: .
-        run: .github/scripts/nextest-pin.test.sh
+      # fragment carries (`closes`). The knope pin and its checksum are written
+      # once, in the platform install-knope unit the two release workflows use too.
+      - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
       - name: knope tolerates the closes key (ADR-85)
         working-directory: .
         run: .github/scripts/knope-closes-compat.test.sh
@@ -113,9 +93,6 @@ jobs:
         run: |
           .github/scripts/release-invariants.sh \
             .changeset rust/Cargo.toml "$(git tag --sort=-v:refname | head -1)"
-      - name: the aggregate gate fails closed (planted-violation cases)
-        working-directory: .
-        run: .github/scripts/ci-gate.test.sh
 
   # The release build and the checks that read the binary it produces.
   build:
@@ -254,7 +231,7 @@ jobs:
           workspaces: rust
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/install-nextest
+      - uses: urzuahq/platform/ci/actions/install-nextest@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
       - name: cargo nextest, shard ${{ matrix.shard }} (and no leaked fixture directories)
         env:
           SHARD: ${{ matrix.shard }}
@@ -354,12 +331,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: urzuahq/platform/ci/actions/ci-gate@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
         with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-          sparse-checkout: .github/scripts
-      - name: every check job succeeded
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: .github/scripts/ci-gate.sh
+          needs: ${{ toJSON(needs) }}

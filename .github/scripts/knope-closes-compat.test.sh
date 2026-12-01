@@ -6,34 +6,22 @@
 # A block list and a list continued over two lines must stay rejected: the
 # single-line form is the form claim.field-malformed demands because of it.
 #
-# The pin is read from the install-knope action, the one place it is written
-# (knope-pin.test.sh fails when a workflow carries its own copy), so a knope
-# upgrade re-runs this against the new version (the version installed here must
-# equal the pin).
+# CI installs the pinned knope through the platform install-knope unit before
+# this runs, so every CI run tests the version a release uses.
 # Without knope on PATH it fails in CI and says SKIPPED anywhere else.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-pin=$(sed -n 's|.*knope-dev/knope/releases/download/knope/v\([0-9][0-9.]*\)/.*|\1|p' \
-  "$root/.github/actions/install-knope/action.yml" | head -1)
-if [ -z "$pin" ]; then
-  echo "knope-closes-compat: no pinned knope version found in the install-knope action" >&2
-  exit 1
-fi
 
 if ! command -v knope >/dev/null 2>&1; then
   if [ -n "${CI:-}" ]; then
-    echo "knope-closes-compat: knope $pin is not installed; CI must install the pinned release" >&2
+    echo "knope-closes-compat: knope is not installed; CI must install the pinned release" >&2
     exit 1
   fi
-  echo "knope-closes-compat: SKIPPED -- knope is not installed (CI installs the pinned $pin and runs this)"
+  echo "knope-closes-compat: SKIPPED -- knope is not installed (CI installs the pinned release and runs this)"
   exit 0
 fi
 have=$(knope --version | awk '{print $2}')
-if [ "$have" != "$pin" ]; then
-  echo "knope-closes-compat: installed knope is $have but the install-knope action pins $pin" >&2
-  exit 1
-fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
