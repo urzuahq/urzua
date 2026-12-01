@@ -1,0 +1,66 @@
+{
+  "name": "StaleIsReported",
+  "status": "invariant",
+  "trace": [
+    {
+      "action": null,
+      "state": {
+        "blockedOn": "(m1 :> \"none\")",
+        "evidence": "<<>>",
+        "items": "(m1 :> <<>>)",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(a1 :> \"absent\" @@ r1 :> \"absent\" @@ m1 :> \"absent\")",
+        "verdict": "(m1 :> \"none\")"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "(m1 :> \"none\")",
+        "evidence": "<<>>",
+        "items": "(m1 :> <<>>)",
+        "last": "{[to |-> \"Proposed\", by |-> \"agent\", rec |-> a1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(a1 :> \"Proposed\" @@ r1 :> \"absent\" @@ m1 :> \"absent\")",
+        "verdict": "(m1 :> \"none\")"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "(m1 :> \"none\")",
+        "evidence": "<<>>",
+        "items": "(m1 :> <<>>)",
+        "last": "{[to |-> \"Planned\", by |-> \"agent\", rec |-> m1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(a1 :> \"Proposed\" @@ r1 :> \"absent\" @@ m1 :> \"Planned\")",
+        "verdict": "(m1 :> \"none\")"
+      }
+    },
+    {
+      "action": "Edit",
+      "state": {
+        "blockedOn": "(m1 :> \"none\")",
+        "evidence": "<<>>",
+        "items": "(m1 :> <<>>)",
+        "last": "{[to |-> \"Rejected\", by |-> \"maintainer\", rec |-> a1, from |-> \"Proposed\"]}",
+        "stale": "{}",
+        "status": "(a1 :> \"Rejected\" @@ r1 :> \"absent\" @@ m1 :> \"Planned\")",
+        "verdict": "(m1 :> \"none\")"
+      }
+    },
+    {
+      "action": "SetBlockedOn",
+      "state": {
+        "blockedOn": "(m1 :> a1)",
+        "evidence": "<<>>",
+        "items": "(m1 :> <<>>)",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(a1 :> \"Rejected\" @@ r1 :> \"absent\" @@ m1 :> \"Planned\")",
+        "verdict": "(m1 :> \"none\")"
+      }
+    }
+  ]
+}
