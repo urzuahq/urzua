@@ -146,6 +146,7 @@ struct Driver<'a> {
     dir: common::TempDir,
     config: urzua_core::config::Config,
     decls: BTreeMap<String, StatusDecl>,
+    gated: BTreeMap<String, Vec<String>>,
     allows: &'a Allows,
     state: State,
     trace: Vec<String>,
@@ -178,12 +179,14 @@ impl<'a> Driver<'a> {
         git(&dir, &["config", "user.email", "t@example.com"]);
         git(&dir, &["config", "user.name", "t"]);
         git(&dir, &["add", "-A"]);
-        git(&dir, &["commit", "-q", "-m", "fixture"]);
+        git(&dir, &["commit", "-q", "--no-gpg-sign", "-m", "fixture"]);
         let decls = decls(&config);
+        let gated = config_tables(&config)["Gated"].clone();
         let mut driver = Driver {
             dir,
             config,
             decls,
+            gated,
             allows,
             state: State::new(),
             trace: Vec::new(),
@@ -213,16 +216,7 @@ impl<'a> Driver<'a> {
         if rec == "m1" {
             body.push_str("## Done means\n\n");
             for (n, item) in st.items.iter().enumerate() {
-                let clause = match item.as_str() {
-                    "open" => String::new(),
-                    "specified" => " — evidence: spec:notes/design.md".to_string(),
-                    "delivered" => " — evidence: code:src/lib.rs".to_string(),
-                    "waived" => {
-                        " — waived: not-applicable -- not needed in this fixture".to_string()
-                    }
-                    other => panic!("item state {other}"),
-                };
-                body.push_str(&format!("- Criterion {}.{clause}\n", n + 1));
+                body.push_str(&format!("- Criterion {}.{}\n", n + 1, item_clause(item)));
             }
             body.push('\n');
         }
@@ -281,20 +275,7 @@ impl<'a> Driver<'a> {
             .unwrap()
             .write_all(payload.to_string().as_bytes())
             .unwrap();
-        let out = child.wait_with_output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout);
-        if text.trim().is_empty() {
-            return true;
-        }
-        let v: Value = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"));
-        let decision = v["hookSpecificOutput"]["permissionDecision"]
-            .as_str()
-            .unwrap_or("");
-        assert!(
-            ["allow", "deny", "ask"].contains(&decision),
-            "unexpected hook output: {text}"
-        );
-        decision == "allow"
+        hook_allows(&child.wait_with_output().unwrap())
     }
 
     /// `urzua check`'s verdicts on the fixture: the delivery variant per
@@ -384,9 +365,18 @@ impl<'a> Driver<'a> {
             self.count("refused by the transition check");
             return false;
         }
-        if by == "agent" && !self.agent_gate_allows(rec, to) {
-            self.count("refused by the agent gate");
-            return false;
+        if by == "agent" {
+            let gated = &self.gated[ty];
+            let names_gate = gated.iter().any(|g| g == to || *g == from);
+            let refused = !self.agent_gate_allows(rec, to);
+            assert_eq!(
+                refused, names_gate,
+                "the agent gate on {rec} {from} -> {to}: refused = {refused}, gated statuses {gated:?}"
+            );
+            if refused {
+                self.count("refused by the agent gate");
+                return false;
+            }
         }
         self.state.status.insert(rec, to.to_string());
         let mv = json!({"rec": rec, "from": from, "to": to, "by": by});
@@ -413,6 +403,46 @@ impl<'a> Driver<'a> {
             .to_string()
     }
 
+    /// The modelled fields other than `Status` on disk, which `fix --apply`
+    /// must leave as the state has them; `log` rewrites the files from the
+    /// state, so a change it made is seen only here.
+    fn assert_fields_kept(&self, rec: &str) {
+        let text = read(&self.path_of(rec));
+        let st = &self.state;
+        let field = |name: &str| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(name))
+                .map(|v| v.trim().to_string())
+        };
+        let blocked = st
+            .blocked
+            .get(rec)
+            .filter(|t| *t != "none")
+            .map(|t| id_of(t).to_string());
+        assert_eq!(
+            field("Blocked-on: "),
+            blocked,
+            "fix --apply changed {rec}'s Blocked-on:\n{text}"
+        );
+        if rec == "b1" {
+            assert_eq!(
+                field("Realized-by: "),
+                (st.evidence == "delivered").then(|| "code:src/lib.rs".to_string()),
+                "fix --apply changed {rec}'s Realized-by:\n{text}"
+            );
+        }
+        if rec == "m1" {
+            for (n, item) in st.items.iter().enumerate() {
+                let line = format!("- Criterion {}.{}", n + 1, item_clause(item));
+                assert!(
+                    text.lines().any(|l| l == line),
+                    "fix --apply changed {rec}'s item {}:\n{text}",
+                    n + 1
+                );
+            }
+        }
+    }
+
     /// `urzua fix --apply` over the fixture; logs a step when it wrote a status.
     fn fix_apply(&mut self) -> bool {
         let out = common::urzua()
@@ -431,6 +461,11 @@ impl<'a> Driver<'a> {
         let report: Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("fix JSON: {e}: {}", String::from_utf8_lossy(&out.stdout)));
         assert!(report.get("error").is_none(), "fix failed to run: {report}");
+        for (rec, _, _) in RECORDS {
+            if self.state.status[rec] != "absent" {
+                self.assert_fields_kept(rec);
+            }
+        }
         let mut moves = Vec::new();
         for (rec, _, _) in RECORDS {
             let before = self.state.status[rec].clone();
@@ -452,7 +487,8 @@ impl<'a> Driver<'a> {
     }
 
     fn fix_twice(&mut self) {
-        if self.fix_apply() && self.fix_apply() {
+        self.fix_apply();
+        if self.fix_apply() {
             self.count("fix --apply second-run writes");
         }
     }
@@ -482,6 +518,39 @@ impl<'a> Driver<'a> {
     fn write_trace(&self, path: &Path) {
         std::fs::write(path, self.trace.join("\n") + "\n").unwrap();
     }
+}
+
+fn item_clause(item: &str) -> &'static str {
+    match item {
+        "open" => "",
+        "specified" => " — evidence: spec:notes/design.md",
+        "delivered" => " — evidence: code:src/lib.rs",
+        "waived" => " — waived: not-applicable -- not needed in this fixture",
+        other => panic!("item state {other}"),
+    }
+}
+
+/// The hook's verdict: a successful run that prints nothing, or `allow`.
+fn hook_allows(out: &std::process::Output) -> bool {
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the hook exited {}: stdout {text}\nstderr {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if text.trim().is_empty() {
+        return true;
+    }
+    let v: Value = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"));
+    let decision = v["hookSpecificOutput"]["permissionDecision"]
+        .as_str()
+        .unwrap_or("");
+    assert!(
+        ["allow", "deny", "ask"].contains(&decision),
+        "unexpected hook output: {text}"
+    );
+    decision == "allow"
 }
 
 fn delivery_kind(message: &str) -> &'static str {
@@ -574,6 +643,8 @@ fn scripted_run() -> Driver<'static> {
     );
     assert!(d.attempt("a1", "Accepted", "maintainer"));
     assert!(d.attempt("r1", "Draft", "agent"));
+    assert!(d.attempt("r1", "Discussion", "agent"));
+    assert!(d.attempt("r1", "Draft", "agent"));
     assert!(d.attempt("r1", "Rejected", "maintainer"));
     assert!(
         !d.attempt("r1", "Draft", "agent"),
@@ -594,7 +665,13 @@ fn scripted_run() -> Driver<'static> {
     d.set_blocked("b1", "c1");
     assert!(d.attempt("c1", "Open", "agent"));
     assert!(d.attempt("c1", "Dropped", "agent"));
-    d.fix_twice();
+    assert!(
+        d.fix_apply(),
+        "fix wrote nothing for a bug with delivered evidence"
+    );
+    assert_eq!(d.state.status["b1"], "Fixed");
+    assert!(!d.fix_apply(), "a second fix --apply wrote again");
+    assert_eq!(d.state.status["b1"], "Fixed");
     assert!(d.attempt("s1", "Draft", "agent"));
     assert!(
         !d.attempt("s1", "Shipped", "agent"),
@@ -781,9 +858,11 @@ fn history(root: &Path, config: &urzua_core::config::Config) -> History {
             r"`?{f}`?:?\s+(?:changed\s+|moved\s+)?(?:from\s+)?`?({s})`?\s*(?:->|→|to)\s*`?({s})`?"
         ))
         .unwrap();
-        let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(&rt.dir))
-            .map(|d| d.map(|e| e.unwrap().path()).collect())
-            .unwrap_or_default();
+        let dir = root.join(&rt.dir);
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{ty} records in {}: {e}", dir.display()))
+            .map(|e| e.unwrap().path())
+            .collect();
         files.retain(|p| p.extension().is_some_and(|e| e == "md"));
         files.retain(|p| {
             let name = p.file_name().unwrap().to_string_lossy();
@@ -1148,4 +1227,41 @@ fn lifecycle_history_check_reports_planted_moves() {
     let (_, failures) = conform_moves(&es, &cfg, "m1", &records, &dir);
     let lines: Vec<usize> = failures.iter().map(|(m, _)| m.line).collect();
     assert_eq!(lines, vec![12, 21], "{failures:#?}");
+}
+
+/// A hook that exits with a failure and prints nothing has refused, not allowed.
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "the hook exited")]
+fn lifecycle_hook_failure_is_not_an_allow() {
+    use std::os::unix::process::ExitStatusExt;
+    hook_allows(&std::process::Output {
+        status: std::process::ExitStatus::from_raw(2 << 8),
+        stdout: Vec::new(),
+        stderr: b"refused".to_vec(),
+    });
+}
+
+/// A configured record directory that cannot be read fails the history check.
+#[test]
+#[should_panic(expected = "records in")]
+fn lifecycle_history_fails_on_an_unreadable_directory() {
+    let config = urzua_core::config::parse(&repo_config_text()).unwrap();
+    let empty = common::TempDir::new("urzua-lifecycle-no-records");
+    history(empty.path(), &config);
+}
+
+/// A `fix --apply` that drops a field the trace models is caught before the
+/// fixture is rewritten from the state.
+#[test]
+#[should_panic(expected = "fix --apply changed m1's Blocked-on")]
+fn lifecycle_fix_that_drops_a_field_is_caught() {
+    let mut d = Driver::new(&real_allows);
+    assert!(d.attempt("a1", "Proposed", "maintainer"));
+    assert!(d.attempt("m1", "Planned", "maintainer"));
+    d.set_blocked("m1", "a1");
+    let path = d.path_of("m1");
+    let text = read(&path).replace("Blocked-on: ADR-1\n", "");
+    std::fs::write(&path, text).unwrap();
+    d.fix_apply();
 }

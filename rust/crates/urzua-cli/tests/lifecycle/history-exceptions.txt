@@ -1,3 +1,6 @@
 # Revision-log moves that do not conform to Lifecycle.tla and are accepted, one per line:
 # `<record file>:<line> <reason>`. An entry needs a reason, and an entry that no longer
 # matches a non-conforming move fails the test. Adding one needs an independent review.
+# Only a move dated on or after its type's date in transitions-declared.txt belongs here:
+# an earlier one is already reported apart without failing, so an entry for it matches
+# nothing and fails the test.
