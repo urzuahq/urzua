@@ -56,6 +56,10 @@ pub struct Registration {
     /// The settings file that enables the plugin, when one does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_enabled_in: Option<String>,
+    /// Whether the user's own settings enable the plugin, so a session opened
+    /// outside the repository loads the hooks too.
+    #[serde(skip)]
+    pub user_wide: bool,
     pub note: String,
 }
 
@@ -84,6 +88,27 @@ fn plugin_enabled(root: &Path, plugin: &bundle::Plugin) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether a user-level settings file (`~/`) enables `id`, whatever the
+/// project's files say: only those are read by a session opened outside the
+/// repository.
+fn plugin_enabled_user_wide(plugin: &bundle::Plugin) -> bool {
+    plugin
+        .settings_files
+        .iter()
+        .filter(|f| f.starts_with("~/"))
+        .any(|file| {
+            expand(file)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|t| super::json::parse(&t).ok())
+                .and_then(|d| {
+                    d.get(&plugin.enabled_key)
+                        .and_then(|m| m.get(&plugin.id))
+                        .cloned()
+                })
+                .is_some_and(|v| matches!(v, J::Bool(true)))
+        })
 }
 
 fn has_our_entries(root: &Path, file: &str) -> bool {
@@ -121,6 +146,10 @@ pub fn registration(root: &Path, adapter: &str) -> Option<Registration> {
         in_effect,
         repository_settings,
         plugin_enabled_in,
+        user_wide: manifest
+            .plugin
+            .as_ref()
+            .is_some_and(plugin_enabled_user_wide),
         note: note.to_string(),
     })
 }

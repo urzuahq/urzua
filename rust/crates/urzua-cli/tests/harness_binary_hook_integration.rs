@@ -368,6 +368,21 @@ fn status_says_which_registration_is_in_effect_and_never_claims_a_plugin_it_cann
         "{r}"
     );
     std::fs::write(dir.join(".claude/settings.json"), settings).unwrap();
+    // A plugin enabled only in the project's files is not loaded by a session
+    // opened outside it either.
+    std::fs::remove_file(home.join(".claude/settings.json")).unwrap();
+    std::fs::write(
+        dir.join(".claude/settings.local.json"),
+        r#"{"enabledPlugins": {"urzua@urzua": true}}"#,
+    )
+    .unwrap();
+    assert_eq!(status(&dir)["in_effect"], "both");
+    let project_only = doctor(&dir);
+    assert_eq!(project_only["status"], "warn", "{project_only}");
+    assert!(
+        project_only.to_string().contains("enabled only in"),
+        "{project_only}"
+    );
 }
 
 #[test]
