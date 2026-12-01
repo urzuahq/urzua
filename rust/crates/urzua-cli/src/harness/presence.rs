@@ -56,6 +56,10 @@ pub struct Registration {
     /// The settings file that enables the plugin, when one does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin_enabled_in: Option<String>,
+    /// Whether the user's own settings enable the plugin, so a session opened
+    /// outside the repository loads the hooks too.
+    #[serde(skip)]
+    pub user_wide: bool,
     pub note: String,
 }
 
@@ -86,6 +90,27 @@ fn plugin_enabled(root: &Path, plugin: &bundle::Plugin) -> Option<String> {
     None
 }
 
+/// Whether a user-level settings file (`~/`) enables `id`, whatever the
+/// project's files say: only those are read by a session opened outside the
+/// repository.
+fn plugin_enabled_user_wide(plugin: &bundle::Plugin) -> bool {
+    plugin
+        .settings_files
+        .iter()
+        .filter(|f| f.starts_with("~/"))
+        .any(|file| {
+            expand(file)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|t| super::json::parse(&t).ok())
+                .and_then(|d| {
+                    d.get(&plugin.enabled_key)
+                        .and_then(|m| m.get(&plugin.id))
+                        .cloned()
+                })
+                .is_some_and(|v| matches!(v, J::Bool(true)))
+        })
+}
+
 fn has_our_entries(root: &Path, file: &str) -> bool {
     let Some(J::Obj(events)) = std::fs::read_to_string(root.join(file))
         .ok()
@@ -112,7 +137,7 @@ pub fn registration(root: &Path, adapter: &str) -> Option<Registration> {
         .and_then(|p| plugin_enabled(root, p));
     let (in_effect, note) = match (repository_settings, &plugin_enabled_in) {
         (true, Some(_)) => ("both", "both register the same hooks; the hook judges each call once and the second registration prints the first one's answer"),
-        (true, None) => ("repository-settings", "the hooks run for a session the agent opened in this repository"),
+        (true, None) => ("repository-settings", "the hooks run only for a session the agent opened in this repository: a session opened in a parent directory or in another repository does not load them, so its edits here are not judged; enable the agent plugin in the user's settings so every session loads them"),
         (false, Some(_)) => ("plugin", "a settings file enables the plugin; whether the agent has it installed on this machine is not something the binary can read"),
         (false, None) => ("none", "no hook entry of urzua is in the repository's settings and no settings file this binary reads enables the plugin: no guardrail runs for an agent here"),
     };
@@ -121,6 +146,10 @@ pub fn registration(root: &Path, adapter: &str) -> Option<Registration> {
         in_effect,
         repository_settings,
         plugin_enabled_in,
+        user_wide: manifest
+            .plugin
+            .as_ref()
+            .is_some_and(plugin_enabled_user_wide),
         note: note.to_string(),
     })
 }
