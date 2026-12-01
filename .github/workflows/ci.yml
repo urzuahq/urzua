@@ -60,62 +60,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # A PR touching nothing an installer receives cannot need a changelog
-      # entry, so it is not asked for one (ADR-0049). The paths are declared in
-      # .github/release-paths rather than inlined here, so there is one place to
-      # change when the release surface does.
-      - name: does this PR touch what an installer receives?
-        id: scope
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          git fetch origin "$BASE_REF"
-          changed=$(git diff --name-only "origin/$BASE_REF"...HEAD)
-          while IFS= read -r prefix; do
-            case "$prefix" in ''|\#*) continue ;; esac
-            if printf '%s\n' "$changed" | grep -q "^$(printf '%s' "$prefix" | sed 's/[][\.*^$/]/\\&/g')"; then
-              echo "touches $prefix -- a changelog entry may be needed"
-              echo "affects=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done < .github/release-paths
-          echo "nothing an installer receives changed -- no changeset needed"
-
-      # Read the label from the PR, not from `github.event`. The payload is a
-      # snapshot taken when the event fired, and a PR opened by automation is
-      # labelled in a later step -- so the payload never carries it, and a
-      # re-run replays the same stale snapshot (BUG-0034).
-      - name: check for the no-changeset opt-out
-        if: steps.scope.outputs.affects == 'true'
-        id: optout
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if gh pr view "$PR_NUMBER" \
-               --repo "$REPO" --json labels \
-               --jq '.labels[].name' | grep -qx 'no-changeset'; then
-            echo "no-changeset label present -- this PR declares it has nothing to tell an installer"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-      # Both conditions, not just the opt-out: a skipped `optout` step leaves
-      # its output empty, and an empty string is not 'true', so keying on the
-      # opt-out alone would run this on exactly the PRs the scope step exempted.
-      - name: verify this PR adds a .changeset fragment (ADR-0029)
-        if: steps.scope.outputs.affects == 'true' && steps.optout.outputs.skip != 'true'
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          git fetch origin "$BASE_REF"
-          added=$(git diff --name-only --diff-filter=A "origin/$BASE_REF"...HEAD -- '.changeset/*.md' || true)
-          if [ -z "$added" ]; then
-            echo "no .changeset/*.md fragment added -- run 'knope document-change', or label this PR 'no-changeset' if there's nothing to tell an installer"
-            exit 1
-          fi
-          echo "found: $added"
+      # entry, so it is not asked for one (ADR-0049); the paths are declared in
+      # .github/release-paths. The label is read live from the PR, not from the
+      # event payload, which a later label never reaches (BUG-0034).
+      - uses: urzuahq/platform/ci/actions/changeset@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
 
   release-invariants:
     name: release invariants
@@ -193,23 +141,31 @@ jobs:
           annotate: "false"
           comment: "false"
 
+  # The org CI standard's lint of every workflow file (RFC-1 R1, R2, R4, R5).
+  workflow-lint:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: urzuahq/platform/ci/actions/workflow-lint@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+
   # The one required check (ADR-95). It needs every other job and fails unless
   # each one succeeded: a failure, a cancellation and a skip all fail it, so a
   # shard that never started cannot read as a pass. The only job that may skip
   # is `changeset`, which exists on pull requests alone.
   ci:
     name: ci
-    needs: [rust, changeset, release-invariants, gate-action, install-script, gate-released]
+    needs: [rust, changeset, release-invariants, gate-action, install-script, gate-released, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     if: always()
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: urzuahq/platform/ci/actions/ci-gate@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
         with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: fail unless every required job succeeded
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          ALLOW_SKIPPED: ${{ github.event_name != 'pull_request' && 'changeset' || '' }}
-        run: .github/scripts/ci-gate.sh --allow-skipped "$ALLOW_SKIPPED"
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: ${{ github.event_name != 'pull_request' && 'changeset' || '' }}
