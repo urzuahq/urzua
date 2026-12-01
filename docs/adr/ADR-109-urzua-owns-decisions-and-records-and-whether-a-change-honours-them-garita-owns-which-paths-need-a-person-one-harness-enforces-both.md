@@ -26,37 +26,36 @@ An "ask mode" on urzua's `protected-paths` guardrail, requested the same day, wo
 | Option | Pros | Cons |
 |---|---|---|
 | A. Keep path gates in urzua and add ask mode there | Works within one tool, now | Two policies for the same paths; urzua grows a risk engine its mission does not name |
-| B. Path policy in garita; urzua keeps records and status gates; one harness asks the person for both | Each fact declared once; urzua stays a records engine | garita needs named approvers and evidence it can verify, and the harness must read garita's policy |
+| B. Path policy in garita; urzua keeps records and status gates; one harness asks the person for both | Each fact declared once; urzua stays a records engine | garita needs a per-path policy query, GitHub must enforce the same paths, and the harness must read garita's policy |
 
 ## Decision
 
-*In the context of two tools that both gate what an agent may change, facing the same protected paths declared in both, we decided on option B, to achieve one declaration per fact, accepting that path approval in the agent session waits on garita's approvers and evidence.*
+*In the context of two tools that both gate what an agent may change, facing the same protected paths declared in both, we decided on option B, to achieve one declaration per fact, accepting that asking about a path in the agent session waits on garita's policy query.*
 
 Under option B:
 - **urzua owns** decisions and records, and whether a change honours them.
 - **garita owns** risk: which paths need a person, and whom.
 - **One harness**, urzua's, raises the challenge in the agent session for both. For a path it asks garita's policy whether a person is needed, and who.
-- **One signed attestation** of the person's answer is evidence both tools verify: urzua for a status move, garita for a path.
+- **The person's answer in the session gates the session only** and writes its receipt. The evidence in CI is the GitHub approval (`pr-approver` for a status move; GitHub's rulesets for a path). No signed attestation is shared between the tools, and garita verifies no approvals itself.
 
 Scope of urzua's features:
-- **Core** (records and decisions): record types, fields, statuses and relations as configuration, with every `check` rule over them. Evidence and drift: `Realized-by` pins, `fix`, `reverify`, `status.delivery-agreement`. Status gates and `diff.decider-required` for status moves. The `acceptance` guardrail with its in-session challenge, receipts and signed attestation. Waivers and the override log. `new`, `waive`, `explain`, `graph`, `roadmap`, `board`, `export`, `index`, `refs`, `migrate`, `init`. The JSON report contract and the read-only MCP server.
-- **Supporting**, shipped by urzua for the core: the agent harness (editor hook, session-start, post-command reporting of record and status changes, the agent plugin), the gate action, `hooks`, `doctor`, `describe` and `rules`. The harness's challenge and attestation machinery serve both tools.
+- **Core** (records and decisions): record types, fields, statuses and relations as configuration, with every `check` rule over them. Evidence and drift: `Realized-by` pins, `fix`, `reverify`, `status.delivery-agreement`. Status gates and `diff.decider-required` for status moves. The `acceptance` guardrail with its in-session challenge and receipts. Waivers and the override log. `new`, `waive`, `explain`, `graph`, `roadmap`, `board`, `export`, `index`, `refs`, `migrate`, `init`. The JSON report contract and the read-only MCP server.
+- **Supporting**, shipped by urzua for the core: the agent harness (editor hook, session-start, post-command reporting of record and status changes, the agent plugin), the gate action, `hooks`, `doctor`, `describe` and `rules`. The harness's challenge machinery serves both tools.
 - **Out**, moving to garita's policy: path gates in `authority.gates` and the policy half of the `protected-paths` guardrail, which is which paths need whom. Ask mode inside urzua's guardrail is not built; a harness challenge driven by garita's policy takes its place.
 
 Unchanged: the harness's own files (`.urzua/cache`, the harness lock, the override log, the git directory) stay refused to an agent by urzua, since they protect the harness itself, not a risk class. A Bash write is still reported and never allowed.
 
 ## Reversibility
 
-Moderate. Until garita can name approvers and verify evidence, the path gates stay in urzua and nothing is removed. If garita's side never lands, option A remains open, with the work done for status moves unchanged.
+Moderate. Until garita's policy query exists and GitHub's rulesets enforce the same paths, the path gates stay in urzua and nothing is removed. If garita's side never lands, option A remains open, with the work done for status moves unchanged.
 
 ## Consequences
 
 - garita needs:
-  - named approvers per class, not only a count;
   - a per-path policy query cheap enough for a hook, read from the merge base;
-  - verification of the shared attestation (its planned `RFC-5`).
+  - GitHub's rulesets and code owners requiring the approval for the same paths, which garita checks are in place rather than counting approvals itself.
 - urzua's harness gains a policy source for paths: garita's answer when garita is configured. Without one, it refuses as today.
-- `authority.gates` path entries and `diff.decider-required`'s path half are removed from urzua once garita enforces the same paths with evidence. This repository's duplicate list goes with them.
+- `authority.gates` path entries and `diff.decider-required`'s path half are removed from urzua once garita's policy and GitHub's rulesets enforce the same paths. This repository's duplicate list goes with them.
 - `ADR-101`'s "only the right person can accept a decision" now reads as decisions, meaning records. `ADR-89` section 4's path gates are superseded by garita's policy in the same step.
 
 ## References
@@ -71,3 +70,4 @@ Moderate. Until garita can name approvers and verify evidence, the path gates st
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Drafted, `Status: Proposed`. **Why:** the maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this." Acceptance is the maintainer's. | **substantive** |
+> | 2026-12-01 | Evidence aligned with two answers given before acceptance: no shared signed attestation, and garita verifies no approvals; the in-session answer gates the session and the GitHub approval is the CI proof. **Why:** the maintainer's answer "c: GitHub counts" to status page decision 643 (via: page), and the maintainer in the org orchestrator's thread on 2026-12-01, relayed verbatim: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." | **substantive** |
