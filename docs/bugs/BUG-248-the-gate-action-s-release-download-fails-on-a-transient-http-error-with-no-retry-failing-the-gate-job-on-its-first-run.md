@@ -10,7 +10,7 @@ Realized-by:
 
 `.github/actions/urzua-gate/install.sh` downloads the pinned release archive with a single `curl -fsSL -o "$archive" "$url" || fail "could not download $url"` (line 44). A transient HTTP error from the release download fails that one request, and with it the install step. The gate job then fails, and the later steps (`run urzua check`, `report findings`, `verdict`) are skipped. The pull request shows a failed gate that says nothing about its records.
 
-This repository's gate (pinned release) job failed this way on 2026-12-01 in run 46610233041, with "curl: (22) The requested URL returned error: 618". The same failure was reported on the first runs of other pull requests with the gate pinned at v0.4.15, and each passed on a re-run. The download is the only network call in the install that has no retry.
+This repository's gate (pinned release) job failed this way on 2026-12-01 in run 46610233041, with "curl: (22) The requested URL returned error: 618". The same failure was reported on the first runs of other pull requests with the gate pinned at v0.4.15, and each passed on a re-run. The release download in the action's `install.sh` is a single `curl -fsSL` with no retry, where `scripts/install.sh` already passes `--retry 2`.
 
 ## Why nothing caught it
 
@@ -29,4 +29,4 @@ Retry the download with backoff: a few attempts with growing waits, retrying a 5
 >
 > | Date | Change | Class |
 > |---|---|---|
-> | 2026-12-01 | Initial record, `Status: Open`. **Why:** seen in this repository's gate job and reported through the org orchestrator for first runs elsewhere; the fix is slotted after 0.4.19. | **structural** |
+> | 2026-12-01 | Initial record, `Status: Open`. **Why:** seen in this repository's gate job and reported through the org orchestrator for first runs elsewhere; the fix is planned after 0.4.19. | **structural** |
