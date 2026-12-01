@@ -1,0 +1,52 @@
+name: re-run ci on review
+# A decider's approving review is the evidence diff.decider-required reads
+# (`pr-approver`, BUG-247), but a review starts no `ci` run, so the records gate
+# stayed red from the run before the approval until someone re-ran it by hand.
+# This re-runs that `pull_request` run of ci.yml instead of running ci.yml on the
+# review event: every job, the changeset gate included, is judged again under its
+# own event, so a review can never post a green `ci` that skipped a gate (BUG-223).
+# A submitted review re-runs the failed jobs (and the jobs that depend on them); a
+# dismissed one re-runs every job, so a withdrawn approval fails the gate again.
+# It runs the pull request's own copy of this file, so a pull request can delete
+# it; that only costs the re-run, never a gate.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+concurrency:
+  group: rerun-on-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: re-run the pull request's ci run for its head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          id="$(gh run list -R "$REPO" --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$id" ]; then
+            echo "no pull_request run of ci.yml for $HEAD_SHA; nothing to re-run"
+            exit 0
+          fi
+          # A run still in progress may already have read the reviews; wait for it,
+          # then re-run, so the gate reads the review this event reports.
+          gh run watch -R "$REPO" "$id" --exit-status >/dev/null 2>&1 || true
+          if [ "$ACTION" = "dismissed" ]; then
+            gh run rerun -R "$REPO" "$id"
+          else
+            gh run rerun -R "$REPO" "$id" --failed || echo "run $id has no failed job to re-run"
+          fi
