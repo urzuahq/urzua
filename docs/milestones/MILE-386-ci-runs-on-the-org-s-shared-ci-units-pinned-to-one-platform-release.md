@@ -10,7 +10,7 @@ Depends-on: MILE-369
 
 ## What
 
-This repository's CI uses the org's shared CI units, pinned to one release of the public platform repository, in place of its own copies of each piece. The pieces are the aggregate gate, the changeset gate, workflow lint, the tool installs, and the agent CLI contract's conformance job. It arrives in three changes to protected paths, each made by the maintainer.
+This repository's CI uses the org's shared CI units, pinned to one release of the public platform repository, in place of its own copies of each piece. The pieces are the aggregate gate, the changeset gate, workflow lint and the tool installs, with the agent CLI contract's conformance job (`MILE-369`) as the third change. It arrives in three changes to protected paths, each merged by the maintainer.
 
 ## Why
 
@@ -18,9 +18,9 @@ The aggregate gate, the tool-pin checks and the install actions each existed her
 
 ## Done means
 
-- Workflow lint runs on every pull request and the workflows pass it — #676.
+- The workflows pass the org's workflow lint (#676), and a `workflow-lint` job runs it on every pull request under the `ci` aggregate (#680).
 - The aggregate `ci` check, the changeset gate and the knope, nextest, cargo-deny and cargo-machete installs run the shared units at one pinned release, and the local copies and their pin tests are deleted — #680.
-- The contract's conformance job runs the shared runner against the built binary as part of the required gate (`MILE-369`).
+- The contract's conformance runner runs against the built binary as part of the required gate, as `MILE-369` states.
 - `SPEC-20` names each shared unit and the pinned release, with a revision row per change.
 
 > **Revision log**
