@@ -35,6 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           id="$(gh run list -R "$REPO" --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
@@ -51,5 +52,15 @@ jobs:
             echo "::error::ci run $id is still $status; it was not re-run"
             exit 1
           fi
+          # A re-run keeps its original event, and a `synchronize` run cancels what is
+          # running in the pull request's ci group, so re-running a superseded head's
+          # run would cancel the current head's ci. A new head runs ci of its own.
+          current="$(gh pr view -R "$REPO" "$PR" --json headRefOid --jq .headRefOid)"
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "the pull request's head moved to $current; its own ci run reads the reviews"
+            exit 0
+          fi
+          # Someone re-running the same run by hand in this window makes the API
+          # refuse this one, and the job fails: a false alarm, never a silent pass.
           gh run rerun -R "$REPO" "$id"
           echo "re-ran every job of ci run $id"
