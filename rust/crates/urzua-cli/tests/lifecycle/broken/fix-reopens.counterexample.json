@@ -1,0 +1,42 @@
+{
+  "name": "FixNeverDowngrades",
+  "status": "invariant",
+  "trace": [
+    {
+      "action": null,
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(m1 :> \"absent\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{[to |-> \"Done\", by |-> \"agent\", rec |-> m1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(m1 :> \"Done\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"done-unresolved\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "FixApply",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{[to |-> \"Planned\", by |-> \"fix\", rec |-> m1, from |-> \"Done\"]}",
+        "stale": "{}",
+        "status": "(m1 :> \"Planned\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    }
+  ]
+}

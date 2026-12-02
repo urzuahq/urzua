@@ -1,0 +1,9 @@
+# The date each type first declared `statuses.transitions` in .urzua/config.yaml, and the
+# commit (`git log -S'transitions:' -- .urzua/config.yaml`). A revision-log move dated
+# before it is reported apart by lifecycle_revision_log_history_conforms and does not fail it.
+adr 2026-11-05 c6491e16
+rfc 2026-11-05 c6491e16
+spec 2026-11-05 c6491e16
+milestone 2026-11-05 c6491e16
+bug 2026-11-05 c6491e16
+condition 2026-11-05 0fa6d374
