@@ -33,8 +33,7 @@ thread_local! {
 }
 
 /// The key of `(text digest, resolver, scope)`. The resolver and scope are
-/// keyed in full by their `Debug` form, which the caller's build identity
-/// fixes; `None` (no resolver covers the file) is a value of its own.
+/// keyed in full by their `Debug` form, which `implementation_id` fixes; `None` (no resolver covers the file) is a value of its own.
 pub fn key(digest: &[u8; 32], resolver: Option<&LocatorResolver>, scope: &Scope) -> Key {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -42,6 +41,27 @@ pub fn key(digest: &[u8; 32], resolver: Option<&LocatorResolver>, scope: &Scope)
     h.update(digest);
     h.update(format!("\0{resolver:?}\0{scope:?}").as_bytes());
     h.finalize().into()
+}
+
+/// What resolves a scope in this build: the source of the resolver and of
+/// this index's key, and every dependency's exact version (`Cargo.lock`, which
+/// pins the regular-expression engine). An index written by a build that
+/// differs in any of them is not read. A content identity, not a timestamp: two
+/// builds of the same source share an index, and any change to that source
+/// starts a fresh one.
+pub fn implementation_id() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for part in [
+        env!("CARGO_PKG_VERSION").as_bytes(),
+        include_bytes!("../locator.rs"),
+        include_bytes!("scope_index.rs"),
+        include_bytes!("../../../../Cargo.lock"),
+    ] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Starts carrying `entries` for this thread's runs until `take`.

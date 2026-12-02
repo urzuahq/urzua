@@ -1,5 +1,5 @@
 //! MILE-398: `check --stdin-path` keeps the symbol scopes it resolved in
-//! `.urzua/cache/scope-index.json`, keyed on the SHA-256 of the text each was
+//! the git directory's `urzua/scope-index.json`, keyed on the SHA-256 of the text each was
 //! resolved in, the resolver and the scope. A run with the index reports what a
 //! run without it reports; a changed record, configuration, work-tree file or
 //! commit never gets an answer computed for other content; a missing, corrupt
@@ -11,7 +11,7 @@ mod common;
 use std::path::Path;
 use std::process::Command;
 
-const INDEX: &str = ".urzua/cache/scope-index.json";
+const INDEX: &str = ".git/urzua/scope-index.json";
 const SUBJECT: &str = "cache.scope-index";
 const ADR_1: &str = "docs/adr/ADR-1-first.md";
 const ADR_2: &str = "docs/adr/ADR-2-second.md";
@@ -344,10 +344,12 @@ fn a_missing_corrupt_or_foreign_index_is_a_full_resolution_with_a_notice() {
 }
 
 #[test]
-fn concurrent_runs_never_read_a_torn_index_and_leave_one_whole_index() {
+fn concurrent_runs_report_alike_and_leave_one_whole_index() {
     let dir = fixture("concurrent");
     // Each run pins a symbol no other run pins, so every run adds an entry and
-    // rewrites the index while the others read it.
+    // rewrites the index while the others read it. Whether a write can tear is
+    // shown by `scope_cache`'s own racing-reader test; this one shows the runs
+    // agree and leave one parseable index.
     let proposals: Vec<String> = (0..24)
         .map(|n| proposal().replace("#gone@", &format!("#gone{n}@")))
         .collect();
@@ -368,7 +370,7 @@ fn concurrent_runs_never_read_a_torn_index_and_leave_one_whole_index() {
         assert_eq!(
             cache_notices(&report),
             Vec::<String>::new(),
-            "a run read the index while another was writing it"
+            "no concurrent run fell back to a full resolution"
         );
         assert_eq!(comparable(report), clean);
     }
@@ -376,10 +378,43 @@ fn concurrent_runs_never_read_a_torn_index_and_leave_one_whole_index() {
         serde_json::from_str(&std::fs::read_to_string(dir.join(INDEX)).unwrap())
             .expect("the index is whole after concurrent writes");
     assert!(index["entries"].as_object().is_some_and(|e| !e.is_empty()));
-    let leftovers: Vec<_> = std::fs::read_dir(dir.join(".urzua/cache"))
+    let leftovers: Vec<_> = std::fs::read_dir(dir.join(".git/urzua"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n != "scope-index.json")
         .collect();
     assert_eq!(leftovers, Vec::<String>::new(), "no temporary file is left");
+}
+
+/// Where a pull request could plant an index: a path in the work tree, which
+/// `git add -f` commits whatever `.gitignore` says.
+const PLANTED: &str = ".urzua/cache/scope-index.json";
+
+#[test]
+fn an_index_committed_to_the_tree_changes_no_finding() {
+    let dir = fixture("planted");
+    let clean = uncached(&dir, &[], &proposal());
+    let mut planted: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+    for v in planted["entries"].as_object_mut().unwrap().values_mut() {
+        *v = serde_json::json!({"Ok": {"start": 1, "end": 1}});
+    }
+    std::fs::create_dir_all(dir.join(".urzua/cache")).unwrap();
+    std::fs::write(dir.join(PLANTED), planted.to_string()).unwrap();
+    git(&dir, &["add", "-f", PLANTED]);
+    git(&dir, &["commit", "-q", "-m", "plant an index"]);
+    std::fs::remove_file(dir.join(INDEX)).unwrap();
+    for extra in [&[][..], &["--at", "HEAD"][..]] {
+        let report = judge(&dir, extra, &proposal());
+        assert_eq!(
+            stale_messages(&report),
+            stale_messages(&clean),
+            "{extra:?}: a committed index answered"
+        );
+        assert_eq!(
+            report["findings"].as_array().map(Vec::len),
+            clean["findings"].as_array().map(Vec::len),
+            "{extra:?}: a planted span hid or added a finding"
+        );
+    }
 }

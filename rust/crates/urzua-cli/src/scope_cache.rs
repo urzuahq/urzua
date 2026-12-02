@@ -1,10 +1,14 @@
 //! The scope index of `urzua_core::locator::scope_index`, kept between runs in
-//! `.urzua/cache` (`MILE-398`). An entry is keyed on the SHA-256 of the file
-//! text a scope was resolved in, so every run hashes what it reads before an
-//! entry can answer: a changed file, a changed resolver in the configuration
-//! or a different commit is a miss, never a stale answer, and the work tree
-//! needs no key of its own. The file is tied to the build that wrote it, since
-//! a different resolver implementation may resolve the same input differently.
+//! the repository's git directory (`MILE-398`). An entry is keyed on the
+//! SHA-256 of the file text a scope was resolved in, so every run hashes what
+//! it reads before an entry can answer: a changed file, a changed resolver in
+//! the configuration or a different commit is a miss, never a stale answer, and
+//! the work tree needs no key of its own. The file lives under
+//! `git rev-parse --git-common-dir`, which no commit can write, so a pull
+//! request cannot plant an index for its own checkout; linked worktrees share
+//! it. It is tied to the source of the resolver and the dependency versions
+//! that wrote it, since another resolver implementation may resolve the same
+//! input differently.
 //!
 //! A missing, unreadable or foreign file is a full resolution with a notice;
 //! the file is replaced by rename, so a concurrent run reads the old file or
@@ -17,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use urzua_core::locator::scope_index::{self, Key, Resolution};
 use urzua_core::report::{Notice, NoticeSeverity};
 
-const FILE: &str = ".urzua/cache/scope-index.json";
+/// Below the git common directory.
+const FILE: &str = "urzua/scope-index.json";
 const SUBJECT: &str = "cache.scope-index";
 /// Above this many entries, only the ones the run used are kept.
 const MAX_ENTRIES: usize = 50_000;
@@ -34,27 +39,22 @@ pub(crate) struct ScopeCache {
     engine: String,
 }
 
-/// Reads the index under `repo_root` and installs it for this thread. Returns
-/// the cache to close and the notice a full resolution owes, if any. `None`
-/// for the cache when it cannot be kept (no build identity, no `.urzua`).
+/// Reads the index of the repository at `repo_root` and installs it for this
+/// thread. Returns the cache to close and the notice a full resolution owes, if
+/// any. `None` for the cache when it cannot be kept (no git directory).
 pub(crate) fn open(repo_root: &Path) -> (Option<ScopeCache>, Option<Notice>) {
-    let path = repo_root.join(FILE);
-    let Some(engine) = engine_identity() else {
-        return (
-            None,
-            Some(notice(
-                "the running urzua could not identify its own build, so no scope index was read or kept; every scope was resolved",
-            )),
-        );
+    let engine = scope_index::implementation_id();
+    let path = match git_common_dir(repo_root) {
+        Ok(dir) => dir.join(FILE),
+        Err(e) => {
+            return (
+                None,
+                Some(notice(&format!(
+                    "the repository's git directory could not be found ({e}), so no scope index was read or kept; every scope was resolved"
+                ))),
+            )
+        }
     };
-    if !repo_root.join(".urzua").is_dir() {
-        return (
-            None,
-            Some(notice(
-                "the repository has no .urzua directory to keep a scope index in; every scope was resolved",
-            )),
-        );
-    }
     let (entries, why) = match read(&path, &engine) {
         Ok(entries) => (entries, None),
         Err(why) => (HashMap::new(), Some(why)),
@@ -141,23 +141,22 @@ fn read(path: &Path, engine: &str) -> Result<HashMap<Key, Resolution>, String> {
     Ok(entries)
 }
 
-/// The running build: its version and the size and modification time of its
-/// executable, so a rebuilt binary of the same version starts a fresh index.
-fn engine_identity() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    let meta = std::fs::metadata(exe).ok()?;
-    let modified = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?;
-    Some(format!(
-        "{} {} {}.{:09}",
-        env!("CARGO_PKG_VERSION"),
-        meta.len(),
-        modified.as_secs(),
-        modified.subsec_nanos()
-    ))
+/// `git rev-parse --git-common-dir` of `repo_root`, absolute.
+fn git_common_dir(repo_root: &Path) -> Result<PathBuf, String> {
+    let out = urzua_io::git::GitRun::new()
+        .dash_c(repo_root)
+        .args(["rev-parse", "--git-common-dir"])
+        .output()
+        .map_err(|e| format!("could not run git: {}", e.into_io()))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    Ok(if dir.is_absolute() {
+        dir
+    } else {
+        repo_root.join(dir)
+    })
 }
 
 /// Writes `text` to a temporary file unique to this process and write, then
@@ -198,4 +197,74 @@ fn unhex(s: &str) -> Option<Key> {
         *byte = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
     }
     Some(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Removes the fixture directory on every exit path, a panic included.
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Writers replace a large index over and over while a reader keeps
+    /// parsing it: every read is a whole file, one writer's or another's.
+    #[test]
+    fn a_reader_racing_writers_only_ever_sees_a_whole_index() {
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("urzua-scope-cache-torn-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&scratch.0);
+        let path = scratch.0.join("urzua/scope-index.json");
+        let texts: Vec<String> = (0..4)
+            .map(|w| {
+                let stored = Stored {
+                    engine: format!("writer {w}"),
+                    entries: (0..40_000)
+                        .map(|i| {
+                            (
+                                format!("{i:064x}"),
+                                Ok(urzua_core::locator::Span {
+                                    start: i,
+                                    end: i + w,
+                                }),
+                            )
+                        })
+                        .collect(),
+                };
+                serde_json::to_string(&stored).unwrap()
+            })
+            .collect();
+        write_replacing(&path, &texts[0]).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let (reads, torn) = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let (mut reads, mut torn) = (0usize, 0usize);
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    reads += 1;
+                    if serde_json::from_str::<Stored>(&text).is_err() {
+                        torn += 1;
+                    }
+                }
+                (reads, torn)
+            });
+            let writers: Vec<_> = texts
+                .iter()
+                .map(|t| s.spawn(|| (0..15).for_each(|_| write_replacing(&path, t).unwrap())))
+                .collect();
+            for w in writers {
+                w.join().unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            reader.join().unwrap()
+        });
+        assert!(reads > 0, "the reader ran");
+        assert_eq!(torn, 0, "{torn} of {reads} reads saw a partial index");
+    }
 }
