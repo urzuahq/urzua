@@ -19,12 +19,12 @@ AGENTS.md requires a revision row recording a maintainer's decision to quote the
 
 - A declared prose rule with a `forbid` pattern reports each match in its scope with the record, line, rule name and matched text. A `require` pattern reports a record in scope whose text has no match. An integration test shows both, and a match inside a code block is not reported.
 - A structural rule requiring a table with at least N rows inside a named section reports a record whose table is shorter or missing, and an integration test shows both.
-- The section parser runs as a view over the comrak tree, and every existing section rule's test passes unchanged, or each difference is listed in the PR and accepted.
+- The section parser runs as a view over the comrak tree, and every existing section rule's test passes unchanged, or each difference is listed in the PR and accepted by the maintainer in its review.
 - Two prose rules on one record both report, and declaring them in the other order changes nothing.
 - A `require` and a `forbid` of the same pattern on the same selector is a load error naming both rules.
 - An allow context suppresses a `forbid` match it covers. A test shows the same phrase reported with neither a quote nor a PR citation, and not reported with either.
 - An invalid pattern, a scope naming an undeclared type or section, or a name a built-in uses is a load error naming it.
-- The rule's population reports how many sections it examined, so a scope that matches nothing is not read as a clean pass.
+- The rule's population reports how many sections or nodes it examined, so a scope that matches nothing is not read as a clean pass.
 - This repository declares the quoted-decision rule from the Why at `info`, and `urzua check` reports the real count (a change to `.urzua/config.yaml` the maintainer makes).
 - `SPEC-2` and `SPEC-3` document the rule and its configuration.
 
