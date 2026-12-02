@@ -34,7 +34,7 @@ Add `RFC-33`'s `pattern` function to the rule vocabulary `ADR-53` left open, app
    - An invalid pattern, or a selector naming an undeclared type or section, is a load error.
    - A custom rule cannot reuse a built-in's name, so it extends the catalogue and never shadows an entry.
    - This is a declared pattern, not the scripting escape hatch `ADR-53` rules out.
-   - **Option: further declarative layers beside regex.** A custom rule may instead select structure in a parsed Markdown tree, check the frontmatter against a schema, or (only if `ADR-53` is revisited) run an expression over urzua's document model. The open question "Which layers custom rules may use" sets out the layers and their trade-offs; this RFC does not choose.
+   - **Option: further declarative layers beside regex.** A custom rule may instead select structure in a parsed Markdown tree, check the frontmatter against a schema, or (only if `ADR-53` is revisited) run an expression or an external command over urzua's document model. The open question "Which layers custom rules may use" sets out the layers and their trade-offs; this RFC does not choose.
 3. **A built-in catalogue.**
    - urzua ships named prose rules, based on regular expressions or the parser.
    - The Y-statement shape is the first entry and keeps its configurable `phrases`. `table-min-rows` is the second.
@@ -60,7 +60,7 @@ Add `RFC-33`'s `pattern` function to the rule vocabulary `ADR-53` left open, app
   5. *Meaning-level checks (an LLM judge).* Out of urzua: `SPEC-1` holds permanently that structural presence is not content-scope correctness, and `check` never claims to verify a section's meaning. At most advisory, through garita, never blocking from urzua.
 
   Facts every layer meets:
-  - urzua parses Markdown with its own section parser (`urzua-core/src/section.rs`) and no Markdown library. It counts only ATX headings and skips fenced code blocks and HTML comments.
+  - urzua parses Markdown with its own section parser (`rust/crates/urzua-core/src/section.rs`) and no Markdown library. It counts only ATX headings, not indented four or more spaces, and skips fenced code blocks and HTML comments.
   - garita's judge calls `urzua check --stdin-path` per edit. garita accepted a 2.5 s p95 for urzua for now, under a 3 s session timeout (garita's reply to urzua's RFC-13 answers, 2026-12-01), and `MILE-398` brings it under 1.5 s; urzua measured 1.93 s on 2026-12-01. A parse built only for records whose type names a rule that needs it, and shared by every such rule on that record, adds nothing to repositories that declare none.
 
   Use cases, and the lowest layer that expresses each:
