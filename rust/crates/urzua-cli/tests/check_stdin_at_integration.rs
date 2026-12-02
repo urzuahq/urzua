@@ -1,0 +1,266 @@
+//! MILE-399: `urzua check --stdin-path PATH --at REV` judges one record's
+//! proposed content against commit REV: the configuration, the `authority`
+//! table, the record's previous version and the records it links to are REV's,
+//! never the work tree's. Real git-repo fixtures, real binary; all output is JSON.
+
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git should run");
+    assert!(out.status.success(), "git {args:?} failed: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn run_stdin(dir: &Path, args: &[&str], stdin: &str) -> std::process::Output {
+    use std::io::Write;
+    let mut child = common::urzua()
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("urzua binary should run");
+    // A refusal exits before reading stdin, so a broken pipe is not a failure.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+fn json(out: &std::process::Output) -> serde_json::Value {
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"))
+}
+
+fn config(required: &str, authority: bool) -> String {
+    let mut c = format!(
+        "schema_version: 2\nrules: {{header.required-fields: error, relation.supersession-reciprocity: error, status.transition-allowed: error}}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [{required}]\n    known_fields: [\"Supersedes / Superseded-by\"]\n    statuses: {{values: [Proposed, Accepted], initial: [Proposed], transitions: {{Proposed: [Accepted], Accepted: []}}}}\n"
+    );
+    if authority {
+        c.push_str("authority:\n  deciders:\n    maintainers: {logins: [Alice]}\n  gates:\n    - {paths: [\"docs/adr/ADR-1-a.md\"], by: maintainers}\n");
+    }
+    c
+}
+
+const ADR_1: &str = "docs/adr/ADR-1-a.md";
+const ADR_2: &str = "docs/adr/ADR-2-b.md";
+
+fn adr(n: u32, status: &str, extra: &str) -> String {
+    format!("---\nStatus: {status}\n{extra}---\n# ADR-{n}: T\n\nprose\n")
+}
+
+/// Two commits and a dirty work tree, each with its own answer:
+/// - `base`: `Date` is required, no `authority`, ADR-2 does not exist.
+/// - `tip`: only `Status` is required, `authority` protects ADR-1, ADR-2 is
+///   committed `Accepted`.
+/// - the work tree (HEAD is `tip`): `Owner` is required, ADR-1 names ADR-2
+///   back, ADR-2 is `Proposed` on disk.
+///
+/// Returns the directory and the two commit ids.
+fn fixture(name: &str) -> (common::TempDir, String, String) {
+    let dir = common::TempDir::new(&format!("urzua-check-stdin-at-{name}"));
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "test@example.com"]);
+    git(&dir, &["config", "user.name", "test"]);
+    let write = |p: &str, s: &str| std::fs::write(dir.join(p), s).unwrap();
+    write(".urzua/config.yaml", &config("\"Status\", \"Date\"", false));
+    write(ADR_1, &adr(1, "Accepted", ""));
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    let base = git(&dir, &["rev-parse", "HEAD"]);
+    write(".urzua/config.yaml", &config("\"Status\"", true));
+    write(ADR_2, &adr(2, "Accepted", ""));
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "tip"]);
+    let tip = git(&dir, &["rev-parse", "HEAD"]);
+    write(
+        ".urzua/config.yaml",
+        &config("\"Status\", \"Owner\"", false),
+    );
+    write(
+        ADR_1,
+        &adr(1, "Accepted", "Supersedes / Superseded-by: ADR-2\n"),
+    );
+    write(ADR_2, &adr(2, "Proposed", ""));
+    (dir, base, tip)
+}
+
+/// ADR-2 proposed `Proposed`, superseding ADR-1, with neither `Date` nor `Owner`.
+fn proposal() -> String {
+    adr(2, "Proposed", "Supersedes / Superseded-by: ADR-1\n")
+}
+
+fn findings(v: &serde_json::Value) -> Vec<(String, String)> {
+    v["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("a report: {v}"))
+        .iter()
+        .map(|f| {
+            (
+                f["rule"].as_str().unwrap().to_string(),
+                f["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn has(found: &[(String, String)], rule: &str, needle: &str) -> bool {
+    found.iter().any(|(r, m)| r == rule && m.contains(needle))
+}
+
+#[test]
+fn the_same_proposal_is_judged_against_each_commit_and_not_the_work_tree() {
+    let (dir, base, tip) = fixture("three-answers");
+    let judge = |extra: &[&str]| {
+        let mut args = vec!["check", "--stdin-path", ADR_2];
+        args.extend_from_slice(extra);
+        findings(&json(&run_stdin(&dir, &args, &proposal())))
+    };
+
+    // The base commit: its config requires Date, its ADR-1 does not name ADR-2
+    // back and no authority protects ADR-1; ADR-2 is new there.
+    let at_base = judge(&["--at", &base]);
+    assert!(
+        has(&at_base, "header.required-fields", "'Date'"),
+        "{at_base:?}"
+    );
+    assert!(
+        has(
+            &at_base,
+            "relation.supersession-reciprocity",
+            "urzua fix --apply"
+        ),
+        "{at_base:?}"
+    );
+    assert_eq!(at_base.len(), 2, "{at_base:?}");
+
+    // The tip commit: only Status is required, its authority protects ADR-1, and
+    // its copy of ADR-2 is Accepted, from which Proposed is not an edge.
+    let at_tip = judge(&["--at", &tip]);
+    assert!(
+        has(
+            &at_tip,
+            "relation.supersession-reciprocity",
+            "is a protected path"
+        ),
+        "{at_tip:?}"
+    );
+    assert!(
+        has(&at_tip, "status.transition-allowed", "Accepted"),
+        "{at_tip:?}"
+    );
+    assert_eq!(at_tip.len(), 2, "{at_tip:?}");
+
+    // The work tree's own answer is a third one: Owner is required and ADR-1 on
+    // disk names ADR-2 back.
+    let work_tree = judge(&[]);
+    assert!(
+        has(&work_tree, "header.required-fields", "'Owner'"),
+        "{work_tree:?}"
+    );
+    assert!(
+        !work_tree
+            .iter()
+            .any(|(r, _)| r == "relation.supersession-reciprocity"),
+        "{work_tree:?}"
+    );
+}
+
+#[test]
+fn the_scope_names_the_commit_judged_against() {
+    let (dir, base, _) = fixture("scope");
+    git(&dir, &["tag", "the-base", &base]);
+    let v = json(&run_stdin(
+        &dir,
+        &["check", "--stdin-path", ADR_2, "--at", "the-base"],
+        &proposal(),
+    ));
+    assert_eq!(v["scope"]["source"], "stdin", "{v}");
+    assert_eq!(v["scope"]["at"], base, "{v}");
+    assert_eq!(v["files_examined"], 1, "{v}");
+}
+
+#[test]
+fn without_at_the_scope_has_no_commit() {
+    let (dir, _, _) = fixture("no-at");
+    let v = json(&run_stdin(
+        &dir,
+        &["check", "--stdin-path", ADR_2],
+        &proposal(),
+    ));
+    assert!(v["scope"].get("at").is_none(), "{v}");
+}
+
+#[test]
+fn the_run_leaves_no_checkout_behind_and_writes_nothing() {
+    let (dir, base, _) = fixture("cleanup");
+    let before = git(&dir, &["status", "--porcelain"]);
+    let out = run_stdin(
+        &dir,
+        &["check", "--stdin-path", ADR_2, "--at", &base],
+        &proposal(),
+    );
+    assert!(json(&out).get("error").is_none(), "{out:?}");
+    assert_eq!(git(&dir, &["status", "--porcelain"]), before);
+    assert_eq!(
+        git(&dir, &["worktree", "list", "--porcelain"])
+            .matches("worktree ")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn at_needs_stdin_path_and_refuses_base_and_config() {
+    let (dir, base, _) = fixture("refused");
+    let cases: [(&[&str], &str); 4] = [
+        (&["check", "--at", &base], "needs --stdin-path"),
+        (&["check", "--at", &base, ADR_1], "needs --stdin-path"),
+        (
+            &["check", "--at", &base, "--base", &base],
+            "needs --stdin-path",
+        ),
+        (
+            &[
+                "--config",
+                ".urzua/config.yaml",
+                "check",
+                "--stdin-path",
+                ADR_2,
+                "--at",
+                &base,
+            ],
+            "cannot be combined with --config",
+        ),
+    ];
+    for (args, needle) in cases {
+        let out = run_stdin(&dir, args, &proposal());
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        let error = json(&out)["error"].as_str().unwrap_or("").to_string();
+        assert!(
+            error.contains("--at") && error.contains(needle),
+            "{args:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_revision_that_names_no_commit_is_refused_naming_it() {
+    let (dir, _, _) = fixture("no-commit");
+    let out = run_stdin(
+        &dir,
+        &["check", "--stdin-path", ADR_2, "--at", "no-such-rev"],
+        &proposal(),
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let error = json(&out)["error"].as_str().unwrap_or("").to_string();
+    assert!(error.contains("no-such-rev"), "{error}");
+}

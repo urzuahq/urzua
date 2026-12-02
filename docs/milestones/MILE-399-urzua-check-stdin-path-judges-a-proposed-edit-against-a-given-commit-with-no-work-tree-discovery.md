@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M8SVHQF4J3SCCXMER4W07THJ
-Status: Planned
+Status: Done
 Phase: '1'
 Track: integrations
 Blocked-on: —
@@ -17,12 +17,13 @@ garita's reply to urzua's RFC-13 answers: "garita calls urzua once at the merge 
 
 ## Done means
 
-- A test judges the same proposed content against two commits whose config and authority tables differ, and the two reports differ exactly as those commits do, with a dirty work tree that would give a third answer.
-- The report's `scope` names the commit it judged against.
-- Without the new option, `--stdin-path` behaves as it does today, shown by the existing stdin tests passing unchanged.
+- A test judges the same proposed content against two commits whose config and authority tables differ, and the two reports differ exactly as those commits do, with a dirty work tree that would give a third answer. — evidence: test:rust/crates/urzua-cli/tests/check_stdin_at_integration.rs@sha256:d87082be6d6ca96f858a97a4068e1a8af7b865b85c3a1e1ecf7ed48aefa15662
+- The report's `scope` names the commit it judged against. — evidence: test:rust/crates/urzua-cli/tests/check_stdin_at_integration.rs@sha256:d87082be6d6ca96f858a97a4068e1a8af7b865b85c3a1e1ecf7ed48aefa15662
+- Without the new option, `--stdin-path` behaves as it does today, shown by the existing stdin tests passing unchanged. — evidence: test:rust/crates/urzua-cli/tests/check_stdin_integration.rs@sha256:0f6d996ac5087974f12f7808e05120feac9853027c92a50780641e00bdca5e03
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** garita's reply to urzua's answers on garita RFC-13, 2026-12-01, asked for this; filed as planned work, not built. | **structural** |
+> | 2026-12-02 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 2 file-level, 0 scoped. Evidence: rust/crates/urzua-cli/tests/check_stdin_at_integration.rs@sha256:d87082be6d6c, rust/crates/urzua-cli/tests/check_stdin_integration.rs@sha256:0f6d996ac508 Reason: Ran each pinned test: check_stdin_at_integration.rs judges one proposal against two commits and names the commit in scope.at, and its assertions went red when the session read the work tree or dropped scope.at; check_stdin_integration.rs is unchanged from main and passes **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |

@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.199'
+Version: '0.200'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:d45ca28b0f59c662c65fc48f7992b1c691ff7eb4669c522de80998e16fe0660f, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:75a14b37cda0e21c4cb31647877195161a9ce48c3f2806aed5834ac2bebe315c, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -190,7 +190,8 @@ misled into branching on a value no run produces.
 `base` is always present in `scope`: the ref as the caller gave it for a `git-diff` run, `null` for
 every other source. So are `include_untracked` (a boolean: whether the configuration set
 `discovery.include_untracked`) and `untracked_included` (how many untracked records that option added
-to the run's files, `0` with it off), so a consumer can tell the two corpora apart.
+to the run's files, `0` with it off), so a consumer can tell the two corpora apart. `at` is present
+only on a `stdin` run given `--at`: the full id of the commit the proposal was judged against.
 
 **`stdin` scope** (`MILE-191`, `ADR-78`) is selected by `urzua check --stdin-path <path>`, the
 prospective-content form of `check` that `fix --stdin-path` is for `fix` (`SPEC-8`). It reads the
@@ -216,6 +217,16 @@ record, writing nothing; it is the call the editor hook relays.
   it unexamined. `filename.identity-pattern` and `type.record-outside-declared-dir` are not judged here
   (they are about a directory or a path, not the content), and are left to `check`.
 - **Drift is computed for that record only**, from the proposed text, as `fix --stdin-path` does.
+- **`--at <rev>` judges the proposal against a commit, not the work tree** (`MILE-399`). The commit
+  `<rev>` names (a branch, tag or commit id) is checked out on its own, detached, under the temp
+  directory, and the run reads only that checkout: the configuration, its `authority` table, the
+  templates, every record a rule reads (so every record the proposal links to), and the committed copy
+  the bullet above compares with, which is the commit's. Git history and refs are the repository's,
+  shared with the checkout. `scope.at` names the full commit id. The checkout and its worktree entry are
+  removed before the command exits, and a repository's `post-checkout` hook does not run for it. A
+  caller that judges a pull request calls it once at the merge base and once at the tip. `--at` without
+  `--stdin-path`, or with `--config` (the configuration is the commit's), is `not-run` (exit 2), as is a
+  `<rev>` that names no commit. Without `--at`, the run reads the work tree as above.
 - **A path no record type governs** is `not-run` (exit 2) with an `error` naming it, as is a run with
   no enabled rule that can look at the record. Combining `--stdin-path` with `PATHS` or `--base` is
   `not-run` (exit 2) too, not a flag ignored in silence.
@@ -1764,3 +1775,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-11-24 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 221dcf5bd041 and 9679736f0a57 -> a2ffa5f33f2d; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is 0.198 after the merge: main's rows reach 0.197 and this branch's `error_kinds` bump follows as 0.198, because `version_bump` requires a new version for the rows a merge combines. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-11-29 | Bumped to `0.199`. `evidence.accepted-uncited` added to the generated rule table: an opt-in rule reporting a record of a declared type and status that no `Realized-by` locator or `Verifies:` comment cites at a declared tier. Its population unit is the record and its eligible records are the ones its `types` and `statuses` match, so a declaration matching none reports eligible 0. **Why:** `MILE-378` -- `status.delivery-agreement` judges milestones and bugs, and nothing reported an accepted decision with no test evidence. | **substantive** |
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` a2ffa5f33f2d -> d45ca28b0f59, `rust/crates/urzua-core/src/rules.rs` 960c264aaba6 -> 1725525deb86, `rust/crates/urzua-cli/tests/check_integration.rs` 2dfb5060f1e8 -> 29a42827e725. Reason: Read the diff of each pinned file; MILE-378 adds evidenced_by and the evidence.accepted-uncited rule, and no existing behaviour changes. rules.rs: declares the evidence module and the rule id constant. rules/table.rs: one RuleDef entry for the rule (options statuses, tiers; population record). rules/catalog.rs: the rule id in the catalog list. rules/back_pointer.rs: the evidence collector also records each Verifies: citation's file and line in a new test_citations map; the existing code and test sets are unchanged. config.rs: the statuses and tiers rule options and their option-table entries. report.rs: an optional evidenced_by on the explain report and an evidenced_by list on each exported record. commands/explain.rs: a record id resolves to its record's path (a path that exists wins) and a record path gains evidenced_by. commands/export.rs: each exported record carries evidenced_by, with a notice if the Verifies: comments cannot be read. commands/check.rs: the back-pointer sources are read when this rule is the only one selected. tests/check_integration.rs: the every-rule fixture declares tiers for the new rule. SPEC-3: a new section documents the rule's options. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-02 | Bumped to `0.200`. `check --stdin-path <path> --at <rev>` judges the proposal against the commit `<rev>` names: the run reads a detached checkout of that commit, so the configuration, the `authority` table, the committed copy and every record a rule reads are the commit's, never the work tree's; `scope.at` names the full commit id and is absent without `--at`. `--at` without `--stdin-path`, with `--config`, or naming no commit is `not-run` (exit 2). **Why:** `MILE-399` -- a caller judging a pull request runs it once at the merge base and once at the tip. | **substantive** |
+> | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` d45ca28b0f59 -> 75a14b37cda0. Reason: urzua-cli/src/commands/check.rs adds --at (MILE-399): reject_flag_conflicts refuses --at without --stdin-path or with --config, check_out resolves the commit and points the proposal into a detached checkout of it, open_session takes that checkout as its root hint apart from the paths, and scope_info reports at; a run without --at takes the same path as before. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

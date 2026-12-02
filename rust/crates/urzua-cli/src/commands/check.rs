@@ -438,6 +438,9 @@ pub struct CheckArgs {
     pub rules: Vec<String>,
     /// `--actors`: the file the gate action writes (`MILE-200`).
     pub actors: Option<PathBuf>,
+    /// `--at`: the revision a `--stdin-path` proposal is judged against
+    /// (`MILE-399`); `None` judges it against the work tree.
+    pub at: Option<String>,
     /// Notices the invoking command adds to the report (`audit`'s deprecation).
     pub extra_notices: Vec<Notice>,
     /// Records that exist only in memory, as `(path, content)`, added to the
@@ -558,8 +561,13 @@ fn why_deferred(scope: &ReportScope, base: Option<&str>) -> String {
     }
 }
 
-/// The report's account of what the run covered.
-fn scope_info(session: &Session, scope: ReportScope, base: Option<String>) -> ScopeInfo {
+/// The report's account of what the run covered; `at` is the commit a
+/// proposal was judged against.
+fn scope_info(
+    session: &Session,
+    scope: ReportScope,
+    (base, at): (Option<String>, Option<String>),
+) -> ScopeInfo {
     ScopeInfo {
         source: if scope.prospective.is_some() {
             urzua_core::report::ScopeSource::Stdin
@@ -571,11 +579,22 @@ fn scope_info(session: &Session, scope: ReportScope, base: Option<String>) -> Sc
         include_untracked: session.config.discovery.include_untracked,
         untracked_included: session.discovered.untracked_included.len(),
         diff: scope.diff,
+        at,
     }
 }
 
 /// The flag combinations `check` refuses, before anything is read.
-fn reject_flag_conflicts(args: &CheckArgs) -> Result<(), Failure> {
+fn reject_flag_conflicts(args: &CheckArgs, config_path: Option<&Path>) -> Result<(), Failure> {
+    if args.at.is_some() && args.stdin_path.is_none() {
+        return Err(Failure::usage(
+            "urzua check --at names the commit a --stdin-path proposal is judged against: it needs --stdin-path",
+        ));
+    }
+    if args.at.is_some() && config_path.is_some() {
+        return Err(Failure::usage(
+            "urzua check --at reads the configuration from that commit: it cannot be combined with --config",
+        ));
+    }
     if args.stdin_path.is_some() && (!args.paths.is_empty() || args.base.is_some()) {
         return Err(Failure::usage(
             "urzua check --stdin-path judges one record's proposed content and reports on it alone: it cannot be combined with PATHS or --base",
@@ -623,15 +642,41 @@ pub(crate) fn execute(
     config_path: Option<PathBuf>,
     mut args: CheckArgs,
 ) -> Result<CheckReport, Failure> {
-    reject_flag_conflicts(&args)?;
+    reject_flag_conflicts(&args, config_path.as_deref())?;
+    let checkout = match args.at.take() {
+        Some(rev) => Some(check_out(&rev, &mut args)?),
+        None => None,
+    };
+    let root_hint = match &checkout {
+        Some(c) => vec![c.path().to_path_buf()],
+        None => args.paths.clone(),
+    };
     let opened = open_session(
-        &args.paths,
+        (&args.paths, &root_hint),
         config_path,
         args.base.as_deref(),
         args.stdin_path.as_deref(),
         args.proposed.take(),
     )?;
     run_opened(opened, args)
+}
+
+/// Checks out the commit `rev` names and points the proposal's path into that
+/// checkout, so nothing the run reads comes from the work tree (`MILE-399`).
+/// `args.at` becomes the full commit id the report names.
+fn check_out(rev: &str, args: &mut CheckArgs) -> Result<urzua_io::CommitCheckout, Failure> {
+    let repo_root = crate::discovery::find_repo_root(&[])
+        .failing(urzua_core::report::FailureKind::Environment)?;
+    let stdin_path = args.stdin_path.as_deref().unwrap_or(Path::new(""));
+    let rel = crate::discovery::relative_to_root(&repo_root, stdin_path)
+        .failing(urzua_core::report::FailureKind::Usage)?;
+    let commit = urzua_io::resolve_commit(&repo_root, rev)
+        .map_err(|e| Failure::usage(format!("urzua check --at: {e}")))?;
+    let checkout = urzua_io::CommitCheckout::add(&repo_root, &commit)
+        .failing(urzua_core::report::FailureKind::Environment)?;
+    args.stdin_path = Some(checkout.path().join(rel));
+    args.at = Some(commit);
+    Ok(checkout)
 }
 
 /// `check` over a session the caller already opened, with the default scope: the
@@ -654,6 +699,7 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         actors: actors_path,
         extra_notices,
         added_records,
+        at,
         ..
     } = args;
     let actors = actors_path.as_deref().map(read_actors).transpose()?;
@@ -731,7 +777,7 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         records_read_by_any_rule,
         rules_executed: executions,
         rules_selected: selection,
-        scope: scope_info(session, scope, base),
+        scope: scope_info(session, scope, (base, at)),
         baseline,
         blocking,
         findings,
@@ -1333,7 +1379,7 @@ fn base_failure(repo_root: &Path, e: urzua_io::DiscoveryError) -> Failure {
 /// Stage 1a: discovery, with argv paths overriding it (SPEC-2, BUG-24) and
 /// `--base` computing the changed set against the full tracked set.
 fn open_session(
-    paths: &[PathBuf],
+    (paths, root_hint): (&[PathBuf], &[PathBuf]),
     config_path: Option<PathBuf>,
     base: Option<&str>,
     stdin_path: Option<&Path>,
@@ -1341,7 +1387,7 @@ fn open_session(
 ) -> Result<Opened, Failure> {
     let mut requested_scopes = Vec::new();
     let mut changed = None;
-    let session = Session::open_with(paths, config_path, |repo_root, _config, discovered| {
+    let session = Session::open_with(root_hint, config_path, |repo_root, _config, discovered| {
         requested_scopes = crate::discovery::relative_scopes(repo_root, paths)
             .failing(urzua_core::report::FailureKind::Usage)?;
         if !requested_scopes.is_empty() {
