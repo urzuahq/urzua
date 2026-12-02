@@ -749,6 +749,7 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         &mut findings,
     );
     urzua_core::waiver::apply_suppressions(&mut findings, &waivers, &today);
+    name_the_commit(&mut findings, at.as_deref());
     let (status, files_examined) = status_and_examined(
         session,
         &scope,
@@ -784,6 +785,22 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         notices,
         fail_on,
     })
+}
+
+/// Under `--at` every path a rule probed is in the commit's checkout, so a
+/// finding that says a path is not in the working tree names the commit.
+fn name_the_commit(findings: &mut [Finding], at: Option<&str>) {
+    const WORK_TREE: &str = "which is not in the working tree";
+    let Some(commit) = at else {
+        return;
+    };
+    let in_commit = format!("which is not in commit {commit}");
+    for f in findings
+        .iter_mut()
+        .filter(|f| f.message.contains(WORK_TREE))
+    {
+        f.message = f.message.replace(WORK_TREE, &in_commit);
+    }
 }
 
 /// The notices a run raises from its session, scope and context before any rule

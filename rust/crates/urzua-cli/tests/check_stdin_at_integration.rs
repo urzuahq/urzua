@@ -264,3 +264,36 @@ fn a_revision_that_names_no_commit_is_refused_naming_it() {
     let error = json(&out)["error"].as_str().unwrap_or("").to_string();
     assert!(error.contains("no-such-rev"), "{error}");
 }
+
+#[test]
+fn a_missing_path_is_reported_missing_from_the_commit_not_the_working_tree() {
+    let dir = common::TempDir::new("urzua-check-stdin-at-locator");
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "test@example.com"]);
+    git(&dir, &["config", "user.name", "test"]);
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        "schema_version: 2\nrules: {embodiment.locator-exists: error}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    known_fields: [\"Realized-by\"]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(ADR_1), adr(1, "Accepted", "")).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    let head = git(&dir, &["rev-parse", "HEAD"]);
+    let proposal = adr(1, "Accepted", "Realized-by: code:src/gone.rs\n");
+    let message = |extra: &[&str]| {
+        let mut args = vec!["check", "--stdin-path", ADR_1];
+        args.extend_from_slice(extra);
+        let found = findings(&json(&run_stdin(&dir, &args, &proposal)));
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0].1.clone()
+    };
+    let at = message(&["--at", &head]);
+    assert!(
+        at.contains(&format!("which is not in commit {head}")) && !at.contains("working tree"),
+        "{at}"
+    );
+    assert!(message(&[]).contains("which is not in the working tree"));
+}
