@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.203'
+Version: '0.204'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:3fb1bbb5d53938f3be73e643245cdebdc4dccc6ee3950c2924c77852d6f1d601, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -227,10 +227,12 @@ record, writing nothing; it is the call the editor hook relays.
   checked out. A run killed by a signal leaves its checkout; once that directory is gone, the next run
   removes the stale entry, and only its own. `--at` without `--stdin-path`, with `--config`, or with a
   `<rev>` naming no commit is `not-run` (exit 2). Without `--at`, the run reads the work tree as above.
-- **Resolved symbol scopes are kept between runs** (`MILE-398`) in `urzua/scope-index.json` under the
-  repository's git common directory (`git rev-parse --git-common-dir`, shared by its worktrees; under `--at`
-  the repository's, never the checkout's), where no commit can write, so a change cannot plant an index for
-  its own checkout. An entry is keyed on the SHA-256 of the file text the scope was resolved in, the resolver
+- **Resolved symbol scopes are kept between runs** (`MILE-398`) in `urzua/scope-index-<build>.json` under
+  the repository's git common directory (`git rev-parse --git-common-dir`, read with the harness's pinned git
+  settings, so the environment cannot redirect it; shared by its worktrees; under `--at` the repository's,
+  never the checkout's), where no commit can write, so a change cannot plant an index for its own checkout.
+  Each build has its own file, so the installed `urzua` the hooks run and a branch build do not evict each
+  other; writing one removes all but the four most recently written. An entry is keyed on the SHA-256 of the file text the scope was resolved in, the resolver
   and the scope, and every run hashes the text it reads before an entry can answer, so a changed file, a
   work-tree edit, another commit or another resolver in the configuration is resolved again, never answered
   from other content; records are not cached. The file belongs to the build that wrote it, identified by the
@@ -1794,3 +1796,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-02 | Bumped to `0.202`. A `--stdin-path` run keeps the symbol scopes it resolved in `.urzua/cache/scope-index.json`, keyed on the SHA-256 of the file text, the resolver and the scope; a missing, corrupt or other build's index is a full resolution with an `info` notice (`cache.scope-index`). The claim that a single-record run takes about half a second on this corpus is removed: it took 1.9 s before this change. **Why:** `MILE-398` -- garita's judge budgets 1.5 s per call, and resolving every pinned scope again was the largest single cost of a one-record run. | **substantive** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` a06181a94e6f -> 3fb1bbb5d539. Reason: check.rs opens the scope index under .urzua/cache for a --stdin-path run and writes it back after the rules (MILE-398), check_out also returns the repository root, and the may_exist probe memoizes confinement per path; a run without --stdin-path is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Bumped to `0.203`. The scope index moves from `.urzua/cache` to `urzua/scope-index.json` under the git common directory, and its build identity is the hash of the resolver's source and `Cargo.lock`, not the executable's size and modification time. **Why:** a review of `MILE-398`'s pull request: `git add -f` could commit an index under `.urzua/cache`, and a `--stdin-path` run in that checkout read its planted spans; no commit can write the git directory. | **substantive** |
+> | 2026-12-02 | Bumped to `0.204`. The scope index is one file per build identity, `urzua/scope-index-<build>.json`, and a write keeps the four most recently written; the git common directory is read with the harness's pinned git settings. **Why:** a review of `MILE-398`'s pull request: with one file per repository the installed `urzua` and a branch build overwrote each other's index on every switch, and a bare `git` call could be redirected by `GIT_DIR` or `GIT_COMMON_DIR`. | **substantive** |

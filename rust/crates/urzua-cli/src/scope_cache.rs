@@ -21,8 +21,12 @@ use serde::{Deserialize, Serialize};
 use urzua_core::locator::scope_index::{self, Key, Resolution};
 use urzua_core::report::{Notice, NoticeSeverity};
 
-/// Below the git common directory.
-const FILE: &str = "urzua/scope-index.json";
+/// Below the git common directory; each build identity has its own file.
+const DIR: &str = "urzua";
+const PREFIX: &str = "scope-index-";
+/// How many builds' indexes a repository keeps: the installed `urzua` the hooks
+/// run and a few branch builds switch without evicting each other.
+const KEEP_BUILDS: usize = 4;
 const SUBJECT: &str = "cache.scope-index";
 /// Above this many entries, only the ones the run used are kept.
 const MAX_ENTRIES: usize = 50_000;
@@ -45,7 +49,7 @@ pub(crate) struct ScopeCache {
 pub(crate) fn open(repo_root: &Path) -> (Option<ScopeCache>, Option<Notice>) {
     let engine = scope_index::implementation_id();
     let path = match git_common_dir(repo_root) {
-        Ok(dir) => dir.join(FILE),
+        Ok(dir) => dir.join(DIR).join(file_name(&engine)),
         Err(e) => {
             return (
                 None,
@@ -91,7 +95,10 @@ impl ScopeCache {
         };
         let text = serde_json::to_string(&stored).ok()?;
         match write_replacing(&self.path, &text) {
-            Ok(()) => None,
+            Ok(()) => {
+                prune(&self.path);
+                None
+            }
             Err(e) => Some(Notice {
                 severity: NoticeSeverity::Warning,
                 subject: SUBJECT.to_string(),
@@ -141,15 +148,54 @@ fn read(path: &Path, engine: &str) -> Result<HashMap<Key, Resolution>, String> {
     Ok(entries)
 }
 
-/// `git rev-parse --git-common-dir` of `repo_root`, absolute.
+/// The index file of the build `engine`.
+fn file_name(engine: &str) -> String {
+    format!("{PREFIX}{}.json", &engine[..engine.len().min(16)])
+}
+
+/// Removes the indexes of all but the `KEEP_BUILDS` most recently written
+/// builds, `kept` always among them. A file that cannot be listed or removed is
+/// left: pruning only bounds the directory's size.
+fn prune(kept: &Path) {
+    let Some(dir) = kept.parent() else { return };
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut others: Vec<(std::time::SystemTime, PathBuf)> = listing
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(PREFIX) && name.ends_with(".json")
+        })
+        .map(|e| e.path())
+        .filter(|p| p != kept)
+        .map(|p| {
+            let modified = std::fs::metadata(&p)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (modified, p)
+        })
+        .collect();
+    others.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, stale) in others.into_iter().skip(KEEP_BUILDS - 1) {
+        let _ = std::fs::remove_file(stale);
+    }
+}
+
+/// `git rev-parse --git-common-dir` of `repo_root`, absolute, read with the
+/// harness's pinned git settings: the environment cannot point it at another
+/// repository's git directory.
 fn git_common_dir(repo_root: &Path) -> Result<PathBuf, String> {
-    let out = urzua_io::git::GitRun::new()
-        .dash_c(repo_root)
+    let out = crate::harness::pinned_git(repo_root)
         .args(["rev-parse", "--git-common-dir"])
         .output()
         .map_err(|e| format!("could not run git: {}", e.into_io()))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(format!(
+            "git rev-parse --git-common-dir exited {}",
+            out.status
+        ));
     }
     let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     Ok(if dir.is_absolute() {
@@ -212,20 +258,23 @@ mod tests {
         }
     }
 
-    /// Writers replace a large index over and over while a reader keeps
-    /// parsing it: every read is a whole file, one writer's or another's.
+    /// Writers keep replacing a large index until a reader has parsed it
+    /// `READS` times while they ran: every read is a whole file, one writer's
+    /// or another's.
     #[test]
     fn a_reader_racing_writers_only_ever_sees_a_whole_index() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        const READS: usize = 200;
         let scratch = Scratch(
             std::env::temp_dir().join(format!("urzua-scope-cache-torn-{}", std::process::id())),
         );
         let _ = std::fs::remove_dir_all(&scratch.0);
-        let path = scratch.0.join("urzua/scope-index.json");
+        let path = scratch.0.join("urzua/scope-index-test.json");
         let texts: Vec<String> = (0..4)
             .map(|w| {
                 let stored = Stored {
                     engine: format!("writer {w}"),
-                    entries: (0..40_000)
+                    entries: (0..20_000)
                         .map(|i| {
                             (
                                 format!("{i:064x}"),
@@ -241,30 +290,80 @@ mod tests {
             })
             .collect();
         write_replacing(&path, &texts[0]).unwrap();
-        let done = std::sync::atomic::AtomicBool::new(false);
-        let (reads, torn) = std::thread::scope(|s| {
-            let reader = s.spawn(|| {
-                let (mut reads, mut torn) = (0usize, 0usize);
-                while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                    let text = std::fs::read_to_string(&path).unwrap_or_default();
-                    reads += 1;
-                    if serde_json::from_str::<Stored>(&text).is_err() {
-                        torn += 1;
-                    }
-                }
-                (reads, torn)
-            });
+        let done = AtomicBool::new(false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let torn = std::thread::scope(|s| {
             let writers: Vec<_> = texts
                 .iter()
-                .map(|t| s.spawn(|| (0..15).for_each(|_| write_replacing(&path, t).unwrap())))
+                .map(|t| {
+                    s.spawn(|| {
+                        while !done.load(Ordering::Relaxed) && std::time::Instant::now() < deadline
+                        {
+                            write_replacing(&path, t).unwrap();
+                        }
+                    })
+                })
                 .collect();
+            let mut torn = 0usize;
+            for _ in 0..READS {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                if serde_json::from_str::<Stored>(&text).is_err() {
+                    torn += 1;
+                }
+            }
+            let in_time = std::time::Instant::now() < deadline;
+            done.store(true, Ordering::Relaxed);
             for w in writers {
                 w.join().unwrap();
             }
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
-            reader.join().unwrap()
+            assert!(
+                in_time,
+                "the writers stopped before {READS} reads were made"
+            );
+            torn
         });
-        assert!(reads > 0, "the reader ran");
-        assert_eq!(torn, 0, "{torn} of {reads} reads saw a partial index");
+        assert_eq!(torn, 0, "{torn} of {READS} reads saw a partial index");
+    }
+
+    /// A repository keeps the indexes of the most recent builds, the one just
+    /// written always among them.
+    #[test]
+    fn writing_an_index_keeps_only_the_most_recent_builds() {
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("urzua-scope-cache-prune-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&scratch.0);
+        let dir = scratch.0.join("urzua");
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for n in 0..6u64 {
+            let p = dir.join(format!("{PREFIX}old{n}.json"));
+            std::fs::write(&p, "{}").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(base + std::time::Duration::from_secs(n))
+                .unwrap();
+        }
+        std::fs::write(dir.join("approvals"), "not an index").unwrap();
+        let kept = dir.join(file_name("0123456789abcdef0123"));
+        std::fs::write(&kept, "{}").unwrap();
+        prune(&kept);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "approvals",
+                "scope-index-0123456789abcdef.json",
+                "scope-index-old3.json",
+                "scope-index-old4.json",
+                "scope-index-old5.json",
+            ]
+        );
     }
 }

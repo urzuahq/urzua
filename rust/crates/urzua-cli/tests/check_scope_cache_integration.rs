@@ -1,5 +1,5 @@
 //! MILE-398: `check --stdin-path` keeps the symbol scopes it resolved in
-//! the git directory's `urzua/scope-index.json`, keyed on the SHA-256 of the text each was
+//! the git directory's `urzua/scope-index-<build>.json`, keyed on the SHA-256 of the text each was
 //! resolved in, the resolver and the scope. A run with the index reports what a
 //! run without it reports; a changed record, configuration, work-tree file or
 //! commit never gets an answer computed for other content; a missing, corrupt
@@ -11,7 +11,30 @@ mod common;
 use std::path::Path;
 use std::process::Command;
 
-const INDEX: &str = ".git/urzua/scope-index.json";
+/// The directory the index lives in: the fixture's git common directory.
+const INDEX_DIR: &str = ".git/urzua";
+
+/// The index file this build writes, named by its identity; learned from the
+/// first index a test sees, since every test runs the same binary.
+fn index_file(dir: &Path) -> std::path::PathBuf {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        let found = index_files(dir);
+        assert_eq!(found.len(), 1, "one index after a run: {found:?}");
+        found[0].clone()
+    });
+    dir.join(INDEX_DIR).join(name)
+}
+
+fn index_files(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir.join(INDEX_DIR))
+        .map(|l| {
+            l.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("scope-index-") && n.ends_with(".json"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
 const SUBJECT: &str = "cache.scope-index";
 const ADR_1: &str = "docs/adr/ADR-1-first.md";
 const ADR_2: &str = "docs/adr/ADR-2-second.md";
@@ -158,7 +181,9 @@ fn stale_messages(report: &serde_json::Value) -> Vec<String> {
 
 /// What the same input reports with no index at all.
 fn uncached(dir: &Path, extra: &[&str], content: &str) -> serde_json::Value {
-    let _ = std::fs::remove_file(dir.join(INDEX));
+    for name in index_files(dir) {
+        std::fs::remove_file(dir.join(INDEX_DIR).join(name)).unwrap();
+    }
     let report = judge(dir, extra, content);
     assert!(
         cache_notices(&report)
@@ -174,21 +199,21 @@ fn uncached(dir: &Path, extra: &[&str], content: &str) -> serde_json::Value {
 /// what the cached run reports must be what an uncached run reports.
 fn assert_cached_matches_uncached(dir: &Path, extra: &[&str], content: &str, state: &str) {
     let cached = judge(dir, extra, content);
-    let saved = std::fs::read(dir.join(INDEX)).expect("the cached run kept an index");
+    let saved = std::fs::read(index_file(dir)).expect("the cached run kept an index");
     let fresh = uncached(dir, extra, content);
     assert_eq!(
         comparable(cached),
         comparable(fresh),
         "{state}: the cached run differs from the uncached run"
     );
-    std::fs::write(dir.join(INDEX), saved).unwrap();
+    std::fs::write(index_file(dir), saved).unwrap();
 }
 
 #[test]
 fn a_cached_run_reports_what_an_uncached_run_reports_through_every_kind_of_change() {
     let dir = fixture("equal");
     let cold = uncached(&dir, &[], &proposal());
-    assert!(dir.join(INDEX).is_file(), "the first run wrote the index");
+    assert!(index_file(&dir).is_file(), "the first run wrote the index");
     assert!(
         !stale_messages(&cold).is_empty(),
         "the fixture's findings depend on resolved spans: {cold}"
@@ -235,7 +260,7 @@ fn a_cached_run_reports_what_an_uncached_run_reports_through_every_kind_of_chang
 /// the index gives is visible in the report.
 fn poison(dir: &Path) -> Vec<u8> {
     let mut index: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(index_file(dir)).unwrap()).unwrap();
     let entries = index["entries"].as_object_mut().unwrap();
     assert!(!entries.is_empty(), "the warm run indexed its scopes");
     for v in entries.values_mut() {
@@ -244,7 +269,7 @@ fn poison(dir: &Path) -> Vec<u8> {
         }
     }
     let bytes = serde_json::to_vec(&index).unwrap();
-    std::fs::write(dir.join(INDEX), &bytes).unwrap();
+    std::fs::write(index_file(dir), &bytes).unwrap();
     bytes
 }
 
@@ -265,7 +290,7 @@ fn the_index_answers_only_for_the_text_resolver_and_scope_it_was_hashed_from() {
     // A work-tree edit of the file: its text hashes differently, so no planted
     // span answers for it.
     std::fs::write(dir.join("src/a.rs"), format!("{SOURCE}\n")).unwrap();
-    std::fs::write(dir.join(INDEX), &poisoned).unwrap();
+    std::fs::write(index_file(&dir), &poisoned).unwrap();
     let edited = judge(&dir, &[], &proposal());
     assert_eq!(
         comparable(edited),
@@ -276,7 +301,7 @@ fn the_index_answers_only_for_the_text_resolver_and_scope_it_was_hashed_from() {
 
     // Another resolver in the configuration: the key names the resolver.
     std::fs::write(dir.join(".urzua/config.yaml"), config(r"^\s*#\[")).unwrap();
-    std::fs::write(dir.join(INDEX), &poisoned).unwrap();
+    std::fs::write(index_file(&dir), &poisoned).unwrap();
     let reconfigured = judge(&dir, &[], &proposal());
     assert_eq!(
         comparable(reconfigured),
@@ -288,7 +313,7 @@ fn the_index_answers_only_for_the_text_resolver_and_scope_it_was_hashed_from() {
     // `--at` a commit whose file differs: answered from that commit's text.
     std::fs::write(dir.join("src/a.rs"), format!("// x\n{SOURCE}")).unwrap();
     git(&dir, &["commit", "-qam", "moved"]);
-    std::fs::write(dir.join(INDEX), &poisoned).unwrap();
+    std::fs::write(index_file(&dir), &poisoned).unwrap();
     let at = judge(&dir, &["--at", "HEAD"], &proposal());
     assert_eq!(
         comparable(at),
@@ -297,7 +322,7 @@ fn the_index_answers_only_for_the_text_resolver_and_scope_it_was_hashed_from() {
     );
     // And `--at` the first commit, whose text the planted spans were keyed on,
     // is answered by the index: `--at` reads the repository's index.
-    std::fs::write(dir.join(INDEX), &poisoned).unwrap();
+    std::fs::write(index_file(&dir), &poisoned).unwrap();
     let at_first = judge(&dir, &["--at", "HEAD~1"], &proposal());
     assert_eq!(stale_messages(&at_first), stale_messages(&read));
 }
@@ -306,7 +331,7 @@ fn the_index_answers_only_for_the_text_resolver_and_scope_it_was_hashed_from() {
 fn a_missing_corrupt_or_foreign_index_is_a_full_resolution_with_a_notice() {
     let dir = fixture("fallback");
     let clean = comparable(uncached(&dir, &[], &proposal()));
-    let good = std::fs::read_to_string(dir.join(INDEX)).unwrap();
+    let good = std::fs::read_to_string(index_file(&dir)).unwrap();
     let foreign = {
         let mut v: serde_json::Value = serde_json::from_str(&good).unwrap();
         v["engine"] = serde_json::json!("another build");
@@ -320,7 +345,7 @@ fn a_missing_corrupt_or_foreign_index_is_a_full_resolution_with_a_notice() {
         ("a malformed key", bad_key.as_str(), "is corrupt"),
         ("another build's", foreign.as_str(), "another urzua build"),
     ] {
-        std::fs::write(dir.join(INDEX), text).unwrap();
+        std::fs::write(index_file(&dir), text).unwrap();
         let report = judge(&dir, &[], &proposal());
         let notices = cache_notices(&report);
         assert!(
@@ -335,7 +360,7 @@ fn a_missing_corrupt_or_foreign_index_is_a_full_resolution_with_a_notice() {
             "{state}: the report is the uncached one"
         );
         let rewritten: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join(INDEX)).unwrap())
+            serde_json::from_str(&std::fs::read_to_string(index_file(&dir)).unwrap())
                 .unwrap_or_else(|e| panic!("{state}: the index was not rebuilt ({e})"));
         assert!(rewritten["entries"]
             .as_object()
@@ -357,7 +382,7 @@ fn concurrent_runs_report_alike_and_leave_one_whole_index() {
         .iter()
         .map(|p| comparable(uncached(&dir, &[], p)))
         .collect();
-    std::fs::remove_file(dir.join(INDEX)).unwrap();
+    std::fs::remove_file(index_file(&dir)).unwrap();
     judge(&dir, &[], &proposal());
     let reports: Vec<serde_json::Value> = std::thread::scope(|s| {
         let handles: Vec<_> = proposals
@@ -375,13 +400,13 @@ fn concurrent_runs_report_alike_and_leave_one_whole_index() {
         assert_eq!(comparable(report), clean);
     }
     let index: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join(INDEX)).unwrap())
+        serde_json::from_str(&std::fs::read_to_string(index_file(&dir)).unwrap())
             .expect("the index is whole after concurrent writes");
     assert!(index["entries"].as_object().is_some_and(|e| !e.is_empty()));
     let leftovers: Vec<_> = std::fs::read_dir(dir.join(".git/urzua"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n != "scope-index.json")
+        .filter(|n| !n.starts_with("scope-index-"))
         .collect();
     assert_eq!(leftovers, Vec::<String>::new(), "no temporary file is left");
 }
@@ -395,7 +420,7 @@ fn an_index_committed_to_the_tree_changes_no_finding() {
     let dir = fixture("planted");
     let clean = uncached(&dir, &[], &proposal());
     let mut planted: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(index_file(&dir)).unwrap()).unwrap();
     for v in planted["entries"].as_object_mut().unwrap().values_mut() {
         *v = serde_json::json!({"Ok": {"start": 1, "end": 1}});
     }
@@ -403,7 +428,7 @@ fn an_index_committed_to_the_tree_changes_no_finding() {
     std::fs::write(dir.join(PLANTED), planted.to_string()).unwrap();
     git(&dir, &["add", "-f", PLANTED]);
     git(&dir, &["commit", "-q", "-m", "plant an index"]);
-    std::fs::remove_file(dir.join(INDEX)).unwrap();
+    std::fs::remove_file(index_file(&dir)).unwrap();
     for extra in [&[][..], &["--at", "HEAD"][..]] {
         let report = judge(&dir, extra, &proposal());
         assert_eq!(

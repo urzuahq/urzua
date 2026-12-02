@@ -173,7 +173,7 @@ fn project_dir() -> Option<PathBuf> {
 /// variables and config sources that would point it at another repository or
 /// work tree are removed, so the session's environment cannot steer which
 /// repository a guard reads.
-pub(super) fn pinned_git(dir: &Path) -> urzua_io::git::GitRun {
+pub(crate) fn pinned_git(dir: &Path) -> urzua_io::git::GitRun {
     let mut run = urzua_io::git::GitRun::new()
         .args(["-c", "safe.directory=*"])
         .cwd(dir)

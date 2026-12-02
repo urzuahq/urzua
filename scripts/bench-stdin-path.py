@@ -3,7 +3,7 @@
 corpus takes more than the budget at p95 (MILE-398).
 
 Each mode runs once untimed, which builds the scope index
-(`urzua/scope-index.json` under the git common directory) when it is missing
+(`urzua/scope-index-<build>.json` under the git common directory) when it is missing
 (a judge's session pays that once), then 20 timed runs on the record's own
 content. Modes: the work tree, and `--at HEAD`, the form a judge
 calls. A run that does not produce a report (a could-not-run, exit 2, or
