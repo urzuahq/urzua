@@ -2253,6 +2253,14 @@ pub(crate) fn read_pull_ref_claims(
         }
     }
     refs.sort();
+    // Only a record the change adds can collide, so with none added the tips
+    // need not be listed.
+    if added_ids.is_empty() {
+        return Ok(rules::PullRefClaims {
+            refs,
+            holders: Vec::new(),
+        });
+    }
     let mut dirs: Vec<String> = config
         .record_types
         .values()

@@ -1160,3 +1160,27 @@ fn more_than_one_match_of_the_selected_kind_is_still_ambiguous() {
     );
     assert_eq!(kind_span(src, "Cfg::known[field]"), Ok((2, 2)));
 }
+
+#[test]
+fn a_texts_cached_lines_cut_the_same_pinned_bytes_as_splitting_the_file() {
+    for text in [
+        "a\r\nb\r\r\nc\n",
+        "\u{feff}fn a() {\n}\n",
+        "fn a() {\r\n    1\r\n}\r\n",
+        "no newline at the end",
+        "",
+        "\n\n\n",
+    ] {
+        let cached = Text::from(text);
+        for start in 0..6 {
+            for end in start..7 {
+                let span = Span { start, end };
+                assert_eq!(
+                    cached.span_text(span),
+                    span_text(text, span),
+                    "{text:?} {span:?}"
+                );
+            }
+        }
+    }
+}
