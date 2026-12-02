@@ -35,8 +35,9 @@ An "ask mode" on urzua's `protected-paths` guardrail, requested the same day, wo
 Under option B:
 - **urzua owns** decisions and records, and whether a change honours them.
 - **garita owns** risk: which paths need a person, and whom.
-- **One harness**, urzua's, raises the challenge in the agent session for both. For a path it asks garita's policy whether a person is needed, and who.
-- **The person's answer in the session gates the session only** and writes its receipt. The evidence in CI is the GitHub approval (`pr-approver` for a status move; GitHub's rulesets for a path). No signed attestation is shared between the tools, and garita verifies no approvals itself.
+- **One harness**, urzua's, raises the challenge in the agent session for both. For a path it asks garita's policy whether a person is needed, and who. It reaches urzua and garita only through their JSON command lines, so the seam is a process boundary, and it moves out of urzua to agent-harness-kit once garita's judge query is wired.
+- **The person's answer in the session gates the session only** and writes its receipt. The evidence in CI is the GitHub approval. No signed attestation is shared between the tools.
+- **garita is the one reader of GitHub's computed approvals** for every content-based need, a status move included. urzua reports which decider group a gated move needs, with the logins its base revision's `authority` table names, and stops judging who approved once garita's reader lands.
 
 Scope of urzua's features:
 - **Core** (records and decisions): record types, fields, statuses and relations as configuration, with every `check` rule over them. Evidence and drift: `Realized-by` pins, `fix`, `reverify`, `status.delivery-agreement`. Status gates and `diff.decider-required` for status moves. The `acceptance` guardrail with its in-session challenge and receipts. Waivers and the override log. `new`, `waive`, `explain`, `graph`, `roadmap`, `board`, `export`, `index`, `refs`, `migrate`, `init`. The JSON report contract and the read-only MCP server.
@@ -53,9 +54,12 @@ Moderate. Until garita's policy query exists and GitHub's rulesets enforce the s
 
 - garita needs:
   - a per-path policy query cheap enough for a hook, read from the merge base;
-  - GitHub's rulesets and code owners requiring the approval for the same paths, which garita checks are in place rather than counting approvals itself.
+  - GitHub's rulesets and code owners requiring the approval for the same paths;
+  - a reader of GitHub's computed approvals that settles urzua's "needs decider group X" findings as well as its own path needs.
 - urzua's harness gains a policy source for paths: garita's answer when garita is configured. Without one, it refuses as today.
 - `authority.gates` path entries and `diff.decider-required`'s path half are removed from urzua once garita's policy and GitHub's rulesets enforce the same paths. This repository's duplicate list goes with them.
+- urzua emits a needs-decider-group finding for a gated status move (`MILE-391`) and drops its own approver check, `authority.evidence` and the gate action's actors file once garita's reader lands (`MILE-393`).
+- The harness calls urzua and garita only through their JSON command lines (`MILE-392`), then moves to agent-harness-kit and urzua drops its `harness` commands (`MILE-395`).
 - `ADR-101`'s "only the right person can accept a decision" now reads as decisions, meaning records. `ADR-89` section 4's path gates are superseded by garita's policy in the same step.
 
 ## References
@@ -71,3 +75,4 @@ Moderate. Until garita's policy query exists and GitHub's rulesets enforce the s
 > |---|---|---|
 > | 2026-12-01 | Drafted, `Status: Proposed`. **Why:** the maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this." Acceptance is the maintainer's. | **substantive** |
 > | 2026-12-01 | Evidence aligned with two answers given before acceptance: no shared signed attestation, and garita verifies no approvals; the in-session answer gates the session and the GitHub approval is the CI proof. **Why:** the maintainer's answer "c: GitHub counts" to status page decision 643 (via: page), and the maintainer in the org orchestrator's thread on 2026-12-01, relayed verbatim: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." | **substantive** |
+> | 2026-12-02 | garita is the one reader of GitHub's computed approvals, urzua emits which decider group a move needs and stops judging approvers once that reader lands, and the harness seam is the JSON command lines with a later move to agent-harness-kit (Decision and Consequences). This replaces the second row's wording that garita verifies no approvals. **Why:** the org orchestrator's decision log, relayed on 2026-12-01: decision 784 amends the answer to 643 so that garita is the one reader of GitHub's computed approvals for content-based needs and urzua emits 'needs group X' and stops judging approvers; decision 785 (a) keeps the harness in urzua with an explicit seam and moves it to agent-harness-kit once garita's judge query is wired. The maintainer approved that plan in the orchestrator's thread, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." `Status` unchanged; acceptance is the maintainer's. | **substantive** |
