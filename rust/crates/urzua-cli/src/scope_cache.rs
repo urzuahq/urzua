@@ -81,6 +81,12 @@ impl ScopeCache {
     pub(crate) fn close(self) -> Option<Notice> {
         let index = scope_index::take()?;
         if index.added.is_empty() {
+            // Marks the build as in use, so `prune` keeps an index that is
+            // read but never rewritten.
+            let _ = std::fs::File::options()
+                .write(true)
+                .open(&self.path)
+                .and_then(|f| f.set_modified(std::time::SystemTime::now()));
             return None;
         }
         let keep = |k: &Key| index.entries.len() <= MAX_ENTRIES || index.used.contains(k);
@@ -153,9 +159,10 @@ fn file_name(engine: &str) -> String {
     format!("{PREFIX}{}.json", &engine[..engine.len().min(16)])
 }
 
-/// Removes the indexes of all but the `KEEP_BUILDS` most recently written
-/// builds, `kept` always among them. A file that cannot be listed or removed is
-/// left: pruning only bounds the directory's size.
+/// Removes the indexes of all but the `KEEP_BUILDS` most recently used builds
+/// (a warm run touches its file), `kept` always among them. Only regular files
+/// count. A file that cannot be listed or removed is left: pruning only bounds
+/// the directory's size.
 fn prune(kept: &Path) {
     let Some(dir) = kept.parent() else { return };
     let Ok(listing) = std::fs::read_dir(dir) else {
@@ -166,7 +173,9 @@ fn prune(kept: &Path) {
         .filter(|e| {
             let name = e.file_name();
             let name = name.to_string_lossy();
-            name.starts_with(PREFIX) && name.ends_with(".json")
+            name.starts_with(PREFIX)
+                && name.ends_with(".json")
+                && e.file_type().is_ok_and(|t| t.is_file())
         })
         .map(|e| e.path())
         .filter(|p| p != kept)
@@ -188,13 +197,18 @@ fn prune(kept: &Path) {
 /// repository's git directory.
 fn git_common_dir(repo_root: &Path) -> Result<PathBuf, String> {
     let out = crate::harness::pinned_git(repo_root)
+        .capture_stderr()
         .args(["rev-parse", "--git-common-dir"])
         .output()
         .map_err(|e| format!("could not run git: {}", e.into_io()))?;
     if !out.status.success() {
+        let code = out
+            .status
+            .code()
+            .map_or_else(|| "a signal".to_string(), |c| format!("exit code {c}"));
         return Err(format!(
-            "git rev-parse --git-common-dir exited {}",
-            out.status
+            "git rev-parse --git-common-dir failed with {code}: {}",
+            urzua_io::git::stderr_text(&out)
         ));
     }
     let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
@@ -347,6 +361,12 @@ mod tests {
                 .unwrap();
         }
         std::fs::write(dir.join("approvals"), "not an index").unwrap();
+        let squatter = dir.join(format!("{PREFIX}zdir.json"));
+        std::fs::create_dir(&squatter).unwrap();
+        std::fs::File::open(&squatter)
+            .unwrap()
+            .set_modified(base + std::time::Duration::from_secs(60))
+            .unwrap();
         let kept = dir.join(file_name("0123456789abcdef0123"));
         std::fs::write(&kept, "{}").unwrap();
         prune(&kept);
@@ -363,7 +383,57 @@ mod tests {
                 "scope-index-old3.json",
                 "scope-index-old4.json",
                 "scope-index-old5.json",
+                "scope-index-zdir.json",
             ]
         );
+    }
+
+    /// Outside a repository the reason names git's exit code and carries git's
+    /// own message.
+    #[test]
+    fn a_git_failure_keeps_gits_message() {
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("urzua-scope-cache-nogit-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&scratch.0);
+        std::fs::create_dir_all(&scratch.0).unwrap();
+        let why = git_common_dir(&scratch.0).unwrap_err();
+        assert!(
+            why.starts_with("git rev-parse --git-common-dir failed with exit code 128: ")
+                && why.contains("not a git repository"),
+            "{why}"
+        );
+    }
+
+    /// A warm run, which adds no entry and so writes nothing, still marks its
+    /// build's index as recently used, so `prune` does not evict it.
+    #[test]
+    fn a_warm_run_marks_its_index_as_recently_used() {
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("urzua-scope-cache-touch-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&scratch.0);
+        std::fs::create_dir_all(&scratch.0).unwrap();
+        let path = scratch.0.join(file_name("0123456789abcdef0123"));
+        std::fs::write(&path, "{}").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        scope_index::install(HashMap::new());
+        let cache = ScopeCache {
+            path: path.clone(),
+            engine: "0123456789abcdef0123".to_string(),
+        };
+        assert!(cache.close().is_none());
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(
+            modified > old + std::time::Duration::from_secs(1800),
+            "the warm run left the index's mtime at {modified:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
     }
 }

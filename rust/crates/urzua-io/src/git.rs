@@ -105,6 +105,12 @@ impl GitRun {
         self
     }
 
+    /// Captures git's stderr, undoing an earlier `discard_stderr`.
+    pub fn capture_stderr(mut self) -> Self {
+        self.discard_stderr = false;
+        self
+    }
+
     /// Starts git as the leader of a new process group, so a supervisor can
     /// stop it and everything it started at once (Unix only; ignored elsewhere).
     pub fn own_process_group(mut self) -> Self {
