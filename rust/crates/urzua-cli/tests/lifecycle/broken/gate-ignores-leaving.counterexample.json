@@ -1,0 +1,54 @@
+{
+  "name": "AgentNeverLeavesGate",
+  "status": "invariant",
+  "trace": [
+    {
+      "action": null,
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(r1 :> \"absent\" @@ r2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{[to |-> \"Draft\", by |-> \"agent\", rec |-> r1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(r1 :> \"Draft\" @@ r2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    },
+    {
+      "action": "Edit",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{[to |-> \"Rejected\", by |-> \"maintainer\", rec |-> r1, from |-> \"Draft\"]}",
+        "stale": "{}",
+        "status": "(r1 :> \"Rejected\" @@ r2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    },
+    {
+      "action": "Edit",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{[to |-> \"Draft\", by |-> \"agent\", rec |-> r1, from |-> \"Rejected\"]}",
+        "stale": "{}",
+        "status": "(r1 :> \"Draft\" @@ r2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    }
+  ]
+}
