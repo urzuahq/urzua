@@ -82,11 +82,15 @@ impl ScopeCache {
         let index = scope_index::take()?;
         if index.added.is_empty() {
             // Marks the build as in use, so `prune` keeps an index that is
-            // read but never rewritten.
-            let _ = std::fs::File::options()
-                .write(true)
-                .open(&self.path)
-                .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            // read but never rewritten. The time comes from urzua-io's one
+            // wall-clock read.
+            let epoch = std::time::UNIX_EPOCH;
+            if let Some(now) = urzua_io::real_elapsed_since(epoch).map(|d| epoch + d) {
+                let _ = std::fs::File::options()
+                    .write(true)
+                    .open(&self.path)
+                    .and_then(|f| f.set_modified(now));
+            }
             return None;
         }
         let keep = |k: &Key| index.entries.len() <= MAX_ENTRIES || index.used.contains(k);
