@@ -1,0 +1,42 @@
+{
+  "name": "AgentNeverGated",
+  "status": "invariant",
+  "trace": [
+    {
+      "action": null,
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(a1 :> \"absent\" @@ a2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{[to |-> \"Proposed\", by |-> \"maintainer\", rec |-> a1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(a1 :> \"Proposed\" @@ a2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    },
+    {
+      "action": "Edit",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "<<>>",
+        "last": "{[to |-> \"Accepted\", by |-> \"agent\", rec |-> a1, from |-> \"Proposed\"]}",
+        "stale": "{}",
+        "status": "(a1 :> \"Accepted\" @@ a2 :> \"absent\")",
+        "verdict": "<<>>"
+      }
+    }
+  ]
+}

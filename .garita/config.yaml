@@ -8,7 +8,8 @@ risk:
   # A person merges any change to these: urzua's protected paths (authority.gates in
   # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
   # and toolchain settings, anything that could hold or expose a secret, the review
-  # configuration, this file, and the instructions agents follow here.
+  # configuration, this file, the orchestration page's settings, and the instructions
+  # agents follow here.
   protected:
     # urzua's protected paths
     - ".claude/**"
@@ -37,9 +38,10 @@ risk:
     - "**/*.pem"
     - "**/*.key"
     - ".gitignore"
-    # review configuration, this policy, and the agent instructions
+    # review configuration, this policy, the orchestration page settings, and the agent instructions
     - ".coderabbit.yaml"
     - ".garita/**"
+    - ".orch/**"
     - "AGENTS.md"
   match:
     - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }

@@ -232,6 +232,16 @@ jobs:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: urzuahq/platform/ci/actions/install-nextest@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      # MILE-382's lifecycle model checker: a pinned tool, not a Cargo dependency.
+      - name: cache everystate 0.4.5
+        id: everystate-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/everystate
+          key: everystate-0.4.5-${{ runner.os }}
+      - name: install everystate 0.4.5
+        if: steps.everystate-cache.outputs.cache-hit != 'true'
+        run: cargo install everystate --version 0.4.5 --locked
       - name: cargo nextest, shard ${{ matrix.shard }} (and no leaked fixture directories)
         env:
           SHARD: ${{ matrix.shard }}

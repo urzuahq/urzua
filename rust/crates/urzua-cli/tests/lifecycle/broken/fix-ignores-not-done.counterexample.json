@@ -1,0 +1,78 @@
+{
+  "name": "FixWritesDeclaredMoves",
+  "status": "invariant",
+  "trace": [
+    {
+      "action": null,
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(m1 :> \"absent\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "File",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{[to |-> \"Planned\", by |-> \"agent\", rec |-> m1, from |-> \"absent\"]}",
+        "stale": "{}",
+        "status": "(m1 :> \"Planned\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "Edit",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"open\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{[to |-> \"WontDo\", by |-> \"agent\", rec |-> m1, from |-> \"Planned\"]}",
+        "stale": "{}",
+        "status": "(m1 :> \"WontDo\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "SetItem",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"specified\" @@ i2 :> \"open\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(m1 :> \"WontDo\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "SetItem",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"specified\" @@ i2 :> \"delivered\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{}",
+        "stale": "{}",
+        "status": "(m1 :> \"WontDo\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    },
+    {
+      "action": "FixApply",
+      "state": {
+        "blockedOn": "<<>>",
+        "evidence": "<<>>",
+        "items": "(m1 :> (i1 :> \"specified\" @@ i2 :> \"delivered\") @@ m2 :> (i1 :> \"open\" @@ i2 :> \"open\"))",
+        "last": "{[to |-> \"Done\", by |-> \"fix\", rec |-> m1, from |-> \"WontDo\"]}",
+        "stale": "{}",
+        "status": "(m1 :> \"Done\" @@ m2 :> \"absent\")",
+        "verdict": "(m1 :> \"none\" @@ m2 :> \"none\")"
+      }
+    }
+  ]
+}
