@@ -4,6 +4,14 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.19 (2026-12-02)
+
+### Fixes
+
+#### With `acceptance.in_session: ask`, a session started in one repository can now approve a gated move in another governed repository by answering urzua's question. Before, the question hooks looked the challenge up in the session's repository, so the answer was refused or recorded nowhere and the move could not be made from the session. The question now ends with `Repository: <root>`, naming the repository whose gate asked, and the approval is kept there.
+
+`urzua doctor` now warns when only the repository's `.claude/settings.json` registers urzua's hooks while `acceptance` or `protected-paths` is on. An agent session opened in a parent directory or in another repository never loads that file, so its edits to this repository's records go unjudged. Enable the urzua agent plugin in your user settings so every session loads the hooks.
+
 ## 0.4.18 (2026-12-01)
 
 ### Features
