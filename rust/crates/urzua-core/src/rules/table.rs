@@ -1215,7 +1215,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
                 &present,
                 c.read_text,
                 &untracked_on_disk,
-                c.run.today,
+                (c.run.today, c.tree),
             )
         },
     },
@@ -2190,7 +2190,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
                 // Only a definite absence counts, as for `embodiment.locator-exists`.
                 tracked.contains(path) && (c.may_exist)(path)
             };
-            citation_path_exists(c.records, c.config, c.full_text, &present)
+            citation_path_exists(c.records, c.config, c.full_text, &present, c.tree)
         },
     },
     RuleDef {

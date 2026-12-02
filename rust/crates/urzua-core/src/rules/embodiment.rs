@@ -239,12 +239,13 @@ pub(crate) fn embodiment_locator_exists(
         present,
         read,
         untracked_on_disk,
-        "",
+        ("", WORKING_TREE),
     )
 }
 
 /// `embodiment.locator-exists` as of `today` (empty when the caller has none):
-/// a waived item is excused only while its waiver has not expired.
+/// a waived item is excused only while its waiver has not expired. `tree` is
+/// where the paths are, as a finding names it.
 pub fn embodiment_locator_exists_on(
     records: &[Record],
     config: &Config,
@@ -252,7 +253,7 @@ pub fn embodiment_locator_exists_on(
     present: &dyn Fn(&str) -> bool,
     read: &dyn Fn(&str) -> crate::locator::SharedText,
     untracked_on_disk: &dyn Fn(&str) -> bool,
-    today: &str,
+    (today, tree): (&str, &str),
 ) -> (RuleExecution, Vec<Finding>) {
     const RULE_ID: &str = RULE_EMBODIMENT_LOCATOR_EXISTS;
     let mut findings = Vec::new();
@@ -263,6 +264,7 @@ pub fn embodiment_locator_exists_on(
         present,
         read,
         untracked_on_disk,
+        tree,
         records,
     };
 
@@ -436,6 +438,8 @@ pub struct LocatorEnv<'a> {
     pub present: &'a dyn Fn(&str) -> bool,
     pub read: &'a dyn Fn(&str) -> crate::locator::SharedText,
     pub untracked_on_disk: &'a dyn Fn(&str) -> bool,
+    /// Where the paths are, as a finding names it ([`WORKING_TREE`] or a commit).
+    pub tree: &'a str,
     /// The records, for a Done-means item whose kind asks that the records it
     /// cites have reached a `success` status (`ADR-96`, amendment of
     /// 2026-11-07). Empty where nothing is judged against a cited record.
@@ -455,6 +459,7 @@ impl<'a> LocatorEnv<'a> {
             present: &present,
             read: &crate::locator::no_file_text,
             untracked_on_disk: &present,
+            tree: WORKING_TREE,
             records: &[],
         };
         f(&env)
@@ -555,8 +560,9 @@ fn locator_kind(
         // is a malformed scope, not a file missing from the tree.
         return Err(if l.path.contains('#') {
             ("locator-malformed", format!(
-                    "{field} names '{}', whose text after `#` is not a scope and which is not a file in the working tree (grammar: {})",
+                    "{field} names '{}', whose text after `#` is not a scope and which is not a file in {} (grammar: {})",
                     l.path,
+                    env.tree,
                     locator::GRAMMAR
                 ))
         } else if (env.untracked_on_disk)(&l.path) {
@@ -570,10 +576,7 @@ fn locator_kind(
         } else {
             (
                 "locator-missing",
-                format!(
-                    "{field} names '{}', which is not in the working tree",
-                    l.path
-                ),
+                format!("{field} names '{}', which is not in {}", l.path, env.tree),
             )
         });
     };
@@ -606,8 +609,8 @@ fn locator_kind_defect(
         return Some((
             "locator-missing",
             format!(
-                "{field} names '{}', a glob that matches no tracked file in the working tree",
-                l.path
+                "{field} names '{}', a glob that matches no tracked file in {}",
+                l.path, env.tree
             ),
         ));
     }

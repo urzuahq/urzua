@@ -5,17 +5,24 @@ use std::path::{Path, PathBuf};
 
 use crate::git::{stderr_text, GitRun};
 
-/// Every checkout's directory name starts with this, so a registration left by
+/// Every run's own directory name starts with this, so a registration left by
 /// an interrupted run can be told from any other worktree.
 const PREFIX: &str = "urzua-at-";
+/// The checkout, inside the run's own directory.
+const TREE: &str = "tree";
+/// The hooks path git is pointed at: beside the checkout, never inside it, so
+/// no commit can put a hook there, and never created.
+const NO_HOOKS: &str = "no-hooks";
 
-/// A detached `git worktree` of one commit in a directory this process created
+/// A detached `git worktree` of one commit, in a directory this process created
 /// under the temp dir. It shares the repository's objects and refs, so git
 /// history reads as it would in the repository; its files are the commit's.
 /// Removed, with its worktree registration, when dropped.
 pub struct CommitCheckout {
     repo_root: PathBuf,
-    dir: PathBuf,
+    /// The run's own directory, which holds the checkout.
+    own: PathBuf,
+    tree: PathBuf,
 }
 
 impl CommitCheckout {
@@ -25,20 +32,25 @@ impl CommitCheckout {
             .canonicalize()
             .unwrap_or_else(|_| std::env::temp_dir());
         remove_stale_registrations(repo_root, &base);
+        let own = create_own_dir(&base)?;
         let checkout = CommitCheckout {
             repo_root: repo_root.to_path_buf(),
-            dir: create_own_dir(&base)?,
+            tree: own.join(TREE),
+            own,
         };
-        // A repository's post-checkout hook is not this run's to execute, and
-        // no record or configuration is read from a submodule.
-        let no_hooks = checkout.dir.join(".no-hooks");
+        // No hook runs (`post-checkout` would): the hooks path is outside the
+        // tree being checked out. No record or configuration is read from a
+        // submodule, so none is checked out.
         let out = GitRun::new()
             .dash_c(repo_root)
             .arg("-c")
-            .arg(format!("core.hooksPath={}", no_hooks.display()))
+            .arg(format!(
+                "core.hooksPath={}",
+                checkout.own.join(NO_HOOKS).display()
+            ))
             .args(["-c", "submodule.recurse=false"])
             .args(["worktree", "add", "--detach", "--quiet", "--end-of-options"])
-            .arg(&checkout.dir)
+            .arg(&checkout.tree)
             .arg(commit)
             .output()
             .map_err(|e| format!("could not run git worktree add: {}", e.into_io()))?;
@@ -54,28 +66,31 @@ impl CommitCheckout {
 
     /// The checkout's root directory.
     pub fn path(&self) -> &Path {
-        &self.dir
+        &self.tree
     }
 }
 
 impl Drop for CommitCheckout {
     fn drop(&mut self) {
-        if !remove_registration(&self.repo_root, &self.dir) {
-            let _ = std::fs::remove_dir_all(&self.dir);
-            remove_registration(&self.repo_root, &self.dir);
+        let removed = remove_registration(&self.repo_root, &self.tree);
+        let _ = std::fs::remove_dir_all(&self.own);
+        if !removed {
+            remove_registration(&self.repo_root, &self.tree);
         }
     }
 }
 
 /// Creates an empty directory under `base` with a name no other run can
-/// predict, failing rather than reusing one that exists: another process's
-/// checkout is never written over or deleted. `git worktree add` accepts an
-/// empty directory.
+/// predict, readable only by this user, failing rather than reusing one that
+/// exists: another process's checkout is never written over or deleted.
 fn create_own_dir(base: &Path) -> Result<PathBuf, String> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     let mut last = None;
     for _ in 0..16 {
         let dir = base.join(format!("{PREFIX}{}", unguessable_name()));
-        match std::fs::create_dir(&dir) {
+        match builder.create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => {
@@ -93,21 +108,14 @@ fn create_own_dir(base: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-/// 128 bits from std's randomly keyed hasher, mixed with the time, process id
-/// and a per-process count.
+/// 128 bits from std's hasher, whose keys are drawn at random per thread and
+/// varied on every `RandomState`: the name owes nothing to the process id, a
+/// count or the clock.
 fn unguessable_name() -> String {
     use std::hash::{BuildHasher, Hasher};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let word = || {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(nanos);
-        h.write_u32(std::process::id());
-        h.write_usize(n);
+        h.write_u8(0);
         h.finish()
     };
     format!("{:016x}{:016x}", word(), word())
@@ -125,25 +133,33 @@ fn remove_registration(repo_root: &Path, dir: &Path) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// The registrations an interrupted run left: a checkout of ours directly under
-/// `base` whose directory is gone. Any other worktree is left as it is.
+/// The registrations an interrupted run left: a checkout of ours under `base`
+/// whose directory is gone. Any other worktree is left as it is. The listing is
+/// NUL-separated, so a path git would quote is read as it is.
 fn remove_stale_registrations(repo_root: &Path, base: &Path) {
     let Ok(out) = GitRun::new()
         .dash_c(repo_root)
-        .args(["worktree", "list", "--porcelain"])
+        .args(["worktree", "list", "--porcelain", "-z"])
         .discard_stderr()
         .output()
     else {
         return;
     };
     let listing = String::from_utf8_lossy(&out.stdout);
-    for path in listing.lines().filter_map(|l| l.strip_prefix("worktree ")) {
+    for path in listing
+        .split('\0')
+        .filter_map(|f| f.strip_prefix("worktree "))
+    {
         let path = Path::new(path);
-        let ours = path.parent() == Some(base)
-            && path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(PREFIX));
+        let own = path
+            .parent()
+            .filter(|_| path.file_name() == Some(TREE.as_ref()));
+        let ours = own.is_some_and(|o| {
+            o.parent() == Some(base)
+                && o.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(PREFIX))
+        });
         if ours && !path.exists() {
             remove_registration(repo_root, path);
         }
@@ -235,24 +251,64 @@ mod tests {
         }
     }
 
+    /// The run's own directory, which holds the checkout.
+    fn own_dir(checkout: &CommitCheckout) -> PathBuf {
+        checkout.path().parent().unwrap().to_path_buf()
+    }
+
     #[test]
-    fn two_checkouts_of_one_commit_get_their_own_directories() {
+    fn a_checkout_directory_is_named_by_128_random_bits_not_a_pid_and_count() {
         let (repo, head) = repo();
         let a = CommitCheckout::add(&repo.0, &head).unwrap();
         let b = CommitCheckout::add(&repo.0, &head).unwrap();
-        assert_ne!(a.path(), b.path());
-        let name = a.path().file_name().unwrap().to_str().unwrap();
-        assert_eq!(name.len(), PREFIX.len() + 32, "{name}");
+        assert_ne!(own_dir(&a), own_dir(&b));
+        for c in [&a, &b] {
+            let own = own_dir(c);
+            let name = own.file_name().unwrap().to_str().unwrap();
+            let suffix = name.strip_prefix(PREFIX).unwrap();
+            assert!(
+                suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{name}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_hook_runs_neither_the_repositorys_nor_one_the_commit_carries() {
+        use std::os::unix::fs::PermissionsExt;
+        let (repo, _) = repo();
+        let marker = Scratch::new("hook-marker");
+        let ran = marker.0.join("ran");
+        let hook = format!("#!/bin/sh\necho PWNED >> '{}'\n", ran.display());
+        let plant = |path: PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &hook).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // The hooks path a checkout once used, inside the tree, and the one it
+        // uses now, beside it: neither can be filled from a commit.
+        plant(repo.0.join(".no-hooks/post-checkout"));
+        plant(repo.0.join(format!("{NO_HOOKS}/post-checkout")));
+        plant(repo.0.join(".git/hooks/post-checkout"));
+        git(&repo.0, &["add", "-A"]);
+        git(&repo.0, &["commit", "-q", "-m", "hooks"]);
+        let head = git(&repo.0, &["rev-parse", "HEAD"]);
+        let checkout = CommitCheckout::add(&repo.0, &head).unwrap();
+        assert!(checkout.path().join(".no-hooks/post-checkout").exists());
+        assert!(!ran.exists(), "a hook ran");
     }
 
     #[test]
     fn a_stale_checkout_registration_is_removed_and_no_other_worktree_is() {
         let (repo, head) = repo();
         let base = std::env::temp_dir().canonicalize().unwrap();
-        let stale = base.join(format!("{PREFIX}{}", unguessable_name()));
+        let stale_own = base.join(format!("{PREFIX}{}", unguessable_name()));
+        let stale = stale_own.join(TREE);
         let foreign = Scratch::new("foreign-worktree");
         std::fs::remove_dir_all(&foreign.0).unwrap();
         plant_missing_worktree(&repo.0, &stale);
+        std::fs::remove_dir_all(&stale_own).unwrap();
         plant_missing_worktree(&repo.0, &foreign.0);
         let _checkout = CommitCheckout::add(&repo.0, &head).unwrap();
         let listed = registered(&repo.0);
@@ -270,8 +326,9 @@ mod tests {
         let own = checkout.path().to_path_buf();
         // `git worktree remove` refuses a directory whose `.git` file is gone.
         std::fs::remove_file(own.join(".git")).unwrap();
+        let own_dir = own_dir(&checkout);
         drop(checkout);
-        assert!(!own.exists(), "{}", own.display());
+        assert!(!own_dir.exists(), "{}", own_dir.display());
         let listed = registered(&repo.0);
         assert!(!listed.contains(own.to_str().unwrap()), "{listed}");
         assert!(listed.contains(foreign.0.to_str().unwrap()), "{listed}");

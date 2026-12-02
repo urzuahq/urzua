@@ -543,6 +543,7 @@ pub fn with_locator_env<R>(ctx: &RuleCtx<'_>, f: impl FnOnce(&LocatorEnv<'_>) ->
         present: &present,
         read: ctx.read_text,
         untracked_on_disk: &untracked,
+        tree: ctx.tree,
         records: ctx.records,
     };
     f(&env)

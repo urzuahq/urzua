@@ -131,6 +131,9 @@ struct Context<'a> {
     record_only: bool,
     /// `--rules`: the only rules to run (`ADR-79`); `None` runs every declared rule.
     selected: Option<HashSet<String>>,
+    /// Where the run's files are, as a finding names them: the working tree, or
+    /// under `--at` the commit (`MILE-399`).
+    tree: String,
 }
 
 /// `revision-log.version-bump-required` judges a changed record against the
@@ -398,6 +401,7 @@ impl<'a> Context<'a> {
             base_authority: &self.base_authority,
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
+            tree: &self.tree,
             escaping_records: &s.escaping_records,
             stale_pins: &self.stale_pins,
             live_paths: &self.live_paths,
@@ -724,6 +728,9 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         (&mut context, &mut notices),
     );
     attach_actors(&mut context, actors);
+    if let Some(commit) = &at {
+        context.tree = format!("commit {commit}");
+    }
     notices.extend(session_notices(
         session,
         &scope,
@@ -749,7 +756,6 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         &mut findings,
     );
     urzua_core::waiver::apply_suppressions(&mut findings, &waivers, &today);
-    name_the_commit(&mut findings, at.as_deref());
     let (status, files_examined) = status_and_examined(
         session,
         &scope,
@@ -785,22 +791,6 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         notices,
         fail_on,
     })
-}
-
-/// Under `--at` every path a rule probed is in the commit's checkout, so a
-/// finding that says a path is not in the working tree names the commit.
-fn name_the_commit(findings: &mut [Finding], at: Option<&str>) {
-    const WORK_TREE: &str = "which is not in the working tree";
-    let Some(commit) = at else {
-        return;
-    };
-    let in_commit = format!("which is not in commit {commit}");
-    for f in findings
-        .iter_mut()
-        .filter(|f| f.message.contains(WORK_TREE))
-    {
-        f.message = f.message.replace(WORK_TREE, &in_commit);
-    }
 }
 
 /// The notices a run raises from its session, scope and context before any rule
@@ -2675,6 +2665,7 @@ fn load_context<'a>(
             template_texts: diff.template_texts,
             record_only: scope.prospective.is_some(),
             selected: selection.map(|s| s.iter().cloned().collect()),
+            tree: rules::WORKING_TREE.to_string(),
         },
         notices,
     ))

@@ -75,6 +75,10 @@ impl RunState<'_> {
     }
 }
 
+/// Where a run's files are, as a finding names it, unless the run was judged
+/// at a commit (`MILE-399`).
+pub const WORKING_TREE: &str = "the working tree";
+
 /// Everything any rule reads, built once per run. A rule's table entry picks
 /// what it needs; nothing here is specific to one rule.
 pub struct RuleCtx<'a> {
@@ -163,6 +167,9 @@ pub struct RuleCtx<'a> {
     pub refs_snapshot: &'a Result<crate::refs_snapshot::RefsSnapshot, String>,
     /// Every discovered path, staged deletions included.
     pub tracked_paths: &'a [PathBuf],
+    /// Where those paths are, as a finding names it: [`WORKING_TREE`], or
+    /// `commit <id>` for a run judged at a commit.
+    pub tree: &'a str,
     /// The stale `@sha256` evidence pins of every record, read by the caller
     /// (`embodiment.pin-stale`); empty and examining nothing when the rule is off.
     pub stale_pins: &'a StalePinScan,

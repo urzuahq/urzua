@@ -266,7 +266,7 @@ fn a_revision_that_names_no_commit_is_refused_naming_it() {
 }
 
 #[test]
-fn a_missing_path_is_reported_missing_from_the_commit_not_the_working_tree() {
+fn a_path_missing_from_the_commit_is_named_missing_from_the_commit() {
     let dir = common::TempDir::new("urzua-check-stdin-at-locator");
     std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
     std::fs::create_dir_all(dir.join(".urzua")).unwrap();
@@ -275,25 +275,51 @@ fn a_missing_path_is_reported_missing_from_the_commit_not_the_working_tree() {
     git(&dir, &["config", "user.name", "test"]);
     std::fs::write(
         dir.join(".urzua/config.yaml"),
-        "schema_version: 2\nrules: {embodiment.locator-exists: error}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    known_fields: [\"Realized-by\"]\n",
+        "schema_version: 2\nrules:\n  embodiment.locator-exists: {level: error, locator_kinds: [file, glob]}\n  citation.path-exists: {level: error, reference_sections: [References]}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    known_fields: [\"Realized-by\"]\n",
     )
     .unwrap();
     std::fs::write(dir.join(ADR_1), adr(1, "Accepted", "")).unwrap();
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "base"]);
     let head = git(&dir, &["rev-parse", "HEAD"]);
-    let proposal = adr(1, "Accepted", "Realized-by: code:src/gone.rs\n");
-    let message = |extra: &[&str]| {
+    let judge = |locator: &str, body: &str, extra: &[&str]| {
+        let proposal = format!(
+            "---\nStatus: Accepted\nRealized-by: {locator}\n---\n# ADR-1: T\n\nprose\n{body}"
+        );
         let mut args = vec!["check", "--stdin-path", ADR_1];
         args.extend_from_slice(extra);
         let found = findings(&json(&run_stdin(&dir, &args, &proposal)));
-        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found.len(), 1, "{locator}: {found:?}");
         found[0].1.clone()
     };
-    let at = message(&["--at", &head]);
+    let in_commit = format!("commit {head}");
+    let cases = [
+        ("code:src/gone.rs", "which is not in"),
+        ("code:src/gone.rs#not a scope", "which is not a file in"),
+        ("code:src/*.zz", "a glob that matches no tracked file in"),
+        // The phrase inside the locator itself is the locator's, not the place's.
+        (
+            "code:src/which is not in the working tree.rs",
+            "which is not in",
+        ),
+    ];
+    for (locator, phrase) in cases {
+        let at = judge(locator, "", &["--at", &head]);
+        let path = locator.strip_prefix("code:").unwrap();
+        assert!(at.contains(&format!("'{path}'")), "{at}");
+        assert!(at.contains(&format!("{phrase} {in_commit}")), "{at}");
+        let here = judge(locator, "", &[]);
+        assert!(
+            here.contains(&format!("{phrase} the working tree")),
+            "{here}"
+        );
+    }
+    let cites = "\n## References\n\n- `src/cited.rs`\n";
+    let at = judge("code:docs/adr/ADR-1-a.md", cites, &["--at", &head]);
     assert!(
-        at.contains(&format!("which is not in commit {head}")) && !at.contains("working tree"),
+        at.contains(&format!(
+            "cites `src/cited.rs`, which is not in {in_commit}"
+        )),
         "{at}"
     );
-    assert!(message(&[]).contains("which is not in the working tree"));
 }
