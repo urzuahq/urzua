@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M8STRY6CJRNB3HPRV1Z54BCC
-Status: Planned
+Status: Done
 Phase: '1'
 Track: governance-process
 Blocked-on: —
@@ -20,11 +20,14 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 
 ## Done means
 
-- ADR-109 states garita as the one approvals reader, the needs-group finding, the seam and the later move, with a revision row quoting the maintainer.
-- `urzua check docs/adr/` reports no new finding on ADR-109, and its `Status` is unchanged.
+- ADR-109 states garita as the one approvals reader, the needs-group finding, the seam and the later move, with a revision row quoting the maintainer. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf1ceba8367db4e4a4a7b6bbc7f261038e55eb15946c7887dcc442
+- `urzua check docs/adr/` reports no new finding on ADR-109, and its `Status` is unchanged. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf1ceba8367db4e4a4a7b6bbc7f261038e55eb15946c7887dcc442
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer approved the org plan (quoted above, relayed verbatim by the org orchestrator on 2026-12-01); filed at the orchestrator's request as planned work, not built. | **structural** |
+> | 2026-12-02 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 2 items resolved) computes to Implemented` -- stated `Planned` disagreed with the computed value `Done`. | **structural** |
+> | 2026-12-02 | Delivered in pull request 708: ADR-109 records decisions 784 and 785 (a). | **structural** |
+> | 2026-12-02 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf Reason: first pin of ADR-109 as delivered in this pull request; the two Done-means items describe this exact text **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
