@@ -660,7 +660,7 @@ fn locator_scope_defect(
     }
     let resolved = match &*(env.read)(&l.path) {
         FileText::Text(text) => locator::select_resolver(&env.config.locator_resolvers, &l.path)
-            .and_then(|resolver| locator::resolve_scope(text, resolver, scope)),
+            .and_then(|resolver| locator::resolve_scope_in(text, resolver, scope)),
         FileText::NotUtf8 => Err(ScopeError::NotUtf8),
         FileText::Missing => Err(ScopeError::NotFound(
             "the file could not be read".to_string(),

@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.201'
+Version: '0.202'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:a06181a94e6ff0b3570aac12d68c8fb750ce2955abbd3f8ffcde3ddd06659042, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:3fb1bbb5d53938f3be73e643245cdebdc4dccc6ee3950c2924c77852d6f1d601, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -207,8 +207,8 @@ record, writing nothing; it is the call the editor hook relays.
   record is about something the edit does not touch and is left to `check`.
 - **A rule that cannot report on a record is not run.** An enabled rule whose findings are anchored
   outside the records (`Config`, `Outside`, `Directory` or `ChangedPath` in the rule table) is listed
-  in `rules_executed` as `not-applicable`, never `ran` with nothing found. This is also what keeps a
-  single-record run to about half a second on this corpus.
+  in `rules_executed` as `not-applicable`, never `ran` with nothing found, which also spares a
+  single-record run their cost.
 - **A rule that compares with a committed copy is judged against HEAD's.** The proposed record is
   the one changed record, and its committed copy is the record at `HEAD`: `status.transition-allowed`
   judges the proposed `Status` against HEAD's, and `revision-log.version-bump-required` judges a row the
@@ -227,6 +227,15 @@ record, writing nothing; it is the call the editor hook relays.
   checked out. A run killed by a signal leaves its checkout; once that directory is gone, the next run
   removes the stale entry, and only its own. `--at` without `--stdin-path`, with `--config`, or with a
   `<rev>` naming no commit is `not-run` (exit 2). Without `--at`, the run reads the work tree as above.
+- **Resolved symbol scopes are kept between runs** (`MILE-398`) in `.urzua/cache/scope-index.json`,
+  the repository's (under `--at` too, never the checkout's). An entry is keyed on the SHA-256 of the file
+  text the scope was resolved in, the resolver and the scope, and every run hashes the text it reads before
+  an entry can answer, so a changed file, a work-tree edit, another commit or another resolver in the
+  configuration is resolved again, never answered from other content; records are not cached. The file
+  belongs to the build that wrote it. A missing, unreadable, corrupt or other build's index is a full
+  resolution with an `info` notice whose subject is `cache.scope-index`, and the index is rebuilt; a failed
+  write is a `warning` notice. The file is replaced by rename, so a concurrent run reads a whole index. Only
+  a `--stdin-path` run reads or writes it, and only where `.urzua/` exists.
 - **A path no record type governs** is `not-run` (exit 2) with an `error` naming it, as is a run with
   no enabled rule that can look at the record. Combining `--stdin-path` with `PATHS` or `--base` is
   `not-run` (exit 2) too, not a flag ignored in silence.
@@ -1780,3 +1789,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-02 | Bumped to `0.201`. Under `--at`, a path missing from the checkout is reported `not in commit <id>` instead of `not in the working tree`; the checkout's directory is created exclusively under an unguessable name, so a concurrent run's checkout is never reused or deleted; no hook runs and no submodule is checked out; and a stale worktree entry an interrupted run left, once its directory is gone, is removed by the next run, which touches no other worktree. **Why:** a review of the `MILE-399` pull request: two runs in separate PID namespaces shared a name and one deleted the other's checkout, and the fallback clean-up pruned every worktree whose directory was missing. | **substantive** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 75a14b37cda0 -> fc33bf3ca5bc. Reason: urzua-cli/src/commands/check.rs adds name_the_commit: under --at, a finding message saying a path is not in the working tree names the commit instead, called once in run_opened after waivers apply; a run without --at is unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` fc33bf3ca5bc -> a06181a94e6f. Reason: urzua-cli/src/commands/check.rs: the post-hoc name_the_commit message rewrite is removed; Context carries tree (WORKING_TREE, or 'commit <id>' under --at) and hands it to the rules through RuleCtx; a run without --at is unchanged (MILE-399). **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-02 | Bumped to `0.202`. A `--stdin-path` run keeps the symbol scopes it resolved in `.urzua/cache/scope-index.json`, keyed on the SHA-256 of the file text, the resolver and the scope; a missing, corrupt or other build's index is a full resolution with an `info` notice (`cache.scope-index`). The claim that a single-record run takes about half a second on this corpus is removed: it took 1.9 s before this change. **Why:** `MILE-398` -- garita's judge budgets 1.5 s per call, and resolving every pinned scope again was the largest single cost of a one-record run. | **substantive** |
+> | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` a06181a94e6f -> 3fb1bbb5d539. Reason: check.rs opens the scope index under .urzua/cache for a --stdin-path run and writes it back after the rules (MILE-398), check_out also returns the repository root, and the may_exist probe memoizes confinement per path; a run without --stdin-path is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

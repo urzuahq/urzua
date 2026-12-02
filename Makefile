@@ -10,7 +10,7 @@ SHELL := /bin/bash
 
 RUST_DIR := rust
 
-.PHONY: help build check test fmt fmt-check lint clean records records-base roadmap rule-table rule-table-check ci test-no-leak release-guard release-invariants knope-closes-compat gate-action-test install-script-test conform hooks-install hooks-auto \
+.PHONY: help build check test fmt fmt-check lint clean records records-base roadmap rule-table rule-table-check bench-stdin-path ci test-no-leak release-guard release-invariants knope-closes-compat gate-action-test install-script-test conform hooks-install hooks-auto \
 	rust-build rust-check rust-test rust-fmt rust-fmt-check rust-lint deny rust-clean
 
 help: ## Show available commands
@@ -33,7 +33,7 @@ clean: rust-clean ## Remove build artifacts
 # changeset gate reads the pull request's labels from the GitHub API; the
 # pinned-release gate downloads a release and verifies its attestation; the
 # gate's --actors file comes from the pull request's reviews. CI runs all three.
-ci: fmt-check lint deny rust-build test-no-leak records records-base rule-table-check release-guard release-invariants knope-closes-compat gate-action-test install-script-test ## Run the CI checks that can run locally (not the changeset label gate, the pinned-release gate or --actors)
+ci: fmt-check lint deny rust-build test-no-leak records records-base rule-table-check bench-stdin-path release-guard release-invariants knope-closes-compat gate-action-test install-script-test ## Run the CI checks that can run locally (not the changeset label gate, the pinned-release gate or --actors)
 	@echo "make ci: the local checks passed; CI also runs the changeset label gate, the pinned-release gate and the --actors file"
 
 gate-action-test: ## Test the reusable CI gate action's scripts (recorded fixtures, no network)
@@ -126,6 +126,9 @@ rule-table: rust-build ## Regenerate SPEC-2's rule table from the shipped rule s
 
 rule-table-check: rust-build ## Fail if SPEC-2's committed rule table is stale
 	@python3 scripts/generate-rule-table.py --check
+
+bench-stdin-path: rust-build ## Fail if `check --stdin-path` on one record exceeds 1.5 s at p95 over 20 runs, in the work tree and --at HEAD (MILE-398)
+	@python3 scripts/bench-stdin-path.py
 
 test-no-leak: ## Run the tests under a fresh TMPDIR and fail if they leave any urzua-* entry behind (BUG-193)
 	@.github/scripts/test-no-leak.test.sh

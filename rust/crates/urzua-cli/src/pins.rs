@@ -43,11 +43,11 @@ pub(crate) fn read_pin(
         FileText::Text(text) => text,
     };
     let resolved = locator::select_resolver(&config.locator_resolvers, &locator.path)
-        .and_then(|resolver| locator::resolve_scope(text, resolver, scope));
+        .and_then(|resolver| locator::resolve_scope_in(text, resolver, scope));
     match resolved {
         Err(e) => PinRead::Failed(e.to_string()),
         Ok(span) => {
-            let pinned = locator::span_text(text, span);
+            let pinned = text.span_text(span);
             PinRead::Current {
                 hash: urzua_io::sha256_hex_of_str(&pinned),
                 span: Some(PinSpan {

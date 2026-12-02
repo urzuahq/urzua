@@ -647,9 +647,12 @@ pub(crate) fn execute(
     mut args: CheckArgs,
 ) -> Result<CheckReport, Failure> {
     reject_flag_conflicts(&args, config_path.as_deref())?;
-    let checkout = match args.at.take() {
-        Some(rev) => Some(check_out(&rev, &mut args)?),
-        None => None,
+    let (checkout, at_root) = match args.at.take() {
+        Some(rev) => {
+            let (checkout, root) = check_out(&rev, &mut args)?;
+            (Some(checkout), Some(root))
+        }
+        None => (None, None),
     };
     let root_hint = match &checkout {
         Some(c) => vec![c.path().to_path_buf()],
@@ -662,13 +665,31 @@ pub(crate) fn execute(
         args.stdin_path.as_deref(),
         args.proposed.take(),
     )?;
-    run_opened(opened, args)
+    // A proposal is judged one record at a time, so it alone keeps the scope
+    // index between runs (`MILE-398`); under `--at` the index is the
+    // repository's, not the temporary checkout's.
+    if args.stdin_path.is_none() {
+        return run_opened(opened, args);
+    }
+    let cache_root = at_root.unwrap_or_else(|| opened.session.repo_root.clone());
+    let (cache, opened_notice) = crate::scope_cache::open(&cache_root);
+    let result = run_opened(opened, args);
+    let closed_notice = cache.and_then(crate::scope_cache::ScopeCache::close);
+    let mut report = result?;
+    report
+        .notices
+        .extend(opened_notice.into_iter().chain(closed_notice));
+    Ok(report)
 }
 
 /// Checks out the commit `rev` names and points the proposal's path into that
 /// checkout, so nothing the run reads comes from the work tree (`MILE-399`).
-/// `args.at` becomes the full commit id the report names.
-fn check_out(rev: &str, args: &mut CheckArgs) -> Result<urzua_io::CommitCheckout, Failure> {
+/// `args.at` becomes the full commit id the report names; the repository's
+/// root is returned with the checkout.
+fn check_out(
+    rev: &str,
+    args: &mut CheckArgs,
+) -> Result<(urzua_io::CommitCheckout, PathBuf), Failure> {
     let repo_root = crate::discovery::find_repo_root(&[])
         .failing(urzua_core::report::FailureKind::Environment)?;
     let stdin_path = args.stdin_path.as_deref().unwrap_or(Path::new(""));
@@ -680,7 +701,7 @@ fn check_out(rev: &str, args: &mut CheckArgs) -> Result<urzua_io::CommitCheckout
         .failing(urzua_core::report::FailureKind::Environment)?;
     args.stdin_path = Some(checkout.path().join(rel));
     args.at = Some(commit);
-    Ok(checkout)
+    Ok((checkout, repo_root))
 }
 
 /// `check` over a session the caller already opened, with the default scope: the
@@ -3008,8 +3029,19 @@ fn probes(repo_root: &Path) -> (impl Fn(&Path) -> bool, impl Fn(&str) -> bool) {
     (
         // A path that resolves outside the repository is never probed: it
         // reads as absent, not as "exists but untracked".
-        move |p: &Path| {
-            urzua_io::confine_to_root(&a, p).is_ok() && a.join(p).try_exists().unwrap_or(true)
+        // Memoized per path: thousands of locators name the same few hundred
+        // files, and each confinement resolves every component of the path.
+        {
+            let seen = std::cell::RefCell::new(HashMap::<PathBuf, bool>::new());
+            move |p: &Path| {
+                if let Some(&known) = seen.borrow().get(p) {
+                    return known;
+                }
+                let exists = urzua_io::confine_to_root(&a, p).is_ok()
+                    && a.join(p).try_exists().unwrap_or(true);
+                seen.borrow_mut().insert(p.to_path_buf(), exists);
+                exists
+            }
         },
         move |d: &str| b.join(d).is_dir(),
     )

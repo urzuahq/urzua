@@ -27,6 +27,7 @@ mod file_texts;
 mod gate;
 mod harness;
 mod pins;
+mod scope_cache;
 mod session;
 
 /// `Notice.subject` constants, one per emitter, matching `Finding.rule`'s

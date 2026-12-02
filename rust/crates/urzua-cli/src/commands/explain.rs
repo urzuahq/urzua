@@ -357,7 +357,7 @@ fn explain_scope(
 ) -> Result<ScopeExplanation, String> {
     let texts = crate::file_texts::FileTexts::new(repo_root.to_path_buf(), config);
     let text = match &*texts.get(&parsed.path) {
-        FileText::Text(t) => t.clone(),
+        FileText::Text(t) => t.to_string(),
         FileText::NotUtf8 => {
             return Err(format!(
                 "'{}': {}",

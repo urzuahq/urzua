@@ -5,6 +5,8 @@
 // Implements: ADR-74
 use serde::{Deserialize, Serialize};
 
+pub mod scope_index;
+
 pub const PIN_MARKER: &str = "@sha256:";
 
 /// One locator as written after its `category:` prefix (`ADR-74` point 1):
@@ -411,7 +413,7 @@ pub fn files_pin_text(pairs: &[(String, String)]) -> String {
 }
 
 /// 1-based inclusive lines of a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     pub start: usize,
     pub end: usize,
@@ -431,12 +433,89 @@ pub fn no_file_text(_path: &str) -> SharedText {
 pub enum FileText {
     Missing,
     NotUtf8,
-    Text(String),
+    Text(Text),
 }
+
+/// A file's text with its SHA-256, computed at most once however many scopes
+/// are resolved in it.
+#[derive(Clone)]
+pub struct Text {
+    text: String,
+    digest: std::cell::OnceCell<[u8; 32]>,
+    /// The byte range of each line `lines_of` yields, so a span's bytes are
+    /// cut without splitting the whole file again.
+    lines: std::cell::OnceCell<Vec<(usize, usize)>>,
+}
+
+impl Text {
+    pub fn digest(&self) -> &[u8; 32] {
+        use sha2::{Digest, Sha256};
+        self.digest
+            .get_or_init(|| Sha256::digest(self.text.as_bytes()).into())
+    }
+
+    /// `span_text` of this text.
+    pub fn span_text(&self, span: Span) -> String {
+        let lines = self.lines.get_or_init(|| {
+            let base = self.text.as_ptr() as usize;
+            lines_of(&self.text)
+                .iter()
+                .map(|l| {
+                    let start = l.as_ptr() as usize - base;
+                    (start, start + l.len())
+                })
+                .collect()
+        });
+        let from = span.start.saturating_sub(1).min(lines.len());
+        let to = span.end.min(lines.len());
+        lines[from..to]
+            .iter()
+            .map(|&(a, b)| &self.text[a..b])
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Text {
+            text,
+            digest: std::cell::OnceCell::new(),
+            lines: std::cell::OnceCell::new(),
+        }
+    }
+}
+
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Text::from(text.to_string())
+    }
+}
+
+impl std::ops::Deref for Text {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl std::fmt::Debug for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text.fmt(f)
+    }
+}
+
+impl PartialEq for Text {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Text {}
 
 /// Why a scope did not resolve (`ADR-74` point 6). The message is the reason
 /// `embodiment.locator-exists` reports.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 pub enum ScopeError {
     #[error("the file is not valid UTF-8, so it cannot carry a scoped pin")]
     NotUtf8,
@@ -1010,19 +1089,42 @@ pub fn resolve_scope(
     resolver: Option<&LocatorResolver>,
     scope: &Scope,
 ) -> Result<Span, ScopeError> {
+    use sha2::{Digest, Sha256};
     if matches!(scope, Scope::Range { .. }) {
         return resolve_scope_uncached(text, resolver, scope);
     }
-    // A check resolves the same symbol scope in the same text twice (the rule
-    // that checks it resolves, then the drift judge reads its pin), and a
-    // resolution scans every line. The result is a function of exactly
-    // (text, resolver, scope). The memo keeps no copy of the text: it keys on
-    // the text's SHA-256 and compares the resolver and scope in full on a hit,
-    // so a different config or file text never sees another's result. A
-    // SHA-256 collision between two different file texts is not a practical
-    // concern (the pins already rely on the same hash to tell texts apart), so
-    // equal digests are taken to mean equal text.
-    use sha2::{Digest, Sha256};
+    let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+    resolve_memoized(text, &digest, resolver, scope)
+}
+
+/// `resolve_scope` for a file read through a [`FileText`]: its digest is
+/// computed once per read, not once per scope.
+pub fn resolve_scope_in(
+    text: &Text,
+    resolver: Option<&LocatorResolver>,
+    scope: &Scope,
+) -> Result<Span, ScopeError> {
+    if matches!(scope, Scope::Range { .. }) {
+        return resolve_scope_uncached(text, resolver, scope);
+    }
+    resolve_memoized(text, text.digest(), resolver, scope)
+}
+
+// A check resolves the same symbol scope in the same text several times (the
+// rule that checks it resolves, then the drift judge reads its pin), and a
+// resolution scans every line. The result is a function of exactly (text,
+// resolver, scope). The memo keeps no copy of the text: it keys on the text's
+// SHA-256 and compares the resolver and scope in full on a hit, so a different
+// config or file text never sees another's result. A SHA-256 collision between
+// two different file texts is not a practical concern (the pins already rely on
+// the same hash to tell texts apart), so equal digests are taken to mean equal
+// text. A miss consults the persisted index (`scope_index`) before resolving.
+fn resolve_memoized(
+    text: &str,
+    digest: &[u8; 32],
+    resolver: Option<&LocatorResolver>,
+    scope: &Scope,
+) -> Result<Span, ScopeError> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     struct Entry {
@@ -1031,18 +1133,19 @@ pub fn resolve_scope(
         result: Result<Span, ScopeError>,
     }
     static MEMO: OnceLock<Mutex<HashMap<[u8; 32], Vec<Entry>>>> = OnceLock::new();
-    let key: [u8; 32] = Sha256::digest(text.as_bytes()).into();
     let Ok(mut memo) = MEMO.get_or_init(Default::default).lock() else {
         return resolve_scope_uncached(text, resolver, scope);
     };
-    let bucket = memo.entry(key).or_default();
+    let bucket = memo.entry(*digest).or_default();
     if let Some(hit) = bucket
         .iter()
         .find(|e| e.resolver.as_ref() == resolver && &e.scope == scope)
     {
         return hit.result.clone();
     }
-    let result = resolve_scope_uncached(text, resolver, scope);
+    let result = scope_index::through(digest, resolver, scope, || {
+        resolve_scope_uncached(text, resolver, scope)
+    });
     bucket.push(Entry {
         resolver: resolver.cloned(),
         scope: scope.clone(),

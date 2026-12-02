@@ -15,6 +15,7 @@ pub(crate) struct FileTexts {
     /// directory or glob locator matches are the files `check` itself examines.
     config: urzua_core::config::Config,
     cache: RefCell<HashMap<String, SharedText>>,
+    confined: RefCell<HashMap<String, Result<(), String>>>,
     /// The tracked files, discovered on first use: only a directory or glob
     /// locator needs them (`BUG-176`).
     tracked: OnceCell<(Vec<PathBuf>, HashSet<PathBuf>)>,
@@ -26,6 +27,7 @@ impl FileTexts {
             root,
             config: config.clone(),
             cache: RefCell::new(HashMap::new()),
+            confined: RefCell::new(HashMap::new()),
             tracked: OnceCell::new(),
         }
     }
@@ -49,8 +51,16 @@ impl FileTexts {
     }
 
     /// `Err` with the reason when `path` resolves outside the repository.
+    /// Memoized per path for the run.
     pub fn confined(&self, path: &str) -> Result<(), String> {
-        urzua_io::confine_to_root(&self.root, std::path::Path::new(path)).map(|_| ())
+        if let Some(known) = self.confined.borrow().get(path) {
+            return known.clone();
+        }
+        let result = urzua_io::confine_to_root(&self.root, std::path::Path::new(path)).map(|_| ());
+        self.confined
+            .borrow_mut()
+            .insert(path.to_string(), result.clone());
+        result
     }
 
     /// The text of the repo-relative `path`; a file that is not valid UTF-8 is
@@ -67,7 +77,7 @@ impl FileTexts {
             .map(|_| std::fs::read(self.root.join(path)))
         {
             Some(Ok(bytes)) => match String::from_utf8(bytes) {
-                Ok(text) => FileText::Text(text),
+                Ok(text) => FileText::Text(text.into()),
                 Err(_) => FileText::NotUtf8,
             },
             _ => FileText::Missing,
