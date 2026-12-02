@@ -1238,6 +1238,7 @@ mod tests {
             present: &present,
             read: &crate::locator::no_file_text,
             untracked_on_disk: &untracked,
+            tree: crate::rules::WORKING_TREE,
             records: &[],
         };
         let blocked = std::collections::HashMap::new();

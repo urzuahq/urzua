@@ -917,6 +917,10 @@ pub struct ScopeInfo {
     /// What a `git-diff` run examined and why; absent on every other source.
     #[serde(flatten)]
     pub diff: Option<DiffScope>,
+    /// The full id of the commit a `stdin` run was judged against (`--at`,
+    /// `MILE-399`); absent when it was judged against the work tree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
 }
 
 /// The shape of a `git-diff` run's examined set (`MILE-123`, SPEC-2): the
@@ -2486,6 +2490,7 @@ mod tests {
                 include_untracked: false,
                 untracked_included: 0,
                 diff: None,
+                at: None,
             },
             baseline: None,
             blocking: false,
@@ -2515,6 +2520,7 @@ mod tests {
                 include_untracked: false,
                 untracked_included: 0,
                 diff: None,
+                at: None,
             },
             baseline: None,
             blocking: false,

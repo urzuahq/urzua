@@ -113,6 +113,7 @@ pub(crate) fn with_locator_env<R>(
         present: &present,
         read: &read,
         untracked_on_disk: &untracked,
+        tree: urzua_core::rules::WORKING_TREE,
         records,
     };
     f(&env)

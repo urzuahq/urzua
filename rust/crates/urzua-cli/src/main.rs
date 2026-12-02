@@ -217,6 +217,13 @@ enum Command {
         /// editor hook. Cannot be combined with PATHS or --base.
         #[arg(long, value_name = "PATH")]
         stdin_path: Option<PathBuf>,
+        /// With --stdin-path: judge the proposal against this commit (a branch,
+        /// tag or commit id). The configuration, the `authority` table, the
+        /// record's previous version and every record it links to are read from
+        /// that commit, never from the work tree; `scope.at` names the commit.
+        /// Cannot be combined with --config.
+        #[arg(long, value_name = "REV")]
+        at: Option<String>,
         /// Run only these declared rules (comma-separated ids). Narrows what
         /// runs and never enables a rule; an id the configuration does not
         /// declare is an error (exit 2). The report names the filter in
@@ -830,6 +837,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             base,
             fail_on,
             stdin_path,
+            at,
             rules,
             actors,
             paths,
@@ -840,6 +848,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
                 base,
                 fail_on: fail_on.map(Into::into),
                 stdin_path,
+                at,
                 rules,
                 actors,
                 ..Default::default()

@@ -401,12 +401,14 @@ pub fn non_reference_notices(
 /// [`cited_path`]. `present` is supplied by the caller (this crate does not
 /// touch the filesystem) and answers "tracked and on disk" for a file, or "has
 /// a tracked file below it" for a directory. The population's unit is the
-/// cited path, so a corpus that cites none reports `0` examined.
+/// cited path, so a corpus that cites none reports `0` examined. `tree` is
+/// where the paths are, as a finding names it.
 pub fn citation_path_exists(
     records: &[Record],
     config: &Config,
     full_text: &HashMap<PathBuf, String>,
     present: &dyn Fn(&str) -> bool,
+    tree: &str,
 ) -> (RuleExecution, Vec<Finding>) {
     const RULE_ID: &str = RULE_CITATION_PATH_EXISTS;
     let sections: Vec<String> = config
@@ -475,7 +477,7 @@ pub fn citation_path_exists(
                         FindingSeverity::Error,
                         c.record.path.clone(),
                         ActionSource::new("path-missing").section(c.section.as_str()),
-                        format!("cites `{}`, which is not in the working tree", c.raw),
+                        format!("cites `{}`, which is not in {tree}", c.raw),
                     )
                     .at(c.line),
                 );
@@ -1546,9 +1548,13 @@ mod tests {
             .rules
             .insert(RULE_CITATION_PATH_EXISTS.to_string(), setting);
         let present: Vec<String> = present.iter().map(|p| p.to_string()).collect();
-        citation_path_exists(&records, &config, &full_text, &|p| {
-            present.iter().any(|q| q == p)
-        })
+        citation_path_exists(
+            &records,
+            &config,
+            &full_text,
+            &|p| present.iter().any(|q| q == p),
+            crate::rules::WORKING_TREE,
+        )
     }
 
     const ADR: &str = "docs/adr/ADR-1-y.md";

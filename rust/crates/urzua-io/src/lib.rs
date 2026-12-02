@@ -7,8 +7,11 @@
 
 #![forbid(unsafe_code)]
 
+mod commit_checkout;
 mod date;
 pub mod git;
+
+pub use commit_checkout::CommitCheckout;
 
 use date::{Date, ParseError};
 use git::GitRun;
