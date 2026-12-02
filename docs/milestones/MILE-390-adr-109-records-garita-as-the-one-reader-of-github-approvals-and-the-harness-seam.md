@@ -29,3 +29,4 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer approved the org plan (quoted above, relayed verbatim by the org orchestrator on 2026-12-01); filed at the orchestrator's request as planned work, not built. | **structural** |
 > | 2026-12-02 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 2 items resolved) computes to Implemented` -- stated `Planned` disagreed with the computed value `Done`. | **structural** |
+> | 2026-12-02 | Delivered in pull request 708: ADR-109 records decisions 784 and 785 (a). | **structural** |
