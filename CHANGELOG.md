@@ -4,6 +4,16 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.20 (2026-12-02)
+
+### Features
+
+- `urzua check --stdin-path <path> --at <rev>` judges a proposed record against a commit instead of the work tree. The configuration, its `authority` table, the record's committed copy and every record it links to are read from the commit `<rev>` names, so a caller that judges a pull request can run it once at the merge base and once at the tip and get each commit's answer, whatever the work tree holds. The report's `scope.at` names the full commit id, and a path missing from that commit is reported as not in it. `--at` needs `--stdin-path` and cannot be combined with `--config`; without it, `--stdin-path` behaves as before.
+
+### Fixes
+
+- `urzua check --stdin-path` is faster: on this repository's own corpus, one record is judged in about 0.75 s instead of 1.95 s (0.86 s instead of 2.05 s with `--at`). Symbol scopes a run resolved are kept in `urzua/scope-index-<build>.json` under the repository's git directory (shared by its worktrees, out of reach of any commit, one file per build, the four most recently used kept), keyed on the SHA-256 of the file text, the resolver and the scope, so an edited file or a changed resolver is always resolved again. An index written by a build with a different resolver or dependency versions is not read; a missing, corrupt or other build's index means a full resolution with an `info` notice (`cache.scope-index`), and the index is rebuilt. Each file's text is hashed once per run, its confinement checked once per path, and a proposal that adds no record no longer lists the files of every fetched pull-request ref.
+
 ## 0.4.19 (2026-12-02)
 
 ### Fixes
