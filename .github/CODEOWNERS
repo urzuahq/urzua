@@ -1,19 +1,15 @@
-*                               @beauwilliams
-/*.md
-/docs/
-/.changeset/
-/rust/
-/scripts/
-/ts/
-/platform/
-/Makefile
+# Only the protected paths have an owner: a change to one needs the maintainer's
+# review. Every other path is unowned, so a change to it merges once its checks,
+# garita and an independent review pass (decision 1064). This list matches
+# `protected` in .garita/config.yaml and the path gates in .urzua/config.yaml.
 /.claude/                       @beauwilliams
 /.claude-plugin/                @beauwilliams
 /plugins/                       @beauwilliams
 /.git-hooks/                    @beauwilliams
 /.github/                       @beauwilliams
 /knope.toml                     @beauwilliams
-/.urzua/                        @beauwilliams
+/.urzua/config.yaml             @beauwilliams
+/.urzua/templates/              @beauwilliams
 /rust/Cargo.toml                @beauwilliams
 /rust/Cargo.lock                @beauwilliams
 /rust/release.toml              @beauwilliams
@@ -30,6 +26,7 @@
 /.gitignore                     @beauwilliams
 /.coderabbit.yaml               @beauwilliams
 /.garita/                       @beauwilliams
+/.orch/                         @beauwilliams
 /AGENTS.md                      @beauwilliams
 *.tla                           @beauwilliams
 *.TLA                           @beauwilliams

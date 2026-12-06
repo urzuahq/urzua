@@ -3,9 +3,12 @@ risk:
   classes:
     - { name: records, approvals: 0 }
     - { name: engine, approvals: 0 }
-    - { name: guarded, approvals: 1 }
+    - { name: guarded, approvals: 0 }
+    # The highest class: every protected path below matches it (decision 1064).
+    - { name: protected, approvals: 1 }
   default: guarded
-  # A person merges any change to these: urzua's protected paths (authority.gates in
+  # A person merges any change to these (class protected; every other change merges
+  # without one once its checks, garita and an independent review pass, decision 1064): urzua's protected paths (authority.gates in
   # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
   # and toolchain settings, anything that could hold or expose a secret, the review
   # configuration, this file, the orchestration page's settings, and the instructions

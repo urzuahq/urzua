@@ -677,7 +677,13 @@ authority:
   gates:
     - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
     - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
-    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github/workflows", ".github/actions", ".github/scripts", "knope.toml", ".urzua/config.yaml", ".urzua/templates"]
+    # The same paths as `protected` in .garita/config.yaml and the owned paths in
+    # .github/CODEOWNERS (decision 1064).
+    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github", "knope.toml", ".urzua/config.yaml", ".urzua/templates",
+              "rust/Cargo.toml", "rust/Cargo.lock", "rust/release.toml", "CHANGELOG.md", "scripts/install.sh", "scripts/install-test.sh",
+              "rust/deny.toml", "rust/rust-toolchain.toml", "rust/crates/*/Cargo.toml",
+              "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore",
+              ".coderabbit.yaml", ".garita", ".orch", "AGENTS.md", "**/*.tla", "**/*.qnt"]
       by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records
