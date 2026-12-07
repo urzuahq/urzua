@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M8STS0J9Q5Y2JSKDEWQ42CBB
 Status: Planned
-Phase: '1'
+Phase: '2'
 Track: harness
 Blocked-on: garita's judge query is not built yet
 Implements: ADR-109
@@ -29,3 +29,4 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer approved the org plan (quoted above, relayed verbatim by the org orchestrator on 2026-12-01); filed at the orchestrator's request as planned work, not built. | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; blocked externally, and a cross-repo migration rather than the adopter's linter. | **structural** |

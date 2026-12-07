@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7PE9S5QSJ1GHQD5CR21DD1P
 Status: Planned
-Phase: '1'
+Phase: '2'
 Track: integrations
 Blocked-on:
 ---
@@ -50,3 +50,4 @@ Serving, from a page it does serve: listen on the local address only; no check o
 > |---|---|---|
 > | 2026-11-18 | Initial record, `Status: Planned`. **Why:** the maintainer decided on 2026-11-18 to have a built-in board that shows everything in one standard, unfiltered layout, with `urzua export` for custom views. | **structural** |
 > | 2026-11-18 | Added the adopting repository's input and three Done-means items drawn from it (what the page opens with and that no record is left off; nesting only from a declaration; a parent's count of children by state). **Why:** the maintainer said the adopting repository's agent could be asked for feedback ("you can even ask them and get some feedback from them"); it was asked, and its reply arrived the same day. | **substantive** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; SPEC-1 keeps any dashboard out of v0 scope. | **structural** |

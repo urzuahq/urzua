@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M82KGY405G1ZRC22FNJEJ1Q6
-Status: InProgress
+Status: Done
 Phase: '1'
 Track: integrations
 Blocked-on:
@@ -26,7 +26,7 @@ other half of "native"; its shape is not settled yet and is not part of this mil
 
 ## Done means
 
-- The decision on the key's shape and on keeping `files_examined` as an alias is recorded in an ADR, or in an amendment to `ADR-46`, which governs the report's shape, citing this milestone.
+- The decision on the key's shape and on keeping `files_examined` as an alias is recorded in an ADR, or in an amendment to `ADR-46`, which governs the report's shape, citing this milestone. — evidence: spec:docs/adr/ADR-106-the-check-report-s-examined-is-an-object-of-per-unit-counts-added-beside-files-examined.md
 - `urzua check` reports `examined` with a `files` count equal to `files_examined` over the same corpus, shown by a test. — evidence: code:rust/crates/urzua-core/src/report.rs#Examined@sha256:2167ce1d8e62a3eba33c335b111ae5741481e6940a1ecf5da90ee67ea679bd30, code:rust/crates/urzua-cli/src/commands/check.rs#run_opened@sha256:1d96d4c7aa9cf4ead843f16ca88ee70d36fe7945e938809b0b91807da30dcd90, test:rust/crates/urzua-cli/tests/agent_cli_contract_integration.rs#check_reports_examined_files_equal_to_files_examined@sha256:a4df9f3e649772fcf20bb92a0a5f5ec969d52de2cacf68f127b8002482415516
 - `SPEC-2`, `SPEC-26` and every reference page that names `files_examined` (`docs/reference/check.md` among them) describe the decided shape; each spec carries a revision row. — evidence: spec:docs/specs/SPEC-2-urzua-check.md, spec:docs/specs/SPEC-26-urzua-mcp.md, spec:docs/reference/check.md
 
@@ -43,3 +43,5 @@ other half of "native"; its shape is not settled yet and is not part of this mil
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs#run_opened` (lines 694-787) 725ff7ebf190 -> 41fe29948afa. Reason: check.rs#run_opened takes at from the args and passes it to scope_info with base (MILE-399); nothing else in it changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs#run_opened` (lines 694-788) 41fe29948afa -> bdb76ea0a72c. Reason: check.rs#run_opened calls name_the_commit with the --at commit after waivers apply, so a missing-path message names the commit; nothing else in it changed and a run without --at is unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs#run_opened` (lines 698-794) bdb76ea0a72c -> 1d96d4c7aa9c. Reason: check.rs#run_opened sets the context's tree to 'commit <id>' under --at instead of rewriting finding messages afterwards; a run without --at is unchanged (MILE-399). **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-07 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (3 of 3 items resolved) computes to Specified` -- stated `InProgress` disagreed with the computed value `Done`. | **structural** |
+> | 2026-12-07 | Item 1's evidence restored: it cites `ADR-106`, now `Accepted` (2026-11-28), which settles the key shape (`examined: {files: N}` beside `files_examined`) and keeps the alias with no removal date. Items 2 and 3 were re-read against their code, test and pages and keep their evidence; no pin changed. `Status` computed by `urzua fix --apply`. PR #718. | **structural** |
