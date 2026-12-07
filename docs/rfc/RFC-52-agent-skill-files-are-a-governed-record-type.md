@@ -5,11 +5,11 @@ Date: 2026-12-01
 Author: beauwilliams
 Supersedes / Superseded-by:
 ---
-# 52 — Folder records, name-derived ids and field patterns for any record type
+# 52 — Folder records and field patterns for any record type
 
 ## Summary
 
-Three per-type configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), a record's id can come from its file or folder name instead of a number, and a field can declare `pattern`, `forbid_pattern` and `max_length` (`MILE-381`). With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
+Two per-type configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), and a field can declare `pattern`, `forbid_pattern` and `max_length` (`MILE-381`). A third need, a record's id taken from its file or folder name instead of a number, is proposed separately in `RFC-54`. With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
 
 ## Motivation
 
@@ -19,7 +19,7 @@ urzua is a general engine for structured prose: record types are declared in con
 - **A record named, not numbered.** `identity` reads a file name, and its pattern must capture a `prefix` and a `number` (`docs/reference/config.md`, Record types; `ADR-36` fixed `TYPE-N-slug.md` as the default). A corpus whose files are named by a slug, with no number, cannot be read at all.
 - **A field with an open but shaped value.** `field_values` checks a value against a closed list and nothing else. A kebab-case name, a summary with a length limit, or a value that must carry no markup needs a script beside urzua, which is the coexistence `SPEC-1` calls failure.
 
-Two real cases need all three:
+Two real cases need all three; this RFC covers the first and third, and `RFC-54` the second:
 
 - **This repository.** The agent commands in `.claude/commands/` and `plugins/claude-code/commands/` are frontmatter Markdown named by a slug, and agents edit them. Four (`amend`, `done`, `repin`, `reverify`) exist in both directories, identical today, and nothing would report them drifting apart. A change to one carries no revision row and no reason.
 - **A public format with stated limits.** The Agent Skills format gives each skill a folder named after it, holding `SKILL.md`, whose `name` must equal the folder name, with a lowercase hyphenated `name` of at most 64 characters and a `description` of at most 1024 characters with no XML tags. Those are declarable checks, today written by hand in a script per library.
@@ -28,12 +28,12 @@ Public precedent: ratchet (github.com/itsthecsguy/ratchet, MIT) lints `CLAUDE.md
 
 ## Proposal
 
-### The three options
+### The options
 
 Each is a key on a record type, off unless declared, so a configuration that does not declare it behaves as before (`ADR-101`, "Opt-in configuration").
 
 1. **Folder records with attachments** (`layout: folder`, `entry: <file name>`). Each folder under the type's `dir` that holds the entry file is one record; the entry file holds the header and body. Every other file in the folder is an attachment of that record. A body reference to an attachment resolves relative to the folder (the markdown-link citations of `MILE-268`), a reference to a missing attachment is a finding, and an attachment nothing references is reported. A folder under `dir` without the entry file is a finding naming the folder. The default, `layout: file`, is today's behaviour. Folders nest as `MILE-254` allows directories to.
-2. **Name-derived ids** (`identity: {from: name}`). The record's id is its folder name under `layout: folder`, or its file name without extension under `layout: file`. No number is read and `urzua new` assigns none. Two records with the same id in one type are a duplicate finding. A declared field can be required to equal the id (`filename.title-consistency` generalised to identity, as `MILE-380` states). A pointer or narrative field that names a name id resolves it as it resolves a numbered id, and `urzua graph` shows the edge. `identity: {from: filename, pattern: ...}`, the existing form, is unchanged.
+2. **Name-derived ids** are proposed in `RFC-54`, not here. Decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". The profiles below use them, so the `identity: {from: name}` lines in the sketch depend on `RFC-54` and the ADR that decides it.
 3. **Field patterns and lengths** (`MILE-381`). Per declared field, `pattern` (must match), `forbid_pattern` (must not match) and `max_length`. Each element of a list or comma-separated value is judged; blank, placeholder and pending values stay with `field.quality` and `field.pending`; the report counts the values examined, so a declaration that matched no field is not read as a clean pass.
 
 `layout` is not a record-type key today. The removed `header_layout` key is unrelated, and the schema migration that drops it (`schema_version.rs`) does not touch `layout`. The key names under option 3 below are illustrative; `MILE-381` fixes them.
@@ -58,7 +58,7 @@ record_types:
     dir: .claude/skills
     layout: folder
     entry: SKILL.md
-    identity: {from: name}
+    identity: {from: name}          # depends on RFC-54
     header_shape: yaml-frontmatter
     required_fields: [name, description]
     field_shapes:
@@ -69,7 +69,7 @@ record_types:
     dir: .claude/commands
     extra_dirs: [plugins/claude-code/commands]
     layout: file
-    identity: {from: name}
+    identity: {from: name}          # depends on RFC-54
     header_shape: yaml-frontmatter
     required_fields: [description]
     known_fields: [argument-hint]
@@ -87,13 +87,12 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 
 - **Profile, not engine code.** Decision 1172 (org status page, 2026-12-07), the maintainer's answer: "A: a 'skill' profile in urzua init, no skill-specific engine code".
 - **The three general options.** The maintainer, relayed by central on 2026-12-07, agreeing that the engine gains `layout: folder` and an id taken from the file or folder name as options any type can use, with `MILE-381` adding field patterns and lengths, so that skill and command are pure configuration: "yep agree".
+- **Name ids get their own RFC.** Decision 1195 (org status page, 2026-12-07): "A: a separate RFC for name-based ids, then an ADR, then MILE-380". They are proposed in `RFC-54`, with the id grammar as its open question.
 - **Phase.** Skill linting ships at the front of Phase 1, ahead of `MILE-102`. The maintainer, relayed 2026-12-07: "But shouldn't skill linting ship in phase one? ... So we just move it to the front of phase one".
 - **`ADR-101`.** Decision 451 (2026-12-01), "B: amendment": when this RFC is accepted, `ADR-101` gets a dated amendment naming structured prose that agents run on (skills, commands) as governed records, its Decision text unchanged, and the ADR accepting this RFC cites the amendment.
 
 ## Open questions
 
-- Do name-derived ids need their own RFC or ADR, or does the ADR accepting this RFC fix the id grammar? A name id changes what `urzua new`, pointers and the graph read.
-- What is the grammar of a name id: which characters are allowed, whether it is case-sensitive, and whether it must be unique only within its type or across types, given that a pointer today names a type by its prefix?
 - Is a pinned eval result an evidence tier? Evidence categories are fixed in code (`spec`, `code`, `test`, `record`; `rules/embodiment.rs`, `parse_realized_by`), and an unknown prefix is dropped. The general form is a category declared under `embodiment.tiers` that any type may cite, pinned like any locator, which urzua reads and never runs: `Verified` would mean "a pinned result for this version exists", and drift would mean the record changed after its result.
 
 ## Non-goals
@@ -107,7 +106,7 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 
 - `ADR-101`, the mission and principles; `SPEC-1`, the founding claim.
 - `ADR-14` (revision log), `ADR-36` (filename ids), `ADR-84` and `ADR-96` (evidence), `ADR-89` and `SPEC-3` (authority), `SPEC-5` (profiles), `SPEC-17` (the `rfc` schema).
-- `MILE-254` (nested record directories), `MILE-380` (folder identity), `MILE-381` (field patterns and lengths), `MILE-268` (markdown-link citations), `MILE-102` (replace a hand-written linter).
+- `MILE-254` (nested record directories), `MILE-380` (folder records and name ids), `RFC-54` (name-derived ids), `MILE-381` (field patterns and lengths), `MILE-268` (markdown-link citations), `MILE-102` (replace a hand-written linter).
 - The Agent Skills format: agentskills.io.
 - ratchet: github.com/itsthecsguy/ratchet.
 
@@ -118,3 +117,4 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 > | 2026-12-01 | Initial record, `Status: Draft`. **Why:** the maintainer asked on 2026-12-01 to "expand the urzua vision to also skill change management and validation as a record candidate". | **structural** |
 > | 2026-12-01 | Recorded the maintainer's answer to the `ADR-101` question (decision 451, 2026-12-01: "B: amendment"); `Status` unchanged. | **structural** |
 > | 2026-12-07 | Rewritten as three general engine options any record type can use (folder records, name-derived ids, field patterns and lengths), with skills and commands as `urzua init` profiles; retitled; lifecycle, authority, revision log and evidence shown as existing capabilities with their records; decisions 1172, the Phase 1 placement and the agreed model recorded with their sources; open questions narrowed to the id grammar and eval-result evidence. `Status` unchanged. **Why:** the maintainer, relayed by central on 2026-12-07: "we're trying to make this a general engine, not specific to skills or anything. It's just specific to linting records. A skill is just a type of record that can be configured", and "I'm trying to not make this skill specific remember like it's just general purpose like it could be used for ADR skills any kind of structured prose type of stuff." | **substantive** |
+> | 2026-12-07 | Name-derived ids moved out to `RFC-54`: option 2 reduced to a pointer there, the sketch's `identity: {from: name}` lines marked as depending on it, the open questions on a separate RFC and on the id grammar removed (the grammar is now `RFC-54`'s), decision 1195 recorded, and the H1 retitled to the two options this RFC keeps. `Status` unchanged. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **substantive** |
