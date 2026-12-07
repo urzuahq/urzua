@@ -162,7 +162,7 @@ pub fn field_value_not_declared(
                 return Outcome::Unreadable;
             }
             let value = match record.header.get(field.as_str()) {
-                Some(v) if !v.trim().is_empty() => v,
+                Some(v) if crate::field_values::elements(v).next().is_some() => v,
                 _ => return Outcome::Absent,
             };
             let allowed = config.record_types[&record.record_type]

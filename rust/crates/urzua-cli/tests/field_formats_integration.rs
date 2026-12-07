@@ -272,3 +272,49 @@ fn a_configuration_declaring_no_format_does_not_enable_the_rule() {
         .unwrap();
     assert_eq!(exec["status"], "not-enabled", "{exec}");
 }
+
+#[test]
+fn a_value_made_only_of_commas_is_blank_not_examined_clean_observed_failing() {
+    let config = CONFIG
+        .replacen(
+            "record_types:",
+            "rules:\n  field.quality: error\nrecord_types:",
+            1,
+        )
+        .replacen(
+            "known_fields: [description, tags]",
+            "known_fields: [description, tags, kind]\n    field_values:\n      kind: [a, b]",
+            1,
+        );
+    let dir = repo(
+        "commas",
+        &config,
+        &[(
+            "SKILL-1-commas.md",
+            "Status: Draft\nname: \",,\"\nkind: \" , ,\"\n",
+        )],
+    );
+    let (_, v) = check(&dir);
+    let quality: Vec<&str> = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "field.quality")
+        .map(|f| f["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        quality,
+        ["field 'name' is empty -- not a real, present value"],
+        "{v}"
+    );
+    for rule in [RULE, "field.value-not-declared"] {
+        let pop = v["rules_executed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["rule"] == rule)
+            .unwrap_or_else(|| panic!("{rule} absent: {v}"))["population"]
+            .clone();
+        assert_eq!(pop["examined"], 0, "{rule}: {pop}");
+    }
+}

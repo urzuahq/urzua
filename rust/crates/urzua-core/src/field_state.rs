@@ -57,8 +57,8 @@ fn without_link_targets(value: &str) -> String {
 }
 
 /// Classify a header field's value. `None` (the field is absent entirely) is
-/// [`FieldState::Blank`], same as an empty string -- absence and emptiness
-/// are the same defect from a reader's point of view.
+/// [`FieldState::Blank`], same as an empty string or one made only of commas
+/// -- absence and emptiness are the same defect from a reader's point of view.
 pub fn classify(value: Option<&str>) -> FieldState {
     classify_with(value, None)
 }
@@ -111,7 +111,7 @@ fn classify_inner(
     };
     let trimmed = value.trim();
 
-    if trimmed.is_empty() {
+    if holds_no_element(trimmed) {
         return FieldState::Blank;
     }
 
@@ -199,7 +199,7 @@ pub fn classify_against_template(
         return FieldState::Blank;
     };
     let trimmed = value.trim();
-    if trimmed.is_empty() {
+    if holds_no_element(trimmed) {
         return FieldState::Blank;
     }
     if template_value.is_some_and(|t| t.trim() == trimmed) {
@@ -209,6 +209,12 @@ pub fn classify_against_template(
         return FieldState::Pending;
     }
     FieldState::Present
+}
+
+/// Whether `value` is empty or made only of commas and whitespace: split into
+/// elements it holds none, so no rule has anything to judge (`BUG-258`).
+fn holds_no_element(value: &str) -> bool {
+    crate::field_values::elements(value).next().is_none()
 }
 
 /// The compiled-in pending reading: `pending` as a whole word (not inside

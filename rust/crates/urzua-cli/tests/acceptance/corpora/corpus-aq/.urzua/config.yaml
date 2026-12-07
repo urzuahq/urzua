@@ -1,0 +1,17 @@
+schema_version: 2
+record_types:
+  adr:
+    dir: docs/adr
+    prefix: ADR
+    required_fields: [Status, Owner]
+    known_fields: [Kind]
+    field_formats: {Owner: {pattern: '^[A-Z]'}}
+    field_values: {Kind: [feature, chore]}
+    header_shape: yaml-frontmatter
+    statuses:
+      values: [Open, Closed]
+    pointer_fields: []
+    narrative_fields: []
+rules:
+  field.quality: error
+  identity.collision: error
