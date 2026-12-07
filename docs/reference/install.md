@@ -30,8 +30,9 @@ open `urzua-install.sh`.
 
 The script verifies the archive it downloads, but nothing verifies the script itself: it is fetched
 over HTTPS from the tag, and a tag can be moved. Where that matters, pin a commit sha in the URL in
-place of the tag, or save the script, read it, and then run it. The script also needs glibc on Linux
-and refuses a musl system such as Alpine before downloading anything.
+place of the tag, or save the script, read it, and then run it. On Linux the published build needs
+glibc 2.31 or newer (Ubuntu 20.04, Debian 11, RHEL 9 or later); the script refuses a musl system
+such as Alpine before downloading anything.
 
 ### In CI, or anywhere without `gh`
 
@@ -72,7 +73,8 @@ Run `sh scripts/install.sh --help` for the flags and environment variables.
   that is not on `PATH` is noted there. Exit codes: `0` installed, `1` refused or failed, `2` bad usage.
 - **Network.** `curl` (or `wget`) over https only; with `curl`, redirects are held to https. The
   latest release is resolved from the `releases/latest` redirect, with no API call or token.
-- **Platforms.** x86_64 Linux (glibc) and Apple Silicon. Anything else fails naming the supported
+- **Platforms.** x86_64 Linux with glibc 2.31 or newer (Ubuntu 20.04, Debian 11, RHEL 9 or
+  later) and Apple Silicon. Anything else fails naming the supported
   targets and pointing at [build from source](#build-from-source).
 
 ### Install by hand
