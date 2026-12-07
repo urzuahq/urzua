@@ -9,7 +9,7 @@ Supersedes / Superseded-by:
 
 ## Summary
 
-Two per-type configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), and a field can declare `pattern`, `forbid_pattern` and `max_length` (`MILE-381`). A third need, a record's id taken from its file or folder name instead of a number, is proposed separately in `RFC-54`. With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
+Three configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), a field can declare `pattern`, `forbid_pattern` and `max_length` (`MILE-381`), and a configuration can declare further evidence categories, such as a pinned eval or benchmark result, that any record may cite. A third need, a record's id taken from its file or folder name instead of a number, is proposed separately in `RFC-54`. With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
 
 ## Motivation
 
@@ -24,7 +24,7 @@ Two real cases need all three; this RFC covers the first and third, and `RFC-54`
 - **This repository.** The agent commands in `.claude/commands/` and `plugins/claude-code/commands/` are frontmatter Markdown named by a slug, and agents edit them. Four (`amend`, `done`, `repin`, `reverify`) exist in both directories, identical today, and nothing would report them drifting apart. A change to one carries no revision row and no reason.
 - **A public format with stated limits.** The Agent Skills format gives each skill a folder named after it, holding `SKILL.md`, whose `name` must equal the folder name, with a lowercase hyphenated `name` of at most 64 characters and a `description` of at most 1024 characters with no XML tags. Those are declarable checks, today written by hand in a script per library.
 
-Public precedent: ratchet (github.com/itsthecsguy/ratchet, MIT) lints `CLAUDE.md`, `AGENTS.md` and `SKILL.md` files per file. Nothing in it reads such a file as a record with a lifecycle, relations or evidence.
+Public precedent: an open-source linter for agent instruction files lints `CLAUDE.md`, `AGENTS.md` and `SKILL.md` files per file. Nothing in it reads such a file as a record with a lifecycle, relations or evidence.
 
 ## Proposal
 
@@ -35,6 +35,7 @@ Each is a key on a record type, off unless declared, so a configuration that doe
 1. **Folder records with attachments** (`layout: folder`, `entry: <file name>`). Each folder under the type's `dir` that holds the entry file is one record; the entry file holds the header and body. Every other file in the folder is an attachment of that record. A body reference to an attachment resolves relative to the folder (the markdown-link citations of `MILE-268`), a reference to a missing attachment is a finding, and an attachment nothing references is reported. A folder under `dir` without the entry file is a finding naming the folder. The default, `layout: file`, is today's behaviour. Folders nest as `MILE-254` allows directories to.
 2. **Name-derived ids** are proposed in `RFC-54`, not here. Decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". The profiles below use them, so the `identity: {from: name}` lines in the sketch depend on `RFC-54` and the ADR that decides it.
 3. **Field patterns and lengths** (`MILE-381`). Per declared field, `pattern` (must match), `forbid_pattern` (must not match) and `max_length`. Each element of a list or comma-separated value is judged; blank, placeholder and pending values stay with `field.quality` and `field.pending`; the report counts the values examined, so a declaration that matched no field is not read as a clean pass.
+4. **Declared evidence categories** (`embodiment.tiers`). Evidence categories are fixed in code today (`spec`, `code`, `test`, `record`; `rules/embodiment.rs`, `parse_realized_by`), and a locator with any other prefix is dropped. A configuration can declare a further category under `embodiment.tiers`, for example `result` for a pinned eval run or benchmark output, and any type may then cite it in `Realized-by`, pinned like any locator. urzua reads the file and never runs it: a pinned result for the record's current version counts as that tier's evidence, and the record changing after its result is drift. A locator whose prefix no category declares is a finding, not dropped silently (`SPEC-1`).
 
 `layout` is not a record-type key today. The removed `header_layout` key is unrelated, and the schema migration that drops it (`schema_version.rs`) does not touch `layout`. The key names under option 3 below are illustrative; `MILE-381` fixes them.
 
@@ -91,9 +92,11 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 - **Phase.** Skill linting ships at the front of Phase 1, ahead of `MILE-102`. The maintainer, relayed 2026-12-07: "But shouldn't skill linting ship in phase one? ... So we just move it to the front of phase one".
 - **`ADR-101`.** Decision 451 (2026-12-01), "B: amendment": when this RFC is accepted, `ADR-101` gets a dated amendment naming structured prose that agents run on (skills, commands) as governed records, its Decision text unchanged, and the ADR accepting this RFC cites the amendment.
 
+- **Declared evidence categories, now.** Option 4 is part of this RFC, not deferred until a result file exists. Decision 1206 (org status page, 2026-12-07), the maintainer's answer: "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category".
+
 ## Open questions
 
-- Is a pinned eval result an evidence tier? Evidence categories are fixed in code (`spec`, `code`, `test`, `record`; `rules/embodiment.rs`, `parse_realized_by`), and an unknown prefix is dropped. The general form is a category declared under `embodiment.tiers` that any type may cite, pinned like any locator, which urzua reads and never runs: `Verified` would mean "a pinned result for this version exists", and drift would mean the record changed after its result.
+None. Every question this RFC raised has a recorded answer above.
 
 ## Non-goals
 
@@ -106,9 +109,8 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 
 - `ADR-101`, the mission and principles; `SPEC-1`, the founding claim.
 - `ADR-14` (revision log), `ADR-36` (filename ids), `ADR-84` and `ADR-96` (evidence), `ADR-89` and `SPEC-3` (authority), `SPEC-5` (profiles), `SPEC-17` (the `rfc` schema).
-- `MILE-254` (nested record directories), `MILE-380` (folder records and name ids), `RFC-54` (name-derived ids), `MILE-381` (field patterns and lengths), `MILE-268` (markdown-link citations), `MILE-102` (replace a hand-written linter).
+- `MILE-254` (nested record directories), `MILE-380` (folder records and name ids), `RFC-54` (name-derived ids), `MILE-381` (field patterns and lengths), `MILE-405` (declared evidence categories), `MILE-268` (markdown-link citations), `MILE-102` (replace a hand-written linter).
 - The Agent Skills format: agentskills.io.
-- ratchet: github.com/itsthecsguy/ratchet.
 
 > **Revision log**
 >
@@ -118,3 +120,4 @@ This repository declares its agent commands as records. Because `extra_dirs` sha
 > | 2026-12-01 | Recorded the maintainer's answer to the `ADR-101` question (decision 451, 2026-12-01: "B: amendment"); `Status` unchanged. | **structural** |
 > | 2026-12-07 | Rewritten as three general engine options any record type can use (folder records, name-derived ids, field patterns and lengths), with skills and commands as `urzua init` profiles; retitled; lifecycle, authority, revision log and evidence shown as existing capabilities with their records; decisions 1172, the Phase 1 placement and the agreed model recorded with their sources; open questions narrowed to the id grammar and eval-result evidence. `Status` unchanged. **Why:** the maintainer, relayed by central on 2026-12-07: "we're trying to make this a general engine, not specific to skills or anything. It's just specific to linting records. A skill is just a type of record that can be configured", and "I'm trying to not make this skill specific remember like it's just general purpose like it could be used for ADR skills any kind of structured prose type of stuff." | **substantive** |
 > | 2026-12-07 | Name-derived ids moved out to `RFC-54`: option 2 reduced to a pointer there, the sketch's `identity: {from: name}` lines marked as depending on it, the open questions on a separate RFC and on the id grammar removed (the grammar is now `RFC-54`'s), decision 1195 recorded, and the H1 retitled to the two options this RFC keeps. `Status` unchanged. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **substantive** |
+> | 2026-12-07 | Option 4, declared evidence categories, added to the Proposal and the Summary, and the eval-result question moved from Open questions to Decided, leaving none open; the public precedent described without naming an outside project. `Status` unchanged. **Why:** decision 1206 (org status page, 2026-12-07), the maintainer's answer: "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **substantive** |
