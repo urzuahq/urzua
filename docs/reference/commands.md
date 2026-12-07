@@ -120,7 +120,7 @@ in [`check` and its JSON output](check.md).
 ## new
 
 ```text
-urzua new <record-type> [<title>] [--by <name>]
+urzua new <record-type> [<title>] [--by <name>] [--in <folder>]
 ```
 
 Creates a record of a type declared in the config, with a stable id assigned. It never asks you to
@@ -129,6 +129,10 @@ any local branch or remote-tracking ref (it lists the skipped numbers, with the 
 field of its JSON and writes nothing about them to stderr; run `git fetch` first, since refs never
 fetched are invisible). With `new.check_open_prs: true` in the config it also
 fetches pull request head refs so numbers taken by open pull requests are skipped.
+
+The record is written into the type's `dir`, or into `--in <folder>`: one of the type's directories,
+or, for a type declared `recursive`, a folder beneath one (created if missing). Any other folder is
+refused with exit 2 before anything is written. Numbering reads every folder of a recursive type.
 
 The header is built from the type's `required_fields`, with the `Stable-Id`, the date, the author
 (from `--by`, `gh`, or `git config user.name`) and the type's declared initial status (or its first status when it declares none) filled in; every other

@@ -184,6 +184,11 @@ enum Command {
         /// The author named in the record; defaults to the git identity.
         #[arg(long)]
         by: Option<String>,
+        /// The folder to write the record into: one of the type's directories, or
+        /// a folder beneath one when the type is declared `recursive`. Defaults to
+        /// the type's `dir`.
+        #[arg(long = "in", value_name = "FOLDER")]
+        folder: Option<PathBuf>,
     },
 
     /// Draft one pending waiver per rule and file for the current findings.
@@ -886,7 +891,8 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             record_type,
             title,
             by,
-        } => commands::new::run(config, record_type, title, by),
+            folder,
+        } => commands::new::run(config, record_type, title, by, folder),
         Command::Waive(args) => commands::waive::run(config, args),
         Command::Audit => commands::audit::run(config),
         Command::Migrate { target } => dispatch_migrate(config, target),

@@ -1590,6 +1590,7 @@ mod tests {
                     exclude_files: Vec::new(),
                     dir: "docs/adr".to_string(),
                     extra_dirs: Vec::new(),
+                    recursive: false,
                     identity: None,
                     fields: None,
                     sections: None,
