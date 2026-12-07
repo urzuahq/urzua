@@ -3,9 +3,12 @@ risk:
   classes:
     - { name: records, approvals: 0 }
     - { name: engine, approvals: 0 }
-    - { name: guarded, approvals: 1 }
+    - { name: guarded, approvals: 0 }
+    # The highest class, which every protected path below matches.
+    - { name: protected, approvals: 1 }
   default: guarded
-  # A person merges any change to these: urzua's protected paths (authority.gates in
+  # A person merges any change to these (class protected, decision 1064); every other
+  # change merges once its checks, garita and an independent review pass: urzua's protected paths (authority.gates in
   # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
   # and toolchain settings, anything that could hold or expose a secret, the review
   # configuration, this file, the orchestration page's settings, and the instructions
@@ -20,6 +23,9 @@ risk:
     - "knope.toml"
     - ".urzua/config.yaml"
     - ".urzua/templates/**"
+    # the files the urzua harness keeps for itself
+    - ".urzua/override-log.md"
+    - ".urzua/harness.lock"
     # release: what a release rewrites and how it is cut
     - "rust/Cargo.toml"
     - "rust/Cargo.lock"
@@ -43,6 +49,9 @@ risk:
     - ".garita/**"
     - ".orch/**"
     - "AGENTS.md"
+    # TLA+ and Quint specs (also built into garita)
+    - "**/*.[tT][lL][aA]"
+    - "**/*.[qQ][nN][tT]"
   match:
     - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
     - { paths: ["rust/**", "scripts/**", "ts/**", "platform/**", "Makefile"], class: engine }
