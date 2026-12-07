@@ -24,6 +24,7 @@ Decision 1172 (org status page, 2026-12-07): "A: a 'skill' profile in urzua init
 - `urzua check` on a fixture skill corpus reports a `name` over 64 characters, a `name` that differs from its folder, a `description` holding an XML tag, a folder without `SKILL.md`, and a missing referenced attachment, each as a finding, and passes a valid skill.
 - The fixture test above passes unchanged with the type renamed (for example to `agent-skill`), showing that no engine code branches on a type named `skill` or `command`; both exist only as profile data.
 - `SPEC-5`'s profile table lists `skill` and `command`, with their required fields and lifecycle.
+- The `skill` and `command` profile documentation tells agents to always pass `--name` to `urzua new`, deriving a name from the title being a convenience for people (`RFC-54`).
 - This repository's `.urzua/config.yaml` declares `.claude/commands/` and `plugins/claude-code/commands/` as one `command` type, and `urzua check docs/` (or the configured scope) examines every command file, shown by the report's population.
 - The commands copied into both directories are reported as duplicate ids, and each is resolved (one copy made the source, or the copy removed or waived with a reason) so this repository's own check stays at zero standing warnings.
 
@@ -32,3 +33,4 @@ Decision 1172 (org status page, 2026-12-07): "A: a 'skill' profile in urzua init
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-07 | Initial record, `Status: Planned`. **Why:** `RFC-52`'s profiles and Dogfood section, asked for by central on 2026-12-07; decision 1172 (org status page, 2026-12-07): "A: a 'skill' profile in urzua init, no skill-specific engine code"; decision 1195 (same day) puts name ids in `RFC-54`, so this waits on it. | **structural** |
+> | 2026-12-07 | Done means gains the profile-documentation item telling agents to pass `--name` (`RFC-54`). `Status` unchanged. **Why:** the maintainer, relayed by central on 2026-12-07: "happy with added 2 safeguards". | **structural** |
