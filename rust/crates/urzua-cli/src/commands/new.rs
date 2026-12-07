@@ -28,6 +28,7 @@ pub fn run(
     record_type: String,
     title: Option<String>,
     by: Option<String>,
+    folder: Option<PathBuf>,
 ) -> ExitCode {
     let Workspace {
         repo_root,
@@ -42,6 +43,10 @@ pub fn run(
         Ok(t) => t,
         Err(why) => return fail(Failure::usage(why)),
     };
+    let dir = match target_dir(&repo_root, type_config, &record_type, folder.as_deref()) {
+        Ok(dir) => repo_root.join(dir),
+        Err(why) => return fail(Failure::usage(why)),
+    };
 
     let opts = &config.new;
     let mut notices: Vec<Notice> = Vec::new();
@@ -52,7 +57,6 @@ pub fn run(
         Err(why) => return fail(Failure::environment(why)),
     };
 
-    let dir = repo_root.join(&type_config.dir);
     let Numbered {
         declared,
         compiled,
@@ -121,6 +125,40 @@ pub fn run(
         to_fill,
         status_from: urzua_core::new_record::status_from(type_config),
         notices,
+    })
+}
+
+/// The repository-relative folder the record is written into: `--in` when
+/// given, which must be a folder the type owns (`MILE-254`), else the type's
+/// `dir`.
+fn target_dir(
+    repo_root: &Path,
+    type_config: &urzua_core::config::RecordTypeConfig,
+    record_type: &str,
+    folder: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let Some(folder) = folder else {
+        return Ok(PathBuf::from(&type_config.dir));
+    };
+    let rel = crate::discovery::relative_to_root(repo_root, folder)?;
+    if type_config.owns_dir(Some(&rel)) {
+        return Ok(rel);
+    }
+    let dirs = type_config
+        .all_dirs()
+        .map(|d| format!("'{d}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(if type_config.recursive {
+        format!(
+            "--in {}: record type '{record_type}' holds records in {dirs} and the folders beneath them; name one of those",
+            rel.display()
+        )
+    } else {
+        format!(
+            "--in {}: record type '{record_type}' holds records only directly in {dirs}; name one of those, or declare the type `recursive` to use folders beneath them",
+            rel.display()
+        )
     })
 }
 
@@ -299,7 +337,7 @@ fn number_for_new_record(
     };
     assign_display_number(
         repo_root,
-        &type_config.all_dirs().collect::<Vec<_>>(),
+        type_config,
         filenames,
         &number_of,
         opts.check_open_prs.then_some(opts),
@@ -419,12 +457,9 @@ fn read_type_filenames(
     let mut filenames: Vec<String> = Vec::new();
     for (index, declared_dir) in type_config.all_dirs().enumerate() {
         let dir = repo_root.join(declared_dir);
-        match std::fs::read_dir(&dir) {
-            Ok(entries) => filenames.extend(
-                entries
-                    .filter_map(|e| e.ok())
-                    .filter_map(|e| e.file_name().into_string().ok()),
-            ),
+        match crate::discovery::files_in_record_dir(repo_root, declared_dir, type_config.recursive)
+        {
+            Ok(files) => filenames.extend(file_names(&files)),
             Err(e) if index > 0 && e.kind() == std::io::ErrorKind::NotFound => {
                 let message = format!(
                     "extra_dirs entry '{declared_dir}' of record type '{record_type}' does not exist; numbering without it"
@@ -445,6 +480,14 @@ fn read_type_filenames(
         }
     }
     Ok(filenames)
+}
+
+/// The file names of `paths`: numbering reads names, wherever in a type's
+/// directories they sit.
+fn file_names(paths: &[PathBuf]) -> impl Iterator<Item = String> + '_ {
+    paths
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str().map(str::to_string))
 }
 
 /// What numbering says about a directory it found missing: on stderr and, as
@@ -585,7 +628,7 @@ pub(crate) fn write_new_file(
 /// (`ADR-93`, Amendment of 2026-11-07).
 fn assign_display_number(
     repo_root: &std::path::Path,
-    dirs: &[&str],
+    type_config: &urzua_core::config::RecordTypeConfig,
     filenames: &[String],
     number_of: &dyn Fn(&str) -> Option<u32>,
     scan: Option<&NewDecl>,
@@ -596,7 +639,9 @@ fn assign_display_number(
     if scan.is_some() {
         prefixes.push(new_refs::PR_NAMESPACE);
     }
-    let mut claims = match other_ref_claims(repo_root, dirs, &prefixes) {
+    let dirs: Vec<&str> = type_config.all_dirs().collect();
+    let recursive = type_config.recursive;
+    let mut claims = match other_ref_claims(repo_root, &dirs, recursive, &prefixes) {
         Ok(c) => c,
         Err(reason) => {
             notices.push(Notice {
@@ -629,13 +674,11 @@ fn assign_display_number(
                         continue;
                     }
                     let mut names = Vec::new();
-                    for dir in dirs {
-                        if let Ok(entries) = std::fs::read_dir(path.join(dir)) {
-                            names.extend(
-                                entries
-                                    .filter_map(|e| e.ok())
-                                    .filter_map(|e| e.file_name().into_string().ok()),
-                            );
+                    for dir in &dirs {
+                        if let Ok(files) =
+                            crate::discovery::files_in_record_dir(&path, dir, recursive)
+                        {
+                            names.extend(file_names(&files));
                         }
                     }
                     claims.push((format!("worktree {}", path.display()), names));
@@ -726,6 +769,7 @@ fn skipped_reasons(skipped: &[(u32, Vec<String>)]) -> Vec<SkippedReason> {
 fn other_ref_claims(
     repo_root: &std::path::Path,
     dirs: &[&str],
+    recursive: bool,
     prefixes: &[&str],
 ) -> Result<Vec<(String, Vec<String>)>, String> {
     let mut args = vec!["for-each-ref", "--format=%(objectname) %(refname)"];
@@ -750,7 +794,7 @@ fn other_ref_claims(
             .push(short.to_string());
     }
     let commits: Vec<String> = by_commit.keys().cloned().collect();
-    let dir_names: Vec<String> = dirs.iter().map(|d| d.to_string()).collect();
+    let dir_names: Vec<(String, bool)> = dirs.iter().map(|d| (d.to_string(), recursive)).collect();
     let files_by_commit = urzua_io::files_in_dirs_at_commits(repo_root, &commits, &dir_names)?;
     let mut claims = Vec::new();
     for (sha, names) in by_commit {

@@ -44,7 +44,11 @@ pub fn type_record_outside_declared_dir(
         // was decided by the loaded record set, which also excludes a file the
         // loader could not read -- so a staged deletion directly inside a
         // declared dir was reported as sitting outside it (BUG-71).
-        if !dirs.iter().any(|d| path.parent() == Some(d.as_path())) {
+        if !config
+            .record_types
+            .values()
+            .any(|t| t.owns_dir(path.parent()))
+        {
             unowned.push(path);
         }
         Outcome::Examined

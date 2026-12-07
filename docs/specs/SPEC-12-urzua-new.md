@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.42'
+Version: '0.43'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:dca4aeb867a9fd7c9d645886916601a29914843d7f795dfd7a794c00532a87b3, code:rust/crates/urzua-core/src/new_record.rs@sha256:7f1278fc462c827efd4c94b3a1c2d244c417fa97bb0a9f1bc8d877d25d813527, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
+Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:2dffc5923c667414258b34e0855b5d4fd9d2d6f6a9b70dd19b5b1d805c1cb4ed, code:rust/crates/urzua-core/src/new_record.rs@sha256:7f1278fc462c827efd4c94b3a1c2d244c417fa97bb0a9f1bc8d877d25d813527, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
 Author: beauwilliams
 Subject: '`urzua new` -- generating a record''s initial content with a real stable ID assigned.'
 Implements: ADR-27
@@ -184,6 +184,16 @@ touches no remote.
 - **Never reused still holds.** This only widens the set of taken numbers, with pull refs and sibling
   worktrees; it never frees one (`ADR-27`).
 
+**Nested folders (`MILE-254`).** For a type declared `recursive` (SPEC-3), every scan above reads
+the nested folders of each directory as well: the working tree, each other ref's tree (`ls-tree -r`
+of the directory's tree, once per distinct tree) and each sibling worktree. Numbers are read from file
+names wherever they sit, so one namespace spans every folder.
+
+**Where the record is written.** In the type's `dir`, or in `--in <folder>` (repository-relative, or
+relative to the working directory): a folder the type owns, which is one of its directories or, for
+a recursive type, a folder beneath one. Any other folder is a usage error (exit 2) naming the type's
+directories, reported before numbering and before anything is written; a missing folder is created.
+
 Filenames emitted going forward carry the type's prefix (`ADR-38-slug.md`, ADR-36); legacy
 `NNNN-slug.md` filenames are never renamed and resolve identically forever.
 
@@ -330,3 +340,5 @@ steps and in seconds, for each record type.
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` cbebcb6a24e3 -> e8fc6411e102. Reason: Read the diff of rust/crates/urzua-cli/src/commands/new.rs against main. rust/crates/urzua-cli/src/commands/new.rs: its could-not-run emitters name FailureKind::Environment; nothing else changed. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` e8fc6411e102 -> a8e64fc81624. Reason: Read the diff of rust/crates/urzua-cli/src/commands/new.rs against main. rust/crates/urzua-cli/src/commands/new.rs: Failure now carries a non-optional kind and has no conversion from a bare message, so a refusal states its kind where it is made; an unrecognized record type, a title with no slug and an unresolvable identity are usage. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` a8e64fc81624 -> dca4aeb867a9. Reason: Read the diff of rust/crates/urzua-cli/src/commands/new.rs against main. rust/crates/urzua-cli/src/commands/new.rs: Failure now carries a non-optional kind and has no conversion from a bare message, so a refusal states its kind where it is made; an unrecognized record type, a title with no slug and an unresolvable identity are usage. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-07 | Bumped to `0.43`. `--in <folder>` chooses the folder a record is written into, and numbering reads the nested folders of a type declared `recursive`. **Why:** `MILE-254`. | **substantive** |
+> | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` dca4aeb867a9 -> 2dffc5923c66. Reason: Read the diff of each pinned file. new.rs: adds `--in <folder>` (target_dir accepts a folder the type owns, else a usage error before numbering or writing); numbering reads a recursive type's nested folders in the working tree, other refs and sibling worktrees; assign_display_number takes the type config instead of its directory list. Non-recursive numbering is unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
