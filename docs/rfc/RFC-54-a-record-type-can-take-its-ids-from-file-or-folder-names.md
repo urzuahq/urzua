@@ -38,9 +38,11 @@ Some structured prose is named, not numbered, and its name is part of how it is 
 - **Ids from file or folder names are a general option.** The maintainer, relayed by central on 2026-12-07, agreeing that the engine gains `layout: folder` and an id taken from the file or folder name as options any type can use, so that skill and command are pure configuration: "yep agree".
 - **Grammar, uniqueness and the pointer form.** A name id holds lowercase letters, digits and hyphens and is not all digits; it is unique within its type; a pointer or citation names it as the type's prefix joined to the name (`CMD-done`), so today's reference detection (`ADR-36`, `is_record_reference`) finds it and the not-all-digits rule keeps `CMD-done` distinct from `CMD-12`. Decision 1209 (org status page, 2026-12-07), the maintainer's answer: "A: lowercase letters, digits, hyphens, not all digits; unique per type; pointer is prefix plus name (CMD-done), reusing today's reference detection".
 
+- **How `urzua new` forms the name.** `urzua new <type> <title> --name <name>` takes the name verbatim and refuses one outside the grammar; without `--name`, the name is derived from the title (lowercased, other characters turned to hyphens), and a result that is empty or all digits is refused. Decision 1216 (org status page, 2026-12-07), the maintainer's answer: "C: both: verbatim when given with --name, else derived from the title".
+
 ## Open questions
 
-- **`urzua new` and the name.** Does `urzua new <type> <title>` derive the name from the title (lowercased, other characters turned to hyphens) or take the name verbatim and refuse one outside the grammar?
+None. Every question this RFC raised has a recorded answer above.
 
 ## Non-goals
 
@@ -60,3 +62,4 @@ Some structured prose is named, not numbered, and its name is part of how it is 
 > |---|---|---|
 > | 2026-12-07 | Initial record, `Status: Draft`. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **structural** |
 > | 2026-12-07 | Grammar, uniqueness and the pointer form moved from Open questions to Decided; one question left, how `urzua new` forms the name. `Status` unchanged. **Why:** decision 1209 (org status page, 2026-12-07), the maintainer's answer: "A: lowercase letters, digits, hyphens, not all digits; unique per type; pointer is prefix plus name (CMD-done), reusing today's reference detection". | **substantive** |
+> | 2026-12-07 | The last open question, how `urzua new` forms the name, moved to Decided. `Status` unchanged. **Why:** decision 1216 (org status page, 2026-12-07), the maintainer's answer: "C: both: verbatim when given with --name, else derived from the title". | **substantive** |
