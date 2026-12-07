@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M98E1YBDX6FN77Q949226JF3
-Status: Proposed
+Status: Accepted
 Date: 2026-12-07
+Accepted-on: 2026-12-07
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
