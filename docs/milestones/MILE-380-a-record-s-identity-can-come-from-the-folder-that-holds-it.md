@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M8R8GYM3PPFV3AD6ZMX8ZK3Q
 Status: Planned
-Phase: '2'
+Phase: '1'
 Track: engine-extensibility
 Blocked-on: —
 Depends-on: MILE-254
@@ -32,3 +32,4 @@ A slug identity with no number is a change to what an id is, which `urzua new`, 
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** filed from a review of what a record type cannot yet declare, ordered by the maintainer on 2026-12-01 ("Happy with order, let's mile it out"). | **structural** |
+> | 2026-12-07 | `Phase` 2 -> 1. **Why:** skill linting (`RFC-52`) needs a record's identity to come from its folder, and the maintainer moved skill linting to the front of Phase 1, relayed by central on 2026-12-07: "But shouldn't skill linting ship in phase one? ... So we just move it to the front of phase one". This supersedes decision 1132's page answer (b). | **structural** |
