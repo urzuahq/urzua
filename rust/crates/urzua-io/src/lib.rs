@@ -85,8 +85,9 @@ pub struct UntrackedInclusion<'a> {
     pub governs: &'a dyn Fn(&Path) -> bool,
 }
 
-/// The untracked, non-ignored files that sit directly in one of `inclusion.dirs`
-/// and that `inclusion.governs` accepts, sorted. Git's own ignore rules decide
+/// The untracked, non-ignored files under one of `inclusion.dirs` that
+/// `inclusion.governs` accepts (which decides whether a nested file counts),
+/// sorted. Git's own ignore rules decide
 /// "non-ignored" (`.gitignore`, `.git/info/exclude`, the global excludes), and
 /// `-z` keeps a non-ASCII path verbatim (`BUG-87`).
 pub fn untracked_governed_files(
@@ -110,10 +111,6 @@ pub fn untracked_governed_files(
         .split('\0')
         .filter(|l| !l.is_empty())
         .map(PathBuf::from)
-        .filter(|p| {
-            p.parent()
-                .is_some_and(|parent| inclusion.dirs.iter().any(|d| d == parent))
-        })
         .filter(|p| (inclusion.governs)(p))
         .collect();
     out.sort();
@@ -362,27 +359,28 @@ pub fn renamed_paths_since(
 }
 
 /// The files directly in each of `dirs` at each of `commits`, as repository-relative
-/// paths (`dir/name`), keyed by commit. One `git cat-file --batch-check` process
-/// resolves every `commit:dir` to a tree, and `git ls-tree` then runs once per
-/// *distinct* tree: the pull-request heads of a large repository mostly share a
-/// directory's tree with `main`, so listing each tip separately (hundreds of
-/// processes) is what made the open-pull-request check slow. A commit with no such
-/// directory has no entry for it.
+/// paths (`dir/name`), keyed by commit; for a directory paired with `true`, the
+/// files in every folder beneath it as well (`MILE-254`). One `git cat-file
+/// --batch-check` process resolves every `commit:dir` to a tree, and the trees
+/// are then listed once per *distinct* tree: the pull-request heads of a large
+/// repository mostly share a directory's tree with `main`, so listing each tip
+/// separately (hundreds of processes) is what made the open-pull-request check
+/// slow. A commit with no such directory has no entry for it.
 pub fn files_in_dirs_at_commits(
     repo_root: &Path,
     commits: &[String],
-    dirs: &[String],
+    dirs: &[(String, bool)],
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     use std::collections::HashMap;
-    let mut wanted: Vec<(&String, &String)> = Vec::new();
+    let mut wanted: Vec<(&String, &String, bool)> = Vec::new();
     for commit in commits {
-        for dir in dirs {
-            wanted.push((commit, dir));
+        for (dir, recursive) in dirs {
+            wanted.push((commit, dir, *recursive));
         }
     }
     let input: String = wanted
         .iter()
-        .map(|(c, d)| format!("{c}:{}\n", d.trim_end_matches('/')))
+        .map(|(c, d, _)| format!("{c}:{}\n", d.trim_end_matches('/')))
         .collect();
     let out = cat_file_batch(repo_root, "--batch-check", input)?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -390,16 +388,21 @@ pub fn files_in_dirs_at_commits(
     if answers.len() != wanted.len() {
         return Err("git cat-file answered a different number of lines than asked".to_string());
     }
-    // The distinct trees, in first-seen order.
+    // The distinct trees, in first-seen order, apart for each way of listing.
     let mut distinct: Vec<&str> = Vec::new();
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut distinct_recursive: Vec<&str> = Vec::new();
+    let mut seen: std::collections::HashSet<(&str, bool)> = std::collections::HashSet::new();
     let mut tree_of: Vec<Option<&str>> = Vec::with_capacity(wanted.len());
-    for answer in &answers {
+    for (answer, (_, _, recursive)) in answers.iter().zip(&wanted) {
         let mut parts = answer.split(' ');
         match (parts.next(), parts.next()) {
             (Some(oid), Some("tree")) => {
-                if seen.insert(oid) {
-                    distinct.push(oid);
+                if seen.insert((oid, *recursive)) {
+                    if *recursive {
+                        distinct_recursive.push(oid);
+                    } else {
+                        distinct.push(oid);
+                    }
                 }
                 tree_of.push(Some(oid));
             }
@@ -407,18 +410,41 @@ pub fn files_in_dirs_at_commits(
         }
     }
     let listed = list_trees(repo_root, &distinct)?;
+    let mut listed_recursive: HashMap<&str, Vec<String>> = HashMap::new();
+    for oid in distinct_recursive {
+        listed_recursive.insert(oid, list_tree_recursive(repo_root, oid)?);
+    }
     let mut result: HashMap<String, Vec<String>> = HashMap::new();
-    for ((commit, dir), tree) in wanted.iter().zip(tree_of) {
+    for ((commit, dir, recursive), tree) in wanted.iter().zip(tree_of) {
         let Some(oid) = tree else {
             continue;
+        };
+        let names = if *recursive {
+            &listed_recursive[oid]
+        } else {
+            &listed[oid]
         };
         let dir = dir.trim_end_matches('/');
         result
             .entry((*commit).clone())
             .or_default()
-            .extend(listed[oid].iter().map(|n| format!("{dir}/{n}")));
+            .extend(names.iter().map(|n| format!("{dir}/{n}")));
     }
     Ok(result)
+}
+
+/// The paths of the files in tree `oid` and every tree beneath it, relative to
+/// it; a submodule entry is not a file.
+fn list_tree_recursive(repo_root: &Path, oid: &str) -> Result<Vec<String>, String> {
+    let out = run_git(repo_root, &["ls-tree", "-r", "-z", oid]).map_err(|e| e.to_string())?;
+    // `<mode> <type> <oid>\t<path>`
+    Ok(out
+        .split('\0')
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            (meta.split(' ').nth(1) == Some("blob")).then(|| path.to_string())
+        })
+        .collect())
 }
 
 /// Runs `git cat-file <mode>` over `input` and returns its output. The input is
@@ -2088,8 +2114,9 @@ mod tests {
     }
 
     /// `ADR-92`: with an inclusion, discovery adds the untracked, non-ignored
-    /// files directly under the declared directories that the caller's rule
-    /// governs, and nothing else; without one, none.
+    /// files under the declared directories that the caller's rule governs,
+    /// and nothing else; without one, none. The rule alone decides whether a
+    /// nested file counts (`MILE-254`).
     #[test]
     fn an_inclusion_adds_only_untracked_non_ignored_files_the_rule_governs() {
         let tmp = Scratch::new("urzua-io-include");
@@ -2115,11 +2142,22 @@ mod tests {
             fs::write(tmp.join(p), "x").unwrap();
         }
         let dirs = vec![PathBuf::from("docs/adr")];
-        let governs = |p: &Path| p.extension().is_some_and(|e| e == "md");
+        let governs = |p: &Path| {
+            p.extension().is_some_and(|e| e == "md") && p.parent() == Some(Path::new("docs/adr"))
+        };
         let inclusion = UntrackedInclusion {
             dirs: &dirs,
             governs: &governs,
         };
+        let governs_nested = |p: &Path| p.extension().is_some_and(|e| e == "md");
+        let nested = UntrackedInclusion {
+            dirs: &dirs,
+            governs: &governs_nested,
+        };
+        assert!(discover_tracked_files(&tmp, Some(&nested))
+            .unwrap()
+            .untracked_included
+            .contains(&PathBuf::from("docs/adr/deeper/deep.md")));
 
         let with = discover_tracked_files(&tmp, Some(&inclusion)).unwrap();
         let names: Vec<String> = with.paths.iter().map(|p| p.display().to_string()).collect();

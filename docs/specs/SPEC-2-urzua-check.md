@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.205'
+Version: '0.206'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:3fb1bbb5d53938f3be73e643245cdebdc4dccc6ee3950c2924c77852d6f1d601, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:29a42827e7250d58a9bf30b07b87e2123cbf63a8b2fdc035b041fc3c166014a2, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:0fa8a5ca669b9553988d1e7a940ad30d637dd8d157ed3597b48806e86b7a84d6, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:bd7f50b0aefb52032724fef96b6f6b3e43cf586d51abeec171ef63c092249b61, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -466,6 +466,9 @@ declares no vocabulary reports byte for byte as before. A vocabulary nothing che
 the declaration turns its rule on. A declared level, `off` included, stands as for every rule; it does not run under a
 `--rules` selection that leaves it out.
 
+`field.value-format` (default `error`, `MILE-381`) is on the same terms: on only for a configuration in which some record
+type declares `field_formats` (`SPEC-3`), `not-enabled` for any other.
+
 ### Shipped, by actual rule id
 
 This is the complete, current set — generated from `urzua_core::rules::RULE_TABLE` by
@@ -507,6 +510,7 @@ which stays only for what genuinely isn't built yet.
 | `embodiment.locator-promotion-candidate` | The same locator cited by more than one record's `Realized-by` is a promotion candidate, surfaced as a finding, never auto-promoted (ADR-18). The optional `scope: changed` option (`ADR-90`) makes it a nudge for the moment someone touches a record that shares a locator: a locator is reported only when a record a `--base` diff adds or changes cites it, with the finding on that changed record and every citer (changed or not) named in the message; none on a plain `check`, and the slots it did not judge are counted in the population's `deferred_by_scope`, with one `info` notice saying why. |
 | `header.field-set-consistency` | Every header field belongs to its type's `required_fields` ∪ `known_fields`, when `known_fields` is declared (ADR-39). The optional `allow_extension_prefix` option (`MILE-141`), off unless declared `true`, exempts header keys beginning `x-` in any case; an unprefixed undeclared key is still a finding. The optional `extension_prefixes` option (`MILE-141`) maps a record type to its own prefix, used for that type in place of `x-`; a type it does not name keeps the rule-level behaviour. A prefix is non-empty, holds no whitespace and does not start a field the type declares. |
 | `field.value-not-declared` | A field's value is not one of the values its type declares for it in `field_values` (`MILE-248`), compared exactly. A value holding several comma-separated elements (a YAML list) has each element checked. A missing or blank value is left to `header.required-fields` and `field.quality`, and a type declaring no `field_values` is not examined. On by default at `error`. |
+| `field.value-format` | A field's value breaks the `pattern` (a regular expression it must match), `forbid_pattern` (one it must not match) or `max_length` (in characters) its type declares for it in `field_formats` (`MILE-381`). A pattern is unanchored, so `^` and `$` match a whole value. A value holding several comma-separated elements (a YAML list) has each element judged, as `field.value-not-declared` does. A missing, blank, placeholder or pending value is left to `header.required-fields`, `field.quality` and `field.pending`, and the population counts the values examined. A type declaring no `field_formats` is not examined. On by default at `error` wherever a type declares `field_formats`. |
 | `field.untrimmed-value` | A field value carrying leading/trailing whitespace, reachable only through `yaml-frontmatter` — disclosed rather than silently trimmed. |
 | `field.leading-reserved-indicator` | A declared field's value starts with a reserved YAML indicator character (`@`, `*`, `&`, `!`, `%`, `|`, `>`), which needs quoting to parse at all — the same avoidable, decorative-prefix hazard `BUG-18` found for `Author`/`Deciders`, generalized so the next instance is caught rather than found by hand. |
 | `header.field-case-mismatch` | A declared field written under a different case than its declaration (`RFC-40`/`ADR-58`) — the one place a case-only miss is distinguished from genuine non-adoption. |
@@ -1153,6 +1157,7 @@ declares `known_fields` keeps the `append` variant.
 | `header.field-set-consistency` | `undeclared-field` | `edit-field` `remove` |
 | `header.field-set-consistency` | `undeclared-field-case` | `edit-field` `rename` |
 | `field.value-not-declared` | `field-value-not-declared` | `edit-field` `set` |
+| `field.value-format` | `field-value-format` | `edit-field` `set` |
 | `field.untrimmed-value` | `untrimmed-value` | `edit-field` `set` |
 | `field.leading-reserved-indicator` | `leading-reserved-indicator` | `edit-field` `set` |
 | `header.field-case-mismatch` | `field-case-mismatch` | `edit-field` `rename` |
@@ -1798,3 +1803,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-02 | Bumped to `0.203`. The scope index moves from `.urzua/cache` to `urzua/scope-index.json` under the git common directory, and its build identity is the hash of the resolver's source and `Cargo.lock`, not the executable's size and modification time. **Why:** a review of `MILE-398`'s pull request: `git add -f` could commit an index under `.urzua/cache`, and a `--stdin-path` run in that checkout read its planted spans; no commit can write the git directory. | **substantive** |
 > | 2026-12-02 | Bumped to `0.204`. The scope index is one file per build identity, `urzua/scope-index-<build>.json`, and a write keeps the four most recently written; the git common directory is read with the harness's pinned git settings. **Why:** a review of `MILE-398`'s pull request: with one file per repository the installed `urzua` and a branch build overwrote each other's index on every switch, and a bare `git` call could be redirected by `GIT_DIR` or `GIT_COMMON_DIR`. | **substantive** |
 > | 2026-12-02 | Bumped to `0.205`. A run whose index answered without adding an entry touches the file, so the four kept are the most recently used, not the most recently written, and only regular files count toward them. **Why:** a review of `MILE-398`'s pull request: a warm index is never rewritten, so four branch builds evicted the installed `urzua`'s index, and a directory with an index's name took one of the four places. | **substantive** |
+> | 2026-12-07 | Bumped to `0.206`. Adds the rule `field.value-format` (a field value breaking the `pattern`, `forbid_pattern` or `max_length` its type declares in `field_formats`; on by default at `error` only for a configuration that declares one) to the generated rule and action tables and to "Rules that are on by default". **Why:** `MILE-381`: a field whose values are open but shaped could not be judged. | **substantive** |
+> | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3fb1bbb5d539 -> 0fa8a5ca669b, `rust/crates/urzua-cli/tests/check_integration.rs` 29a42827e725 -> bd7f50b0aefb. Reason: check.rs: declaration_read_by names `field_formats` for field.value-format (MILE-381); nothing else changed; check_integration.rs: the header-none census fixture also declares `field_formats` so field.value-format is held to the out-of-scope census (MILE-381); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

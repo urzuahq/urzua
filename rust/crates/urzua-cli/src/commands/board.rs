@@ -186,15 +186,16 @@ pub(super) struct Stamp {
     pub(super) digest: String,
 }
 
-fn file_lines(root: &Path, dir: &str, out: &mut Vec<String>) {
+fn file_lines(root: &Path, dir: &str, recursive: bool, out: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
         return;
     };
     for entry in entries.flatten() {
-        out.push(file_line(
-            &format!("{dir}/{}", entry.file_name().to_string_lossy()),
-            &entry.path(),
-        ));
+        let shown = format!("{dir}/{}", entry.file_name().to_string_lossy());
+        if recursive && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            file_lines(root, &shown, true, out);
+        }
+        out.push(file_line(&shown, &entry.path()));
     }
 }
 
@@ -215,17 +216,17 @@ fn file_line(shown: &str, path: &Path) -> String {
 pub(super) fn stamp(config_path: &Option<PathBuf>) -> Result<Stamp, Failure> {
     let ws = Workspace::open(&[], config_path.clone())?;
     let (commit, branch) = export::git_identity(&ws.repo_root);
-    let mut dirs: Vec<&str> = ws
+    let mut dirs: Vec<(&str, bool)> = ws
         .config
         .record_types
         .values()
-        .flat_map(|t| t.all_dirs())
+        .flat_map(|t| t.all_dirs().map(|d| (d, t.recursive)))
         .collect();
     dirs.sort_unstable();
     dirs.dedup();
     let mut lines = Vec::new();
-    for dir in dirs {
-        file_lines(&ws.repo_root, dir, &mut lines);
+    for (dir, recursive) in dirs {
+        file_lines(&ws.repo_root, dir, recursive, &mut lines);
     }
     lines.push(file_line("config", &ws.config_path));
     lines.sort_unstable();

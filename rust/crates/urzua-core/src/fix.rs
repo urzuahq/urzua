@@ -1590,6 +1590,7 @@ mod tests {
                     exclude_files: Vec::new(),
                     dir: "docs/adr".to_string(),
                     extra_dirs: Vec::new(),
+                    recursive: false,
                     identity: None,
                     fields: None,
                     sections: None,
@@ -1601,6 +1602,7 @@ mod tests {
                     pointer_fields: None,
                     narrative_fields: None,
                     field_values: None,
+                    field_formats: None,
                     spec: None,
                     companion_fields: None,
                     relation_fields: Some(crate::config::RelationFields {

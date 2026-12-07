@@ -6,6 +6,9 @@ fixtures:
   - path: .urzua/owner-vocabulary.yaml
     irregularity: >-
       the adr-only config plus a field_values vocabulary for Owner, [ana, Kai], which the records' `kai` misses by case; not a record.
+  - path: .urzua/owner-format.yaml
+    irregularity: >-
+      the adr-only config plus a field_formats pattern for Owner, '^[A-Z]', which the records' lowercase `kai` breaks; not a record.
   - path: .urzua/with-gizmo.yaml
     irregularity: >-
       the same config plus one declared type, gizmo, whose name appears nowhere in the source; not a record.
