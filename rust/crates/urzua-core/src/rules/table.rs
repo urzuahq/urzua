@@ -122,6 +122,8 @@ pub enum Declaration {
     StatusValues,
     /// `field_values`, read by `field.value-not-declared`.
     FieldValues,
+    /// `field_formats`, read by `field.value-format`.
+    FieldFormats,
     /// `statuses.require`, read by `status.required-field-missing`.
     StatusRequire,
     /// `statuses.forbid`, read by `status.forbidden-field-present`.
@@ -160,6 +162,7 @@ impl Declaration {
             Declaration::RevisionLog => "revision_log",
             Declaration::StatusValues => "statuses.values",
             Declaration::FieldValues => "field_values",
+            Declaration::FieldFormats => "field_formats",
             Declaration::StatusRequire => "statuses.require",
             Declaration::StatusForbid => "statuses.forbid",
             Declaration::StatusTransitions => "statuses.transitions",
@@ -309,6 +312,13 @@ fn declares_field_values(config: &crate::config::Config) -> bool {
         .any(|t| t.field_values.is_some())
 }
 
+fn declares_field_formats(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.field_formats.is_some())
+}
+
 fn declares_status_require(config: &crate::config::Config) -> bool {
     config.declared_status_entries.require
 }
@@ -333,6 +343,13 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Error,
         under_selection: false,
         applies: Some(declares_field_values),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_FIELD_VALUE_FORMAT,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_field_formats),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -1299,6 +1316,30 @@ pub const RULE_TABLE: &[RuleDef] = &[
         companion: None,
         run: |c| {
             field_value_not_declared(c.records, c.config)
+        },
+    },
+    RuleDef {
+        id: RULE_FIELD_VALUE_FORMAT,
+        description: "A field's value breaks the `pattern` (a regular expression it must match), `forbid_pattern` (one it must not match) or `max_length` (in characters) its type declares for it in `field_formats` (`MILE-381`). A pattern is unanchored, so `^` and `$` match a whole value. A value holding several comma-separated elements (a YAML list) has each element judged, as `field.value-not-declared` does. A missing, blank, placeholder or pending value is left to `header.required-fields`, `field.quality` and `field.pending`, and the population counts the values examined. A type declaring no `field_formats` is not examined. On by default at `error` wherever a type declares `field_formats`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::OneRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::FieldFormats),
+        header_none: HeaderNone::OutOfScope,
+        options: &[],
+        population: PopulationUnit::Field,
+        actions: &[
+            VariantAction::new("field-value-format", ActionDecl::FIELD_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            field_value_format(c.records, c.config)
         },
     },
     RuleDef {
@@ -2839,6 +2880,7 @@ mod tests {
                 ),
                 (RULE_HEADER_FIELD_SET_CONSISTENCY, Declaration::KnownFields),
                 (RULE_FIELD_VALUE_NOT_DECLARED, Declaration::FieldValues),
+                (RULE_FIELD_VALUE_FORMAT, Declaration::FieldFormats),
                 (RULE_FIELD_UNTRIMMED_VALUE, Declaration::DeclaredFields),
                 (
                     RULE_FIELD_LEADING_RESERVED_INDICATOR,

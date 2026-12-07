@@ -1,0 +1,15 @@
+id: a-field-value-breaking-its-declared-format-is-reported
+corpus: corpus-e
+# The adr type declares Owner's format as starting with a capital letter: the
+# records' `kai` breaks it (MILE-381). The blank Owner of ADR-0002 is left to
+# field.quality. No `rules:` entry turns the rule on: the declaration does.
+invocation: [--config, .urzua/owner-format.yaml, check]
+expect_exit: 1
+expect_findings:
+  - rule: field.value-format
+    file: records/adr/ADR-0001-clean.md
+    severity: error
+    message_contains: "field 'Owner' holds 'kai', which does not match `pattern` '^[A-Z]'"
+expect_no_findings:
+  - rule: field.value-format
+    file: records/adr/ADR-0002-blank-owner.md

@@ -397,24 +397,60 @@ fn assert_stanza_shape(text: &str) {
     }
 }
 
-/// Runs the stanza through the real pre-commit framework when it is on `PATH`.
-/// CI's runners do not carry it, and installing a Python tool from the network
-/// inside a test is not something this suite does, so elsewhere the test says it
-/// was skipped and [`the_pre_commit_framework_gets_a_stanza_not_hook_files`]
-/// checks the stanza's shape instead.
+/// The stanza `docs/reference/ci.md` shows under "With the pre-commit
+/// framework", as an adopter copies it.
+fn documented_stanza() -> String {
+    let doc = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/reference/ci.md"),
+    )
+    .unwrap();
+    let after = &doc[doc
+        .find("With the [pre-commit framework]")
+        .expect("ci.md documents the pre-commit framework")..];
+    let start = after.find("```yaml\n").expect("a yaml block") + "```yaml\n".len();
+    let len = after[start..].find("```").expect("the block ends");
+    after[start..start + len].to_string()
+}
+
 #[test]
-fn the_stanza_runs_under_the_pre_commit_framework_when_it_is_installed() {
+fn the_documented_stanza_is_the_one_install_writes() {
+    let dir = fixture("framework-doc");
+    std::fs::write(dir.join(".pre-commit-config.yaml"), "repos:\n").unwrap();
+    let (code, report) = urzua(&dir, &["hooks", "install"]);
+    assert_eq!(code, 0, "{report}");
+    let written: String = report["stanza"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(documented_stanza(), written);
+}
+
+/// Runs the stanza docs/reference/ci.md documents through the real
+/// pre-commit framework when it is on `PATH`. CI's runners do not carry it,
+/// and installing a Python tool from the network inside a test is not
+/// something this suite does, so elsewhere the test says it was skipped;
+/// [`the_documented_stanza_is_the_one_install_writes`] and
+/// [`the_pre_commit_framework_gets_a_stanza_not_hook_files`] still check the
+/// stanza's text and shape.
+#[test]
+fn the_documented_stanza_runs_under_the_pre_commit_framework_when_it_is_installed() {
     let found = std::process::Command::new("pre-commit")
         .arg("--version")
         .output();
     if !found.as_ref().is_ok_and(|o| o.status.success()) {
-        eprintln!("SKIPPED the_stanza_runs_under_the_pre_commit_framework_when_it_is_installed: `pre-commit` is not on PATH");
+        eprintln!("SKIPPED the_documented_stanza_runs_under_the_pre_commit_framework_when_it_is_installed: `pre-commit` is not on PATH");
         return;
     }
     let dir = fixture("framework-run");
-    std::fs::write(dir.join(".pre-commit-config.yaml"), "repos:\n").unwrap();
-    let (code, report) = urzua(&dir, &["hooks", "install", "--write-config"]);
+    let config = format!("repos:\n{}", documented_stanza());
+    assert_stanza_shape(&config);
+    std::fs::write(dir.join(".pre-commit-config.yaml"), config).unwrap();
+    let (code, report) = urzua(&dir, &["hooks", "install"]);
     assert_eq!(code, 0, "{report}");
+    assert_eq!(states(&report), ["pre-commit-framework=wired"], "{report}");
     let bin = common::TempDir::new("urzua-hooks-bin");
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_urzua"), bin.join("urzua")).unwrap();
     let mut path = vec![bin.to_path_buf()];
@@ -429,13 +465,16 @@ fn the_stanza_runs_under_the_pre_commit_framework_when_it_is_installed() {
             .unwrap()
     };
     common::git(&dir, &["add", "-A"]);
-    let ok = run("pre-commit");
-    assert!(
-        ok.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&ok.stdout),
-        String::from_utf8_lossy(&ok.stderr)
-    );
+    for stage in ["pre-commit", "pre-push"] {
+        let ok = run(stage);
+        let out = format!(
+            "{}{}",
+            String::from_utf8_lossy(&ok.stdout),
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        assert!(ok.status.success(), "{stage}: {out}");
+        assert!(out.contains(&format!("urzua ({stage})")), "{stage}: {out}");
+    }
     std::fs::write(
         dir.join("docs/adr/ADR-2-b.md"),
         "---\nDate: 2026-01-01\n---\n# B\n",
@@ -738,6 +777,14 @@ fn assert_conflict_reported(dir: &Path, env: &[(&str, &Path)], scope: &str) {
         "{report}"
     );
     assert!(!report.to_string().contains("--unset"), "{report}");
+    for hook in ["pre-commit", "pre-push"] {
+        assert!(
+            problem.contains(&format!(
+                "at the top of its {hook} hook: if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || exit 1;"
+            )),
+            "the refusal says how to call urzua from the hook it keeps: {report}"
+        );
+    }
 
     let (_, status) = urzua_env(dir, &["hooks", "status"], env);
     assert!(status["next_action"].is_null(), "{status}");

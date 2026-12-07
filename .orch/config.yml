@@ -1,4 +1,7 @@
 page:
   merge: true
+  apply: true
   accept:
     check: "urzua check {record}"
+    # urzua's adr and rfc types declare the acceptance date as Accepted-on.
+    date: Accepted-on

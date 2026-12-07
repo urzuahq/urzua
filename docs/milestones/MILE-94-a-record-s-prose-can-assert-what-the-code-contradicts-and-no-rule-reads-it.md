@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M2MPDDSYA64NTGXWAZ9HRRGJ
 Status: Planned
-Phase: '1'
+Phase: '2'
 Track: schema-governance
 Implements: —
 Blocked-on: —
@@ -95,3 +95,4 @@ and the rule that checks it. Candidates surfaced by the above, not a settled lis
 > | 2026-09-16 | Initial record, `Status: Planned`. **Why:** five stale claims merged into `main` in one session with every check green, because no rule reads prose. Filed as a named gap rather than five corrections, since correcting them individually leaves the mechanism that permitted them untouched -- and this project's own `RFC-7` already ruled that the instruction meant to prevent it is unenforced by construction. | **structural** |
 > | 2026-11-04 | Done means added. **Why:** maintainer decision of 2026-11-04: every milestone, open or closed, states its Done means, and `section.required` enforces it. Derived from this record's What and Why; `Status` unchanged. | **structural** |
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; a research-grade embodiment extension not on SPEC-1's Phase 1 exit. | **structural** |

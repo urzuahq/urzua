@@ -178,7 +178,8 @@ maintain yourself is declared under `hooks:` (`pre-commit: {managed: declared}`)
 `urzua hooks verify --run`, which runs it once, for real (urzua's check included), and reports whether it
 reached urzua. A repository that commits its hooks in a directory names it under `hooks:` (`path: .git-hooks`):
 `core.hooksPath` is set per clone, so each clone runs `urzua hooks install` once to point at it, and `urzua
-doctor` says so until it has. A clean hook run prints nothing; `print_success: true` prints a line.
+doctor` says so until it has. A `core.hooksPath` urzua did not set is never changed: `install` refuses, naming the
+`git config` command a person may run and the line to add at the top of each hook in that directory instead. A clean hook run prints nothing; `print_success: true` prints a line.
 
 With the [pre-commit framework](https://pre-commit.com), add this under `repos:` in
 `.pre-commit-config.yaml` (or run `urzua hooks install --write-config`), then
@@ -204,7 +205,8 @@ With the [pre-commit framework](https://pre-commit.com), add this under `repos:`
 ```
 
 The entry finds urzua as the other hooks do (`URZUA_BIN`, then `PATH`) and prints urzua's own message
-when it is missing, not the framework's "executable not found".
+when it is missing, not the framework's "executable not found". A test runs this exact block under the
+framework whenever `pre-commit` is installed, and checks it is the stanza `install` writes.
 
 A hook that finds blocking findings prints their count and each one's rule, file and message, and the
 command for the full report, and stops the commit. When urzua is not installed (neither `URZUA_BIN` nor

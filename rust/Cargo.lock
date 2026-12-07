@@ -338,9 +338,9 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro2"
@@ -466,9 +466,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -555,14 +555,14 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "urzua-agdr"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "urzua-cli"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "clap",
  "regex",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "urzua-core"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "cargo_metadata",
  "regex",
@@ -591,14 +591,14 @@ dependencies = [
 
 [[package]]
 name = "urzua-id"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "ulid",
 ]
 
 [[package]]
 name = "urzua-io"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "sha2",
  "thiserror",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "urzua-mcp"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "serde_json",
 ]
