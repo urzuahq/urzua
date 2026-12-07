@@ -9,7 +9,7 @@ Implements: MILE-103
 
 ## What was wrong
 
-`AGENTS.md` ("Use the tool on itself") tells an agent to track planned work with `urzua new milestone` and to "set `Phase`, `Track`, and `Implements` ... honestly". `urzua new milestone` writes `Stable-Id`, `Status`, `Phase`, `Track` and `Blocked-on`, and no `Implements`, because `.urzua/templates/milestone.md` has no `Implements` line. A milestone that follows the instruction therefore differs from the scaffold, and `header.scaffold-mismatch` reports it ("'Implements' is not a field urzua new writes"). MILE-406 and MILE-380 carry the finding. The bug scaffold has the same gap: `AGENTS.md` asks a bug to cross-link the milestone that plans its fix "via a real `Implements` pointer", and `urzua new bug` writes none, so this record carries the finding too.
+`AGENTS.md` ("Use the tool on itself") tells an agent to track planned work with `urzua new milestone` and to "set `Phase`, `Track`, and `Implements` ... honestly". `urzua new milestone` writes `Stable-Id`, `Status`, `Phase`, `Track` and `Blocked-on`, and no `Implements`, because `.urzua/templates/milestone.md` has no `Implements` line. A milestone that follows the instruction therefore differs from the scaffold, and `header.scaffold-mismatch` reports it ("'Implements' is not a field urzua new writes"). MILE-406 carries the finding. The bug scaffold has the same gap: `AGENTS.md` asks a bug to cross-link the milestone that plans its fix "via a real `Implements` pointer", and `urzua new bug` writes none, so this record carries the finding too.
 
 The rule is `info` here and measures `MILE-103` item 3. Records that follow this repository's own instructions inflate that measure, so it no longer tells hand-authoring apart from correct use.
 
