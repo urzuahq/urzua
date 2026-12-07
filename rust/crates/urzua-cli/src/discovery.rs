@@ -101,6 +101,41 @@ pub(crate) fn is_governed(config: &Config, rel_path: &Path) -> bool {
         .any(|t| type_governs(t, rel_path))
 }
 
+/// The regular files in the record directory `dir` (repository-relative), as
+/// repository-relative paths, and with `recursive` those in every folder
+/// beneath it (`MILE-254`). A symlinked folder is not entered, so a link
+/// cannot loop the walk or lead it out of the repository.
+pub(crate) fn files_in_record_dir(
+    repo_root: &Path,
+    dir: &str,
+    recursive: bool,
+) -> std::io::Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let mut pending = vec![PathBuf::from(dir)];
+    let mut first = true;
+    while let Some(rel_dir) = pending.pop() {
+        let entries = match std::fs::read_dir(repo_root.join(&rel_dir)) {
+            Ok(entries) => entries,
+            Err(e) if first => return Err(e),
+            Err(_) => continue,
+        };
+        first = false;
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let rel = rel_dir.join(entry.file_name());
+            if kind.is_file() {
+                out.push(rel);
+            } else if recursive && kind.is_dir() {
+                pending.push(rel);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// Every directory some record type declares, sorted, once each.
 fn record_dirs(config: &Config) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = config
@@ -326,18 +361,14 @@ pub(crate) fn untracked_records(
     let mut on_disk: Vec<PathBuf> = Vec::new();
     for type_config in config.record_types.values() {
         for dir in type_config.all_dirs() {
-            let Ok(entries) = std::fs::read_dir(repo_root.join(dir)) else {
+            let Ok(files) = files_in_record_dir(repo_root, dir, type_config.recursive) else {
                 continue;
             };
-            for entry in entries.flatten() {
-                if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                    continue;
-                }
-                let rel = Path::new(dir).join(entry.file_name());
-                if !tracked.contains(rel.as_path()) {
-                    on_disk.push(rel);
-                }
-            }
+            on_disk.extend(
+                files
+                    .into_iter()
+                    .filter(|rel| !tracked.contains(rel.as_path())),
+            );
         }
     }
     on_disk.sort();
@@ -394,7 +425,7 @@ pub(crate) fn parse_prospective_record(
         return Ok(record);
     }
     Err(format!(
-        "no record type governs {} (a record type governs the .md files directly in its `dir`, other than excluded and underscore-prefixed names)",
+        "no record type governs {} (a record type governs the .md files directly in its `dir`, or beneath it when declared `recursive`, other than excluded and underscore-prefixed names)",
         rel_path.display()
     ))
 }
@@ -2261,10 +2292,10 @@ pub(crate) fn read_pull_ref_claims(
             holders: Vec::new(),
         });
     }
-    let mut dirs: Vec<String> = config
+    let mut dirs: Vec<(String, bool)> = config
         .record_types
         .values()
-        .flat_map(|t| t.all_dirs().map(str::to_string))
+        .flat_map(|t| t.all_dirs().map(|d| (d.to_string(), t.recursive)))
         .collect();
     dirs.sort();
     dirs.dedup();

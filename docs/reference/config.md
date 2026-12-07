@@ -172,8 +172,9 @@ record_types:
 
 | Key | What it does |
 |---|---|
-| `dir` | Required. The directory records sit directly in. Nested directories belong to no type. |
+| `dir` | Required. The directory records sit directly in. Nested directories belong to no type unless `recursive` is set. |
 | `extra_dirs` | More directories holding records of the same type. They share one id namespace with `dir`, and `new` numbers past the highest id in any of them. |
+| `recursive` | `true` makes `dir` and each `extra_dirs` entry hold records in every folder beneath them too, for layouts by year or by team. One id namespace still spans them, so one number in two folders is an `identity.collision`. `new --in <folder>` writes into one of those folders. A recursive directory that contains another declared directory is a load error. Omitted means `false`. |
 | `prefix` | The id prefix, for example `ADR`. Used in file names, ids and `new`. |
 | `identity` | `{from: filename, pattern: <regex>}`. Overrides the default `TYPE-NNNN-slug.md` file name convention. The pattern must capture `prefix` and `number` as named groups (`(?P<prefix>...)`, `(?P<number>...)`). |
 | `exclude_files` | File names directly in `dir` that are not records, such as `README.md`. |

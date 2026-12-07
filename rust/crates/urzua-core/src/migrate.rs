@@ -126,6 +126,7 @@ mod tests {
                     exclude_files: Vec::new(),
                     dir: format!("docs/{record_type}"),
                     extra_dirs: Vec::new(),
+                    recursive: false,
                     identity: None,
                     fields: None,
                     sections: None,

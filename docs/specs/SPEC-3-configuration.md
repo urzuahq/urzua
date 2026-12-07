@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.179'
+Version: '0.180'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f38ba80819e3e3ea0ff24074442c2912f33b655dc5c51edd97bdd1ba8ad3b604, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:cd24797adbd9f84d2bee882167901dbfdcaa9feff6559992c387fb91a8987ccf, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:28a0b9aa93db8669e4b44fb2721db39e61846f83838549a98cb3b6665ade853a, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:cd24797adbd9f84d2bee882167901dbfdcaa9feff6559992c387fb91a8987ccf, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -276,6 +276,26 @@ Two details carry weight:
   exist is reported by `type.dir-matches-nothing`, and `urzua new` numbers without it and says so on
   stderr. `exclude_files` names files in any of the directories. Two types sharing a prefix remain
   refused: the namespace is one type's.
+- **A record type's directories may be recursive: `recursive`** (`RFC-35`, `MILE-254`). With
+  `recursive: true`, `dir` and every `extra_dirs` entry hold records in every folder beneath them as
+  well as directly in them, so records can be filed by year or by team without listing each folder:
+
+  ```yaml
+  record_types:
+    adr:
+      dir: docs/adr
+      recursive: true   # docs/adr/2026/ADR-9-x.md and docs/adr/team/infra/ADR-3-y.md are ADRs
+  ```
+
+  Every folder is one identity namespace with the others, so a number used in two folders is an
+  `identity.collision`. Discovery, `type.record-outside-declared-dir`, the diff gate, the
+  untracked-record inclusion (`discovery.include_untracked`) and `urzua new`'s numbering (working
+  tree, other refs and sibling worktrees) all read the nested folders. `urzua new --in <folder>`
+  writes into a chosen folder the type owns (SPEC-12). A recursive directory that contains another
+  declared directory, of the same type or another, is a load error naming both: two types would
+  otherwise claim one record. A folder beneath a recursive directory reached through a symbolic link
+  is not entered. Omitted or `false`, a type owns its directories alone, as before. A glob in `dir`
+  is not supported.
 - **A record type may declare its document model: `identity`, `fields` and `sections`**
   (`RFC-33` layer 1, `MILE-98`). Three optional keys under a record type, each a mapping with a
   required `from`:
@@ -3157,3 +3177,5 @@ proves this configuration produces the three findings.
 > | 2026-11-29 | Bumped to `0.179`. Documented `evidence.accepted-uncited` and its options `types`, `statuses` (omitted: each type's declared `success`) and `tiers` (required). **Why:** `MILE-378` -- an accepted record that no test cites was reported by nothing. | **substantive** |
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d6cf0c6d8e55 -> f38ba80819e3. Reason: Read the diff of each pinned file; MILE-378 adds evidenced_by and the evidence.accepted-uncited rule, and no existing behaviour changes. rules.rs: declares the evidence module and the rule id constant. rules/table.rs: one RuleDef entry for the rule (options statuses, tiers; population record). rules/catalog.rs: the rule id in the catalog list. rules/back_pointer.rs: the evidence collector also records each Verifies: citation's file and line in a new test_citations map; the existing code and test sets are unchanged. config.rs: the statuses and tiers rule options and their option-table entries. report.rs: an optional evidenced_by on the explain report and an evidenced_by list on each exported record. commands/explain.rs: a record id resolves to its record's path (a path that exists wins) and a record path gains evidenced_by. commands/export.rs: each exported record carries evidenced_by, with a notice if the Verifies: comments cannot be read. commands/check.rs: the back-pointer sources are read when this rule is the only one selected. tests/check_integration.rs: the every-rule fixture declares tiers for the new rule. SPEC-3: a new section documents the rule's options. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` 042aba542b24 -> cd24797adbd9. Reason: Read the diff: suggested_action_integration.rs counts 82 shipped rules (evidence.accepted-uncited added); own_config_integration.rs lists evidence.accepted-uncited in NOT_YET_RELEASED, because the pinned release rejects a rule key it does not know. No other assertion changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-07 | Bumped to `0.180`. Documented the per-type `recursive` declaration: a type's directories hold records in nested folders too, one identity namespace across them, and a recursive directory containing another declared directory is a load error. **Why:** `MILE-254`; `RFC-35` proposed `recursive: true` and deferred it until a corpus asked, and `RFC-52` (skill linting) needs nested layouts. | **substantive** |
+> | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` f38ba80819e3 -> 28a0b9aa93db. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains `recursive` (serde default false); owns_dir also matches folders beneath a recursive directory; validate_recursive_dirs (run last in validate_record_types) refuses a recursive directory containing another declared directory with the new NestedDir error; test fixtures set recursive: false. A type without `recursive` behaves as before. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
