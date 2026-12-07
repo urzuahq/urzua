@@ -20,6 +20,8 @@ record_types:
       - [embodiment_state, embodiment_locator]
     field_values:
       Kind: [build, decision]
+    field_formats:
+      Opened: {pattern: '^[0-9]{4}-', max_length: 10}
     pointer_fields: [Depends-on, Blocks]
     narrative_fields: [Note]
     spec: SPEC-1

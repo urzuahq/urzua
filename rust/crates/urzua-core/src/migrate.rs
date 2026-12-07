@@ -137,6 +137,7 @@ mod tests {
                     pointer_fields: None,
                     narrative_fields: None,
                     field_values: None,
+                    field_formats: None,
                     spec: None,
                     relation_fields: None,
                     companion_fields: None,
