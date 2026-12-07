@@ -440,10 +440,9 @@ fn a_write_attempt_is_refused_and_the_tree_is_unchanged() {
     assert_tree_unchanged(&before, &dir, "a refused write attempt");
 }
 
-#[test]
-fn the_working_tree_and_git_hash_the_same_after_every_tool() {
-    let dir = fixture("hash");
-    let table = [
+/// One call of every tool, and of each tool's refusals.
+fn every_tool_call() -> Vec<(&'static str, Value)> {
+    vec![
         ("urzua_check", json!({})),
         ("urzua_check", json!({"base": "HEAD"})),
         ("urzua_check", json!({"rules": ["header.required-fields"]})),
@@ -464,7 +463,13 @@ fn the_working_tree_and_git_hash_the_same_after_every_tool() {
             json!({"path": "docs/adr/ADR-1-a.md#Context"}),
         ),
         ("urzua_get_graph", json!({})),
-    ];
+    ]
+}
+
+#[test]
+fn the_working_tree_and_git_hash_the_same_after_every_tool() {
+    let dir = fixture("hash");
+    let table = every_tool_call();
     // The table must name every tool the server advertises, so a new tool cannot
     // be added without a row here.
     let (listed, _) = session(
@@ -484,6 +489,19 @@ fn the_working_tree_and_git_hash_the_same_after_every_tool() {
         let reply = call_one(&dir, tool, arguments.clone());
         assert!(reply.get("result").is_some(), "{tool} {arguments}: {reply}");
         assert_tree_unchanged(&before, &dir, &format!("{tool} {arguments}"));
+    }
+}
+
+/// A tool result is a report, so it carries `schema_version` as the command
+/// line's reports do (`ADR-108`), a not-found record and a refusal included.
+#[test]
+fn every_tool_report_carries_the_schema_version() {
+    let dir = fixture("schema-version");
+    for (tool, arguments) in every_tool_call() {
+        let reply = call_one(&dir, tool, arguments.clone());
+        let report = &reply["result"]["structuredContent"];
+        assert!(report["status"].is_string(), "{tool} {arguments}: {reply}");
+        assert_eq!(report["schema_version"], 1, "{tool} {arguments}: {report}");
     }
 }
 

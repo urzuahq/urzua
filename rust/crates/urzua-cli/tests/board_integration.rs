@@ -749,7 +749,9 @@ fn the_export_without_its_new_keys_has_the_keys_it_had() {
         assert_eq!(keys, expected, "{}", r["path"]);
     }
     let mut top: Vec<&str> = e.as_object().unwrap().keys().map(String::as_str).collect();
-    top.retain(|k| !["type_roles", "read"].contains(k) && !k.starts_with("next_action"));
+    top.retain(|k| {
+        !["type_roles", "read", "schema_version"].contains(k) && !k.starts_with("next_action")
+    });
     top.sort_unstable();
     assert_eq!(
         top,

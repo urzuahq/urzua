@@ -36,6 +36,10 @@ a `--base` ref of a configured remote that is not here, `git fetch --unshallow` 
 path outside the repository, a directory that is not a git repository).
 [`check`](check.md) describes how it is chosen.
 
+Every report also carries `schema_version`, the integer `1`. It is raised only when one of a
+report's existing keys changes meaning, never for a key added, so a reader that knows version `1`
+reads every key it knows the same way. `describe` is not a report and has none.
+
 ### What uses the network
 
 Almost nothing. `check`, `fix` and `reverify` without `--apply`, `explain`, `graph`, `roadmap`,
@@ -465,7 +469,7 @@ urzua describe
 Every command that runs, with its arguments (`name`, `kind`, `type`, `required`, `repeatable`,
 `means` and the relations between them), its profile, whether it is safe to run, and what it reads on
 standard input; also the environment variables urzua reads and its
-configuration file. It is not a report: it has no `status` and exits 0. It reads no configuration.
+configuration file. It is not a report: it has no `status` and no `schema_version`, and exits 0. It reads no configuration.
 [`describe`](describe.md) has every key.
 
 ## migrate

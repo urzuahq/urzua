@@ -16,6 +16,7 @@
     "out_of_scope": 0,
     "unreadable": 0
   },
+  "schema_version": 1,
   "next_action": null,
   "next_action_argv": null,
   "next_action_reason": null,

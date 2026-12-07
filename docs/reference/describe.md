@@ -9,7 +9,7 @@ command takes, the environment variables and the configuration file urzua reads.
 consuming gate reads it instead of `--help`. It follows the `describe` shape of the published agent
 CLI contract (its RFC-4, section 6) and validates against that contract's `describe.schema.json`.
 
-It is not a report: it has no `status` and no `next_action` keys, and it exits 0. If it cannot
+It is not a report: it has no `status`, no `schema_version` and no `next_action` keys, and it exits 0. If it cannot
 describe the command line it prints a `not-run` report and exits 2, like any other command. It reads
 no configuration and no records, so it answers in any directory.
 

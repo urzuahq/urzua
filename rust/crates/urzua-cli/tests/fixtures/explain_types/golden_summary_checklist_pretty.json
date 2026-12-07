@@ -93,6 +93,7 @@
       }
     }
   ],
+  "schema_version": 1,
   "next_action": "urzua explain --type '<name>'",
   "next_action_argv": [
     "urzua",
