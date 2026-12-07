@@ -169,6 +169,7 @@
       }
     ],
     "rules_selected": null,
+    "schema_version": 1,
     "scope": {
       "base": "HEAD~1",
       "changed_paths": [

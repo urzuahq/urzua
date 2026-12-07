@@ -242,6 +242,7 @@
         "waiting_on": []
       }
     ],
+    "schema_version": 1,
     "status": "ok",
     "type_roles": {
       "adr": {

@@ -23,6 +23,7 @@
         "subject": "migrate-ids"
       }
     ],
+    "schema_version": 1,
     "status": "ok",
     "written": 0
   }
