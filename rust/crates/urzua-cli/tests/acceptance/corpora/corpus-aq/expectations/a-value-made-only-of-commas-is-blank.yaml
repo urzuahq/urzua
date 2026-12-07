@@ -1,0 +1,18 @@
+id: a-value-made-only-of-commas-is-blank
+corpus: corpus-aq
+bugs: [BUG-258]
+# ADR-1's Owner is "," and its Kind " , ,": values that hold no element. The
+# required Owner is reported empty by field.quality, and neither value rule
+# reports a value it had nothing in to judge. ADR-2 is the clean control.
+invocation: [check]
+expect_exit: 1
+expect_rules_ran:
+  - field.quality
+  - field.value-format
+  - field.value-not-declared
+expect_findings:
+  - {rule: field.quality, file: docs/adr/ADR-1-commas.md, message_contains: "field 'Owner' is empty"}
+expect_no_findings:
+  - {rule: field.quality, file: docs/adr/ADR-2-clean.md}
+  - {rule: field.value-format, file: docs/adr/ADR-1-commas.md}
+  - {rule: field.value-not-declared, file: docs/adr/ADR-1-commas.md}

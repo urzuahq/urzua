@@ -1,0 +1,8 @@
+# Never reflow or normalize these fixtures: the comma-only values are the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; Owner is required with a field_formats pattern and Kind has a field_values vocabulary; not a record.
+  - path: docs/adr/ADR-1-commas.md
+    irregularity: Owner is "," and Kind is " , ," -- values made only of commas, which hold no element.
+  - path: docs/adr/ADR-2-clean.md
+    irregularity: none -- clean positive control.
