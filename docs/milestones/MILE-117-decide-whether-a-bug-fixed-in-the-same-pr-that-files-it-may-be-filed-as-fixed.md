@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6CXZTS2PNQ6Q0A7BN67K70E
-Status: InProgress
+Status: Done
 Phase: '1'
 Track: governance-process
 Kind: decision
@@ -27,8 +27,8 @@ way it is decided, the edit and a `SPEC-19` revision-log entry belong in the PR 
 ## Done means
 
 - The maintainer decides whether a bug may be filed `Fixed` in the same pull request that fixes it. — evidence: spec:docs/adr/ADR-84-a-record-s-status-follows-its-declared-evidence-field.md
-- `AGENTS.md` and `SPEC-19` state the same-PR exception with the maintainer's merge as the decision, or same-PR bugs are filed `Open` and moved to `Fixed` by a human afterwards.
-- No document says the opposite of the practice.
+- `AGENTS.md` and `SPEC-19` state the same-PR exception with the maintainer's merge as the decision, or same-PR bugs are filed `Open` and moved to `Fixed` by a human afterwards. — evidence: spec:docs/specs/SPEC-19-repository-agent-guardrails.md
+- No document says the opposite of the practice. — evidence: spec:docs/specs/SPEC-19-repository-agent-guardrails.md
 
 ## References
 
@@ -45,3 +45,4 @@ way it is decided, the edit and a `SPEC-19` revision-log entry belong in the PR 
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
 > | 2026-11-07 | `Kind: decision` added. **Why:** maintainer decision of 2026-11-07 (`ADR-96` amendment, milestone kinds): this milestone records a decision, so it is judged against a decided record (an Accepted decision or a Shipped spec) rather than a built tier. Its `Status` is computed from its Done means items by `urzua fix`, not set by hand. | **structural** |
 > | 2026-11-07 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (1 of 3 items resolved) computes to Specified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
+> | 2026-12-07 | Items 2 and 3 carry `SPEC-19` 0.37 as evidence: it states that a bug fixed in the PR that files it is filed `Fixed` there and the merge is the decision, as `AGENTS.md` already does, and `SPEC-9` lists `Fixed` among a bug's initial statuses; no document in `docs/`, `AGENTS.md` or `CONTRIBUTING.md` says otherwise. `Status: Done`. The Why above describes `AGENTS.md` as it read on 2026-11-02. **Why:** decision 1177 (org status page, 2026-12-07), the maintainer's answer: "A: confirm ADR-84 and AGENTS.md; add the bug case to SPEC-19 and close MILE-117". | **structural** |
