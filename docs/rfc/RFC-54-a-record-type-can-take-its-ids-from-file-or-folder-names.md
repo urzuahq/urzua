@@ -36,12 +36,11 @@ Some structured prose is named, not numbered, and its name is part of how it is 
 
 - **A separate RFC, then an ADR, then `MILE-380`.** Decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380".
 - **Ids from file or folder names are a general option.** The maintainer, relayed by central on 2026-12-07, agreeing that the engine gains `layout: folder` and an id taken from the file or folder name as options any type can use, so that skill and command are pure configuration: "yep agree".
+- **Grammar, uniqueness and the pointer form.** A name id holds lowercase letters, digits and hyphens and is not all digits; it is unique within its type; a pointer or citation names it as the type's prefix joined to the name (`CMD-done`), so today's reference detection (`ADR-36`, `is_record_reference`) finds it and the not-all-digits rule keeps `CMD-done` distinct from `CMD-12`. Decision 1209 (org status page, 2026-12-07), the maintainer's answer: "A: lowercase letters, digits, hyphens, not all digits; unique per type; pointer is prefix plus name (CMD-done), reusing today's reference detection".
 
 ## Open questions
 
-- **Grammar.** Which characters a name id may hold, whether it is case-sensitive, and whether `urzua new` normalises a title into it or takes it verbatim.
-- **Uniqueness.** Is a name id unique only within its type, or across types? A pointer today names its type by prefix (`ADR-36`), so a bare name such as `done` could match records in two types.
-- **How a pointer names a name-id record.** A bare name, the type's prefix joined to the name (`CMD-done`), or a type-qualified form such as `command:done`. The answer decides whether existing reference detection (`is_record_reference`, citation scanning) finds name ids in prose at all.
+- **`urzua new` and the name.** Does `urzua new <type> <title>` derive the name from the title (lowercased, other characters turned to hyphens) or take the name verbatim and refuse one outside the grammar?
 
 ## Non-goals
 
@@ -60,3 +59,4 @@ Some structured prose is named, not numbered, and its name is part of how it is 
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-07 | Initial record, `Status: Draft`. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **structural** |
+> | 2026-12-07 | Grammar, uniqueness and the pointer form moved from Open questions to Decided; one question left, how `urzua new` forms the name. `Status` unchanged. **Why:** decision 1209 (org status page, 2026-12-07), the maintainer's answer: "A: lowercase letters, digits, hyphens, not all digits; unique per type; pointer is prefix plus name (CMD-done), reusing today's reference detection". | **substantive** |
