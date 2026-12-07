@@ -44,7 +44,11 @@ pub fn type_record_outside_declared_dir(
         // was decided by the loaded record set, which also excludes a file the
         // loader could not read -- so a staged deletion directly inside a
         // declared dir was reported as sitting outside it (BUG-71).
-        if !dirs.iter().any(|d| path.parent() == Some(d.as_path())) {
+        if !config
+            .record_types
+            .values()
+            .any(|t| t.owns_dir(path.parent()))
+        {
             unowned.push(path);
         }
         Outcome::Examined
@@ -144,7 +148,7 @@ impl TypeDirCheck<'_> {
         )
     }
 
-    /// An `exclude_files` entry that names no tracked file directly in the dir.
+    /// An `exclude_files` entry that names no tracked file the type owns.
     fn exclusions_matching_nothing(&self, name: &str, findings: &mut Vec<Finding>) {
         let type_config = &self.config.record_types[name];
         for entry in &type_config.exclude_files {
@@ -158,7 +162,12 @@ impl TypeDirCheck<'_> {
                         .key_path(["record_types", name, "exclude_files"]),
                     format!(
                         "record type '{name}' declares exclude_files entry '{entry}', but no such file is \
-                         directly in {} -- the exclusion does nothing; remove it or correct the name",
+                         {} {} -- the exclusion does nothing; remove it or correct the name",
+                        if type_config.recursive {
+                            "in or beneath"
+                        } else {
+                            "directly in"
+                        },
                         type_config
                             .all_dirs()
                             .map(|d| format!("'{d}'"))

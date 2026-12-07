@@ -1357,10 +1357,20 @@ impl RecordTypeConfig {
     }
 
     /// Whether `parent` (a path's parent directory) is one of this type's
-    /// directories. A directory, never its subtree (`RFC-35`).
+    /// directories: the directory itself, or, for a type declared
+    /// `recursive`, any directory beneath it (`RFC-35`, `MILE-254`).
     pub fn owns_dir(&self, parent: Option<&std::path::Path>) -> bool {
-        self.all_dirs()
-            .any(|d| parent == Some(std::path::Path::new(d)))
+        let Some(parent) = parent else {
+            return false;
+        };
+        self.all_dirs().any(|d| {
+            let d = std::path::Path::new(d);
+            if self.recursive {
+                parent.starts_with(d)
+            } else {
+                parent == d
+            }
+        })
     }
 
     /// Whether `file_name` is declared a non-record file of this type
@@ -1382,6 +1392,12 @@ pub struct RecordTypeConfig {
     /// own the same directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_dirs: Vec<String>,
+    /// Whether `dir` and each `extra_dirs` entry hold records in folders
+    /// beneath them as well (`RFC-35`, `MILE-254`). Omitted means the
+    /// directory alone. A recursive directory may not contain another
+    /// declared directory, of this type or another.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recursive: bool,
     /// The raw `identity` declaration (RFC-33 layer 1, MILE-98), kept as the
     /// YAML value so the typed parse of every other key is unchanged;
     /// `parse_with_document_models` validates it afterwards. A key present
@@ -1482,6 +1498,14 @@ pub struct RecordTypeConfig {
         deserialize_with = "crate::field_values::deserialize"
     )]
     pub field_values: Option<BTreeMap<String, Vec<String>>>,
+    /// The shape each named field's value must have (`MILE-381`), read by
+    /// `field.value-format`. See `field_formats`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::field_formats::deserialize"
+    )]
+    pub field_formats: Option<BTreeMap<String, crate::field_formats::FieldFormat>>,
     /// Which spec documents this type's schema as a coherent feature area
     /// (MILE-0077/ADR-0041 -- "does this type need a spec" stays editorial,
     /// never inferred). Omitted means none currently covers this type, which
@@ -2253,6 +2277,13 @@ pub enum ConfigError {
     },
     #[error("record type '{record_type}' declares directory '{dir}' more than once -- list each directory once")]
     DuplicateDir { record_type: String, dir: String },
+    #[error("record type '{outer_type}' declares '{outer}' recursive, which contains '{inner}' of record type '{inner_type}' -- a directory holds one type's records; move '{inner}' out or drop `recursive`")]
+    NestedDir {
+        outer: String,
+        outer_type: String,
+        inner: String,
+        inner_type: String,
+    },
     #[error("record types '{first}' and '{second}' both own directory '{dir}' -- a directory holds one type's records")]
     SharedDir {
         dir: String,
@@ -3447,6 +3478,7 @@ pub fn parse_with_document_models(
     crate::locator::validate_resolvers(&config.locator_resolvers)
         .map_err(|reason| ConfigError::InvalidLocatorResolvers { reason })?;
     crate::field_values::validate(&config.record_types)?;
+    crate::field_formats::validate(&config.record_types)?;
     let status_decls = crate::status_model::validate(&config.record_types, &config.embodiment)?;
     config.declared_status_entries = crate::status_model::DeclaredStatusEntries::of(&status_decls);
     crate::status_model::validate_items_rule(&config.record_types, &status_decls, &config.rules)?;
@@ -3625,6 +3657,29 @@ fn validate_record_types(config: &Config) -> Result<(), ConfigError> {
                 first: first.clone(),
                 second: name.clone(),
             });
+        }
+    }
+    validate_recursive_dirs(config)
+}
+
+/// A recursive directory owns every folder beneath it, so no other declared
+/// directory may sit there: two types would claim one record (`RFC-35`).
+fn validate_recursive_dirs(config: &Config) -> Result<(), ConfigError> {
+    for (outer_type, outer_rt) in config.record_types.iter().filter(|(_, rt)| rt.recursive) {
+        for outer in outer_rt.all_dirs() {
+            for (inner_type, inner_rt) in &config.record_types {
+                for inner in inner_rt.all_dirs() {
+                    let nested = std::path::Path::new(inner).starts_with(outer) && inner != outer;
+                    if nested {
+                        return Err(ConfigError::NestedDir {
+                            outer: outer.to_string(),
+                            outer_type: outer_type.clone(),
+                            inner: inner.to_string(),
+                            inner_type: inner_type.clone(),
+                        });
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -5795,6 +5850,7 @@ mod tests {
             exclude_files: Vec::new(),
             dir: "docs/adr".to_string(),
             extra_dirs: Vec::new(),
+            recursive: false,
             identity: None,
             fields: None,
             sections: None,
@@ -5806,6 +5862,7 @@ mod tests {
             pointer_fields: None,
             narrative_fields: None,
             field_values: None,
+            field_formats: None,
             spec: None,
             relation_fields: None,
             companion_fields: None,

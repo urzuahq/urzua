@@ -1631,7 +1631,20 @@ fn point_and_install(
     if let Some(c) = &off.current {
         let (layout, _) = planned(repo_root, off, decl);
         let mut report = HooksReport::new("install", dry_run, &layout);
-        report.refuse(conflict_message(repo_root, c, p));
+        let keep = HOOKS
+            .iter()
+            .map(|h| {
+                format!(
+                    "at the top of its {h} hook: {}",
+                    shell_line(h, decl.on_not_run)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" -- and this line ");
+        report.refuse(format!(
+            "{} -- or, to keep core.hooksPath as it is, call urzua from the hooks in {c}: add this line {keep}",
+            conflict_message(repo_root, c, p)
+        ));
         return report;
     }
     // Every guard runs before anything is written: a refusal leaves both

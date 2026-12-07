@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M83NHABRKR1X1ZZ25RA3CZYM
 Status: Planned
-Phase: '1'
+Phase: '2'
 Track: integrations
 Implements: ADR-103
 Blocked-on: MILE-361
@@ -31,3 +31,4 @@ The maintainer's direction of 2026-11-23: "maybe somehow we should pull the boar
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-23 | Filed as planned work: nothing built, no evidence yet. Filed from the maintainer's answers of 2026-11-23: "Rust second binary (Recommended)" and "Break it, we are only users". | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; SPEC-1 keeps any dashboard out of v0 scope. | **structural** |
