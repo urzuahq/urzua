@@ -1071,3 +1071,40 @@ fn every_required_argument_is_refused_when_missing() {
     }
     assert!(accepted.is_empty(), "{}", accepted.join("\n"));
 }
+
+/// Every command that prints a report carries `schema_version`, the integer
+/// `ADR-108` starts at 1, whether it answers or refuses. Each command `describe`
+/// lists is run, in its order, in one corpus, so `harness status` reads what
+/// `harness install` wrote. Left out: the `exempt` commands, which speak a
+/// host's protocol, and `harness record`, which relays the reports of the
+/// commands it runs (SPEC-2, "Next action").
+#[test]
+fn every_report_carries_the_schema_version() {
+    let dir = fixture_corpus();
+    let d = describe();
+    let mut ran = Vec::new();
+    for command in d["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        if command["profile"] == "exempt" || name == "harness record" {
+            continue;
+        }
+        let argv = match name {
+            "new" => vec!["new".to_string(), "adr".into(), "A title".into()],
+            _ => with_example(command, &[]),
+        };
+        let (_, stdout) = stdout_of(&dir, &argv);
+        let report: Value = serde_json::from_slice(&stdout).unwrap_or_else(|e| {
+            panic!(
+                "{argv:?} printed no JSON report ({e}): {}",
+                String::from_utf8_lossy(&stdout)
+            )
+        });
+        assert!(report["status"].is_string(), "{argv:?}: {report}");
+        assert_eq!(report["schema_version"], 1, "{argv:?}: {report}");
+        ran.push(name);
+    }
+    assert!(
+        ran.contains(&"check") && ran.contains(&"harness status"),
+        "{ran:?}"
+    );
+}

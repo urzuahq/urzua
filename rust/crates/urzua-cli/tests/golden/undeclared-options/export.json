@@ -962,6 +962,7 @@
       }
     ]
   },
+  "schema_version": 1,
   "next_action": null,
   "next_action_argv": null,
   "next_action_reason": null,

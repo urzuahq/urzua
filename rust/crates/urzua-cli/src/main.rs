@@ -84,15 +84,21 @@ fn could_not_serialise(e: &serde_json::Error) -> String {
     serde_json::to_string_pretty(&with_next_action(&failure)).unwrap_or_default()
 }
 
+/// The shape of every report's existing keys (`ADR-108`): raised only when one
+/// of them changes meaning, never for a key added.
+pub(crate) const REPORT_SCHEMA_VERSION: u32 = 1;
+
 /// A report with the two `MILE-72` keys after its own, always present and
-/// `null` when the report has no next action. Serialised straight from the
-/// report, never through a `Value`, so the report's own key order (and its
-/// hand-ordered maps) is untouched. `flatten` is safe here where `ADR-46`
-/// ruled it out for an envelope: no report declares either key itself.
+/// `null` when the report has no next action, and `schema_version`.
+/// Serialised straight from the report, never through a `Value`, so the
+/// report's own key order (and its hand-ordered maps) is untouched. `flatten`
+/// is safe here where `ADR-46` ruled it out for an envelope: no report
+/// declares any of these keys itself.
 #[derive(serde::Serialize)]
 struct WithNextAction<'a, T: serde::Serialize> {
     #[serde(flatten)]
     report: &'a T,
+    schema_version: u32,
     next_action: Option<String>,
     next_action_argv: Option<Vec<String>>,
     next_action_reason: Option<String>,
@@ -103,6 +109,7 @@ fn with_next_action<T: urzua_core::report::Report>(report: &T) -> WithNextAction
     let next = report.next_action();
     WithNextAction {
         report,
+        schema_version: REPORT_SCHEMA_VERSION,
         next_action: next.as_ref().map(urzua_core::report::NextAction::command),
         next_action_argv: next.as_ref().map(|n| n.argv.clone()),
         next_action_reason: next.as_ref().map(|n| n.reason.clone()),
@@ -110,8 +117,8 @@ fn with_next_action<T: urzua_core::report::Report>(report: &T) -> WithNextAction
     }
 }
 
-/// A report as JSON with the two `MILE-72` keys. The one serialisation every
-/// command and `urzua mcp` goes through.
+/// A report as JSON with the two `MILE-72` keys and `schema_version`. The one
+/// serialisation every command and `urzua mcp` goes through.
 pub(crate) fn report_value<T: urzua_core::report::Report>(
     report: &T,
 ) -> Result<serde_json::Value, String> {
@@ -802,7 +809,7 @@ enum ExportFormat {
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         use std::io::Write;
-        let out = serde_json::json!({ "status": "not-run", "error": info.to_string().split_whitespace().collect::<Vec<_>>().join(" "), "error_kinds": ["internal"], "next_action": null, "next_action_argv": null, "next_action_reason": null, "next_action_inputs": [] });
+        let out = serde_json::json!({ "status": "not-run", "error": info.to_string().split_whitespace().collect::<Vec<_>>().join(" "), "error_kinds": ["internal"], "schema_version": REPORT_SCHEMA_VERSION, "next_action": null, "next_action_argv": null, "next_action_reason": null, "next_action_inputs": [] });
         // write_all + let-ignore, never println!/a panicking macro here -- a
         // broken pipe during the hook itself would double-panic and abort
         // with no output at all, defeating the hook's entire purpose.
