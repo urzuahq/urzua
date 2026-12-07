@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M8R8ZJQCSVZ2T2NNJXYY9QM4
 Status: Planned
-Phase: '1'
+Phase: '2'
 Track: schema-governance
 Blocked-on: —
 ---
@@ -34,3 +34,4 @@ The lifecycle is the part of urzua whose bugs are hardest to see from one record
 > | 2026-12-01 | Revised at the org orchestrator's request on 2026-12-01 ("Revise MILE-382 for everystate"): the spec's transition tables come from the declared config with a test for agreement, `conform` runs in CI over revision logs and check reports, the evidence pins name the lifecycle code, and the spec sits in the engine class. | **structural** |
 > | 2026-12-01 | Review fixes: the agent gate is pinned and driven where it runs (`harness/gate.rs`), the invariants read the declared tables apart from the modelled check, the revision-log and report traces are defined, and the waiver type is excluded. | **structural** |
 > | 2026-12-01 | Review fixes from CodeRabbit on #685: the engine fixture commit does not depend on commit signing; a hook that exits with a failure is a refusal, not an allow; the fields `fix --apply` must keep (`Blocked-on`, `Realized-by`, the items) are read from disk before the fixture is rewritten; the second `fix --apply` of a pair always runs; the gate must refuse an agent's move exactly when it enters or leaves a gated status; the scripted bug must reach `Fixed` on the first run; an unreadable record directory fails the history check; `history-exceptions.txt` says a move dated before its type's transitions date is not listed. | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; new capability with no adopter evidence. | **structural** |

@@ -1,7 +1,7 @@
 ---
 Status: Planned
 Stable-Id: 01M1YN846AP7AYBX4D0XGNSYR3
-Phase: '1'
+Phase: '2'
 Track: schema-governance
 Blocked-on: —
 ---
@@ -29,3 +29,4 @@ RFC-8 already names "corpus fingerprints" in passing as a hypothetical future `c
 
 > | 2026-11-04 | Done means added. **Why:** maintainer decision of 2026-11-04: every milestone, open or closed, states its Done means, and `section.required` enforces it. Derived from this record's What and Why; `Status` unchanged. | **structural** |
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; a discovery or schema extra with no equivalent in the adopter's linter that the plan found. | **structural** |

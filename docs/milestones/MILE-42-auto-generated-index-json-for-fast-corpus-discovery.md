@@ -1,7 +1,7 @@
 ---
 Status: Planned
 Stable-Id: 01M1YN82MMNP7V6P4WB6FK7XKB
-Phase: '1'
+Phase: '2'
 Track: discoverability
 Blocked-on: —
 ---
@@ -48,3 +48,4 @@ handed each invocation); this is purely a forward note for a command that doesn'
 > | 2026-09-09 | Added a forward note on safely resolving `INDEX.json`'s location relative to the actual working-copy root, not an ambient environment variable or process `cwd`. **Why:** a generalized, previously-observed stale-cache/worktree-resolution bug pattern, surfaced while planning MILE-90 — recorded here since this is the durable home for whoever eventually builds this milestone, not the ephemeral session plan that surfaced it. | **structural** |
 > | 2026-11-04 | Done means added. **Why:** maintainer decision of 2026-11-04: every milestone, open or closed, states its Done means, and `section.required` enforces it. Derived from this record's What and Why; `Status` unchanged. | **structural** |
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
+> | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; a discovery or schema extra with no equivalent in the adopter's linter that the plan found. | **structural** |
