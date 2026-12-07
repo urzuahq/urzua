@@ -119,14 +119,24 @@ fn one_number_in_two_folders_of_a_recursive_type_is_a_collision() {
     commit(&dir);
     let (code, report) = urzua(&dir, &["check"]);
     assert_eq!(code, Some(1), "{report}");
-    let collided = rule_files(&report, "identity.collision");
-    assert!(
-        collided.iter().any(|f| f == "docs/adr/2025/ADR-2-dated.md")
-            || collided.iter().any(|f| f == "docs/adr/team/ADR-2-again.md"),
-        "{report}"
+    assert_eq!(
+        rule_files(&report, "identity.collision"),
+        [
+            "docs/adr/2025/ADR-2-dated.md",
+            "docs/adr/team/ADR-2-again.md"
+        ],
+        "one finding per claimant: {report}"
     );
-    assert!(report.to_string().contains("ADR-2-again.md"), "{report}");
-    assert!(report.to_string().contains("ADR-2-dated.md"), "{report}");
+    for finding in report["findings"].as_array().unwrap() {
+        if finding["rule"] == "identity.collision" {
+            let message = finding["message"].as_str().unwrap();
+            assert!(
+                message.contains("docs/adr/2025/ADR-2-dated.md")
+                    && message.contains("docs/adr/team/ADR-2-again.md"),
+                "each finding names both paths: {message}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -201,4 +211,60 @@ fn an_untracked_nested_record_is_included_when_the_repository_opts_in() {
     let (code, report) = urzua(&dir, &["check"]);
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(report["files_examined"], 4, "{report}");
+}
+
+#[test]
+fn without_recursive_a_folder_or_link_named_like_a_record_still_reserves_its_number() {
+    let dir = repo("reserve", false);
+    std::fs::create_dir_all(dir.join("docs/adr/ADR-7-folder")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("nowhere", dir.join("docs/adr/ADR-9-link.md")).unwrap();
+    let (code, out) = urzua(&dir, &["new", "adr", "Next"]);
+    assert_eq!(code, Some(0), "{out}");
+    let expected = if cfg!(unix) { 10 } else { 8 };
+    assert_eq!(out["display_number"], expected, "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_refuses_an_in_folder_reached_through_a_symlink() {
+    let dir = repo("in-link", true);
+    std::fs::create_dir_all(dir.join("docs/rfc")).unwrap();
+    std::os::unix::fs::symlink("../rfc", dir.join("docs/adr/link")).unwrap();
+    for folder in ["docs/adr/link", "docs/adr/link/sub"] {
+        let (code, out) = urzua(&dir, &["new", "adr", "X", "--in", folder]);
+        assert_eq!(code, Some(2), "{folder}: {out}");
+        assert!(out.to_string().contains("symbolic link"), "{out}");
+    }
+    assert_eq!(std::fs::read_dir(dir.join("docs/rfc")).unwrap().count(), 0);
+}
+
+#[test]
+fn an_exclusion_matching_nothing_in_a_recursive_type_is_reported_as_in_or_beneath() {
+    let dir = repo("exclude", true);
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        "schema_version: 2\nrules: {type.dir-matches-nothing: warn}\nrecord_types:\n  adr:\n    dir: docs/adr\n    recursive: true\n    exclude_files: [README.md]\n",
+    )
+    .unwrap();
+    commit(&dir);
+    let (_, report) = urzua(&dir, &["check"]);
+    let message = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| {
+            f["message"]
+                .as_str()
+                .unwrap()
+                .contains("exclude_files entry 'README.md'")
+        })
+        .unwrap_or_else(|| panic!("{report}"))["message"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        message.contains("no such file is in or beneath 'docs/adr'"),
+        "{message}"
+    );
 }

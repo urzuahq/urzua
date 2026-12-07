@@ -148,7 +148,7 @@ impl TypeDirCheck<'_> {
         )
     }
 
-    /// An `exclude_files` entry that names no tracked file directly in the dir.
+    /// An `exclude_files` entry that names no tracked file the type owns.
     fn exclusions_matching_nothing(&self, name: &str, findings: &mut Vec<Finding>) {
         let type_config = &self.config.record_types[name];
         for entry in &type_config.exclude_files {
@@ -162,7 +162,12 @@ impl TypeDirCheck<'_> {
                         .key_path(["record_types", name, "exclude_files"]),
                     format!(
                         "record type '{name}' declares exclude_files entry '{entry}', but no such file is \
-                         directly in {} -- the exclusion does nothing; remove it or correct the name",
+                         {} {} -- the exclusion does nothing; remove it or correct the name",
+                        if type_config.recursive {
+                            "in or beneath"
+                        } else {
+                            "directly in"
+                        },
                         type_config
                             .all_dirs()
                             .map(|d| format!("'{d}'"))

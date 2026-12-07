@@ -39,14 +39,11 @@ pub fn run(
         Err(e) => return emit(&CouldNotRun::from_failure(e)),
     };
 
-    let type_config = match lookup_record_type(&config, &record_type, &config_path) {
-        Ok(t) => t,
-        Err(why) => return fail(Failure::usage(why)),
-    };
-    let dir = match target_dir(&repo_root, type_config, &record_type, folder.as_deref()) {
-        Ok(dir) => repo_root.join(dir),
-        Err(why) => return fail(Failure::usage(why)),
-    };
+    let (type_config, dir) =
+        match type_and_folder(&repo_root, &config, &config_path, &record_type, folder) {
+            Ok(pair) => pair,
+            Err(why) => return fail(Failure::usage(why)),
+        };
 
     let opts = &config.new;
     let mut notices: Vec<Notice> = Vec::new();
@@ -87,11 +84,10 @@ pub fn run(
     };
 
     let stable_id = urzua_id::StableId::generate();
-    let identity =
-        match urzua_io::resolve_identity(by.as_deref(), &repo_root).map_err(identity_failure) {
-            Ok(id) => id,
-            Err(failure) => return fail(failure),
-        };
+    let identity = match resolve_author(by.as_deref(), &repo_root) {
+        Ok(id) => id,
+        Err(failure) => return fail(failure),
+    };
 
     let (content, to_fill) = render_record(&NewRecordInputs {
         repo_root: &repo_root,
@@ -128,6 +124,19 @@ pub fn run(
     })
 }
 
+/// The record type and the absolute folder the record is written into.
+fn type_and_folder<'a>(
+    repo_root: &Path,
+    config: &'a urzua_core::config::Config,
+    config_path: &Path,
+    record_type: &str,
+    folder: Option<PathBuf>,
+) -> Result<(&'a urzua_core::config::RecordTypeConfig, PathBuf), String> {
+    let type_config = lookup_record_type(config, record_type, config_path)?;
+    let dir = target_dir(repo_root, type_config, record_type, folder.as_deref())?;
+    Ok((type_config, repo_root.join(dir)))
+}
+
 /// The repository-relative folder the record is written into: `--in` when
 /// given, which must be a folder the type owns (`MILE-254`), else the type's
 /// `dir`.
@@ -141,6 +150,19 @@ fn target_dir(
         return Ok(PathBuf::from(&type_config.dir));
     };
     let rel = crate::discovery::relative_to_root(repo_root, folder)?;
+    // Ownership is judged on the spelling, so a link would let the record land
+    // in a folder the spelling does not name.
+    let mut at = repo_root.to_path_buf();
+    for component in rel.components() {
+        at.push(component);
+        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "--in {}: {} is a symbolic link; name the folder it leads to",
+                rel.display(),
+                at.strip_prefix(repo_root).unwrap_or(&at).display()
+            ));
+        }
+    }
     if type_config.owns_dir(Some(&rel)) {
         return Ok(rel);
     }
@@ -162,8 +184,13 @@ fn target_dir(
     })
 }
 
-fn identity_failure(e: impl std::fmt::Display) -> Failure {
-    Failure::usage(format!("could not resolve an identity: {e}"))
+/// The author `new` names in the record (`--by`, `gh`, `git config`).
+fn resolve_author(
+    by: Option<&str>,
+    repo_root: &Path,
+) -> Result<urzua_io::ResolvedIdentity, Failure> {
+    urzua_io::resolve_identity(by, repo_root)
+        .map_err(|e| Failure::usage(format!("could not resolve an identity: {e}")))
 }
 
 /// An untracked record is not examined unless the repository opts in
@@ -457,9 +484,8 @@ fn read_type_filenames(
     let mut filenames: Vec<String> = Vec::new();
     for (index, declared_dir) in type_config.all_dirs().enumerate() {
         let dir = repo_root.join(declared_dir);
-        match crate::discovery::files_in_record_dir(repo_root, declared_dir, type_config.recursive)
-        {
-            Ok(files) => filenames.extend(file_names(&files)),
+        match entry_names(repo_root, declared_dir, type_config.recursive) {
+            Ok(names) => filenames.extend(names),
             Err(e) if index > 0 && e.kind() == std::io::ErrorKind::NotFound => {
                 let message = format!(
                     "extra_dirs entry '{declared_dir}' of record type '{record_type}' does not exist; numbering without it"
@@ -482,12 +508,31 @@ fn read_type_filenames(
     Ok(filenames)
 }
 
-/// The file names of `paths`: numbering reads names, wherever in a type's
-/// directories they sit.
-fn file_names(paths: &[PathBuf]) -> impl Iterator<Item = String> + '_ {
-    paths
-        .iter()
-        .filter_map(|p| p.file_name()?.to_str().map(str::to_string))
+/// Every entry name in the record directory `dir`, whatever its kind (a
+/// folder or a link named like a record reserves its number), and with
+/// `recursive` the names in every real folder beneath it (`MILE-254`). An
+/// error only when `dir` itself cannot be read.
+fn entry_names(root: &Path, dir: &str, recursive: bool) -> std::io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    let mut pending = vec![root.join(dir)];
+    let mut first = true;
+    while let Some(folder) = pending.pop() {
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e) if first => return Err(e),
+            Err(_) => continue,
+        };
+        first = false;
+        for entry in entries.flatten() {
+            if recursive && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push(entry.path());
+            }
+            if let Ok(name) = entry.file_name().into_string() {
+                names.push(name);
+            }
+        }
+    }
+    Ok(names)
 }
 
 /// What numbering says about a directory it found missing: on stderr and, as
@@ -675,10 +720,8 @@ fn assign_display_number(
                     }
                     let mut names = Vec::new();
                     for dir in &dirs {
-                        if let Ok(files) =
-                            crate::discovery::files_in_record_dir(&path, dir, recursive)
-                        {
-                            names.extend(file_names(&files));
+                        if let Ok(found) = entry_names(&path, dir, recursive) {
+                            names.extend(found);
                         }
                     }
                     claims.push((format!("worktree {}", path.display()), names));

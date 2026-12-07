@@ -3,6 +3,7 @@ record_types:
   work:
     dir: docs/work
     extra_dirs: [docs/work-old]
+    recursive: true
     exclude_files: [README.md]
     identity: {from: filename, pattern: '^(?P<prefix>WORK)-(?P<number>\d+)-(?P<slug>.+)$'}
     fields: {from: yaml-frontmatter}
