@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.37'
+Version: '0.38'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -314,3 +314,4 @@ and this section claims only what each place does.
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the rows of 2026-11-17 for `0.33` and `0.34` describe intermediate states the merged change does not contain (a stored approval and a report of approvals a shell command wrote); `0.35` describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-11-28 | Bumped to `0.36`. `AGENTS.md`'s list of protected paths names every path `authority.gates` in `.urzua/config.yaml` protects: `.claude-plugin`, `plugins`, `.github/actions`, `.github/scripts` and `knope.toml` are added. The rule is unchanged; the prose had fallen behind the configuration. **Why:** an agent changed `.github/actions/urzua-gate` in pull request 659 while the prose list left that path out. | **structural** |
 > | 2026-12-07 | Bumped to `0.37`. The Status claim states the bug case: a bug fixed in the PR that files it is filed `Fixed` there, with its test in `Realized-by`, and the merge is the decision; `AGENTS.md` already says so and is unchanged. **Why:** decision 1177 (org status page, 2026-12-07), the maintainer's answer: "A: confirm ADR-84 and AGENTS.md; add the bug case to SPEC-19 and close MILE-117". | **substantive** |
+> | 2026-12-07 | Bumped to `0.38`. Correction to the `0.37` row above: `AGENTS.md` says only that a bug follows the fixed-in-PR convention; that the maintainer's merge is the decision for a bug is stated here, in this claim, not in `AGENTS.md`, which is unchanged. **Why:** the independent review of pull request #728. | **structural** |
