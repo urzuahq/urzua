@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK48R3KZZ3SZE3FYKSXA
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-core/src/fix.rs@sha256:3055ec18fcc1162eaa97217b6e2d21fef1ea777624c0ae8aff9a8fa72e5045cf, test:rust/crates/urzua-core/src/fix.rs@sha256:3055ec18fcc1162eaa97217b6e2d21fef1ea777624c0ae8aff9a8fa72e5045cf
+Realized-by: code:rust/crates/urzua-core/src/fix.rs@sha256:5a1c9d7f63bb73d03c141c06f9ec2b3276a53965fa10d327fecdd462ecdd5efc, test:rust/crates/urzua-core/src/fix.rs@sha256:5a1c9d7f63bb73d03c141c06f9ec2b3276a53965fa10d327fecdd462ecdd5efc
 Date: 2026-09-05
 Accepted-on: 2026-09-05
 Author: beauwilliams
@@ -98,3 +98,4 @@ when they land.
 > | 2026-11-19 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` ef63c51c34e0 -> c8c3ad750b4f. Reason: fix.rs skips the Embodiment and Status repairs and the unevidenced-success notice for a record whose type the rule's types: does not list **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` c8c3ad750b4f -> 08be3faee8a7. Reason: urzua-core/src/fix.rs: the LocatorEnv the delivery-item repair builds sets the new tree field to WORKING_TREE (MILE-399); no repair logic changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 08be3faee8a7 -> 3055ec18fcc1. Reason: Read the diff of each pinned file. fix.rs: a test fixture's RecordTypeConfig literal sets the new `recursive` field to false; no code or assertion changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 3055ec18fcc1 -> 5a1c9d7f63bb. Reason: fix.rs: one test fixture's RecordTypeConfig literal gains `field_formats: None` for MILE-381's per-type key; no fix behavior changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

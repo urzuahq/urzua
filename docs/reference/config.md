@@ -183,6 +183,7 @@ record_types:
 | `known_fields` | The closed set of fields a record may carry besides `required_fields`. Declare it, even as `[]`, to make the field set a conscious choice. |
 | `pointer_fields` | Fields that name other records, resolved by `pointer.resolution`. An entry may be `{name: Parent, targets: [epic]}` to limit the record types the field may name; see below. |
 | `field_values` | `{Field: [value, ...]}`: the values a declared field may hold, compared exactly; each element of a comma-separated or list value is checked. Read by `field.value-not-declared`, on by default at `error` once any type declares this key. Not for the status field (`statuses.values`) or a pointer or narrative field. |
+| `field_formats` | `{Field: {pattern: <regex>, forbid_pattern: <regex>, max_length: <n>}}`, at least one of the three: the shape an open-valued declared field must have. `pattern` must match and `forbid_pattern` must not; both are unanchored, so write `^` and `$` to match a whole value. `max_length` counts characters. Each element of a comma-separated or list value is judged. A blank, placeholder or pending value is left to `field.quality` and `field.pending`. Read by `field.value-format`, on by default at `error` once any type declares this key. An invalid pattern, or a field that is undeclared, the status field, or a pointer or narrative field, is refused at load. |
 | `narrative_fields` | Fields that name other records without being a dependency. They are resolved like pointer fields and appear in `urzua graph` tagged `narrative`. |
 | `spec` | The id of the spec that documents the type (`SPEC-16`). |
 | `relation_fields` | Which field plays which role, for the tool: `status`, `embodiment_state`, `embodiment_locator`, `supersession`, `date`, `author`, `title`. `new` fills `date`, `author` and `title`. |
@@ -279,6 +280,25 @@ record_types:
         - {when: [Done], fields: [Parent]}                  # keyed on the status
         - {when_field: {Kind: [bug]}, fields: [Severity]}   # keyed on another field
 ```
+
+An open value with a shape: a skill's `name` is lowercase and hyphenated, at most 64 characters, and its `description` is at most 1024 characters with no markup tags.
+
+```yaml
+record_types:
+  skill:
+    dir: docs/skills
+    required_fields: [Status, name, description]
+    known_fields: []
+    pointer_fields: []
+    narrative_fields: []
+    field_formats:
+      name: {pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', max_length: 64}   # field.value-format reports `name: PDF_Tools`
+      description: {max_length: 1024, forbid_pattern: '<[A-Za-z/]'}
+    statuses:
+      values: [Draft, Active]
+```
+
+A comma splits a value into elements, so a limit on prose that holds a comma applies to each part, not to the whole value.
 
 The forbid form takes the same keys: `forbid: [{when_field: {Kind: [chore]}, fields: [Severity]}]` keeps a chore from carrying a severity (absent or blank).
 

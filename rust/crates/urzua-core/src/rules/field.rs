@@ -192,6 +192,104 @@ pub fn field_value_not_declared(
     )
 }
 
+/// A field value breaking the `pattern`, `forbid_pattern` or `max_length` its
+/// type declares in `field_formats` (`MILE-381`). One slot per declared field;
+/// a missing, blank, placeholder or pending value is eligible and not examined,
+/// since `field.quality` and `field.pending` judge it.
+pub fn field_value_format(records: &[Record], config: &Config) -> (RuleExecution, Vec<Finding>) {
+    use crate::field_formats::Breach;
+    const RULE_ID: &str = RULE_FIELD_VALUE_FORMAT;
+    let formats_by_type: HashMap<String, Vec<&String>> = config
+        .record_types
+        .iter()
+        .filter_map(|(name, t)| {
+            t.field_formats
+                .as_ref()
+                .map(|m| (name.clone(), m.keys().collect()))
+        })
+        .collect();
+    let statuses = statuses_by_type(config);
+    let mut findings = Vec::new();
+    let slots = field_slots(records, &formats_by_type);
+    let (population, examined_records) = scoped_census_records(
+        config,
+        PopulationUnit::Field,
+        slots,
+        |(record, _)| *record,
+        |(record, field)| {
+            if record.header.is_unreadable() {
+                return Outcome::Unreadable;
+            }
+            let value = record.header.get(field.as_str());
+            let Some(value) = value.filter(|_| {
+                holds_declared_value(config, record, field.as_str())
+                    || classify_with(value, statuses.get(&record.record_type))
+                        == FieldState::Present
+            }) else {
+                return Outcome::Absent;
+            };
+            let Some(format) = config.record_types[&record.record_type].field_format(field) else {
+                return Outcome::Absent;
+            };
+            let mut broken: Vec<(Breach, Vec<&str>)> = Vec::new();
+            for element in crate::field_values::elements(value) {
+                for breach in format.breaches(element) {
+                    match broken
+                        .iter_mut()
+                        .find(|(b, _)| std::mem::discriminant(b) == std::mem::discriminant(&breach))
+                    {
+                        Some((_, els)) => els.push(element),
+                        None => broken.push((breach, vec![element])),
+                    }
+                }
+            }
+            for (breach, elements) in broken {
+                let held = elements
+                    .iter()
+                    .map(|e| shorten(e))
+                    .collect::<Vec<_>>()
+                    .join("', '");
+                let why = match breach {
+                    Breach::Pattern(p) => format!("which does not match `pattern` '{p}'"),
+                    Breach::ForbidPattern(p) => format!("which matches `forbid_pattern` '{p}'"),
+                    Breach::MaxLength { limit, .. } => {
+                        let lengths = elements
+                            .iter()
+                            .map(|e| e.chars().count().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("{lengths} characters long, over `max_length` {limit}")
+                    }
+                };
+                findings.push(Finding::new(
+                    RULE_ID,
+                    FindingSeverity::Error,
+                    record.path.clone(),
+                    ActionSource::new("field-value-format").field(field.as_str()),
+                    format!(
+                        "field '{field}' holds '{held}', {why} declared in `field_formats.{field}` for type '{}'",
+                        record.record_type
+                    ),
+                ));
+            }
+            Outcome::Examined
+        },
+    );
+    (
+        RuleExecution::ran(RULE_ID, population, examined_records),
+        findings,
+    )
+}
+
+/// A long value cut to its first 60 characters, so a finding stays readable.
+fn shorten(value: &str) -> String {
+    const KEEP: usize = 60;
+    match value.char_indices().nth(KEEP) {
+        Some((end, _)) => format!("{}...", &value[..end]),
+        None => value.to_string(),
+    }
+}
+
 /// Characters YAML reserves as scalar indicators: a plain (unquoted) scalar
 /// cannot begin with one. `BUG-18` found `@` doing exactly this to every
 /// hand-typed `Author`/`Deciders` value -- decorative, forcing a quoting
