@@ -1,0 +1,6 @@
+# Never reflow or normalize these fixtures: the revision-log rows are the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; section.decided-body-changed judges an Accepted adr; not a record.
+  - path: docs/adr/ADR-1-decided.md
+    irregularity: none -- an Accepted ADR with one revision-log row, the state two branches each append a row to.
