@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:8d213fec3d1940d54a0eea77422b2218166f0fcac1441643fb35dfe6fd30037b, code:.github/workflows/checks.yml@sha256:661d3e66286898a48dd48a93dba6af9edd1537e2fadd54b8a0571fab98d71128, code:.github/workflows/prepare-release.yml@sha256:65ffb0718664ea33f102096de82bd4558385fcd5e13a04910d07d4a7ebb29bdf, code:.github/workflows/publish-release.yml@sha256:65c8a4f2489dac64f4469410a333a6555e42ced471e6a991a319cdc581dc17b7, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:beaaf0ac9f236ab8b3c586fa602d7f0780339e3ef1772f9b307a22ed622b12f2, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1
+Realized-by: code:.github/workflows/ci.yml@sha256:8d213fec3d1940d54a0eea77422b2218166f0fcac1441643fb35dfe6fd30037b, code:.github/workflows/checks.yml@sha256:409e401e950154466a298eae08b11e50e5fec2d14e060b921fee4d7b06b24ce8, code:.github/workflows/prepare-release.yml@sha256:65ffb0718664ea33f102096de82bd4558385fcd5e13a04910d07d4a7ebb29bdf, code:.github/workflows/publish-release.yml@sha256:65c8a4f2489dac64f4469410a333a6555e42ced471e6a991a319cdc581dc17b7, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:beaaf0ac9f236ab8b3c586fa602d7f0780339e3ef1772f9b307a22ed622b12f2, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1
 Date: 2026-09-10
-Version: '0.28'
+Version: '0.29'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -43,25 +43,36 @@ runs platform's `ci-gate` unit, which fails when any of them failed, was cancell
 allowed skip is `changeset` outside a pull request. It is the only name a ruleset should require; the jobs
 nested inside a called workflow have unstable names (`ADR-95`).
 
-Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope, nextest,
-cargo-deny and cargo-machete installs are the org's shared CI units, `urzuahq/platform/ci/actions/<unit>`,
-pinned by commit sha (`v0.6.0`, `21886db0`). Their own tests (the gate's planted-violation cases and the
-one-place tool pins) run in that repository's CI; this one trusts the pinned sha, and a bump is a change to
-that sha alone. **`workflow-lint`** runs the org standard's workflow lint (RFC-1 R1, R2, R4, R5) over every
+Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope install are the
+org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.6.0`, `21886db0`);
+the nextest, cargo-deny and cargo-machete installs are pinned inside platform's reusable `rust.yml`
+(below), which this repository pins by its own sha. Their own tests (the gate's planted-violation cases and
+the one-place tool pins) run in that repository's CI; this one trusts the pinned shas, and a bump is a
+change to those shas alone. **`workflow-lint`** runs the org standard's workflow lint (RFC-1 R1, R2, R4, R5) over every
 workflow file.
 
 - **`rust`** calls the reusable workflow `checks.yml` (`ADR-47`), with `pull-requests: write` so the gate
   can post its one updating comment. `publish-release.yml` calls the same workflow against the commit it is
   about to tag, so there is one definition of the gate rather than two that can drift. `checks.yml` runs
   its work as jobs that run side by side, so the slowest one, not their sum, sets the wall-clock time
-  (`ADR-98`, Accepted). Each checks out with `fetch-depth: 0` (`embodiment.consistency`'s drift check
+  (`ADR-98`, Accepted). Every job of `checks.yml` that checks out the tree, and the test job of `rust.yml`, does so with
+`fetch-depth: 0` (`embodiment.consistency`'s drift check
   (`ADR-32`) reads git blame/log history on locators, and a shallow checkout makes it silently unable to
   detect anything, not an error):
-  - **`lint`**: `cargo fmt --check`, `cargo clippy -- -D warnings`; `cargo machete` and `cargo deny check`,
-    pinned prebuilt binaries verified by checksum (the `install-cargo-tools` unit); the pinned, checksummed
-    knope install (the `install-knope` unit, below) and `knope-closes-compat.test.sh`; the planted-violation
-    cases of `release-guard.test.sh` and `release-invariants.test.sh`, then `release-invariants.sh` on the
-    ref being checked;
+  - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha (`v0.9.0`, `206fff26`), which
+    runs its own lint and test jobs. Lint: `cargo fmt --check`, `cargo clippy -- -D warnings`, and
+    `cargo machete` and `cargo deny check` as pinned prebuilt binaries verified by checksum. Build:
+    `cargo build --workspace --locked`. Test: the
+    pinned, checksummed cargo-nextest runs `--partition count:i/3` over every test target except
+    `acceptance` (the filter `not binary(acceptance)`), under platform's leak guard with the prefix
+    `urzua-` (a fresh `TMPDIR` that must be empty of `urzua-*` entries afterwards, `BUG-193`); shard 1 also
+    runs `cargo test --doc`, which nextest skips. The caller's inputs give the tests full history
+    (`fetch-depth: 0`), the pinned `everystate@0.4.5` on `PATH` (`MILE-382`), line-table debug info, and
+    `URZUA_BUG_LISTS_MAY_GROW` from the `bug-lists-grow` label (`SPEC-4`, "Bug coverage gate");
+  - **`scripts`** (`release scripts and leak guard`): the pinned, checksummed knope install (the
+    `install-knope` unit, below) and `knope-closes-compat.test.sh`; the planted-violation cases of
+    `release-guard.test.sh` and `release-invariants.test.sh`, then `release-invariants.sh` on the ref being
+    checked; and the leak guard's own planted-violation cases, `test-no-leak.test.sh`;
   - **`build`**: `cargo build --release --locked`; `make rule-table-check` (the `SPEC-2` rule table is
     current); a fetch of the pull-request head refs into a private namespace, which
     `identity.open-pr-collision` reads (`ADR-93`; `check` never fetches); the **urzua gate** action over
@@ -72,12 +83,8 @@ workflow file.
     tag, where only the whole-tree check runs. A merge-queue run has no pull request number, so it writes no actors file and judges a gated change as `info` (the pull request run judged it); an actors API outage likewise passes the gate with a warning unless `require_evidence` is on (`ADR-89`, rename pairing amendment). The workflow's `comment` input (default `"true"`) lets a
     caller keep the gate from commenting; then `urzua harness status` (the installed hooks and commands have
     not drifted);
-  - **`test`**: the tests, in three shards. The pinned, checksummed cargo-nextest (the `install-nextest`
-    unit, the one place its version and sha256 are written) runs `--partition count:i/3` over every test
-    target except `acceptance`, under `test-no-leak.sh` (a fresh `TMPDIR` that must be empty of `urzua-*`
-    entries afterwards, `BUG-193`), after the guard's own planted-violation cases. nextest does not run
-    doctests, so shard 1 also runs `cargo test --doc`. `.github/scripts/ci-tests.sh` is the one definition
-    of these commands, used by the workflow and by `make ci`;
+  - `.github/scripts/ci-tests.sh` defines the acceptance commands below for the workflow and the test
+    commands `make ci` runs locally; CI's nextest and doctest runs are platform's `rust.yml`;
   - **`acceptance`** and **`acceptance-gate`**: the corpus acceptance runner (`SPEC-4`) is one custom-harness
     process (`harness = false`), which nextest cannot list or partition. It takes its own shard switch,
     `URZUA_ACCEPTANCE_SHARD=i/n`: the cases, in discovery order, are dealt round-robin and each shard runs
@@ -91,7 +98,9 @@ workflow file.
     runs the `ci-gate` unit, which fails unless every needed job's result is `success`. A failure, a
     cancellation, a skip (a shard that never started) and a missing result are all red.
 
-  Caches: one `rust-cache` key per kind of work (`lint`, `release`, `test`), written only by runs on `main`
+  Caches: one `rust-cache` key per kind of work (`release` and `test` in `checks.yml`, the second used by
+  the acceptance jobs; platform's `rust.yml` keeps its own for lint, build and test, and a cache of the
+  `cargo-install` tools), written only by runs on `main`
   (`save-if`); a pull request restores it and never writes, so a branch cannot evict it. Test builds keep
   line tables only (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`).
 - **`changeset`** (`changeset required`, the platform `changeset` unit): requires a `.changeset/*.md` fragment added in the diff, or
@@ -341,4 +350,6 @@ replays the original payload.
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 15b503e22758 -> 8d213fec3d19, `.github/workflows/checks.yml` de9860167c3a -> d4fcd668bc26, `.github/workflows/prepare-release.yml` 0e4d28280d1a -> a916acc46c55, `.github/workflows/publish-release.yml` 5e64e08cc31c -> 65c8a4f2489d. Reason: Read the diff of each pinned file; adopting the org's shared CI units (platform v0.6.0, 21886db0) changes no gate's verdict. ci.yml: the changeset job runs the platform changeset unit (same release-paths, fragment and live-label rule), a workflow-lint job is added and the ci aggregate needs it, and the aggregate runs the platform ci-gate unit with the same allow-skipped changeset off pull requests. checks.yml: lint installs cargo-deny 0.19.4 and cargo-machete 0.9.1 through install-cargo-tools and knope through install-knope, and drops the knope-pin, nextest-pin and ci-gate planted-violation steps, which run in platform's CI; test installs nextest 0.9.151 through install-nextest; result runs the ci-gate unit. prepare-release.yml and publish-release.yml: knope 0.23.0 through the platform install-knope unit. Makefile: drops the ci-gate-test, knope-pin and nextest-pin targets from make ci. Same tool versions throughout. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` d4fcd668bc26 -> e39e4ba33053. Reason: Read the diff of each pinned file: checks.yml's test job caches and installs everystate 0.4.5 (cargo install --locked, actions/cache v6.1.0 pinned by sha) after the nextest install, for MILE-382's lifecycle model tests; no existing step, gate or tool version changes. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` e39e4ba33053 -> 661d3e662868. Reason: checks.yml gains one step, the informational check --stdin-path benchmark (MILE-398, decision 1060, continue-on-error); no existing step changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.29`. `checks.yml`'s `lint` and `test` jobs are replaced by a `rust` job calling platform's reusable `rust.yml` at `v0.9.0` (`206fff26`), which runs the same fmt, clippy, machete and deny checks and the same three nextest shards plus doctests under its leak guard (prefix `urzua-`); the release-script and leak-guard planted-violation cases move to a `scripts` job; `result` needs `rust`, `scripts`, `build`, `acceptance` and `acceptance-gate`. **Why:** #750, the maintainer's Apply (status page todo 1553): "urzua: CI calls platform's rust.yml v0.9.0 (MILE-4 step 5)". | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 661d3e662868 -> 409e401e9501. Reason: checks.yml (#750, the maintainer's Apply): the lint and test jobs are replaced by a rust job calling platform's reusable rust.yml at v0.9.0 (206fff26), which runs the same cargo fmt --check, clippy -D warnings, machete and deny, and the same three nextest shards (every target but acceptance) plus doctests under its leak guard with prefix urzua-, with fetch-depth 0, everystate 0.4.5 and the bug-lists-grow env as inputs; the knope, release-guard, release-invariants and leak-guard planted-violation steps move to a scripts job; the build, records gate, acceptance, acceptance-gate and result jobs are unchanged except that result needs rust and scripts. Every gate the record cites still runs on the pull request **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/prepare-release.yml` a916acc46c55 -> 65ffb0718664. Reason: prepare-release split (decision 1612): knope commits the release locally and a later job pushes it and opens the PR; the pinned files moved with that change **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
