@@ -192,9 +192,6 @@ fn number(
         &mut notices,
     )
     .failing(urzua_core::report::FailureKind::Environment)?;
-    for n in &notices {
-        eprintln!("urzua: {}", n.message);
-    }
     report_notices.extend(notices);
     Ok((lock, numbering))
 }
@@ -223,7 +220,6 @@ fn open_ctx(config_path: Option<PathBuf>, by: Option<String>) -> Result<Ctx, Fai
         .failing(urzua_core::report::FailureKind::Usage)?;
     let mut notices = Vec::new();
     if let Some(warning) = identity.warning {
-        eprintln!("urzua: {warning}");
         notices.push(Notice {
             severity: NoticeSeverity::Warning,
             subject: crate::NOTICE_IDENTITY.to_string(),
@@ -245,7 +241,6 @@ fn open_ctx(config_path: Option<PathBuf>, by: Option<String>) -> Result<Ctx, Fai
             if narrowing == Narrowing::default() { "them" } else { "it" },
             missing_narrowing_fields(narrowing),
         );
-        eprintln!("urzua: {message}");
         notices.push(Notice {
             severity: NoticeSeverity::Warning,
             subject: NOTICE_NARROWING.to_string(),

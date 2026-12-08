@@ -440,7 +440,6 @@ pub(crate) fn scan_pull_requests(
                 "could not fetch pull request refs from '{}' ({detail}); numbering from the local refs, so a number claimed on an unfetched pull request will not be seen",
                 opts.remote
             );
-            eprintln!("urzua: {message}");
             notices.push(Notice {
                 severity: NoticeSeverity::Warning,
                 subject: NOTICE_PULL_REFS.to_string(),
@@ -490,7 +489,6 @@ fn read_type_filenames(
                 let message = format!(
                     "extra_dirs entry '{declared_dir}' of record type '{record_type}' does not exist; numbering without it"
                 );
-                eprintln!("urzua: {message}");
                 notices.push(directory_notice(message));
             }
             // The first record of a type: its directory does not exist yet and
@@ -499,7 +497,6 @@ fn read_type_filenames(
                 let message = format!(
                     "{declared_dir} does not exist yet; creating it for the first {record_type} record"
                 );
-                eprintln!("urzua: {message}");
                 notices.push(directory_notice(message));
             }
             Err(e) => return Err(format!("could not read {}: {e}", dir.display())),

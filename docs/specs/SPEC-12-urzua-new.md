@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.43'
+Version: '0.44'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:3e7ecf2fa3360b018b69e3e7e0f60ab5d750d344ac92935a0794d25830384739, code:rust/crates/urzua-core/src/new_record.rs@sha256:7f1278fc462c827efd4c94b3a1c2d244c417fa97bb0a9f1bc8d877d25d813527, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
+Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:8cd906c23e2ab0d01193979ed9543e77c198737ef6eaed62a78b1d1371f263a4, code:rust/crates/urzua-core/src/new_record.rs@sha256:7f1278fc462c827efd4c94b3a1c2d244c417fa97bb0a9f1bc8d877d25d813527, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
 Author: beauwilliams
 Subject: '`urzua new` -- generating a record''s initial content with a real stable ID assigned.'
 Implements: ADR-27
@@ -115,7 +115,7 @@ without an edit:
 
 ## Display-number assignment
 
-A type whose directory does not exist yet is numbered from 1 and the directory is created when the record is written; `new` says so in a `notices` entry (subject `numbering`) and on stderr. The same holds for a declared `extra_dirs` entry that does not exist, and the identity and fetch notices are in `notices` as before.
+A type whose directory does not exist yet is numbered from 1 and the directory is created when the record is written; `new` says so in a `notices` entry (subject `numbering`), and writes nothing to stderr. The same holds for a declared `extra_dirs` entry that does not exist, and the identity and fetch notices are in `notices` as before.
 
 Scans the type's directory for the highest existing numeric prefix and takes the next integer —
 **never reused**, even if a number was deleted, since a cross-reference elsewhere may still assume
@@ -343,3 +343,5 @@ steps and in seconds, for each record type.
 > | 2026-12-07 | Bumped to `0.43`. `--in <folder>` chooses the folder a record is written into, and numbering reads the nested folders of a type declared `recursive`. **Why:** `MILE-254`. | **substantive** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` dca4aeb867a9 -> 2dffc5923c66. Reason: Read the diff of each pinned file. new.rs: adds `--in <folder>` (target_dir accepts a folder the type owns, else a usage error before numbering or writing); numbering reads a recursive type's nested folders in the working tree, other refs and sibling worktrees; assign_display_number takes the type config instead of its directory list. Non-recursive numbering is unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 2dffc5923c66 -> 3e7ecf2fa336. Reason: Read the diff of each pinned file. new.rs: numbering reads every entry name again (entry_names), whatever its kind, so in a type without `recursive` a folder or link named like a record reserves its number as before #720; for a recursive type it also reads the names in real folders beneath. This corrects this PR's earlier re-pin reason 'Non-recursive numbering is unchanged', which was false: that version read only regular files. `--in` is refused when any component of the folder is a symbolic link. run() was split (type_and_folder, resolve_author) to stay within the function-length bound; behaviour unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.44`. `new` writes its notices to the report only: the copies it printed on stderr (a type directory or `extra_dirs` entry that does not exist, a failed pull-ref fetch) are removed. **Why:** `MILE-366`, the published agent CLI contract 1.1 (RFC-4 section 2): a command printing a report writes nothing on stderr. | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 3e7ecf2fa336 -> 8cd906c23e2a. Reason: new.rs: the three eprintln! copies of notices (a missing type directory or extra_dirs entry, a failed pull-ref fetch) are removed; each notice is still pushed to the report's notices, and numbering is unchanged (MILE-366) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.84'
+Version: '0.85'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:61720dd8c0c8bed908141c45df4f73e5d3964fe1ece93b57a1b55befa6afac65, code:rust/crates/urzua-core/src/fix.rs@sha256:5a1c9d7f63bb73d03c141c06f9ec2b3276a53965fa10d327fecdd462ecdd5efc, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:efefbffa3dc1992d97ff18582c7a15df6ff789f2f036b4ec3b36bfb910a12ff6, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:c633d9a0cc56cbabb627b602ffe0849225f36b00a34548541624b260265e01a2, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:61720dd8c0c8bed908141c45df4f73e5d3964fe1ece93b57a1b55befa6afac65, code:rust/crates/urzua-core/src/fix.rs@sha256:5a1c9d7f63bb73d03c141c06f9ec2b3276a53965fa10d327fecdd462ecdd5efc, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:efefbffa3dc1992d97ff18582c7a15df6ff789f2f036b4ec3b36bfb910a12ff6, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:b48b7f5f4b395d1df1ef9d505eef40031f8c1e18527b354fec5f5805f40f022a, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -734,7 +734,9 @@ It works on any record of any type and status; no expiry period is needed.
   (a bare `OLD` that matches two tiers is refused, naming the spelling of each tier it is cited in), `NEW` the locator that replaces it (optionally `code:` or `test:`), hashed now. The
   row names the old locator and hash and the new locator and hash, in full.
 - `--remove OLD` (one record), `OLD` named as for `--replace`, removes a pinned locator from the evidence, with a row naming it and its hash. When the `Realized-by` field holds the pin it edits that field's lines only, folded or not, leaves a YAML comment line alone and keeps the file's line endings; the same pin in a Done-means item stays, and the entry's `still_cited_by_items` lists each item that cites it as `{"item": <number>, "line": <clause line>, "locator": "<tier>:<locator>@sha256:<hash>"}` (the maintainer, 2026-11-25, "Yes: field copy only"). When the field holds no copy and items do, the first item's copy is removed, since it is the evidence being withdrawn, and the other items are listed the same way. `--replace` moves every copy. The lines are located in the text re-read under the fix lock; when the field holds the pin but its lines cannot be located (a quoted or flow-style key), the command refuses rather than edit an item. A record's
-  only locator is removed by hand.
+  only locator is removed by hand, except the only locator of a waived item's first-line evidence clause,
+  which is removed with the clause's separator and marker, since a waived item needs no evidence clause
+  (`ADR-96` section 1, rule 4; `BUG-261`).
 
 Each write takes `--reason` (held to `attestation.reason`), an identity and `--actor`, takes the fix lock, re-reads the
 record and passes the path-gate check above. The finding of `diff.pin-changed-unattested` prints the command for its case,
@@ -924,3 +926,5 @@ asserted by test, not assumed by convention.
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` c8c3ad750b4f -> 08be3faee8a7. Reason: urzua-core/src/fix.rs: the LocatorEnv the delivery-item repair builds sets the new tree field to WORKING_TREE (MILE-399); no repair logic changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 08be3faee8a7 -> 3055ec18fcc1. Reason: Read the diff of each pinned file. fix.rs: a test fixture's RecordTypeConfig literal sets the new `recursive` field to false; no code or assertion changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 3055ec18fcc1 -> 5a1c9d7f63bb. Reason: fix.rs: one test fixture's RecordTypeConfig literal gains `field_formats: None` for MILE-381's per-type key; no fix behavior changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.85`. `--remove` takes the only locator of a waived item's first-line evidence clause together with the clause; any other sole locator is still removed by hand. **Why:** `BUG-261`: with no attested route, a waived item's evidence whose code was deleted could neither stay (`fix --rebaseline` fails) nor go by hand (`diff.pin-changed-unattested`). | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` c633d9a0cc56 -> b48b7f5f4b39. Reason: fix_rebaseline_integration.rs gains a test that fix --pin --remove takes a waived item's only locator with its clause and still refuses an unwaived one (BUG-261); the existing tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

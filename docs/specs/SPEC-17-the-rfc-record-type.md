@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5FRHCY6MQ6VB26JKFC
-Version: '0.30'
+Version: '0.31'
 Date: 2026-09-08
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.urzua/config.yaml#record_types::rfc@sha256:58009d8ae30a6f57e01e8ae18c24a64306f0515a04d4b441d78d519472905f90, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c
+Realized-by: code:.urzua/config.yaml#record_types::rfc@sha256:b29f28876e0a4bf96b9f271803ddc2f224f75542a77e738ed6bd7ed9fb8a8be4, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c
 Author: beauwilliams
 Subject: 'The `rfc` record type -- schema, required fields, and lifecycle for proposals.'
 Parent: —
@@ -28,7 +28,7 @@ record_types:
     dir: "docs/rfc"
     required_fields: ["Status", "Date", "Author"]
     header_shape: "yaml-frontmatter"
-    known_fields: ["Stable-Id", "Accepted-on", "Supersedes / Superseded-by", "Amends", "Amended-by", "Amended-by-pending", "Implements", "Non-reference-ids"]
+    known_fields: ["Stable-Id", "Accepted-on", "Deciders", "Supersedes / Superseded-by", "Amends", "Amended-by", "Amended-by-pending", "Implements", "Non-reference-ids"]
     statuses:
       values: ["Draft", "Discussion", "Accepted", "Rejected", "Superseded"]
       success: ["Accepted"]
@@ -71,14 +71,16 @@ rejected proposal still made its case.
 | `Stable-Id` | a ULID, optional | Assigned unconditionally by `urzua new rfc` (ADR-21: every type gets one); backfilled by `migrate ids` for records predating it. |
 | `Supersedes / Superseded-by` | comma-separated or `—`, optional | Same reciprocity model as `adr`. |
 | `Accepted-on` | `YYYY-MM-DD`, optional | The day the proposal was accepted, not the day it was written; never earlier than `Date` and well-formed (`date.field-order`, `date.field-valid`). Required at `Accepted` and `Superseded`, forbidden at `Draft`, `Discussion` and `Rejected`, through `statuses.require` and `statuses.forbid` (`SPEC-3`). |
+| `Deciders` | a login, optional | Who accepted the RFC. The status page's Accept writes the accepting person's login here when it moves the RFC to `Accepted`; it is not required at any status. |
 | `Amended-by` | comma-separated, optional | The reciprocal end of `Amends`, in the repository's `amendment` relation pair (`relation_pairs`, `SPEC-3`): an RFC that names another in `Amends` must be named back here, and a claim from an RFC that is not yet accepted is a warning, an error once it is accepted without the echo. Only RFCs carry the pair. |
 | `Amended-by-pending` | comma-separated, optional | Lets the amended RFC acknowledge a pending amendment without asserting it before the amending RFC is accepted (`acknowledged_by`). |
 | `Amends` | comma-separated, optional | An RFC narrowing or correcting an earlier one without fully superseding it — distinct from `Supersedes`, which replaces outright. Declared as one of this type's `pointer_fields` entries (MILE-90/ADR-44) — previously never resolved by anything. |
 | `Implements` | comma-separated, optional | Already-generic field (RFC-1) — points at whichever bug or decision this RFC's proposal addresses (e.g. `RFC-23`'s own `Implements: BUG-8`). Added to `known_fields` and declared as this type's other `pointer_fields` entry in the same pass (MILE-90/ADR-44) — previously in real use but never declared, silently tripping `header.field-set-consistency`. |
 | `Non-reference-ids` | comma-separated exact ids, optional | Ids this RFC names without citing as a reference (an example, a retracted number): `citation.resolution` does not resolve or report a citation of them in this record only, and reports a listed id the RFC never cites. Named by the rule's `non_reference_field` option (SPEC-3). Not a pointer field. |
 
-No `Deciders` field — an RFC is a proposal one person can author; deciding it is what the resulting
-ADR's own `Deciders` field records.
+An RFC is a proposal one person can author. `Deciders` records who accepted it, when it was accepted
+through the status page; the decision an accepted proposal leads to is still the resulting ADR's, whose
+own `Deciders` field is required at `Accepted`.
 
 ## What's deliberately not built
 
@@ -154,3 +156,5 @@ ADR's own `Deciders` field records.
 > | 2026-11-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` a9004c5b0c23 -> 459b7bc6fe09. Reason: the doctor test in record_types_own_config_integration.rs expects not-pointed at .git-hooks with the fix urzua hooks install, since this repository's config names hooks.path; no other test in the file changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` 459b7bc6fe09 -> 95790a97cb28. Reason: record_types_own_config_integration.rs is back to its content on main: the doctor test again expects declared-missing, since this repository's config does not name hooks.path until a release reads it **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-17 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` 95790a97cb28 -> c54ac806e2c9. Reason: record_types_own_config_integration.rs: the doctor test expects the not-pointed message now that this repository's config names its hook directory; no other test changed. The claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.31`. `Deciders` is a known field of the `rfc` type, optional at every status: the status page's Accept writes the accepting person's login there; the "No `Deciders` field" paragraph now says so. **Why:** the maintainer's Apply on the org status page (todo 1562, #752) declared it after the Accept of `RFC-54` was refused with "field 'Deciders' is not declared for record type 'rfc'". | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types::rfc` (lines 164-229) 58009d8ae30a -> b29f28876e0a. Reason: .urzua/config.yaml (#752, the maintainer's Apply 1562): the rfc type's known_fields gains Deciders, with a one-line comment that the status page's Accept writes the decider's login there; no other type, rule or key changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

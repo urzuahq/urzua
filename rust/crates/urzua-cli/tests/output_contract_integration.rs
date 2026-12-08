@@ -143,7 +143,8 @@ fn every_not_run_check_report_carries_a_reason_observed_failing() {
     }
 }
 
-/// 5.4: the identity substitution `waive` prints on stderr is a notice in the JSON.
+/// 5.4: the identity substitution `waive` reports is a notice in the JSON, and
+/// only there (MILE-366).
 #[test]
 fn waive_reports_the_identity_substitution_and_numbering_notices_in_json_observed_failing() {
     use std::os::unix::fs::PermissionsExt;
@@ -164,21 +165,18 @@ fn waive_reports_the_identity_substitution_and_numbering_notices_in_json_observe
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(
-        stderr.contains("differs from the authenticated gh login"),
-        "{stderr}"
-    );
     let notices = notice_messages(&report);
-    for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
-        let text = line.trim_start_matches("urzua: ");
-        assert!(
-            notices.iter().any(|m| m == text),
-            "stderr line {line:?} is not a notice: {report}"
-        );
-    }
+    assert!(
+        notices
+            .iter()
+            .any(|m| m.contains("differs from the authenticated gh login")),
+        "{report}"
+    );
+    // MILE-366: the notice is in the report only; stderr stays empty.
+    assert!(stderr.is_empty(), "{stderr}");
 }
 
-/// 5.4: what `new` prints on stderr is a notice in the JSON.
+/// 5.4: what `new` notes is a notice in the JSON, and only there (MILE-366).
 #[test]
 fn new_reports_what_it_prints_to_stderr_in_json_observed_failing() {
     let dir = common::TempDir::new("urzua-contract-new");
@@ -195,15 +193,13 @@ fn new_reports_what_it_prints_to_stderr_in_json_observed_failing() {
     common::waive::git(&dir, &["commit", "-q", "-m", "fixture"]);
     let (code, report, stderr) = run(&dir, &["new", "bug", "First", "--by", "t"]);
     assert_eq!(code, 0, "{report} {stderr}");
-    assert!(stderr.contains("does not exist yet"), "{stderr}");
     let notices = notice_messages(&report);
-    for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
-        let text = line.trim_start_matches("urzua: ");
-        assert!(
-            notices.iter().any(|m| m == text),
-            "stderr line {line:?} is not a notice: {report}"
-        );
-    }
+    assert!(
+        notices.iter().any(|m| m.contains("does not exist yet")),
+        "{report}"
+    );
+    // MILE-366: the notice is in the report only; stderr stays empty.
+    assert!(stderr.is_empty(), "{stderr}");
 }
 
 /// 5.5: `rules` carries a `status` like its siblings.
