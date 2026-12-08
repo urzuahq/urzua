@@ -5,7 +5,7 @@ Phase: '0'
 Track: roadmap-tracking
 Implements: —
 Blocked-on: —
-Realized-by: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
+Realized-by: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
 ---
 # 36 — Write AGENTS.md capturing this session's practices
 
@@ -23,12 +23,12 @@ something worth writing rather than letting it keep living nowhere.
 
 ## Done means
 
-- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
-- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
-- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
-- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
-- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
-- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:99eccafe8154f50e403de0ff95662219fb66914fa457a0e3f6db08cfe38d631a
+- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
+- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
+- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
+- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
+- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
+- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:0863d89d43ba21725b190a30985f85e2204237abedd735563b3800f2a5ad2e4b
 
 > **Revision log**
 >
@@ -54,3 +54,4 @@ something worth writing rather than letting it keep living nowhere.
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 54ce46c6884c -> cc82ae81f822. Reason: AGENTS.md: the generated harness block now says an in-session move to a gated status is put to the person through the permission prompt or, where the host shows none, one question urzua wrote, and that this is a guard for the normal case with the host trusted to report the answer; the rest of the file is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` cc82ae81f822 -> ccb2e37d572f. Reason: AGENTS.md's protected-path list gains .claude-plugin, plugins, .github/actions, .github/scripts and knope.toml, matching authority.gates in .urzua/config.yaml; no rule or other text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` ccb2e37d572f -> 99eccafe8154. Reason: decision 1064 part 2: AGENTS.md's merge step lets an agent merge its own PR once checks, garita and a fresh independent review pass (a protected path, a decided Status and a release stay the maintainer's), and its protected-path list names the paths authority.gates now gates; .urzua/config.yaml's authority path gate widens to the same list as garita's protected class and .github/CODEOWNERS; no other rule, key or section changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 99eccafe8154 -> 0863d89d43ba. Reason: AGENTS.md: one accepted-risk bullet rewritten for ADR-107: without urzua on PATH the editor hook refuses every edit and MCP call in a governed session and lets an ungoverned one through silently, replacing the read-config-as-text fallback; no other text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
