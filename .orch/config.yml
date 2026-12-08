@@ -5,3 +5,5 @@ page:
     check: "urzua check {record}"
     # urzua's adr and rfc types declare the acceptance date as Accepted-on.
     date: Accepted-on
+    # An adr is accepted from Proposed; an rfc from Draft or Discussion.
+    from: [Proposed, Draft, Discussion]
