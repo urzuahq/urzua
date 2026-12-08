@@ -116,5 +116,3 @@
   reason: "the question hooks looking a challenge up in the session's repository instead of the one that issued it; only an agent host's hook payloads for a session in one directory editing a record in another reach it, which no urzua command run over a corpus sends, so harness_ask_question_integration is the evidence"
 - bug: BUG-256
   reason: "a second wall-clock read in the scope cache's source; a property of the source text, which no urzua command run over a corpus reads, so the_wall_clock_is_read_in_one_place is the evidence"
-- bug: BUG-261
-  reason: "fix --pin --remove refusing a waived item's only locator; a refusal of the pin-editing command, which no urzua check run over a corpus invokes, so fix_pin_remove_takes_a_waived_items_only_locator_with_its_clause_observed_failing is the evidence"
