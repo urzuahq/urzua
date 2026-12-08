@@ -16,7 +16,8 @@ the step has already changed the work tree, so the report says nothing ran when 
   then a failing `git add` of it is reported as a refusal (`environment`).
 - `done`: `fix --apply` writes the computed `Status` and stages it, then a check that examines no
   record is reported as a refusal (`config`).
-- `finish`: the record is staged and `index --apply` has run before the same no-record refusal.
+- `finish`: the record and the paths `index --apply` regenerated are staged before the same
+  no-record refusal, and the scaffold copy, removed only after a passing check, is left behind.
 
 An agent that reads `not-run` as "nothing happened" may retry or report no change, leaving the
 written record unreviewed; a second `repin` then finds nothing to re-pin and hides the first write.
