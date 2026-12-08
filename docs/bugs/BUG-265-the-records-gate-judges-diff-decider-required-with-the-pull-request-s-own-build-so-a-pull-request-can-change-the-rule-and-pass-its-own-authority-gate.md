@@ -42,8 +42,19 @@ Nothing ran the rule from a build the pull request could not change.
   and in a merge queue builds urzua from the base branch, loads the base branch's
   `.urzua/config.yaml`, and runs `check --base origin/<base> --rules diff.decider-required
   --actors FILE` on the head checkout. The verdict script (`.github/scripts/base-authority-gate.sh`)
-  is taken from the base branch, fails when the rule did not run or the check could not run, and
-  blocks only on unwaived non-info `diff.decider-required` findings.
+  is taken from the base branch, fails when a selected rule did not run or the check could not run,
+  and blocks on an unwaived non-info `diff.decider-required` finding.
+- `diff.decider-required` judges only a record it can read. A pull request can leave a gated record
+  unreadable to the base build and so never examined: a symlink to a file holding `Status:
+  Accepted` (`identity.record-symlink-escapes`), the frontmatter fences removed, or `Status` written
+  twice (`header.required-fields`); each exited 0 with 0 gated paths examined. The same run therefore
+  also selects the rules that decide whether a record is read and what its status and identity are
+  (`identity.record-symlink-escapes`, `identity.collision`, `header.required-fields`,
+  `header.case-variant-key`, `header.field-case-mismatch`, `status.undeclared-value`,
+  `filename.identity-pattern`) and blocks on their non-info findings on a path the pull request
+  changes, or with no path. Their waivers are not honoured there: the pull request can add a waiver
+  record, and one scoped to the record with the fences removed let it pass. Their findings
+  elsewhere, and every other rule's, are the head build's gate's to judge.
 - A head configuration the base build cannot parse is never loaded by that job; changing it is a
   protected-path change the job reports.
 - What remains outside it is the accepted risk of `ADR-89` section 4: a pull request that changes
@@ -54,3 +65,4 @@ Nothing ran the rule from a build the pull request could not change.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-08 | Initial record, `Status: Open`. **Why:** the fix is a protected CI change the maintainer applies; the record stays `Open` until it is on main. | **structural** |
+> | 2026-12-08 | References name the record-reading rules the base run also blocks on, without their waivers. **Why:** a review found a pull request could make a gated record unreadable to the base build (a symlink, the fences removed, `Status` written twice) so its status move was never examined, and a waiver the pull request adds silenced the rule that reports it. | **structural** |
