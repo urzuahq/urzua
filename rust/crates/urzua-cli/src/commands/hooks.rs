@@ -35,7 +35,9 @@ const SHEBANG: &str = "#!/bin/sh\n";
 /// its `error` cut where a shell inserts text, so the halves can be printed
 /// around it. Neither half holds a single quote.
 const LITERAL_HEAD: &str = r#"{"status":"not-run","error":""#;
-const LITERAL_TAIL: &str = r#"","error_kinds":["environment"],"next_action":null,"next_action_reason":null,"next_action_argv":null,"next_action_inputs":[]}"#;
+const LITERAL_TAIL: &str = r#"","error_kinds":["environment"],"schema_version":1,"next_action":null,"next_action_reason":null,"next_action_argv":null,"next_action_inputs":[]}"#;
+// The literal's `schema_version` is written by hand; a bump must change it.
+const _: () = assert!(crate::REPORT_SCHEMA_VERSION == 1);
 const MISSING: &str =
     "urzua is not installed or not executable (URZUA_BIN, then PATH); install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md";
 

@@ -70,7 +70,7 @@ every absolute path the payload names (at most 64), it looks for the nearest `.u
 none, nothing is governed and every hook says nothing, on stdout or stderr (`ADR-107` item 6). With one, the edit hook
 refuses every edit and MCP call it is registered for until urzua is installed or upgraded (`ADR-107` item 3): its
 refusal's reason is the `not-run` report alone, with no prose around it (`status` `not-run`, an `error` naming why,
-`error_kinds` `["environment"]`, the three `next_action` keys null and `next_action_inputs` `[]`). `on_unjudged:
+`error_kinds` `["environment"]`, `schema_version` `1`, the three `next_action` keys null and `next_action_inputs` `[]`). `on_unjudged:
 allow` does not change this: it covers urzua running and having no opinion, not urzua unable to run. The
 post-command hook, which runs after the command and cannot block, states the same report to the person and the agent.
 Whether the edit hook reads the configuration with certainty as open only picks the report's `error`.

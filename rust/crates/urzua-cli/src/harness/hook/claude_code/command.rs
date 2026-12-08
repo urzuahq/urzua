@@ -114,7 +114,9 @@ const FIND_TARGETED: &str = r##"[ -n "$found" ] || [ -z "$(printf '%s' "$p" | PA
 
 /// The `not-run` report the edit fallback refuses with (`ADR-107`), as the
 /// value of the host's `permissionDecisionReason`; `ERROR` is its `error`.
-const REFUSAL: &str = r##"printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"{\"status\":\"not-run\",\"error\":\"ERROR\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}"}}'; exit 0"##;
+const REFUSAL: &str = r##"printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"{\"status\":\"not-run\",\"error\":\"ERROR\",\"error_kinds\":[\"environment\"],\"schema_version\":1,\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}"}}'; exit 0"##;
+// These literals' `schema_version` is written by hand; a bump must change them.
+const _: () = assert!(crate::REPORT_SCHEMA_VERSION == 1);
 
 /// The hook command for `event`, or `None` for an event this adapter has no
 /// hook for.
@@ -180,7 +182,7 @@ pub fn hook_command(event: &str) -> Option<String> {
         }
         "post-command" => {
             let report = format!(
-                r#"{{\"status\":\"not-run\",\"error\":\"urzua harness (post-command): the post-command check could not run ('"$w"'), so the effect of the command on records was not judged; nothing was blocked. {FIX}\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}}"#
+                r#"{{\"status\":\"not-run\",\"error\":\"urzua harness (post-command): the post-command check could not run ('"$w"'), so the effect of the command on records was not judged; nothing was blocked. {FIX}\",\"error_kinds\":[\"environment\"],\"schema_version\":1,\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}}"#
             );
             format!(
                 r#"{find_only}[ -n "$found" ] || exit 0; printf '%s\n' '{{"systemMessage":"{report}","hookSpecificOutput":{{"hookEventName":"PostToolUse","additionalContext":"{report}"}}}}'; exit 0"#

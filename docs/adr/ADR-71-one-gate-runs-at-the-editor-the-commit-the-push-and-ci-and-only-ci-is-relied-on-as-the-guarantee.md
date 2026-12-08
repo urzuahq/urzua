@@ -115,6 +115,14 @@ Decision above and the rest of that amendment are unchanged. `MILE-368` delivers
   replacement. A configuration that still names `hooks.on_not_run` does not load, as for any other unknown key under
   `hooks` (`SPEC-3`). `urzua hooks status` reports a block an older release wrote as `stale-block`, and the
   `stale-policy` state is gone.
+- **Upgrade order.** A block an older release wrote under `on_not_run: warn` treats every exit but 1 and 3 as
+  not-run and lets the commit through. With `hooks.on_not_run` still in the configuration, the upgraded binary
+  exits 2 because the configuration does not load, and that block passes every commit unchecked. So an adopter
+  deletes the key and runs `urzua hooks install` again before upgrading the binary.
+- **`error_kinds`, not `error_kind`.** `ADR-107` writes the literal with `error_kind`, a string. The literal the
+  hooks carry has `error_kinds`, an array, as every `not-run` report urzua prints does (`MILE-365`'s
+  serialisation), and `schema_version` (`ADR-108` item 5), so a reader parses the hook's report and urzua's the same
+  way.
 - **What stays.** Only CI is relied on as the guarantee: a commit the hook stopped is not a check that ran, and
   `git commit --no-verify` remains git's own way past a hook. This repository's own `.git-hooks/pre-commit` and
   `.git-hooks/pre-push` follow in the maintainer's edit of those protected files.

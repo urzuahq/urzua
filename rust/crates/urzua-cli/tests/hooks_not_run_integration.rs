@@ -93,6 +93,7 @@ fn assert_not_run(out: &Output, what: &str) -> String {
     assert_eq!(out.status.code(), Some(2), "{what}: {out:?}");
     let r = only_report(out);
     assert_eq!(r["status"], "not-run", "{what}: {r}");
+    assert_eq!(r["schema_version"], 1, "{what}: {r}");
     assert!(
         r["error"].as_str().is_some_and(|e| !e.is_empty()),
         "{what}: {r}"

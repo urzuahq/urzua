@@ -854,6 +854,7 @@ fn refusal_report(out: &str) -> serde_json::Value {
     let r: serde_json::Value =
         serde_json::from_str(reason).unwrap_or_else(|_| panic!("prose around the report: {out}"));
     assert_eq!(r["status"], "not-run", "{out}");
+    assert_eq!(r["schema_version"], 1, "{out}");
     assert_eq!(
         r["error_kinds"],
         serde_json::json!(["environment"]),
@@ -875,7 +876,10 @@ fn post_command_report(out: &str) -> serde_json::Value {
         Some(person),
         "{out}"
     );
-    serde_json::from_str(person).unwrap_or_else(|_| panic!("prose around the report: {out}"))
+    let r: serde_json::Value =
+        serde_json::from_str(person).unwrap_or_else(|_| panic!("prose around the report: {out}"));
+    assert_eq!(r["schema_version"], 1, "{out}");
+    r
 }
 
 /// The fallback's answer for one configuration: 0 is silent; anything else is

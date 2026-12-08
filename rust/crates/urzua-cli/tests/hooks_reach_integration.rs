@@ -172,6 +172,7 @@ fn a_binary_without_hooks_run_blocks_with_the_not_run_literal() {
     let r: serde_json::Value = serde_json::from_str(stderr.trim())
         .unwrap_or_else(|_| panic!("the not-run literal alone: {stderr}"));
     assert_eq!(r["status"], "not-run", "{stderr}");
+    assert_eq!(r["schema_version"], 1, "{stderr}");
     assert!(
         r["error"]
             .as_str()
@@ -273,6 +274,7 @@ fn the_framework_stanza_prints_the_not_run_literal_when_urzua_is_missing() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     let r: serde_json::Value = serde_json::from_str(stderr.trim()).unwrap();
     assert_eq!(r["status"], "not-run", "{stderr}");
+    assert_eq!(r["schema_version"], 1, "{stderr}");
 }
 
 #[test]
@@ -334,6 +336,7 @@ fn the_line_printed_for_an_outside_hook_blocks_without_urzua() {
     assert!(!out.status.success(), "{stderr}");
     let r: serde_json::Value = serde_json::from_str(stderr.trim()).unwrap();
     assert_eq!(r["status"], "not-run", "{stderr}");
+    assert_eq!(r["schema_version"], 1, "{stderr}");
 }
 
 /// One original hook body, with `{R}` standing for a command whose status

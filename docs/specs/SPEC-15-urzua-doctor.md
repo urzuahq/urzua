@@ -145,7 +145,7 @@ exits 2 and stops the commit or push, with no key, flag or variable that turns i
 or not executable (exit 126 or 127), cannot start, is a release without `hooks run`, the configuration does not load,
 the check exits 2, or it ends with any other status or no report. It then prints one `not-run` report on stderr and
 nothing else: urzua's own when `hooks run` printed one, otherwise a literal the hook carries (`status` `not-run`, an
-`error` naming the cause, `error_kinds` `["environment"]`, the three `next_action` keys null and `next_action_inputs`
+`error` naming the cause, `error_kinds` `["environment"]`, `schema_version` `1`, the three `next_action` keys null and `next_action_inputs`
 `[]`). The one-line form `install` offers for a hook it will not write, and the pre-commit framework's `entry`, run the
 same statements.
 The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names only `urzua_` variables, unset at its end.

@@ -452,6 +452,7 @@ fn assert_not_judged(v: &serde_json::Value, why: &str) {
     let report: serde_json::Value = serde_json::from_str(m)
         .unwrap_or_else(|_| panic!("the message is the not-run report alone: {m}"));
     assert_eq!(report["status"], "not-run", "{m}");
+    assert_eq!(report["schema_version"], 1, "{m}");
     assert_eq!(
         report["error_kinds"],
         serde_json::json!(["environment"]),
@@ -634,6 +635,7 @@ fn without_the_engine_the_adapter_states_that_the_command_was_not_judged() {
     let m = v["systemMessage"].as_str().unwrap();
     let report: serde_json::Value = serde_json::from_str(m).unwrap();
     assert_eq!(report["status"], "not-run", "{m}");
+    assert_eq!(report["schema_version"], 1, "{m}");
     assert!(
         report["error"].as_str().unwrap().contains("could not run"),
         "{m}"

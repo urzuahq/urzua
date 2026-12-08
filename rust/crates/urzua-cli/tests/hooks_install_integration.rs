@@ -151,6 +151,47 @@ fn default_layout_gets_both_hooks_and_doctor_then_passes() {
     assert_eq!(status["next_action"], "urzua hooks install");
 }
 
+/// The pre-commit block 0.4.17 wrote under `hooks: {on_not_run: warn}`: it
+/// lets a commit through on any exit but 1 and 3, so a configuration that no
+/// longer loads (exit 2) passes it.
+const OLD_WARN_BLOCK: &str = r#"#!/bin/sh
+# >>> urzua-hooks begin (hook: pre-commit; on_not_run: warn; created: yes; written by `urzua hooks install`; `urzua hooks uninstall` removes it)
+urzua_bin="${URZUA_BIN:-}"
+if [ -z "$urzua_bin" ]; then urzua_bin="$(command -v urzua 2>/dev/null)" || urzua_bin=""; fi
+urzua_code=0
+if [ -z "$urzua_bin" ]; then urzua_code=127; urzua_out=""; else
+  urzua_out="$(URZUA_HOOKS_ON_NOT_RUN=warn "$urzua_bin" hooks run pre-commit 2>&1 >/dev/null)" || urzua_code=$?
+fi
+case "$urzua_code" in
+  0|1|3) if [ -n "$urzua_out" ]; then printf '%s\n' "$urzua_out" >&2; fi ;;
+  126|127) echo "pre-commit: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked; install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md -- CI will check them" >&2
+    : ;;
+  *) echo "pre-commit: urzua did not run: $urzua_bin has no \`hooks run\` (exit $urzua_code); upgrade urzua to 0.4.6 or later. The records were NOT checked -- CI will check them" >&2
+    : ;;
+esac
+case "$urzua_code" in 1|3) exit 1 ;; esac
+unset urzua_bin urzua_out urzua_code
+# <<< urzua-hooks end
+"#;
+
+#[test]
+fn an_older_release_block_with_on_not_run_in_its_marker_is_a_stale_block() {
+    let dir = fixture("old-on-not-run");
+    write_exec(&dir.join(".git/hooks/pre-commit"), OLD_WARN_BLOCK);
+    let (code, status) = urzua(&dir, &["hooks", "status"]);
+    assert_eq!(code, 1, "{status}");
+    assert_eq!(states(&status)[0], "pre-commit=stale-block", "{status}");
+    assert_eq!(status["next_action"], "urzua hooks install", "{status}");
+
+    let (code, report) = urzua(&dir, &["hooks", "install"]);
+    assert_eq!(code, 0, "{report}");
+    let text = std::fs::read_to_string(dir.join(".git/hooks/pre-commit")).unwrap();
+    assert!(!text.contains("on_not_run"), "{text}");
+    let (code, status) = urzua(&dir, &["hooks", "status"]);
+    assert_eq!(code, 0, "{status}");
+    assert_eq!(states(&status), ["pre-commit=ok", "pre-push=ok"]);
+}
+
 #[test]
 fn a_versioned_hooks_path_is_extended_in_place() {
     let dir = fixture("hooks-path");

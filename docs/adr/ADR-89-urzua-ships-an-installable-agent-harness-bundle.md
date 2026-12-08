@@ -1168,8 +1168,11 @@ when the configuration read with certainty as open. `MILE-368` delivers it:
   covers the binary running and having no opinion, not the binary unable to run.
 - **The payload reading only adds a refusal.** Unlike the payload reading the sixth-review amendment removed, it
   never decides that a call may proceed: a path it does not see (a relative path from another directory, a path with
-  an escaped character) leaves the session's own walk, which was the whole rule before. So it does not have to read
-  the payload the way the engine does. The accepted limit of the sixth-review amendment narrows to such a path.
+  an escaped character, a path through a symlink that points below a governed repository's root, since paths are
+  walked as written and not resolved) leaves the session's own walk, which was the whole rule before. So it does not
+  have to read the payload the way the engine does. The accepted limit of the sixth-review amendment narrows to such
+  a path. Every absolute path in the payload is walked, `transcript_path` included, so a `.urzua/config.yaml` in
+  `$HOME` or `/` governs every session; that only adds refusals.
 - **After the fact.** The post-command check (`urzua harness run post-command`) states a `git` that is absent, a
   configuration that does not load or a `check` that cannot run as the `not-run` report, to the person and the agent
   alike, and never blocks; the post-command hook's own fallback without the binary states the same report. A hook
