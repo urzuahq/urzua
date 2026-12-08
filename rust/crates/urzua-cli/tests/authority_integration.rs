@@ -987,6 +987,15 @@ fn a_prefix_lines_records_base_status_is_read_as_the_loader_reads_it() {
 /// A branch whose own commit changed a protected path, left mid-merge of `main` with a conflict in
 /// `PATH_1` resolved by hand; `extra` runs before `check` to add what the resolution itself changes.
 fn merge_with_resolved_conflict(name: &str, extra: impl Fn(&Path)) -> (i32, serde_json::Value) {
+    merge_ref_with_resolved_conflict(name, "main", extra)
+}
+
+/// As [`merge_with_resolved_conflict`], merging `merged`: `main`, or the annotated tag `v1` on it.
+fn merge_ref_with_resolved_conflict(
+    name: &str,
+    merged: &str,
+    extra: impl Fn(&Path),
+) -> (i32, serde_json::Value) {
     let dir = fixture(name, &config());
     git(&dir, &["branch", "-M", "main"]);
     git(&dir, &["checkout", "-q", "-b", "side"]);
@@ -996,26 +1005,29 @@ fn merge_with_resolved_conflict(name: &str, extra: impl Fn(&Path)) -> (i32, serd
     git(&dir, &["checkout", "-q", "main"]);
     std::fs::write(dir.join(PATH_1), PROPOSED.replace("prose", "main")).unwrap();
     git(&dir, &["commit", "-qam", "main"]);
+    git(&dir, &["tag", "-a", "v1", "-m", "v1"]);
     git(&dir, &["checkout", "-q", "side"]);
-    let merged = Command::new("git")
-        .args(["merge", "-q", "--no-ff", "--no-commit", "main"])
+    let out = Command::new("git")
+        .args(["merge", "-q", "--no-ff", "--no-commit", merged])
         .current_dir(&dir)
         .output()
         .unwrap();
-    assert!(!merged.status.success(), "the merge conflicts in {PATH_1}");
+    assert!(!out.status.success(), "the merge conflicts in {PATH_1}");
     std::fs::write(dir.join(PATH_1), PROPOSED.replace("prose", "resolved")).unwrap();
+    let base = if merged == "main" {
+        "MERGE_HEAD"
+    } else {
+        "main"
+    };
     extra(&dir);
     git(&dir, &["add", "-A"]);
     let actors = write_actors(
         &dir,
         serde_json::json!({"schema": 1, "pr_author": "mallory"}),
     );
-    let out = urzua(
-        &dir,
-        &["check", "--base", "MERGE_HEAD", "--actors", &actors],
-    )
-    .output()
-    .unwrap();
+    let out = urzua(&dir, &["check", "--base", base, "--actors", &actors])
+        .output()
+        .unwrap();
     (out.status.code().unwrap(), json(&out))
 }
 
@@ -1048,4 +1060,14 @@ fn a_protected_path_the_merge_itself_changes_is_still_judged() {
     assert_eq!(found.len(), 1, "{v}");
     assert_eq!(found[0]["file"], ".claude/added.json");
     assert_eq!(code, 1, "{v}");
+}
+
+/// Merging an annotated tag leaves the tag's object in `MERGE_HEAD`; a `--base` naming the commit
+/// it points at is still that merge head.
+#[test]
+fn a_merged_annotated_tag_is_a_merge_head_of_the_commit_it_tags() {
+    let (code, v) = merge_ref_with_resolved_conflict("merge-tag", "v1", |_| {});
+    assert_eq!(changed_paths(&v), [PATH_1], "{v}");
+    assert!(decider_findings(&v).is_empty(), "{v}");
+    assert_eq!(code, 0, "{v}");
 }

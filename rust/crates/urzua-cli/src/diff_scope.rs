@@ -628,6 +628,9 @@ pub(crate) fn examine(
     changes: &urzua_io::GitChanges,
 ) -> Result<DiffExamination, String> {
     let changed_paths = display(&changes.changed);
+    // What a pending merge inherited from a parent is not charged, but its dependents still are
+    // (`BUG-263`): a record one side deleted strands the other side's reference to it.
+    let changes = changes.unnarrowed();
 
     if let Some(rel) = changed_config_path(repo_root, config_path, changes) {
         return Ok(DiffExamination {
@@ -742,6 +745,7 @@ mod tests {
             changed: [path.clone()].into(),
             deleted: [path.clone()].into(),
             added: Default::default(),
+            unnarrowed: None,
         };
         let mut notices = Vec::new();
         let copies = deleted_copies(
@@ -786,6 +790,7 @@ mod tests {
             changed: [path.clone()].into(),
             deleted: [path.clone()].into(),
             added: Default::default(),
+            unnarrowed: None,
         };
         let gated: std::collections::BTreeSet<&str> = ["adr"].into();
         let (mut notices, mut warned) = (Vec::new(), HashSet::new());

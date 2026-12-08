@@ -230,6 +230,9 @@ pub struct GitChanges {
     /// `--no-renames` a renamed file is a deletion plus an addition, so the
     /// new name is in here.
     pub added: std::collections::HashSet<PathBuf>,
+    /// The whole change against the merge base when a pending merge narrowed the sets above to
+    /// what the merge itself is charged with (`BUG-263`): dependents are still found from it.
+    pub unnarrowed: Option<Box<GitChanges>>,
 }
 
 impl GitChanges {
@@ -240,7 +243,17 @@ impl GitChanges {
         for path in paths {
             self.changed.insert(path.clone());
             self.added.insert(path.clone());
+            if let Some(full) = self.unnarrowed.as_mut() {
+                full.changed.insert(path.clone());
+                full.added.insert(path.clone());
+            }
         }
+    }
+
+    /// The whole change, which dependents are found from: [`Self::unnarrowed`] when a pending
+    /// merge narrowed this one, else this one.
+    pub fn unnarrowed(&self) -> &GitChanges {
+        self.unnarrowed.as_deref().unwrap_or(self)
     }
 }
 
@@ -326,7 +339,15 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
         }
         changed.insert(path);
     }
+    let mut unnarrowed = None;
     if let Some(parents) = pending_merge_parents(repo_root, &probe) {
+        unnarrowed = Some(Box::new(GitChanges {
+            merge_base: merge_base.clone(),
+            changed: changed.clone(),
+            deleted: deleted.clone(),
+            added: added.clone(),
+            unnarrowed: None,
+        }));
         for parent in parents {
             let differs = paths_differing_from(repo_root, &parent)?;
             changed.retain(|p| differs.contains(p));
@@ -339,6 +360,7 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
         changed,
         deleted,
         added,
+        unnarrowed,
     })
 }
 
@@ -351,8 +373,25 @@ fn pending_merge_parents(repo_root: &Path, base: &str) -> Option<Vec<String>> {
     if heads.is_empty() {
         return None;
     }
-    let resolved = run_git(repo_root, &["rev-parse", "--verify", "--quiet", base]).ok()?;
-    if !heads.iter().any(|h| h == resolved.trim()) {
+    // A merged annotated tag leaves the tag object in `MERGE_HEAD`: compare commits.
+    let commit_of = |rev: &str| {
+        run_git(
+            repo_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ],
+        )
+        .ok()
+        .map(|s| s.trim().to_string())
+    };
+    let resolved = commit_of(base)?;
+    if !heads
+        .iter()
+        .any(|h| commit_of(h).as_deref() == Some(resolved.as_str()))
+    {
         return None;
     }
     let mut parents = vec!["HEAD".to_string()];
@@ -2242,6 +2281,7 @@ mod tests {
             changed: std::collections::HashSet::new(),
             deleted: std::collections::HashSet::new(),
             added: std::collections::HashSet::new(),
+            unnarrowed: None,
         };
         let draft = PathBuf::from("docs/adr/draft.md");
         changes.add_untracked([&draft]);

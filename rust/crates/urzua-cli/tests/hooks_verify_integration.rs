@@ -735,3 +735,53 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
     assert_eq!(pending.1, vec!["docs/adr/ADR-a.md".to_string()]);
     assert!(!pending.2.is_empty(), "the findings compared are not empty");
 }
+
+/// `BUG-263`: a pending merge charges only what differs from every parent, but a record one side
+/// deleted still makes the other side's reference to it a dependent, as it does outside a merge.
+#[test]
+fn a_reference_main_adds_to_a_record_the_branch_deleted_is_judged_mid_merge() {
+    let dir = fixture(
+        "merge-dependent",
+        "    known_fields: [Implements]\n    pointer_fields: [Implements]\n    narrative_fields: []\n",
+    );
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        config.replace("error}", "error, pointer.resolution: error}"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/adr/ADR-2-b.md"),
+        "---\nStatus: Draft\n---\n# B\n",
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "--no-verify", "-m", "records"]);
+    common::git(&dir, &["branch", "-M", "main"]);
+    common::git(&dir, &["checkout", "-q", "-b", "side"]);
+    common::git(&dir, &["rm", "-q", "docs/adr/ADR-2-b.md"]);
+    common::git(&dir, &["commit", "-q", "--no-verify", "-m", "branch"]);
+    common::git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(
+        dir.join("docs/adr/ADR-1-a.md"),
+        "---\nStatus: Draft\nImplements: ADR-2\n---\n# A\n",
+    )
+    .unwrap();
+    common::git(&dir, &["commit", "-qam", "main", "--no-verify"]);
+    common::git(&dir, &["checkout", "-q", "side"]);
+    let out = common::isolated_git()
+        .args(["merge", "-q", "--no-ff", "--no-commit", "main"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let (code, changed, findings) = check_scope(&dir, "MERGE_HEAD");
+    assert!(changed.is_empty(), "{changed:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.starts_with("\"pointer.resolution\"")),
+        "{findings:?}"
+    );
+    assert_eq!(code, Some(1), "{findings:?}");
+}
