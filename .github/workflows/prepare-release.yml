@@ -18,7 +18,11 @@ permissions:
   contents: read
 
 jobs:
-  prepare-release:
+  # The release branch and PR must be pushed and opened by a GitHub App, not
+  # GITHUB_TOKEN: GitHub starts no workflow run from a GITHUB_TOKEN event, so
+  # `ci` (a required check on main) would never run on the release PR. There
+  # is deliberately no fallback to GITHUB_TOKEN.
+  app:
     # Skip re-triggering on the push this same workflow's own merged PR
     # produces -- there's nothing left to prepare at that point, and
     # without this guard every such push would otherwise fail loudly
@@ -26,16 +30,9 @@ jobs:
     # no-op.
     if: "!startsWith(github.event.head_commit.message, 'chore: prepare release')"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # No job-level grant: the workflow's read-only default stands. Everything
-    # that writes (the branch push, the pull request, its label) uses the App
-    # token below, whose scope is set where it is minted. A write grant on
-    # GITHUB_TOKEN here would be one nothing uses.
+    timeout-minutes: 2
+    permissions: {}
     steps:
-      # The release branch and PR must be pushed and opened by a GitHub App, not
-      # GITHUB_TOKEN: GitHub starts no workflow run from a GITHUB_TOKEN event, so
-      # `ci` (a required check on main) would never run on the release PR. There
-      # is deliberately no fallback to GITHUB_TOKEN.
       - name: require the release app secrets
         env:
           APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}
@@ -45,23 +42,20 @@ jobs:
             echo "::error::RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY must be set as repository secrets so the release PR is opened by a GitHub App and CI runs on it; see docs/reference/release-app-setup.md"
             exit 1
           fi
-      - id: app-token
-        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
-        with:
-          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          # Only what this job does: push the release branch (contents) and
-          # open and label its pull request (pull requests). The token is
-          # narrower than the App's installation, because this job runs
-          # repository code (`cargo check`, `harness update`) with it in
-          # `.git/config`.
-          permission-contents: write
-          permission-pull-requests: write
+
+  # No secret reaches this job: knope's `cargo check` and `harness update`
+  # run repository code and dependency build scripts.
+  prepare:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      prepared: ${{ steps.prepare.outputs.prepared }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
 
       # The pin and its checksum live in one place, the platform install-knope unit.
       - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
@@ -87,14 +81,15 @@ jobs:
       # changeset and no releasable commit legitimately produces (BUG-0033) --
       # and fails on anything else, including a future knope that stops
       # emitting that identifier.
-      - name: open or update the release PR (ADR-0045)
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+      - name: commit the release on a local branch
+        id: prepare
         run: |
           set -uo pipefail
           out=$(knope prepare-release --verbose 2>&1) && rc=0 || rc=$?
           printf '%s\n' "$out"
           if [ "$rc" -eq 0 ]; then
+            git bundle create "$RUNNER_TEMP/release.bundle" "$GITHUB_SHA..release" || exit 1
+            echo "prepared=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Extracted so it can be exercised: .github/scripts/release-guard.test.sh
@@ -105,3 +100,103 @@ jobs:
             1) exit 1 ;;
             *) echo "::error::knope prepare-release failed (exit $rc)"; exit "$rc" ;;
           esac
+      - if: steps.prepare.outputs.prepared == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the App token and builds nothing; it trusts only a release commit it has checked.
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.prepared == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: check the release commit
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bundle/release.bundle"
+          if [ ! -f "$bundle" ] || ! head -c 16 "$bundle" | grep -qE '^# v[23] git bundle$'; then
+            echo "::error::the release artifact is not a git bundle"
+            exit 1
+          fi
+          git -c core.hooksPath=/dev/null fetch -q "$bundle" release:release
+          parents=$(git rev-list --parents -n 1 release | cut -d' ' -f2-)
+          if [ "$(git rev-list --count "$GITHUB_SHA..release")" != 1 ] || [ "$parents" != "$GITHUB_SHA" ]; then
+            echo "::error::the release bundle is not one commit on $GITHUB_SHA"
+            exit 1
+          fi
+          unexpected=$(git diff --name-status "$GITHUB_SHA" release \
+            | awk -F'\t' 'NF != 2 || !(($1 == "M" && ($2 == "CHANGELOG.md" || $2 == "rust/Cargo.toml" || $2 == "rust/Cargo.lock" || $2 == ".urzua/harness.lock")) || ($1 == "D" && $2 ~ /^\.changeset\/[^\/]+\.md$/))')
+          if [ -n "$unexpected" ]; then
+            echo "::error::the release commit changes more than the changelog, version, lockfiles and changesets:"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+          if [ -n "$(git diff --summary "$GITHUB_SHA" release | grep -v '^ delete mode 100644 \.changeset/' || true)" ]; then
+            echo "::error::the release commit changes a file mode or adds a file"
+            exit 1
+          fi
+          version=$(git show release:rust/Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+          [ -n "$version" ] || { echo "::error::the release commit has no version"; exit 1; }
+          # A manifest may change only version lines, and the harness lock only its bundle_version, and only to the release's version.
+          other=$( { git diff -U0 "$GITHUB_SHA" release -- rust/Cargo.toml rust/Cargo.lock \
+              | grep -E '^[-+]([^-+]|$)' | grep -vE '^-version = "[^"]+"$' | grep -vxF "+version = \"$version\"" || true
+            git diff -U0 "$GITHUB_SHA" release -- .urzua/harness.lock \
+              | grep -E '^[-+]([^-+]|$)' | grep -vE '^-  "bundle_version": "[^"]+",$' | grep -vxF "+  \"bundle_version\": \"$version\"," || true; } )
+          if [ -n "$other" ]; then
+            echo "::error::the release commit changes the manifests or harness lock beyond their version lines:"
+            printf '%s\n' "$other"
+            exit 1
+          fi
+          git switch -q release
+      - id: app-token
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: push the release branch
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git -c core.hooksPath=/dev/null push --force "https://github.com/$REPO.git" release:refs/heads/release
+      - name: open or update the release PR (ADR-0045)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -1)
+          [ -n "$version" ] || exit 1
+          title="chore: prepare release $version"
+          changelog=$(awk '/^## /{n++; next} n==1' CHANGELOG.md | sed -E '/./,$!d; s/^#(#+ )/\1/')
+          body=$(printf "Opened by knope's prepare-release workflow (ADR-0045). Merging this PR tags and publishes the release described below.\n\n%s" "$changelog")
+          if [ -n "$(gh pr list -R "$REPO" --head release --base main --state open --json number --jq '.[].number')" ]; then
+            gh pr edit release -R "$REPO" --title "$title" --body "$body"
+          else
+            gh pr create -R "$REPO" --base main --head release --title "$title" --body "$body"
+          fi
+          # This PR consumes .changeset/*.md fragments rather than adding one,
+          # so it needs the same no-changeset opt-out any other fragment-less
+          # PR uses (ADR-0029).
+          gh pr edit release -R "$REPO" --add-label no-changeset
