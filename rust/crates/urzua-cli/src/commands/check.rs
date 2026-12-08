@@ -250,6 +250,7 @@ fn head_changes_for(repo_root: &Path, path: &Path) -> urzua_io::GitChanges {
         changed: HashSet::from([path.to_path_buf()]),
         deleted: HashSet::new(),
         added: HashSet::new(),
+        unnarrowed: None,
     };
     if urzua_io::read_at_commit(repo_root, "HEAD", path).is_err() {
         changes.added.insert(path.to_path_buf());
