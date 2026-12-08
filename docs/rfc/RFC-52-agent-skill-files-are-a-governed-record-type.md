@@ -9,7 +9,7 @@ Supersedes / Superseded-by:
 
 ## Summary
 
-Three configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), a field can declare `pattern`, `forbid_pattern` and `max_length` (`MILE-381`), and a configuration can declare further evidence categories, such as a pinned eval or benchmark result, that any record may cite. A third need, a record's id taken from its file or folder name instead of a number, is proposed separately in `RFC-54`. With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
+Three configuration options, each usable by any record type: a record can be a folder (an entry file plus the files beside it), a field can declare `pattern`, `forbid_pattern` and `max_length` (`field_formats`, already built by `MILE-381`), and a configuration can declare further evidence categories, such as a pinned eval or benchmark result, that any record may cite. A third need, a record's id taken from its file or folder name instead of a number, is proposed separately in `RFC-54`. With these, agent skills, agent commands and other structured prose can be declared as ordinary record types and shipped as `urzua init` profiles. The engine gains no code specific to any of them. Lifecycle, authority, revision log and evidence already exist for every type; a profile configures them.
 
 ## Motivation
 
@@ -34,10 +34,10 @@ Each is a key on a record type, off unless declared, so a configuration that doe
 
 1. **Folder records with attachments** (`layout: folder`, `entry: <file name>`). Each folder under the type's `dir` that holds the entry file is one record; the entry file holds the header and body. Every other file in the folder is an attachment of that record. A body reference to an attachment resolves relative to the folder (the markdown-link citations of `MILE-268`), a reference to a missing attachment is a finding, and an attachment nothing references is reported. A folder under `dir` without the entry file is a finding naming the folder. The default, `layout: file`, is today's behaviour. Folders nest as `MILE-254` allows directories to.
 2. **Name-derived ids** are proposed in `RFC-54`, not here. Decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". The profiles below use them, so the `identity: {from: name}` lines in the sketch depend on `RFC-54` and the ADR that decides it.
-3. **Field patterns and lengths** (`MILE-381`). Per declared field, `pattern` (must match), `forbid_pattern` (must not match) and `max_length`. Each element of a list or comma-separated value is judged; blank, placeholder and pending values stay with `field.quality` and `field.pending`; the report counts the values examined, so a declaration that matched no field is not read as a clean pass.
+3. **Field patterns and lengths**, built by `MILE-381` as `field_formats` (`docs/reference/config.md`, Record types). Per declared field, `pattern` (must match), `forbid_pattern` (must not match) and `max_length`, read by `field.value-format`. Each element of a list or comma-separated value is judged; blank, placeholder and pending values stay with `field.quality` and `field.pending`. The profiles below use it as shipped.
 4. **Declared evidence categories** (`embodiment.tiers`). Evidence categories are fixed in code today (`spec`, `code`, `test`, `record`; `rules/embodiment.rs`, `parse_realized_by`), and a locator with any other prefix is dropped. A configuration can declare a further category under `embodiment.tiers`, for example `result` for a pinned eval run or benchmark output, and any type may then cite it in `Realized-by`, pinned like any locator. urzua reads the file and never runs it: a pinned result for the record's current version counts as that tier's evidence, and the record changing after its result is drift. A locator whose prefix no category declares is a finding, not dropped silently (`SPEC-1`).
 
-`layout` is not a record-type key today. The removed `header_layout` key is unrelated, and the schema migration that drops it (`schema_version.rs`) does not touch `layout`. The key names under option 3 below are illustrative; `MILE-381` fixes them.
+`layout` is not a record-type key today. The removed `header_layout` key is unrelated, and the schema migration that drops it (`schema_version.rs`) does not touch `layout`.
 
 ### What already exists for every type
 
@@ -62,9 +62,10 @@ record_types:
     identity: {from: name}          # depends on RFC-54
     header_shape: yaml-frontmatter
     required_fields: [name, description]
-    field_shapes:
-      name: {pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', max_length: 64, equals: id}
+    field_formats:
+      name: {pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', max_length: 64}
       description: {max_length: 1024, forbid_pattern: '<[^>]+>'}
+    # `name` must also equal the folder name: RFC-54's field equal to the id
     revision_log: {marker: "**Revision log**", required: false}
   command:
     dir: .claude/commands
@@ -74,7 +75,7 @@ record_types:
     header_shape: yaml-frontmatter
     required_fields: [description]
     known_fields: [argument-hint]
-    field_shapes:
+    field_formats:
       description: {max_length: 1024, forbid_pattern: '<[^>]+>'}
 ```
 
@@ -121,3 +122,4 @@ None. Every question this RFC raised has a recorded answer above.
 > | 2026-12-07 | Rewritten as three general engine options any record type can use (folder records, name-derived ids, field patterns and lengths), with skills and commands as `urzua init` profiles; retitled; lifecycle, authority, revision log and evidence shown as existing capabilities with their records; decisions 1172, the Phase 1 placement and the agreed model recorded with their sources; open questions narrowed to the id grammar and eval-result evidence. `Status` unchanged. **Why:** the maintainer, relayed by central on 2026-12-07: "we're trying to make this a general engine, not specific to skills or anything. It's just specific to linting records. A skill is just a type of record that can be configured", and "I'm trying to not make this skill specific remember like it's just general purpose like it could be used for ADR skills any kind of structured prose type of stuff." | **substantive** |
 > | 2026-12-07 | Name-derived ids moved out to `RFC-54`: option 2 reduced to a pointer there, the sketch's `identity: {from: name}` lines marked as depending on it, the open questions on a separate RFC and on the id grammar removed (the grammar is now `RFC-54`'s), decision 1195 recorded, and the H1 retitled to the two options this RFC keeps. `Status` unchanged. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **substantive** |
 > | 2026-12-07 | Option 4, declared evidence categories, added to the Proposal and the Summary, and the eval-result question moved from Open questions to Decided, leaving none open; the public precedent described without naming an outside project. `Status` unchanged. **Why:** decision 1206 (org status page, 2026-12-07), the maintainer's answer: "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **substantive** |
+> | 2026-12-08 | Option 3 and the profile sketch now use `field_formats`, the key `MILE-381` shipped, instead of an illustrative `field_shapes`; the sketch's `equals: id` moved to a comment pointing at `RFC-54`'s field equal to the id, which is unbuilt; the stale "illustrative key names" sentence removed. `Status` unchanged. **Why:** an independent review of #722 found the sketch used a key that does not exist and mixed a shipped option with an unbuilt one (`docs/reference/config.md`, `field_formats`). | **substantive** |
