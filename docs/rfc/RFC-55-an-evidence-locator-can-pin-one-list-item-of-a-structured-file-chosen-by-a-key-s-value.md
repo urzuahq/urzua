@@ -29,7 +29,7 @@ Measured on `main` at `580100da`:
 - **33 records pin `.github/workflows/checks.yml` as a whole file, and none pins a part of it.** A
   pull request that changes any line of the workflow re-pins all of them. The last two that each added
   one step re-pinned 31 records apiece: #736 (one benchmark step in the `build` job) and #697 (an
-  install step in the `test` job). #676, #528 and #482 re-pinned 30, 31 and 32.
+  install step in the `test` job). #676, #528 and #482 re-pinned 31, 31 and 32.
   Each re-pin is a revision row and a reviewer's re-verification of a change that does not bear on
   the record, the review fatigue `ADR-74` was written against, and every pair of such pull requests
   conflicts in those records (`MILE-284`'s own why).
@@ -194,3 +194,4 @@ Both are edits to `.urzua/config.yaml`, a protected path, so they are the mainta
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-08 | Initial record, `Status: Draft`. **Why:** the maintainer's decision 1485 (org status page, 2026-12-08): "c: Not met; write an RFC for pinning one list item (a workflow step by its name)". | **structural** |
+> | 2026-12-08 | #676's re-pin count corrected from 30 to 31 (records whose `checks.yml` pin changed in that commit). `Status` unchanged. **Why:** an independent review of #746 found the count wrong. | **structural** |
