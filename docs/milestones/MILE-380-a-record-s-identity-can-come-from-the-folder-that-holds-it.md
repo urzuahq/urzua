@@ -3,9 +3,9 @@ Stable-Id: 01M8R8GYM3PPFV3AD6ZMX8ZK3Q
 Status: Planned
 Phase: '1'
 Track: engine-extensibility
-Blocked-on: ADR-112 -- the name-id items wait on its acceptance, the ADR that decides RFC-54; the folder-layout and attachment items do not
+Blocked-on: —
 Depends-on: MILE-254
-Implements: RFC-52, RFC-54
+Implements: RFC-52, RFC-54, ADR-111, ADR-112
 ---
 # 380 — A record's identity can come from the folder that holds it
 
@@ -43,3 +43,4 @@ A name id with no number changes what an id is, which `urzua new`, pointers and 
 > | 2026-12-07 | Fitted to `RFC-52`'s options 1 and 2: What and Why restated for any record type, `Implements: RFC-52` added, six items added for `layout: folder` and its entry file, attachment findings, name ids for a file or a folder, the duplicate-id finding, a field that must equal the id, and pointer and graph resolution. The six existing items are kept unchanged and unwaived: each is still met by declaring `layout: folder` with `identity: {from: name}`. `Status` unchanged. **Why:** the maintainer, relayed by central on 2026-12-07, agreed that the engine gains `layout: folder` and an id taken from the file or folder name as general options: "yep agree"; and earlier the same day: "we're trying to make this a general engine, not specific to skills or anything. It's just specific to linting records. A skill is just a type of record that can be configured". | **substantive** |
 > | 2026-12-07 | `Implements` gains `RFC-54`, `Blocked-on` names it for the name-id items, and Why records decision 1195. No item is waived: the scope is unchanged and only the order of the name-id items moves behind `RFC-54` and its ADR. `Status` unchanged. **Why:** decision 1195 (org status page, 2026-12-07), the maintainer's answer: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **structural** |
 > | 2026-12-08 | `Blocked-on` moved from `RFC-54` to `ADR-112`, the `Proposed` ADR that decides it; the same name-id items wait, and the folder-layout and attachment items still do not. `Status` unchanged. **Why:** the maintainer accepted `RFC-52` and `RFC-54` on the org status page (tasks 1494 and 1495, 2026-12-08), and decision 1195 (org status page, 2026-12-07) puts an ADR between the RFC and this build: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **structural** |
+> | 2026-12-08 | `Blocked-on` cleared and `Implements` gains `ADR-111` and `ADR-112`: both ADRs that decide `RFC-52` and `RFC-54` are accepted. `Status` unchanged. **Why:** the maintainer accepted `ADR-111` and `ADR-112` on the org status page (tasks 1828 and 1829, 2026-12-08, commits a0d3d1d and 92dff3b). | **structural** |
