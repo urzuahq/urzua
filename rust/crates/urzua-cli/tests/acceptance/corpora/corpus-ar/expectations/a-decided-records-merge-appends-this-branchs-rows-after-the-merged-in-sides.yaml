@@ -1,0 +1,49 @@
+id: a-decided-records-merge-appends-this-branchs-rows-after-the-merged-in-sides
+corpus: corpus-ar
+bugs: [BUG-266]
+# Branch x appends a row dated 2026-03-02 to the Accepted ADR; branch y appends one dated
+# 2026-03-01. Merging x into y leaves the ADR unmerged; `fix --conflicts --apply` resolves it.
+# The merge commit's hook judges the record against MERGE_HEAD (x): y's row must follow x's,
+# not sit before it by date, or it reads as a row inserted into a decided record's log.
+commits:
+  - branch: x
+    write:
+      docs/adr/ADR-1-decided.md: |
+        ---
+        Status: Accepted
+        ---
+        # ADR-1: Decided
+
+        Body.
+
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+        > | 2026-03-02 | Clarified by x. | **structural** |
+  - branch: y
+    write:
+      docs/adr/ADR-1-decided.md: |
+        ---
+        Status: Accepted
+        ---
+        # ADR-1: Decided
+
+        Body.
+
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+        > | 2026-03-01 | Clarified by y. | **structural** |
+merge: x
+setup:
+  - [fix, --conflicts, --apply, --force, --by, acceptance, --actor, agent]
+invocation: [check, --base, MERGE_HEAD]
+expect_exit: 0
+expect_rules_ran:
+  - section.decided-body-changed
+expect_no_findings:
+  - {rule: section.decided-body-changed, file: docs/adr/ADR-1-decided.md}
