@@ -215,7 +215,8 @@ urzua doctor
 `install` finds where your hooks live (`.git/hooks`, `core.hooksPath`, husky or the pre-commit framework);
 `doctor` then reports both `hook-wired` checks as `ok`. The pre-commit hook runs `urzua check --base HEAD`, which took about 9 seconds with a release build on
 urzua's own repository of about 670 records; name a cheaper check under `hooks.pre-commit` in the config if
-that is too slow. When urzua is not installed, the hooks warn and let the commit through (CI still checks).
+that is too slow. When urzua is not installed or cannot run, the hooks stop the commit with a `not-run` report
+(exit 2); install urzua before committing, or use `git commit --no-verify` once.
 See [Local hooks](ci.md#local-hooks).
 
 ## 10. Optional: agent hooks

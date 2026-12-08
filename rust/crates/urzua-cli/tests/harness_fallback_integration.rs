@@ -1,10 +1,10 @@
 //! The installed hook command when `urzua` cannot run (absent from PATH, or a
-//! release without `harness hook`). It decides from the session's directory
-//! alone and reads no path from the payload: no configuration found is silent;
-//! a configuration read with certainty as open lets the call through with a
-//! notice; any other refuses every call the edit hook is registered for. Each
-//! case runs under dash, bash and busybox sh, each with mawk, gawk and busybox
-//! awk, where installed.
+//! release without `harness hook`). It decides without the binary from the
+//! session's directory and the paths the payload names: no configuration found
+//! is silent; with one, every call the edit hook is registered for is refused
+//! with the `not-run` report (`ADR-107`), whose `error` says whether awk read the
+//! configuration with certainty as open. Each case runs under dash, bash and
+//! busybox sh, each with mawk, gawk and busybox awk, where installed.
 
 mod common;
 
@@ -256,19 +256,17 @@ fn without_urzua_the_hook_decides_from_the_session_alone_in_every_shell_and_awk(
                     );
                     match (kind, event) {
                         ("none", _) => assert!(out.is_empty(), "{what}"),
-                        ("open", _) => {
-                            assert!(!denied(&out) && out.contains("could NOT run"), "{what}")
-                        }
-                        ("closed", "PreToolUse") => {
-                            assert!(
-                                denied(&out) && out.contains("every edit is refused"),
+                        (_, "PreToolUse") => {
+                            assert_eq!(
+                                fallback_rank(&out),
+                                if kind == "open" { 1 } else { 2 },
                                 "{what}"
                             )
                         }
-                        ("closed", _) => {
-                            assert!(!denied(&out) && out.contains("could NOT run"), "{what}")
+                        (_, _) => {
+                            assert!(!denied(&out), "{what}");
+                            assert_eq!(post_command_report(&out)["status"], "not-run", "{what}");
                         }
-                        _ => unreachable!(),
                     }
                 }
             }
@@ -349,15 +347,17 @@ fn ordinary_payload(dir: &Path) -> String {
 }
 
 /// What a shape must give: the binary's own unjudged decision, and the
-/// fallback's.
+/// fallback's reading of it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Want {
-    /// Both let the call through, the fallback with its notice.
+    /// The binary lets the call through with its notice; the fallback refuses,
+    /// saying the configuration reads as open.
     Open,
     /// Both refuse.
     Closed,
-    /// The binary lets it through and the fallback refuses: a documented limit
-    /// of reading YAML with awk, never the other way round.
+    /// The binary lets it through and the fallback cannot read the
+    /// configuration as open: a documented limit of reading YAML with awk,
+    /// never the other way round.
     Stricter,
 }
 
@@ -500,7 +500,7 @@ fn seam_rank(dir: &Path) -> u8 {
         Some(dir),
         &[],
     );
-    fallback_rank(&String::from_utf8(out.stdout).unwrap())
+    binary_rank(&String::from_utf8(out.stdout).unwrap())
 }
 
 #[test]
@@ -625,7 +625,7 @@ fn without_urzua_either_the_project_or_the_working_directory_finding_a_closed_co
 }
 
 #[test]
-fn without_urzua_silence_is_stdout_and_stderr_and_post_command_says_one_short_line() {
+fn without_urzua_silence_is_stdout_and_stderr_and_post_command_states_the_not_run_report() {
     let cmds = commands();
     let none = session("none");
     let open = session("open");
@@ -656,11 +656,8 @@ fn without_urzua_silence_is_stdout_and_stderr_and_post_command_says_one_short_li
             false,
             &[],
         );
-        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert!(
-            v.get("hookSpecificOutput").is_none() && out.lines().count() == 1,
-            "{out}"
-        );
+        assert_eq!(out.lines().count(), 1, "{out}");
+        assert_eq!(post_command_report(&out)["status"], "not-run", "{out}");
     }
 }
 
@@ -698,7 +695,10 @@ fn without_urzua_only_the_edit_fallback_reads_the_configuration() {
             true,
             &[("AWK_LOG", &log.to_string_lossy())],
         );
-        assert!(out.contains("could NOT run"), "{event}: {out}");
+        assert!(
+            out.to_lowercase().contains("could not run"),
+            "{event}: {out}"
+        );
         assert_eq!(log.exists(), reads, "{event}: awk called: {}", log.exists());
     }
 }
@@ -706,7 +706,8 @@ fn without_urzua_only_the_edit_fallback_reads_the_configuration() {
 /// Every configuration people actually write that this repository holds: its
 /// own, the acceptance corpora and fixtures, what `urzua init` writes for each
 /// profile and in adopt mode, and the YAML examples in the reference docs that
-/// load. On each, the fallback must give the binary's own unjudged answer.
+/// load. On each, the fallback must read the configuration as the binary's own
+/// unjudged answer does.
 fn real_configs() -> Vec<(String, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut out = vec![(
@@ -834,13 +835,66 @@ fn real_configs() -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The fallback's answer for one configuration: 2 refuses, 1 lets the call
-/// through with its notice, 0 is silent.
-fn fallback_rank(out: &str) -> u8 {
+/// The binary's own answer where the engine gives no verdict: 2 refuses, 1
+/// lets the call through with its notice, 0 is silent.
+fn binary_rank(out: &str) -> u8 {
     if denied(out) {
         2
     } else {
         u8::from(!out.trim().is_empty())
+    }
+}
+
+/// The `not-run` report a refusal carries, which must be all its reason says.
+fn refusal_report(out: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{out}"));
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{out}"));
+    let r: serde_json::Value =
+        serde_json::from_str(reason).unwrap_or_else(|_| panic!("prose around the report: {out}"));
+    assert_eq!(r["status"], "not-run", "{out}");
+    assert_eq!(
+        r["error_kinds"],
+        serde_json::json!(["environment"]),
+        "{out}"
+    );
+    assert!(r["next_action"].is_null(), "{out}");
+    r
+}
+
+/// The post-command fallback's report: the same `not-run` report to the
+/// person and the agent.
+fn post_command_report(out: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{out}"));
+    let person = v["systemMessage"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{out}"));
+    assert_eq!(
+        v["hookSpecificOutput"]["additionalContext"].as_str(),
+        Some(person),
+        "{out}"
+    );
+    serde_json::from_str(person).unwrap_or_else(|_| panic!("prose around the report: {out}"))
+}
+
+/// The fallback's answer for one configuration: 0 is silent; anything else is
+/// a refusal with the `not-run` report alone, 1 when its `error` says the
+/// configuration reads as open, 2 when not. It never lets a governed call
+/// through.
+fn fallback_rank(out: &str) -> u8 {
+    if out.trim().is_empty() {
+        return 0;
+    }
+    assert!(
+        denied(out),
+        "the fallback let a governed call through: {out}"
+    );
+    let error = refusal_report(out)["error"].as_str().unwrap().to_string();
+    if error.contains("had no opinion of") {
+        1
+    } else {
+        2
     }
 }
 
@@ -864,7 +918,7 @@ fn without_urzua_every_real_configuration_is_read_as_the_binary_reads_it() {
         let payload = ordinary_payload(&dir);
         // The binary's own decision where the engine gives no verdict.
         let out = common::run_hook(&dir, "edit", &payload, Some(&["false"]), Some(&dir), &[]);
-        let binary = fallback_rank(&String::from_utf8(out.stdout).unwrap());
+        let binary = binary_rank(&String::from_utf8(out.stdout).unwrap());
         for combo in combos() {
             let (out, _) = run(
                 &cmds["PreToolUse"],
@@ -896,4 +950,44 @@ fn without_urzua_every_real_configuration_is_read_as_the_binary_reads_it() {
         disagreements.join("\n")
     );
     eprintln!("{} real configurations read alike", configs.len());
+}
+
+#[test]
+fn without_urzua_a_path_the_payload_names_in_a_governed_repository_is_refused() {
+    let cmds = commands();
+    let none = session("none");
+    let open = session("open");
+    let into = |dir: &Path, target: &Path| {
+        serde_json::json!({"tool_name": "Write", "cwd": dir.to_string_lossy(), "tool_input": {"file_path": target.join("a b.txt").to_string_lossy(), "content": "say \"/x\" \\ y"}}).to_string()
+    };
+    for combo in combos() {
+        for old in [false, true] {
+            let (out, err, _) = run_env(
+                &cmds["PreToolUse"],
+                &combo,
+                Some(&none.to_string_lossy()),
+                &none,
+                &into(&none, &open.join("sub")),
+                old,
+                &[],
+            );
+            // The stand-in old release writes its own usage error on stderr.
+            assert!(old || err.is_empty(), "{:?}: {err}", combo.shell);
+            assert_eq!(fallback_rank(&out), 2, "{:?} old={old}: {out}", combo.shell);
+            let (out, err, _) = run_env(
+                &cmds["PreToolUse"],
+                &combo,
+                Some(&none.to_string_lossy()),
+                &none,
+                &into(&none, &none),
+                old,
+                &[],
+            );
+            assert!(
+                out.is_empty() && (old || err.is_empty()),
+                "{:?} old={old}: out {out} err {err}",
+                combo.shell
+            );
+        }
+    }
 }

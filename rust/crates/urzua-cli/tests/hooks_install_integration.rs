@@ -275,10 +275,7 @@ fn a_hooks_path_outside_the_repository_is_refused_with_the_line_to_add() {
     assert_eq!(code, 2, "{report}");
     let problems = report["problems"].to_string();
     assert!(problems.contains("outside the repository"), "{problems}");
-    assert!(
-        problems.contains("hooks run pre-commit || exit 1"),
-        "{problems}"
-    );
+    assert!(problems.contains("hooks run pre-commit 2>&1"), "{problems}");
     assert!(!outside.join("pre-commit").exists());
     let checks = hook_checks(&dir);
     assert!(checks[0].get("fix").is_none(), "{checks:?}");
@@ -286,7 +283,7 @@ fn a_hooks_path_outside_the_repository_is_refused_with_the_line_to_add() {
         checks[0]["message"]
             .as_str()
             .unwrap()
-            .contains("hooks run pre-commit || exit 1"),
+            .contains("hooks run pre-commit 2>&1"),
         "{checks:?}"
     );
     let (_, doctor) = urzua(&dir, &["doctor"]);
@@ -506,16 +503,12 @@ fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
     let out = commit(&dir, "broken");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
+    let report: serde_json::Value = serde_json::from_str(stderr.trim())
+        .unwrap_or_else(|_| panic!("the report alone: {stderr}"));
     assert!(
-        stderr.contains("1 blocking finding(s); this commit was stopped"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("the full report: urzua check --base HEAD"),
+        report["findings"]
+            .to_string()
+            .contains("header.required-fields"),
         "{stderr}"
     );
 
@@ -532,65 +525,6 @@ fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
 }
 
 #[test]
-fn a_missing_binary_warns_loudly_by_default_and_blocks_when_configured() {
-    let dir = fixture("missing");
-    let (code, _) = urzua(&dir, &["hooks", "install"]);
-    assert_eq!(code, 0);
-    std::fs::write(
-        dir.join("docs/adr/ADR-2-b.md"),
-        "---\nStatus: Draft\n---\n# B\n",
-    )
-    .unwrap();
-    common::git(&dir, &["add", "-A"]);
-    let commit_without_urzua = |dir: &Path| {
-        common::isolated_git()
-            .args(["commit", "-q", "-m", "x"])
-            .env_remove("URZUA_BIN")
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(dir)
-            .output()
-            .unwrap()
-    };
-    if Path::new("/usr/bin/urzua").exists() || Path::new("/bin/urzua").exists() {
-        eprintln!("SKIPPED a_missing_binary_warns...: urzua is installed system-wide");
-        return;
-    }
-    let out = commit_without_urzua(&dir);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("urzua did not run"), "{stderr}");
-    assert!(stderr.contains("NOT checked"), "{stderr}");
-    assert!(stderr.contains("CI will check"), "{stderr}");
-    assert!(stderr.contains("install.md"), "{stderr}");
-    assert!(!stderr.contains("--no-verify"), "{stderr}");
-
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
-    let (code, status) = urzua(&dir, &["hooks", "status"]);
-    assert_eq!(code, 1, "{status}");
-    assert_eq!(
-        states(&status),
-        ["pre-commit=stale-policy", "pre-push=stale-policy"]
-    );
-    assert_eq!(status["next_action"], "urzua hooks install");
-    let (_, report) = urzua(&dir, &["hooks", "install"]);
-    assert_eq!(states(&report), ["pre-commit=updated", "pre-push=updated"]);
-    std::fs::write(
-        dir.join("docs/adr/ADR-3-c.md"),
-        "---\nStatus: Draft\n---\n# C\n",
-    )
-    .unwrap();
-    common::git(&dir, &["add", "-A"]);
-    let out = commit_without_urzua(&dir);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("git commit --no-verify"), "{stderr}");
-}
-
-#[test]
 fn the_hooks_key_names_what_each_hook_runs_and_rejects_an_empty_list() {
     let dir = fixture("config");
     std::fs::write(
@@ -604,8 +538,8 @@ fn the_hooks_key_names_what_each_hook_runs_and_rejects_an_empty_list() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr)
-        .contains("pre-commit: urzua check: no blocking findings"));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(report.get("findings").is_some(), "{report}");
 
     std::fs::write(
         dir.join(".urzua/config.yaml"),
@@ -623,7 +557,7 @@ fn the_hooks_key_names_what_each_hook_runs_and_rejects_an_empty_list() {
 }
 
 #[test]
-fn a_clean_hooks_run_prints_nothing_and_a_refusal_is_unchanged() {
+fn a_clean_hooks_run_prints_nothing_and_a_refusal_prints_the_report_alone() {
     let dir = fixture("quiet");
     let run = |dir: &Path| {
         common::urzua()
@@ -643,16 +577,14 @@ fn a_clean_hooks_run_prints_nothing_and_a_refusal_is_unchanged() {
     .unwrap();
     common::git(&dir, &["add", "-A"]);
     let out = run(&dir);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("1 blocking finding(s)"), "{stderr}");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("the full report: urzua check --base HEAD"),
-        "{stderr}"
+        report["findings"]
+            .to_string()
+            .contains("header.required-fields"),
+        "{report}"
     );
 }
 
@@ -780,7 +712,7 @@ fn assert_conflict_reported(dir: &Path, env: &[(&str, &Path)], scope: &str) {
     for hook in ["pre-commit", "pre-push"] {
         assert!(
             problem.contains(&format!(
-                "at the top of its {hook} hook: if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || exit 1;"
+                "at the top of its {hook} hook: urzua_bin=\"${{URZUA_BIN:-}}\"; "
             )),
             "the refusal says how to call urzua from the hook it keeps: {report}"
         );

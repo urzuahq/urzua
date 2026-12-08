@@ -232,6 +232,10 @@ const NOT_DECLARED: &[(&str, &str)] = &[
         "URZUA_HOOK_PANIC_FOR_TESTS",
         "read by a test-seams build only",
     ),
+    (
+        "URZUA_HOOKS_CHECK_FOR_TESTS",
+        "read by a test-seams build only",
+    ),
 ];
 
 /// A read whose name is a variable, and the names it can hold. `None`: names

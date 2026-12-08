@@ -247,7 +247,8 @@ fn the_settings_command_refuses_when_it_cannot_run_and_the_configuration_says_de
         .as_str()
         .unwrap();
     assert!(
-        reason.contains("every edit is refused") && reason.contains("urzua is not on PATH"),
+        reason.contains("every edit and call in this repository is refused")
+            && reason.contains("urzua is not on PATH"),
         "{reason}"
     );
     assert!(reason.contains("install.md"), "names the fix: {reason}");
@@ -265,17 +266,19 @@ fn the_settings_command_refuses_when_it_cannot_run_and_the_configuration_says_de
 }
 
 #[test]
-fn the_settings_command_only_warns_when_the_configuration_allows_an_unjudged_edit() {
+fn the_settings_command_refuses_when_it_cannot_run_even_where_the_configuration_allows_an_unjudged_edit(
+) {
     let dir = fixture("b1-open", &config(", on_unjudged: allow"));
     install(&dir);
     let tools = path_with(&["sh", "git", "awk", "cat", "dirname", "tr", "wc"]);
     let payload = write_payload(&dir, &dir.join(".claude/settings.json"), "{}\n");
     let v = run_command(&dir, &dir, Some(&dir), Some(tools.path()), &payload);
-    assert_eq!(decision(&v), None, "{v}");
-    assert!(v["systemMessage"]
+    assert_eq!(decision(&v), Some("deny"), "{v}");
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
         .as_str()
-        .unwrap()
-        .contains("could NOT run"));
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_str(reason).unwrap();
+    assert_eq!(report["status"], "not-run", "{v}");
 }
 
 // ------------------------------------------------- B2. a dangling symlink

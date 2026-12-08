@@ -59,6 +59,24 @@ pub(crate) fn emit_compact<T: Report>(report: &T) -> ExitCode {
     emit_as(report, true)
 }
 
+/// `report` as one line of JSON on stdout, for a git hook that prints it and
+/// nothing else; the exit code is the caller's.
+pub(crate) fn emit_line<T: Report>(report: &T) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout().lock(), "{}", report_line(report));
+}
+
+/// `report` as one line of JSON, with the keys [`emit`] adds.
+pub(crate) fn report_line<T: Report>(report: &T) -> String {
+    serde_json::to_string(&with_next_action(report)).unwrap_or_else(|e| {
+        let failure = CouldNotRun::new(
+            FailureKind::Internal,
+            format!("could not serialise the report: {e}"),
+        );
+        serde_json::to_string(&with_next_action(&failure)).unwrap_or_default()
+    })
+}
+
 fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
     use std::io::Write;
     // writeln!, not println!: a closed stdout (`urzua check | head -1`) must

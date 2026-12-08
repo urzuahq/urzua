@@ -1151,6 +1151,31 @@ writes nothing. Nothing is stored and no hook is added. Approving writes the fil
 
 The reason's wording and its 80-character title cap, the receipt row's exact text, the sanitising list and refusing the git directory to edit tools were decided by the builder and the orchestrator on 2026-11-17, pending maintainer review.
 
+## Amendment (2026-12-08): without the binary, an edit in a governed session is refused with the `not-run` report
+
+`ADR-107`, which the maintainer accepted on 2026-11-28 ("Accept ADR-107 (a hook that cannot run urzua blocks)":
+answered "accept", decision #7 on the org status page), changes what the hook command does when urzua cannot run
+(items 3 and 6). It replaces the part of the sixth-review amendment of 2026-11-17 that let a call through with a notice
+when the configuration read with certainty as open. `MILE-368` delivers it:
+
+- **Governed or not, decided without the binary.** A session is governed when a `.urzua/config.yaml` sits at or above
+  the session's directory, `CLAUDE_PROJECT_DIR`, or an absolute path the edit hook's payload names as a JSON string
+  with no escape (at most 64). With none, every hook exits quietly, printing nothing on stdout or stderr, whether or
+  not the binary is there.
+- **A governed session refuses.** The edit hook refuses every edit and MCP call it is registered for, and the
+  refusal's reason is the `not-run` report alone, with no prose around it. The awk reading of the configuration stays
+  and picks only the report's `error`: one read with certainty as open says so. `on_unjudged: allow` is unchanged: it
+  covers the binary running and having no opinion, not the binary unable to run.
+- **The payload reading only adds a refusal.** Unlike the payload reading the sixth-review amendment removed, it
+  never decides that a call may proceed: a path it does not see (a relative path from another directory, a path with
+  an escaped character) leaves the session's own walk, which was the whole rule before. So it does not have to read
+  the payload the way the engine does. The accepted limit of the sixth-review amendment narrows to such a path.
+- **After the fact.** The post-command check (`urzua harness run post-command`) states a `git` that is absent, a
+  configuration that does not load or a `check` that cannot run as the `not-run` report, to the person and the agent
+  alike, and never blocks; the post-command hook's own fallback without the binary states the same report. A hook
+  that runs after the command cannot block (`ADR-107`, the post-command question). `SPEC-19` (0.40) and
+  `docs/reference/agent-harness.md` describe it, and the accepted-risk item on the fallback follows.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1216,3 +1241,4 @@ The reason's wording and its 80-character title cap, the receipt row's exact tex
 > | 2026-11-17 | In the amendment on approvals given at the agent host's prompt: a gated move with no approval is judged as without the mode, so a person's own edit is not blocked at commit; a pending or invalid approval stays an error. **Why:** the orchestrator withdrew the instruction that made a move with no approval an error, because it blocked a maintainer committing an acceptance he made himself, the pain this work exists to remove. | **substantive** |
 > | 2026-11-17 | Rewrote the amendment on approvals given at the agent host's prompt for the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
+> | 2026-12-08 | Amendment added: without the binary, an edit in a governed session (a configuration at or above the session's directory, the project directory or an absolute path the payload names) is refused with the `not-run` report alone, an ungoverned session stays silent, and the post-command check states what it cannot judge as the `not-run` report; the notice for a configuration read as open is gone. Pending the maintainer's acceptance, which is the merge of the pull request that adds it. **Why:** `ADR-107` items 3 and 6, delivered by `MILE-368`. | **substantive** |

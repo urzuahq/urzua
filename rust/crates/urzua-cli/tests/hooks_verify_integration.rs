@@ -446,7 +446,7 @@ fn a_declared_hook_that_still_holds_the_block_says_uninstall_removes_it() {
 }
 
 #[test]
-fn fail_on_in_the_hook_arguments_prints_the_findings_it_blocks_on() {
+fn fail_on_in_the_hook_arguments_blocks_with_the_report() {
     let dir = fixture(
         "fail-on",
         "hooks:\n  pre-commit: [check, --base, HEAD, --fail-on, warning]\n",
@@ -464,9 +464,12 @@ fn fail_on_in_the_hook_arguments_prints_the_findings_it_blocks_on() {
     let out = commit(&dir, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("1 blocking finding(s)"), "{stderr}");
+    let report: serde_json::Value = serde_json::from_str(stderr.trim())
+        .unwrap_or_else(|_| panic!("the report alone: {stderr}"));
     assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
+        report["findings"]
+            .to_string()
+            .contains("header.required-fields"),
         "{stderr}"
     );
 }
@@ -510,11 +513,7 @@ fn husky_v8_with_the_source_line_later_still_runs_the_block_once() {
     let out = commit(&dir, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert_eq!(
-        stderr.matches("no blocking findings").count(),
-        1,
-        "{stderr}"
-    );
+    assert_eq!(stderr.matches("\"schema_version\":").count(), 1, "{stderr}");
 }
 
 #[test]

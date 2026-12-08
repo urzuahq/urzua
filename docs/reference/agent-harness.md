@@ -64,11 +64,16 @@ says nothing; if one is found and is not read with certainty as letting an unjud
 refused. Read with certainty as open means: neither `acceptance` nor `protected-paths` enabled without
 `on_unjudged: allow`, and `editor-hook` not enabled with `on_unjudged: deny`.
 
-When the binary cannot run at all, the hook command reads no path from the payload and decides from the session
-alone: from `CLAUDE_PROJECT_DIR` and from the working directory, each resolved to its physical path, it looks for
-the nearest `.urzua/config.yaml` at or above. With none, it says nothing, on stdout or stderr. With one that it reads
-with certainty as open, it lets the call through with a notice. With any other, it refuses every edit and MCP call
-until urzua is installed or upgraded, because without the binary it cannot tell a protected file from another.
+When the binary cannot run at all, the hook command decides without it whether anything is governed: from
+`CLAUDE_PROJECT_DIR` and from the working directory, each resolved to its physical path, and, for the edit hook, from
+every absolute path the payload names (at most 64), it looks for the nearest `.urzua/config.yaml` at or above. With
+none, nothing is governed and every hook says nothing, on stdout or stderr (`ADR-107` item 6). With one, the edit hook
+refuses every edit and MCP call it is registered for until urzua is installed or upgraded (`ADR-107` item 3): its
+refusal's reason is the `not-run` report alone, with no prose around it (`status` `not-run`, an `error` naming why,
+`error_kinds` `["environment"]`, the three `next_action` keys null and `next_action_inputs` `[]`). `on_unjudged:
+allow` does not change this: it covers urzua running and having no opinion, not urzua unable to run. The
+post-command hook, which runs after the command and cannot block, states the same report to the person and the agent.
+Whether the edit hook reads the configuration with certainty as open only picks the report's `error`.
 Read with certainty means: guardrails only at a key position under `harness.guardrails`, in the block form or the
 one-line `{...}` form, with only the keys a guardrail carries (`enabled: true|false`, `on_unjudged: allow|deny`,
 `pending_pair: allow|refuse`, `in_session: refuse|ask`), values plain or quoted; any other key or value in a guardrail is not certain. The rest
@@ -93,18 +98,15 @@ content line's. Not certain, and refused:
 - in a guardrail: a repeated key, a child indented unlike its siblings, `on_unjudged:` with its value on the next
   line, a deeper line under a one-line entry; and a file that is not plain text.
 
-The fallback does not validate the file: one the engine cannot load but whose guardrails read as open is allowed with
-the notice, and installing urzua closes that. It is stricter than the engine on some valid files: an anchor inside
-`harness`, a guardrail written as a flow map over several lines, a root that is a list, a complex key, a guardrail
-value the engine reads as false or null (`'~'`, `'False'`), a doubled byte order mark, a quoted scalar continued at its
-key's indentation. So with the binary missing the hook closes
-the gate in a governed session, and it cannot see beyond the session's directory.
+The fallback does not validate the file: one the engine cannot load but whose guardrails read as open gets the open
+wording. It is stricter than the engine on some valid files: an anchor inside `harness`, a guardrail written as a flow
+map over several lines, a root that is a list, a complex key, a guardrail value the engine reads as false or null
+(`'~'`, `'False'`), a doubled byte order mark, a quoted scalar continued at its key's indentation.
 
-With urzua missing or too old, the hook decides from the session's directory only. A session rooted in a
-directory with no configuration, or in a repository whose configuration is open, is not stopped from editing a
-file in a different, governed repository. Install urzua to close it: with the binary present every edited path is
-placed and judged. (Accepted by the maintainer on 2026-11-17 that a file the fallback cannot see is not checked;
-deciding from the session alone is the orchestrator's decision of 2026-11-17, pending maintainer review.)
+Without the binary the edit hook reads only absolute paths written as JSON strings with no escape; a governed file
+named any other way (a relative path from a different directory, a path with an escaped character) is not seen, and
+the session's own walk is all that remains. Install urzua to close it: with the binary present every edited path is
+placed and judged.
 
 A panic inside the binary, or an engine that does
 not answer before the hook's own deadline (15 seconds short of `hook_timeout_seconds`), also ends in a

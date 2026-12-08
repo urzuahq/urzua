@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.39'
+Version: '0.40'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -138,7 +138,8 @@ the engine and an adapter per agent that only translates. The contract is `SPEC-
   rather than `HEAD`. A record failing at `HEAD` is listed as pre-existing,
   a record whose content hash was already reported is not checked again, a deleted record is not judged, and a
   `git` that is absent, a tree git does not know, a configuration that does not load or a `check` that cannot
-  run is stated as NOT judged. The request, verdict and memory are in `SPEC-24`. This repository enables it in
+  run is stated as the `not-run` report, to the person and the agent alike, and does not block, since a hook that
+  runs after the command cannot (`ADR-107`). The request, verdict and memory are in `SPEC-24`. This repository enables it in
   `.urzua/config.yaml` and has the bundle installed.
 - **An unset project-directory variable is a stated verdict.** The adapter's command finds the translator
   from `CLAUDE_PROJECT_DIR`, else from the nearest real git working tree at or above the current directory
@@ -227,8 +228,9 @@ and this section claims only what each place does.
   set only there is not seen), a link swapped between the judgement and the write is not seen, and an MCP tool that applies a patch or runs a shell command is not judged and not reported; (6) a Bash
   command can write what the edit tools cannot: `.urzua/cache`, the lock, the override log, `.git/hooks`,
   `.git/config` and `.git/urzua`, and that is not reported; (7) without `urzua` on `PATH` (or with a release too old for `urzua harness hook`), the editor hook's
-  command reads the configuration as text and refuses every edit unless it reads with certainty that no
-  guardrail refuses an unjudged edit, so an empty `.urzua/config.yaml` lets every edit through with a message; (8) a repository the session
+  command refuses every edit in a governed session (`ADR-107`), and a session with no `.urzua/config.yaml` at or
+  above its directory or a path the call names as an absolute JSON string is not governed, so a governed file named
+  another way is not seen; (8) a repository the session
   did not start in can add restrictions and never remove them; (9) the `AGENTS.md` instructions block is not a
   protected path; (10) a waiver record is not gated; a commit is seen only on the checked-out branch. The required status check, branch
   protection and `CODEOWNERS` are the host's: `urzua doctor` says so and does not verify them. A distinct
@@ -316,3 +318,4 @@ and this section claims only what each place does.
 > | 2026-12-07 | Bumped to `0.37`. The Status claim states the bug case: a bug fixed in the PR that files it is filed `Fixed` there, with its test in `Realized-by`, and the merge is the decision; `AGENTS.md` already says so and is unchanged. **Why:** decision 1177 (org status page, 2026-12-07), the maintainer's answer: "A: confirm ADR-84 and AGENTS.md; add the bug case to SPEC-19 and close MILE-117". | **substantive** |
 > | 2026-12-07 | Bumped to `0.38`. Correction to the `0.37` row above: `AGENTS.md` says only that a bug follows the fixed-in-PR convention; that the maintainer's merge is the decision for a bug is stated here, in this claim, not in `AGENTS.md`, which is unchanged. **Why:** the independent review of pull request #728. | **structural** |
 > | 2026-12-07 | Bumped to `0.39`. `AGENTS.md`'s list of protected paths follows `authority.gates` in `.urzua/config.yaml`, which now names the same paths as garita's `protected` list and `.github/CODEOWNERS`: `.github` whole, the files the harness keeps (`.urzua/override-log.md`, `.urzua/harness.lock`), the release files, installers, toolchain and supply-chain settings, secret files, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and TLA+ and Quint specs. The review loop's merge step says an agent merges its own PR once checks, garita and a fresh independent review pass, and that the maintainer merges a protected path, a decided `Status` and a release. **Why:** the maintainer's decision 1064 of 2026-12-02 ("A": auto-merge guarded; protected stays mine), relayed by central with their words "Let's relax garita policy to allow you to ship without my approval, auto merge"; part 1, garita's `protected` class, merged in #730. | **structural** |
+> | 2026-12-08 | Bumped to `0.40`. Without the binary the editor hook refuses every edit in a governed session with the `not-run` report alone, and finds a governing configuration from the paths the call names as well as the session's directory; a configuration read as open no longer lets the call through with a notice. The post-command check states what it cannot judge as the `not-run` report. Accepted risk (7) follows. **Why:** `ADR-107` items 3 and 6 and its post-command question, delivered by `MILE-368`. | **substantive** |

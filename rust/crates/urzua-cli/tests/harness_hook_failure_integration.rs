@@ -1,8 +1,9 @@
 //! How the installed hook command fails: a panic in the binary, a binary that
 //! is missing or too old, an answer it does not know, an engine that does not
-//! answer in time. Each ends in one JSON document, and an edit nothing judged
-//! is refused unless the configuration can be read with certainty to let it
-//! through. Real git repositories, the installed command run through `sh`.
+//! answer in time. Each ends in one JSON document. An edit the binary runs on
+//! but cannot judge follows `on_unjudged`; one it cannot run on at all is
+//! refused wherever a configuration governs (`ADR-107`). Real git
+//! repositories, the installed command run through `sh`.
 
 mod common;
 
@@ -224,7 +225,8 @@ fn without_a_working_binary_every_shape_the_awk_cannot_read_with_certainty_is_re
 }
 
 #[test]
-fn without_a_working_binary_a_configuration_read_with_certainty_as_open_lets_the_edit_through() {
+fn without_a_working_binary_a_configuration_read_with_certainty_as_open_is_refused_with_the_not_run_report(
+) {
     let cmd = edit_command();
     let path = path_with(None);
     for (name, guardrails) in [
@@ -234,8 +236,19 @@ fn without_a_working_binary_a_configuration_read_with_certainty_as_open_lets_the
     ] {
         let dir = repo(&format!("open-{name}"), &harness(guardrails));
         let v = run(&cmd, &dir, &path, &[]);
-        assert!(!denied(&v), "{name}: {v:?}");
-        assert!(v.unwrap()["systemMessage"].as_str().unwrap().contains("could NOT run"), "{name}");
+        assert!(denied(&v), "{name}: {v:?}");
+        let v = v.unwrap();
+        let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_str(reason)
+            .unwrap_or_else(|_| panic!("{name}: prose around the report: {reason}"));
+        assert_eq!(report["status"], "not-run", "{name}: {report}");
+        assert!(v.get("systemMessage").is_none(), "{name}: {v}");
+        assert!(
+            report["error"].as_str().unwrap().contains("had no opinion of"),
+            "{name}: {report}"
+        );
     }
 }
 

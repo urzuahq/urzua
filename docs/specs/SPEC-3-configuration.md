@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.182'
+Version: '0.183'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:b1bf087f4c9441348bc41807a3c14691d16cdba096b07aa8c53924059bb218f1, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:cd24797adbd9f84d2bee882167901dbfdcaa9feff6559992c387fb91a8987ccf, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:4beba2cba21ab17aa5f2adfbeea64e3fb726f6592e6fbf5e1dd4266f16fddd72, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:cd24797adbd9f84d2bee882167901dbfdcaa9feff6559992c387fb91a8987ccf, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1395,7 +1395,6 @@ A top-level `hooks` key names what the git hooks `urzua hooks install` wires run
 hooks:
   pre-commit: [check, --base, HEAD]   # the default
   pre-push: {command: [check], managed: block}   # the same as [check], the default
-  on_not_run: warn                    # the default; or block
   verify_timeout_seconds: 600         # the default
   path: .git-hooks                    # absent by default
   print_success: false                # the default
@@ -1429,8 +1428,8 @@ hooks:
   (trailing dots or spaces, `GIT~1`, ignorable zero-width characters); the first part does not begin with `~`.
   Nothing is normalised: `./x`, `a//b` and an absolute path are rejected. Anything else is a load error naming
   `hooks.path`.
-- **`print_success`** makes `urzua hooks run` print `<hook>: urzua <args>: no blocking findings` on stderr when
-  nothing blocks. Default `false`: a clean run prints nothing and exits 0. A refusal prints the same whatever it is.
+- **`print_success`** makes `urzua hooks run` print the check's report on stdout when nothing blocks. Default
+  `false`: a clean run prints nothing and exits 0. A blocking run prints the report whatever it is.
 
 - **`verify_timeout_seconds`** is how long `urzua hooks verify --run` lets one hook run before it stops the hook and
   everything it started and reports it `timed_out` (`SPEC-15`). At least 1; default 600, enough for a pre-push hook
@@ -1457,12 +1456,11 @@ hooks:
   `refs` would reach the network and `hooks run` would call the hook again, on every commit. `check --base HEAD` took
   about 9 seconds with a release build on this repository; a cheaper check (for example `[check, docs/adr]`) can be
   named.
-- **`on_not_run`** is what a hook does when urzua is not found, is a release without `hooks run`, or the check cannot
-  run: `warn` (the default) prints one loud line saying urzua did not run, the records were NOT checked, how to install
-  it and that CI will check them, and lets the commit or push through; `block` stops it and names `--no-verify` to skip
-  once. A blocking finding always blocks. `urzua hooks run` reads the value when it runs; the hook's block also carries
-  it, for when urzua is missing and cannot be asked, and `urzua hooks status` reports `stale-policy` when the two differ.
-- **Any other key under `hooks` is a load error** (exit 2).
+- **Nothing under `hooks` changes what a hook does when urzua cannot give a verdict**: it exits 2 and stops the commit
+  or push (`ADR-107`, `SPEC-15`).
+- **Any other key under `hooks` is a load error** (exit 2), the not-run policy key earlier releases read included: a
+  configuration that still names it does not load, and the report's `error` names the unknown field and the keys
+  `hooks` accepts.
 
 ## Editor hook blocking: `block_on`
 
@@ -3210,3 +3208,5 @@ proves this configuration produces the three findings.
 > | 2026-12-07 | Bumped to `0.181`. Adds the per-type `field_formats` key (`pattern`, `forbid_pattern`, `max_length` per declared field) and its rule `field.value-format`, on by default at `error` wherever a type declares one, with load errors for an invalid pattern and a field the type does not declare. The separate key (not a mapping inside `field_values`), unanchored patterns, a length in characters and the refusal of the status, pointer and narrative fields were decided by the builder on 2026-12-07, pending maintainer review. **Why:** `MILE-381`: a field whose values are open but shaped could not be judged, and `RFC-52`'s skill records need a name pattern and length limits. | **substantive** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 28a0b9aa93db -> b1bf087f4c94. Reason: config.rs: RecordTypeConfig gains the optional `field_formats` key and the load calls field_formats::validate (MILE-381); a test literal gains `field_formats: None`; existing keys unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.182`. `urzua new` reports a missing `extra_dirs` entry in its `notices` only, not on stderr. **Why:** `MILE-366`: a command printing a report writes nothing on stderr. | **substantive** |
+> | 2026-12-08 | Bumped to `0.183`. `hooks.on_not_run` is removed: a hook that cannot get a verdict from urzua always exits 2, and a configuration that still names the key is refused at load like any unknown key under `hooks`; `print_success` prints the check's report, not a line. **Why:** `ADR-107` item 2, delivered by `MILE-368`. | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> 4beba2cba21a. Reason: config.rs: HooksDecl loses on_not_run and the HookOnNotRun enum (ADR-107, MILE-368); its doc comments follow **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -35,9 +35,9 @@
 //! never authoritative).
 //!
 //! Every state in which it cannot judge is stated as `allow-unjudged` with
-//! "NOT judged": a missing `git`, a working tree git does not know, a
-//! configuration that does not load, a `check` that cannot run. A missing check
-//! is never a quiet pass.
+//! the `not-run` report as its message (`ADR-107`): a missing `git`, a working
+//! tree git does not know, a configuration that does not load, a `check` that
+//! cannot run. A missing check is never a quiet pass.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
@@ -243,16 +243,30 @@ impl PostVerdict {
         }
     }
 
+    /// A state it cannot judge, stated as the `not-run` report to the person
+    /// and the agent alike (`ADR-107`): a hook that runs after the command
+    /// cannot block, so the report is all it can give.
     fn unjudged(why: &str) -> Self {
-        let message = format!(
-            "{P}: the command's effect on records was NOT judged ({why}). Nothing was blocked and no success is claimed; run 'urzua check' before committing."
-        );
-        let mut v = PostVerdict::quiet(message.clone());
+        let report = not_run_report(&format!(
+            "{P}: the command's effect on records was not judged ({why}); nothing was blocked"
+        ));
+        let mut v = PostVerdict::quiet(report.clone());
         v.verdict = "allow-unjudged";
-        v.person = message;
-        v.agent = format!("{P}: NOT judged; run 'urzua check' before committing.");
+        v.person = report.clone();
+        v.agent = report;
         v
     }
+}
+
+/// The `not-run` report, on one line, whose next action is `urzua check`.
+fn not_run_report(error: &str) -> String {
+    let report =
+        urzua_core::report::CouldNotRun::new(urzua_core::report::FailureKind::Environment, error)
+            .with_next_action(
+                ["urzua", "check"],
+                "checks the records before they are committed",
+            );
+    crate::report_line(&report)
 }
 
 impl Report for PostVerdict {

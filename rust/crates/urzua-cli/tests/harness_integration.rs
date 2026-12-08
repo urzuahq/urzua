@@ -1164,7 +1164,7 @@ fn without_the_engine_or_the_interpreter_the_command_states_that_the_edit_was_no
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let _: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(
-        text.contains("could NOT run") && text.contains("urzua is not on PATH"),
+        text.contains("could not run") && text.contains("urzua is not on PATH"),
         "{text}"
     );
     // An unreadable payload is decided from the session and stated, not

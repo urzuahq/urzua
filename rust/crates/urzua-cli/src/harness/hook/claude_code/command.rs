@@ -3,7 +3,9 @@
 //! rendered from the one settings fragment, so they cannot drift.
 
 /// Prints `allow` only when it reads the configuration on stdin with
-/// certainty as letting an unjudged edit through, by the rule the binary uses:
+/// certainty as letting an unjudged edit through, by the rule the binary uses
+/// (which picks the wording of the fallback's refusal, never whether it
+/// refuses):
 /// neither `acceptance` nor `protected-paths` enabled without
 /// `on_unjudged: allow` (their default being deny), and `editor-hook` not
 /// enabled with `on_unjudged: deny`. A guardrail is read only at a key position
@@ -40,8 +42,7 @@
 /// unlike its siblings, or a value on the next line. Anchors, aliases, tags,
 /// quoted scalars and flow collections elsewhere are ordinary YAML. The reader
 /// does not validate the file: one the engine cannot load but whose
-/// guardrails read as open is allowed with the notice, and installing urzua
-/// closes that.
+/// guardrails read as open gets the open wording.
 ///
 /// Plain POSIX awk under `LC_ALL=C` (bytes, no `match` arrays, no interval
 /// expressions, `\047` for a quote) fed on stdin so no path is read as an
@@ -100,6 +101,21 @@ const READ_CONFIG: &str = r##"if [ -f "$k" ] && [ -r "$k" ] && [ "$(tr -d '\000'
 
 const FIX: &str = "Install urzua (https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md), then run: urzua harness status";
 
+/// The paths a payload names, without the binary: every JSON string in it
+/// that is an absolute path with no escape, at most 64. A quote is a string's
+/// end only after an even run of backslashes. A path missed here is one the
+/// session's own walk may still find; a string taken for a path that is not
+/// one only costs a walk.
+const PAYLOAD_PATHS: &str = r##"awk 'BEGIN{RS="\""} {if(ins){s=s $0;t=$0;sub(/\\*$/,"",t);if((length($0)-length(t))%2==1){s=s "\"";next}if(s~/^\//&&s!~/\\/){print s;if(++k>=64)exit}ins=0}else{ins=1;s=""}}'"##;
+
+/// Sets `found` when a configuration sits at or above a path the payload in
+/// `$p` names, walking up by parameter expansion so no process runs per step.
+const FIND_TARGETED: &str = r##"[ -n "$found" ] || [ -z "$(printf '%s' "$p" | PATHS 2>/dev/null | while IFS= read -r t; do d=$t; while :; do if [ -e "$d/.urzua/config.yaml" ]; then echo 1; break 2; fi; [ -n "$d" ] || break; d=${d%/*}; done; done)" ] || { found=1; bad=1; }; "##;
+
+/// The `not-run` report the edit fallback refuses with (`ADR-107`), as the
+/// value of the host's `permissionDecisionReason`; `ERROR` is its `error`.
+const REFUSAL: &str = r##"printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"{\"status\":\"not-run\",\"error\":\"ERROR\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}"}}'; exit 0"##;
+
 /// The hook command for `event`, or `None` for an event this adapter has no
 /// hook for.
 ///
@@ -109,15 +125,19 @@ const FIX: &str = "Install urzua (https://github.com/urzuahq/urzua/blob/main/doc
 /// answer in front of the fallback's. The fallback runs when the binary did not
 /// answer: urzua is not on PATH (127), it is a release without `harness hook`
 /// (exit 2 from its argument parser), or it was killed. Then nothing judged the
-/// call, and nothing can load the configuration or read the payload, so the
-/// fallback decides from the session alone. With no `.urzua/config.yaml` at or
-/// above the session's directory nothing is governed and every hook exits
-/// quietly: a plugin installed for every repository must not stop edits where
-/// nothing is governed. With one that awk reads with certainty as letting an
-/// unjudged edit through (`CERTAIN_ALLOW`), an edit goes through with a
-/// notice. With any other, every edit is refused until urzua is installed or
-/// upgraded: without the binary the fallback cannot tell a protected file from
-/// another, or see which repository an edited file is in. The
+/// call and nothing can load the configuration, so the fallback decides
+/// without it. With no `.urzua/config.yaml` at or above the session's
+/// directory, `CLAUDE_PROJECT_DIR` or, for the edit hook, a path the payload
+/// names, nothing is governed and every hook exits quietly (`ADR-107` item 6):
+/// a plugin installed for every repository must not stop edits where nothing
+/// is governed. With one, the edit hook refuses the call with the `not-run`
+/// report in the host's refusing form and nothing else (`ADR-107` item 3), and
+/// the post-command hook, which runs after the command and cannot block, states
+/// the same report:
+/// `on_unjudged: allow` covers urzua running without an opinion, not urzua
+/// unable to run. Whether awk reads the configuration with certainty as open
+/// (`CERTAIN_ALLOW`) only picks the report's `error`. The edit hook reads the
+/// payload before running urzua so the fallback still has it. The
 /// post-command and session-start hooks only ever report. `$w` holds no quote
 /// or backslash, so it is safe inside the JSON.
 pub fn hook_command(event: &str) -> Option<String> {
@@ -128,18 +148,44 @@ pub fn hook_command(event: &str) -> Option<String> {
     // `command -v` finds the binary without running it, so a missing one
     // writes nothing to stderr. The fallback reads the payload only to drain
     // it, so the host's write never meets a closed pipe.
+    // The edit hook keeps the payload so the fallback can read its paths.
+    let feed = if event == "edit" {
+        "p=$(cat 2>/dev/null); "
+    } else {
+        ""
+    };
+    let pipe = if event == "edit" {
+        "printf '%s' \"$p\" | "
+    } else {
+        ""
+    };
+    let drain = if event == "edit" {
+        ""
+    } else {
+        "cat >/dev/null 2>&1; "
+    };
     let run = format!(
-        "if command -v urzua >/dev/null 2>&1 && o=$(urzua harness hook {} {event}); then [ -z \"$o\" ] || printf '%s\\n' \"$o\"; exit 0; else c=$?; fi; cat >/dev/null 2>&1; ",
+        "{feed}if command -v urzua >/dev/null 2>&1 && o=$({pipe}urzua harness hook {} {event}); then [ -z \"$o\" ] || printf '%s\\n' \"$o\"; exit 0; else c=$?; fi; {drain}",
         super::NAME
     );
     let why = r#"if command -v urzua >/dev/null 2>&1; then w="urzua exited $c: it may be a release older than urzua harness hook"; else w="urzua is not on PATH"; fi; "#;
     let tail = match event {
-        "edit" => format!(
-            r#"{find}[ -n "$found" ] || exit 0; if [ -z "$bad" ]; then printf '%s\n' '{{"systemMessage":"urzua harness: the editor hook could NOT run ('"$w"'), so this edit was not judged; .urzua/config.yaml lets an unjudged edit through. {FIX}"}}'; exit 0; fi; printf '%s\n' '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"urzua harness: the editor hook could NOT run ('"$w"'). Without it no edit in this repository can be judged, and .urzua/config.yaml does not let an unjudged edit through, so every edit is refused until urzua is installed or upgraded. A person can also edit outside the agent harness. {FIX}"}}}}'; exit 0"#
-        ),
-        "post-command" => format!(
-            r#"{find_only}[ -n "$found" ] || exit 0; printf '%s\n' '{{"systemMessage":"urzua harness: the post-command check could NOT run ('"$w"'). {FIX}"}}'; exit 0"#
-        ),
+        "edit" => {
+            let targeted = FIND_TARGETED.replace("PATHS", PAYLOAD_PATHS);
+            let open = REFUSAL.replace("ERROR", &format!("urzua harness: the editor hook could not run ('\"$w\"'), so this call is refused: .urzua/config.yaml lets through an edit urzua ran on and had no opinion of, not one urzua could not run on. {FIX}"));
+            let closed = REFUSAL.replace("ERROR", &format!("urzua harness: the editor hook could not run ('\"$w\"'), so every edit and call in this repository is refused until urzua is installed or upgraded; a person can edit outside the agent harness. {FIX}"));
+            format!(
+                r#"{find}{targeted}[ -n "$found" ] || exit 0; if [ -z "$bad" ]; then {open}; fi; {closed}"#
+            )
+        }
+        "post-command" => {
+            let report = format!(
+                r#"{{\"status\":\"not-run\",\"error\":\"urzua harness (post-command): the post-command check could not run ('"$w"'), so the effect of the command on records was not judged; nothing was blocked. {FIX}\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_reason\":null,\"next_action_argv\":null,\"next_action_inputs\":[]}}"#
+            );
+            format!(
+                r#"{find_only}[ -n "$found" ] || exit 0; printf '%s\n' '{{"systemMessage":"{report}","hookSpecificOutput":{{"hookEventName":"PostToolUse","additionalContext":"{report}"}}}}'; exit 0"#
+            )
+        }
         "session-start" => format!(
             r#"{find_only}[ -n "$found" ] || exit 0; printf '%s\n' '{{"systemMessage":"urzua harness: the session-start check could NOT run ('"$w"'), so no guardrail can judge an edit in this session. {FIX}","hookSpecificOutput":{{"hookEventName":"SessionStart","additionalContext":"urzua harness: urzua could not run ('"$w"'); no edit is judged in this session. {FIX}"}}}}'; exit 0"#
         ),

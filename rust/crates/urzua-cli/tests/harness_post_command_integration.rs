@@ -444,13 +444,27 @@ fn which(name: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("{name} must be installed"))
 }
 
+/// The verdict states the `not-run` report, and only it, to the person and
+/// the agent alike (`ADR-107`).
 fn assert_not_judged(v: &serde_json::Value, why: &str) {
     assert_eq!(v["verdict"], "allow-unjudged", "{v}");
     let m = msg(v);
-    assert!(
-        m.contains("NOT judged") && m.contains(why),
-        "the report says the command's effect on records was NOT judged ({why}): {m}"
+    let report: serde_json::Value = serde_json::from_str(m)
+        .unwrap_or_else(|_| panic!("the message is the not-run report alone: {m}"));
+    assert_eq!(report["status"], "not-run", "{m}");
+    assert_eq!(
+        report["error_kinds"],
+        serde_json::json!(["environment"]),
+        "{m}"
     );
+    assert_eq!(report["next_action"], "urzua check", "{m}");
+    let error = report["error"].as_str().unwrap();
+    assert!(
+        error.contains("not judged") && error.contains(why),
+        "the report says the command's effect on records was not judged ({why}): {m}"
+    );
+    assert_eq!(v["person"].as_str(), Some(m), "{v}");
+    assert_eq!(v["agent"].as_str(), Some(m), "{v}");
     assert!(
         v["findings"].as_array().unwrap().is_empty(),
         "no success is claimed: {v}"
@@ -615,11 +629,20 @@ fn without_the_engine_the_adapter_states_that_the_command_was_not_judged() {
     let only_python = path_with(&["python3", "git", "sh"]);
     let out = run_hook(&dir, &cmd, &payload(&dir, "Bash"), Some(&only_python));
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    // One short line for the person, nothing more on every command.
+    // The not-run report, to the person and the agent alike, and nothing else.
     let v = json(&out);
     let m = v["systemMessage"].as_str().unwrap();
-    assert!(m.contains("could NOT run"), "{m}");
-    assert!(v.get("hookSpecificOutput").is_none(), "{v}");
+    let report: serde_json::Value = serde_json::from_str(m).unwrap();
+    assert_eq!(report["status"], "not-run", "{m}");
+    assert!(
+        report["error"].as_str().unwrap().contains("could not run"),
+        "{m}"
+    );
+    assert_eq!(
+        v["hookSpecificOutput"]["additionalContext"].as_str(),
+        Some(m),
+        "{v}"
+    );
 }
 
 /// A hook may exit without reading its input; a payload larger than the pipe

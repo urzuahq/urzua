@@ -185,10 +185,6 @@ const ENV: &[(&str, &str)] = &[
     ),
     ("URZUA", "Read as URZUA_BIN when URZUA_BIN is unset."),
     (
-        "URZUA_HOOKS_ON_NOT_RUN",
-        "`block` makes `hooks run` block when the configuration cannot be read.",
-    ),
-    (
         "URZUA_HOOKS_PROBE",
         "Set by `hooks verify --run`: the directory in which a run that a hook reached writes a marker.",
     ),

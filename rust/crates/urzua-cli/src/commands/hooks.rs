@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::config::{FailOn, HookManaged, HookOnNotRun, HooksDecl};
+use urzua_core::config::{HookManaged, HooksDecl};
 use urzua_core::report::FailingAs;
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Failure, NextAction, Notice, NoticeSeverity, Report};
@@ -31,17 +31,13 @@ fn words<const N: usize>(argv: [&str; N]) -> Vec<String> {
 }
 const FRAMEWORK_CONFIG: &str = ".pre-commit-config.yaml";
 const SHEBANG: &str = "#!/bin/sh\n";
-const INSTALL_DOC: &str = "https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md";
-/// The first release that contains `hooks run`, named to a user of an older
-/// one. The release process keeps it right: a test fails while it is not newer
-/// than the workspace version before that release ships, and, once the
-/// CHANGELOG has a release mentioning `urzua hooks install`, while it is not
-/// that release.
-pub(crate) const FIRST_VERSION: &str = "0.4.6";
-/// `hooks run` exits with this when urzua did not run and the policy is
-/// `block`, so the block can tell it from a blocking finding (1) and from an
-/// older urzua's usage error (2).
-const NOT_RUN_BLOCK: u8 = 3;
+/// The `not-run` report a hook prints itself when urzua gave none (`ADR-107`),
+/// its `error` cut where a shell inserts text, so the halves can be printed
+/// around it. Neither half holds a single quote.
+const LITERAL_HEAD: &str = r#"{"status":"not-run","error":""#;
+const LITERAL_TAIL: &str = r#"","error_kinds":["environment"],"next_action":null,"next_action_reason":null,"next_action_argv":null,"next_action_inputs":[]}"#;
+const MISSING: &str =
+    "urzua is not installed or not executable (URZUA_BIN, then PATH); install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md";
 
 /// Where the repository's git hooks live, and how they are run.
 #[derive(Debug, Clone)]
@@ -239,8 +235,6 @@ pub(crate) enum HookState {
     InstalledNotExecutable,
     /// urzua is mentioned outside the managed block: text cannot prove it runs.
     InstalledUnmanagedCall,
-    /// The block carries a not-run policy the configuration no longer names.
-    InstalledStalePolicy,
     /// The block differs from what `install` writes for this hook.
     InstalledStaleBlock,
     /// More than one marked block.
@@ -275,7 +269,6 @@ impl HookState {
             HookState::InstalledNotRunningUrzua => "not-wired",
             HookState::InstalledNotExecutable => "not-executable",
             HookState::InstalledUnmanagedCall => "unmanaged-call",
-            HookState::InstalledStalePolicy => "stale-policy",
             HookState::InstalledStaleBlock => "stale-block",
             HookState::InstalledDuplicated => "duplicated",
             HookState::Declared => "declared",
@@ -301,16 +294,44 @@ pub(crate) struct Wiring {
     pub fix: Option<Vec<String>>,
 }
 
-/// The one line a hook urzua will not write can carry to run urzua. Like the
-/// managed block, it follows the not-run policy when urzua is missing.
-pub(crate) fn shell_line(hook: &str, on_not_run: HookOnNotRun) -> String {
-    let stop = match on_not_run {
-        HookOnNotRun::Block => "; exit 1",
-        HookOnNotRun::Warn => "",
+/// The one line a hook urzua will not write can carry to run urzua: the
+/// managed block's statements on one line.
+pub(crate) fn shell_line(hook: &str) -> String {
+    statements(hook).join("; ")
+}
+
+/// `not-run` with `error` set to `error`, as one shell word printed on
+/// stderr; `error` holds no single quote, and `$urzua_code` is expanded.
+fn print_literal(error: &str) -> String {
+    let (before, after) = error.split_once("$urzua_code").unwrap_or((error, ""));
+    let code = if error.contains("$urzua_code") {
+        " \"$urzua_code\" "
+    } else {
+        " \"\" "
     };
-    format!(
-        "if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || exit 1; else echo \"{hook}: urzua did not run (not installed), so the records were NOT checked -- CI will check them\" >&2{stop}; fi"
-    )
+    format!("printf '%s%s%s\\n' '{LITERAL_HEAD}{before}'{code}'{after}{LITERAL_TAIL}' >&2")
+}
+
+/// What runs urzua in a hook, each a complete command on its own line, so the
+/// block and the one-line form are the same statements. The binary is found
+/// as the harness finds it: `URZUA_BIN`, then `PATH`. The hook prints urzua's
+/// own report and nothing else; when urzua is missing, cannot start, or ends
+/// with anything but a report, it prints the `not-run` literal instead and
+/// exits 2 (`ADR-107`). Correct under `set -e`, `set -u` and plain POSIX sh:
+/// every status is captured with `||`, every name is prefixed `urzua_`.
+fn statements(hook: &str) -> Vec<String> {
+    vec![
+        "urzua_bin=\"${URZUA_BIN:-}\"".to_string(),
+        "if [ -z \"$urzua_bin\" ]; then urzua_bin=\"$(command -v urzua 2>/dev/null)\" || urzua_bin=\"\"; fi".to_string(),
+        "urzua_code=0".to_string(),
+        format!("if [ -z \"$urzua_bin\" ]; then urzua_code=127; urzua_out=\"\"; else urzua_out=\"$(\"$urzua_bin\" hooks run {hook} 2>&1)\" || urzua_code=$?; fi"),
+        format!(
+            "case \"$urzua_code\" in 0|1) if [ -n \"$urzua_out\" ]; then printf '%s\\n' \"$urzua_out\" >&2; fi ;; 126|127) {} ;; *) case \"$urzua_out\" in '{{'*'\"status\":\"not-run\"'*'}}') printf '%s\\n' \"$urzua_out\" >&2 ;; *) {} ;; esac ;; esac",
+            print_literal(MISSING),
+            print_literal("urzua hooks run exited $urzua_code without a report"),
+        ),
+        "case \"$urzua_code\" in 0) ;; 1) exit 1 ;; *) exit 2 ;; esac".to_string(),
+    ]
 }
 
 /// `s` as one shell word, single-quoted.
@@ -773,17 +794,11 @@ pub(crate) fn wiring(layout: &Layout, decl: &HooksDecl) -> Vec<Result<Wiring, St
                 HookManaged::Declared => {
                     declared_wiring(hook, &dir.join(hook), *needs_exec, *kind == "default")
                 }
-                HookManaged::Block => file_wiring(
-                    hook,
-                    &dir.join(hook),
-                    *needs_exec,
-                    unwritable.as_deref(),
-                    decl,
-                ),
+                HookManaged::Block => {
+                    file_wiring(hook, &dir.join(hook), *needs_exec, unwritable.as_deref())
+                }
             },
-            Layout::Framework { config, git_hooks } => {
-                framework_wiring(hook, config, git_hooks, decl)
-            }
+            Layout::Framework { config, git_hooks } => framework_wiring(hook, config, git_hooks),
         })
         .collect()
 }
@@ -816,7 +831,7 @@ fn repair(
         Some(why) => (
             format!(
                 "{message}; {why}, so add `{}` to {}, or declare it (hooks.{hook}.managed: declared) and prove it with `urzua hooks verify --run`",
-                shell_line(hook, HookOnNotRun::default()),
+                shell_line(hook),
                 path.display()
             ),
             None,
@@ -830,7 +845,6 @@ fn file_wiring(
     path: &Path,
     needs_exec: bool,
     unwritable: Option<&str>,
-    decl: &HooksDecl,
 ) -> Result<Wiring, String> {
     let meta = match std::fs::metadata(path) {
         Ok(m) if m.is_file() => Some(m),
@@ -867,7 +881,7 @@ fn file_wiring(
         ));
     }
     let content = read_optional(path)?.unwrap_or_default();
-    let (state, message) = content_state(hook, path, &content, decl);
+    let (state, message) = content_state(hook, path, &content);
     let fix = match state {
         HookState::InstalledRunningUrzua => None,
         HookState::InstalledDuplicated => Some(words(INSTALL_ARGV)),
@@ -963,7 +977,7 @@ fn mentions_urzua(content: &str) -> bool {
 
 /// What a hook file's content says about its wiring. From text alone only the
 /// managed block, exactly as `install` writes it for this hook, is `ok`.
-fn content_state(hook: &str, path: &Path, content: &str, decl: &HooksDecl) -> (HookState, String) {
+fn content_state(hook: &str, path: &Path, content: &str) -> (HookState, String) {
     let shown = path.display();
     let blocks = content.matches(BEGIN).count();
     if blocks > 1 {
@@ -980,22 +994,11 @@ fn content_state(hook: &str, path: &Path, content: &str, decl: &HooksDecl) -> (H
                 format!("{shown} holds the urzua block written for {}, not {hook} -- run `{INSTALL}` to rewrite it", marker.hook),
             );
         }
-        let expected = remove_blocks(content)
-            .map(|rest| insert_block(&rest, marker.created, decl.on_not_run, hook));
+        let expected = remove_blocks(content).map(|rest| insert_block(&rest, marker.created, hook));
         if expected.as_deref() == Ok(content) {
             return (
                 HookState::InstalledRunningUrzua,
                 format!("{shown} runs urzua first"),
-            );
-        }
-        if marker.policy != decl.on_not_run.as_str() {
-            return (
-                HookState::InstalledStalePolicy,
-                format!(
-                    "{shown} was written with on_not_run: {}, but the configuration says {} -- run `{INSTALL}` to rewrite it",
-                    marker.policy,
-                    decl.on_not_run.as_str()
-                ),
             );
         }
         return (
@@ -1017,7 +1020,6 @@ fn content_state(hook: &str, path: &Path, content: &str, decl: &HooksDecl) -> (H
 
 /// What a block's begin marker records.
 struct Marker {
-    policy: String,
     created: bool,
     hook: String,
 }
@@ -1033,7 +1035,6 @@ impl Marker {
                 .to_string()
         };
         Marker {
-            policy: field("on_not_run"),
             created: field("created") == "yes",
             hook: field("hook"),
         }
@@ -1042,12 +1043,7 @@ impl Marker {
 
 /// A framework hook is wired when its config runs urzua at that stage and the
 /// framework's own script is installed for that hook type.
-fn framework_wiring(
-    hook: &'static str,
-    config: &Path,
-    git_hooks: &Path,
-    decl: &HooksDecl,
-) -> Result<Wiring, String> {
+fn framework_wiring(hook: &'static str, config: &Path, git_hooks: &Path) -> Result<Wiring, String> {
     let text = read_optional(config)?.unwrap_or_default();
     let declared = text.lines().any(|l| {
         !l.trim_start().starts_with('#')
@@ -1066,16 +1062,14 @@ fn framework_wiring(
             Some(words(["urzua", "hooks", "install", "--write-config"])),
         ));
     }
-    let baked = Marker::read(&text).policy;
-    if text.contains(BEGIN) && baked != decl.on_not_run.as_str() {
+    if text.contains(BEGIN) && !text.contains(&framework_entry(hook)) {
         return Ok(wired(
             hook,
             config,
-            HookState::InstalledStalePolicy,
+            HookState::InstalledStaleBlock,
             format!(
-                "{} carries the urzua stanza written with on_not_run: {baked}, but the configuration says {} -- run `urzua hooks uninstall`, and the next run names `{INSTALL} --write-config`",
-                config.display(),
-                decl.on_not_run.as_str()
+                "{} carries an urzua stanza that differs from what `{INSTALL} --write-config` writes -- run `urzua hooks uninstall`, and the next run names `{INSTALL} --write-config`",
+                config.display()
             ),
             Some(words(["urzua", "hooks", "uninstall"])),
         ));
@@ -1231,42 +1225,14 @@ fn is_husky_source(t: &str) -> bool {
     (t.starts_with(". ") || t.starts_with("source ")) && t.contains("husky.sh")
 }
 
-/// The marked shell block a hook runs urzua from. The binary is found as the
-/// harness finds it: `URZUA_BIN`, then `PATH`. Correct under `set -e`,
-/// `set -u` and plain POSIX sh: every status is captured with `||`, every
-/// name is prefixed `urzua_` and unset at the end. `hooks run` reads the
-/// not-run policy from the configuration; the block passes its own for when
-/// the configuration cannot be read, and applies it itself when urzua is
-/// missing or has no `hooks run`.
-pub(crate) fn shell_block(hook: &str, on_not_run: HookOnNotRun, created: bool, nl: &str) -> String {
-    let verb = if hook == "pre-push" { "push" } else { "commit" };
-    let policy = on_not_run.as_str();
-    let stop = match on_not_run {
-        HookOnNotRun::Block => format!(
-            "echo \"{hook}: to {verb} without the check once: git {verb} --no-verify\" >&2; exit 1"
-        ),
-        HookOnNotRun::Warn => ":".to_string(),
-    };
+/// The marked shell block a hook runs urzua from: [`statements`], then
+/// every `urzua_` name unset.
+pub(crate) fn shell_block(hook: &str, created: bool, nl: &str) -> String {
     let created = if created { "yes" } else { "no" };
-    let lines = [
-        format!("{BEGIN} (hook: {hook}; on_not_run: {policy}; created: {created}; written by `{INSTALL}`; `urzua hooks uninstall` removes it)"),
-        "urzua_bin=\"${URZUA_BIN:-}\"".to_string(),
-        "if [ -z \"$urzua_bin\" ]; then urzua_bin=\"$(command -v urzua 2>/dev/null)\" || urzua_bin=\"\"; fi".to_string(),
-        "urzua_code=0".to_string(),
-        "if [ -z \"$urzua_bin\" ]; then urzua_code=127; urzua_out=\"\"; else".to_string(),
-        format!("  urzua_out=\"$(URZUA_HOOKS_ON_NOT_RUN={policy} \"$urzua_bin\" hooks run {hook} 2>&1 >/dev/null)\" || urzua_code=$?"),
-        "fi".to_string(),
-        "case \"$urzua_code\" in".to_string(),
-        format!("  0|1|{NOT_RUN_BLOCK}) if [ -n \"$urzua_out\" ]; then printf '%s\\n' \"$urzua_out\" >&2; fi ;;"),
-        format!("  126|127) echo \"{hook}: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked; install it: {INSTALL_DOC} -- CI will check them\" >&2"),
-        format!("    {stop} ;;"),
-        format!("  *) echo \"{hook}: urzua did not run: $urzua_bin has no \\`hooks run\\` (exit $urzua_code); upgrade urzua to {FIRST_VERSION} or later. The records were NOT checked -- CI will check them\" >&2"),
-        format!("    {stop} ;;"),
-        "esac".to_string(),
-        format!("case \"$urzua_code\" in 1|{NOT_RUN_BLOCK}) exit 1 ;; esac"),
-        "unset urzua_bin urzua_out urzua_code".to_string(),
-        END.to_string(),
-    ];
+    let mut lines = vec![format!("{BEGIN} (hook: {hook}; created: {created}; written by `{INSTALL}`; `urzua hooks uninstall` removes it)")];
+    lines.extend(statements(hook));
+    lines.push("unset urzua_bin urzua_out urzua_code".to_string());
+    lines.push(END.to_string());
     lines.join(nl)
 }
 
@@ -1274,14 +1240,14 @@ pub(crate) fn shell_block(hook: &str, on_not_run: HookOnNotRun, created: bool, n
 /// and a husky v8 source line), in the file's own line endings. A file that
 /// ends without a newline at that point gets one before the block, recorded
 /// so `remove_blocks` takes it out again.
-fn insert_block(content: &str, created: bool, on_not_run: HookOnNotRun, hook: &str) -> String {
+fn insert_block(content: &str, created: bool, hook: &str) -> String {
     let nl = if content.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
     let (at, _) = command_start(content);
-    let mut block = shell_block(hook, on_not_run, created, nl);
+    let mut block = shell_block(hook, created, nl);
     let joined = at == content.len() && !content.is_empty() && !content.ends_with('\n');
     if joined {
         block = format!(
@@ -1297,26 +1263,17 @@ fn yaml_single(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// The framework hook's entry: urzua's own not-run message when the binary is
-/// missing, not the framework's "executable not found".
-fn framework_entry(hook: &str, on_not_run: HookOnNotRun) -> String {
-    let exit = match on_not_run {
-        HookOnNotRun::Block => 1,
-        HookOnNotRun::Warn => 0,
-    };
-    let script = format!(
-        "b=\"${{URZUA_BIN:-urzua}}\"; if command -v \"$b\" >/dev/null 2>&1; then exec \"$b\" hooks run {hook}; fi; echo \"{hook}: urzua did not run (not installed), so the records were NOT checked; install it: {INSTALL_DOC} -- CI will check them\" >&2; exit {exit}"
-    );
-    yaml_single(&format!("sh -c {}", shell_quote(&script)))
+/// The framework hook's entry: [`statements`] under `sh -c`, so a missing
+/// binary prints the `not-run` literal, not the framework's "executable not
+/// found".
+fn framework_entry(hook: &str) -> String {
+    yaml_single(&format!("sh -c {}", shell_quote(&shell_line(hook))))
 }
 
 /// The `repo: local` stanza for the pre-commit framework, at `indent`, with
 /// its markers.
-pub(crate) fn framework_stanza(indent: &str, on_not_run: HookOnNotRun) -> String {
-    let mut out = format!(
-        "{indent}{BEGIN} (on_not_run: {}; written by `{INSTALL} --write-config`)\n",
-        on_not_run.as_str()
-    );
+pub(crate) fn framework_stanza(indent: &str) -> String {
+    let mut out = format!("{indent}{BEGIN} (written by `{INSTALL} --write-config`)\n");
     out.push_str(&format!("{indent}- repo: local\n{indent}  hooks:\n"));
     for hook in HOOKS {
         out.push_str(&format!(
@@ -1327,7 +1284,7 @@ pub(crate) fn framework_stanza(indent: &str, on_not_run: HookOnNotRun) -> String
 {indent}      pass_filenames: false\n\
 {indent}      always_run: true\n\
 {indent}      stages: [{hook}]\n",
-            framework_entry(hook, on_not_run)
+            framework_entry(hook)
         ));
     }
     out.push_str(&format!("{indent}{END}"));
@@ -1445,7 +1402,7 @@ struct Item {
     path: String,
     /// install: `created`, `extended`, `updated`, `unchanged`, `wired`,
     /// `would-...`; status: `ok`, `missing`, `not-wired`, `not-executable`,
-    /// `unreachable`, `stale-policy`, `duplicated`; uninstall: `removed`,
+    /// `unreachable`, `stale-block`, `duplicated`; uninstall: `removed`,
     /// `block-removed`, `absent`, `not-ours`.
     state: String,
 }
@@ -1633,12 +1590,7 @@ fn point_and_install(
         let mut report = HooksReport::new("install", dry_run, &layout);
         let keep = HOOKS
             .iter()
-            .map(|h| {
-                format!(
-                    "at the top of its {h} hook: {}",
-                    shell_line(h, decl.on_not_run)
-                )
-            })
+            .map(|h| format!("at the top of its {h} hook: {}", shell_line(h)))
             .collect::<Vec<_>>()
             .join(" -- and this line ");
         report.refuse(format!(
@@ -1786,9 +1738,9 @@ struct Write {
 /// Why urzua will not write `path` itself: it is a symlink, wherever it
 /// points, or a hard link, which a rename would silently split from its other
 /// names.
-fn link_problem(hook: &str, path: &Path, on_not_run: HookOnNotRun) -> Option<String> {
+fn link_problem(hook: &str, path: &Path) -> Option<String> {
     let meta = std::fs::symlink_metadata(path).ok()?;
-    let line = shell_line(hook, on_not_run);
+    let line = shell_line(hook);
     if meta.file_type().is_symlink() {
         let target = std::fs::read_link(path)
             .map(|t| t.display().to_string())
@@ -1829,11 +1781,11 @@ fn plan_hook(
         );
         return Ok(None);
     }
-    if let Some(why) = link_problem(hook, path, decl.on_not_run) {
+    if let Some(why) = link_problem(hook, path) {
         return Err(why);
     }
     let Some(content) = read_optional(path)? else {
-        let new = insert_block(SHEBANG, true, decl.on_not_run, hook);
+        let new = insert_block(SHEBANG, true, hook);
         return Ok(Some((new, "created")));
     };
     if target.needs_exec {
@@ -1850,7 +1802,7 @@ fn plan_hook(
     if content.contains(BEGIN) || content.contains(END) {
         let created = Marker::read(&content).created;
         let rest = remove_blocks(&content).map_err(|m| format!("{} {m}", path.display()))?;
-        let new = insert_block(&rest, created, decl.on_not_run, hook);
+        let new = insert_block(&rest, created, hook);
         return Ok((new != content).then_some((new, "updated")));
     }
     if let Err(interp) = shell_hook(&content) {
@@ -1860,10 +1812,7 @@ fn plan_hook(
             foreign_line(&interp, hook)
         ));
     }
-    Ok(Some((
-        insert_block(&content, false, decl.on_not_run, hook),
-        "extended",
-    )))
+    Ok(Some((insert_block(&content, false, hook), "extended")))
 }
 
 fn install_files(report: &mut HooksReport, decl: &HooksDecl, target: &Target, dry_run: bool) {
@@ -1879,7 +1828,7 @@ fn install_files(report: &mut HooksReport, decl: &HooksDecl, target: &Target, dr
                 Some(why) => report.refuse(format!(
                     "{why}; add this line to {} to run urzua from it: {}",
                     path.display(),
-                    shell_line(hook, decl.on_not_run)
+                    shell_line(hook)
                 )),
                 None => writes.push(Write {
                     hook,
@@ -2040,7 +1989,7 @@ fn install_framework(
             .all(|h| text.contains(&format!("hooks run {h}")) && text.contains("urzua"));
     if declared {
         report.item("pre-commit-framework", config, "wired");
-    } else if !append_stanza(report, decl, config, &text, dry_run, write_config) {
+    } else if !append_stanza(report, config, &text, dry_run, write_config) {
         return;
     }
     let layout = Layout::Framework {
@@ -2050,7 +1999,7 @@ fn install_framework(
     for w in wiring(&layout, decl).into_iter().flatten() {
         if matches!(
             w.state,
-            HookState::NotInstalled | HookState::InstalledStalePolicy
+            HookState::NotInstalled | HookState::InstalledStaleBlock
         ) {
             report.notice(NoticeSeverity::Warning, w.message);
         }
@@ -2075,17 +2024,13 @@ fn install_framework(
 /// `false` when the run stops here.
 fn append_stanza(
     report: &mut HooksReport,
-    decl: &HooksDecl,
     config: &Path,
     text: &str,
     dry_run: bool,
     write_config: bool,
 ) -> bool {
     let indent = repos_indent(text);
-    report.stanza = Some(framework_stanza(
-        indent.as_deref().unwrap_or("  "),
-        decl.on_not_run,
-    ));
+    report.stanza = Some(framework_stanza(indent.as_deref().unwrap_or("  ")));
     if !write_config {
         report.item("pre-commit-framework", config, "stanza-needed");
         report.notice(
@@ -2101,7 +2046,7 @@ fn append_stanza(
         );
         return false;
     }
-    if let Some(why) = link_problem("pre-commit", config, decl.on_not_run) {
+    if let Some(why) = link_problem("pre-commit", config) {
         report.refuse(why);
         return false;
     }
@@ -2119,7 +2064,7 @@ fn append_stanza(
     if !new.ends_with('\n') {
         new.push('\n');
     }
-    new.push_str(&framework_stanza(&indent, decl.on_not_run));
+    new.push_str(&framework_stanza(&indent));
     new.push('\n');
     if dry_run {
         report.item("pre-commit-framework", config, "would-extend");
@@ -2280,37 +2225,27 @@ fn uninstall_one(
 }
 
 /// `urzua hooks run <hook>`: what the installed block calls. Runs the
-/// configured check and prints a summary a person or agent can act on to
-/// stderr. Exit 0 when clean or not run under `warn`, 1 on blocking findings,
-/// `NOT_RUN_BLOCK` when not run under `block`.
+/// configured check and prints its report and nothing else, on one line of
+/// stdout: always when it blocks (exit 1), on a clean run (exit 0) only with
+/// `print_success`. When the check cannot run, or ends without a report, it
+/// prints a `not-run` report and exits 2 (`ADR-107`); nothing turns that off.
 pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     let ws = match Workspace::open(&[PathBuf::from(".")], config.clone()) {
         Ok(ws) => ws,
-        Err(e) => {
-            return not_run_hook(
-                &hook,
-                &format!("the configuration could not be read: {}", e.message),
-                fallback_policy(),
-            )
-        }
+        Err(e) => return hook_not_run(CouldNotRun::from_failure(e)),
     };
     let decl = &ws.config.hooks;
     let Some(args) = decl.args(&hook) else {
-        return not_run(Failure::usage(format!(
+        return hook_not_run(CouldNotRun::from_failure(Failure::usage(format!(
             "'{hook}' is not a hook urzua runs; the hooks are {}",
             HOOKS.join(", ")
-        )));
+        ))));
     };
     let shown = format!("urzua {}", args.join(" "));
-    let exe = match std::env::current_exe() {
+    let environment = |why: String| hook_not_run(CouldNotRun::new(FailureKind::Environment, why));
+    let exe = match check_program() {
         Ok(e) => e,
-        Err(e) => {
-            return not_run_hook(
-                &hook,
-                &format!("cannot find this binary: {e}"),
-                decl.on_not_run,
-            )
-        }
+        Err(e) => return environment(format!("cannot find this binary: {e}")),
     };
     let mut cmd = std::process::Command::new(exe);
     if let Some(c) = &config {
@@ -2318,118 +2253,79 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     }
     let out = match cmd.args(&args).current_dir(&ws.repo_root).output() {
         Ok(o) => o,
-        Err(e) => {
-            return not_run_hook(
-                &hook,
-                &format!("{shown} could not start: {e}"),
-                decl.on_not_run,
-            )
-        }
+        Err(e) => return environment(format!("{shown} could not start: {e}")),
     };
-    let report: serde_json::Value =
-        serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
-    match out.status.code() {
-        Some(0) => {
+    let report = std::str::from_utf8(&out.stdout)
+        .ok()
+        .filter(|t| serde_json::from_str::<serde_json::Value>(t).is_ok_and(|v| v.is_object()))
+        .map(one_line);
+    let status = report.as_deref().and_then(|r| {
+        serde_json::from_str::<serde_json::Value>(r)
+            .ok()?
+            .get("status")?
+            .as_str()
+            .map(str::to_string)
+    });
+    match (out.status.code(), report) {
+        (Some(0), Some(r)) => {
             if decl.print_success {
-                eprintln!("{hook}: {shown}: no blocking findings");
+                println!("{r}");
             }
             ExitCode::SUCCESS
         }
-        Some(1) => blocked(&hook, &shown, &report, fail_on_of(&args, ws.config.fail_on)),
-        _ => {
-            let why = report
-                .get("message")
-                .or_else(|| report.get("error"))
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string());
-            not_run_hook(
-                &hook,
-                &format!("{shown} could not run: {why}"),
-                decl.on_not_run,
-            )
+        (Some(1), Some(r)) => {
+            println!("{r}");
+            ExitCode::from(1)
+        }
+        (Some(2), Some(r)) if status.as_deref() == Some("not-run") => {
+            println!("{r}");
+            ExitCode::from(2)
+        }
+        (code, _) => environment(format!(
+            "{shown} exited {} without a report",
+            code.map_or_else(|| "on a signal".to_string(), |c| c.to_string())
+        )),
+    }
+}
+
+/// The program `hooks run` runs the check with: this binary, or, in a build
+/// with the `test-seams` feature only, `URZUA_HOOKS_CHECK_FOR_TESTS`, so a
+/// test can stand in a check that dies without a report.
+fn check_program() -> std::io::Result<PathBuf> {
+    #[cfg(feature = "test-seams")]
+    if let Some(p) = std::env::var_os("URZUA_HOOKS_CHECK_FOR_TESTS") {
+        return Ok(PathBuf::from(p));
+    }
+    std::env::current_exe()
+}
+
+/// `report` printed on one line, exit 2.
+fn hook_not_run(report: CouldNotRun) -> ExitCode {
+    crate::emit_line(&report);
+    ExitCode::from(2)
+}
+
+/// `json` with the whitespace outside its strings removed, key order kept.
+fn one_line(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    let (mut in_str, mut escaped) = (false, false);
+    for c in json.chars() {
+        if in_str {
+            out.push(c);
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+        } else if c == '"' {
+            in_str = true;
+            out.push(c);
+        } else if !c.is_whitespace() {
+            out.push(c);
         }
     }
-}
-
-/// The threshold the hook's own arguments set (`--fail-on`), else the
-/// configuration's, so the findings printed are the ones that blocked.
-fn fail_on_of(args: &[String], configured: FailOn) -> FailOn {
-    let value = args.iter().enumerate().find_map(|(i, a)| {
-        a.strip_prefix("--fail-on=")
-            .map(str::to_string)
-            .or_else(|| (a == "--fail-on").then(|| args.get(i + 1).cloned().unwrap_or_default()))
-    });
-    match value.as_deref() {
-        Some("warning" | "warn") => FailOn::Warning,
-        Some("error") => FailOn::Error,
-        _ => configured,
-    }
-}
-
-/// The policy the block passes for when the configuration cannot be read.
-fn fallback_policy() -> HookOnNotRun {
-    match std::env::var("URZUA_HOOKS_ON_NOT_RUN").as_deref() {
-        Ok("block") => HookOnNotRun::Block,
-        _ => HookOnNotRun::default(),
-    }
-}
-
-fn blocked(hook: &str, shown: &str, report: &serde_json::Value, fail_on: FailOn) -> ExitCode {
-    let blocking = blocking_findings(report, fail_on);
-    eprintln!(
-        "{hook}: {shown}: {} blocking finding(s); this {} was stopped",
-        blocking.len(),
-        if hook == "pre-push" { "push" } else { "commit" }
-    );
-    for line in &blocking {
-        eprintln!("  {line}");
-    }
-    if let Some(next) = report.get("next_action").and_then(|v| v.as_str()) {
-        eprintln!("{hook}: suggested: {next}");
-    }
-    eprintln!("{hook}: the full report: {shown}");
-    ExitCode::from(1)
-}
-
-fn not_run_hook(hook: &str, why: &str, on_not_run: HookOnNotRun) -> ExitCode {
-    let verb = if hook == "pre-push" { "push" } else { "commit" };
-    eprintln!(
-        "{hook}: urzua did not run ({why}), so the records were NOT checked -- CI will check them"
-    );
-    match on_not_run {
-        HookOnNotRun::Block => {
-            eprintln!(
-                "{hook}: fix the cause, or {verb} without the check once: git {verb} --no-verify"
-            );
-            ExitCode::from(NOT_RUN_BLOCK)
-        }
-        HookOnNotRun::Warn => ExitCode::SUCCESS,
-    }
-}
-
-/// `rule file:line: message` for each unwaived finding at or above `fail_on`.
-fn blocking_findings(report: &serde_json::Value, fail_on: FailOn) -> Vec<String> {
-    let Some(findings) = report.get("findings").and_then(|f| f.as_array()) else {
-        return Vec::new();
-    };
-    findings
-        .iter()
-        .filter(|f| f.get("waived").is_none_or(|w| w.is_null()))
-        .filter(|f| match f.get("severity").and_then(|s| s.as_str()) {
-            Some("error") => true,
-            Some("warning") => fail_on == FailOn::Warning,
-            _ => false,
-        })
-        .map(|f| {
-            let s = |k: &str| f.get(k).and_then(|v| v.as_str()).unwrap_or("");
-            let at = match f.get("line").and_then(|l| l.as_u64()) {
-                Some(l) => format!("{}:{l}", s("file")),
-                None => s("file").to_string(),
-            };
-            format!("{} {at}: {}", s("rule"), s("message"))
-        })
-        .collect()
+    out
 }
 
 #[cfg(test)]
@@ -2449,7 +2345,7 @@ mod tests {
             ("", ""),
             ("#!/bin/sh\r\necho a\r\n", "#!/bin/sh\r\n"),
         ] {
-            let out = insert_block(content, false, HookOnNotRun::Warn, "pre-commit");
+            let out = insert_block(content, false, "pre-commit");
             assert!(out.starts_with(before), "{content:?}: {out:?}");
             assert!(
                 out[before.len()..]
@@ -2491,11 +2387,7 @@ mod tests {
 
     #[test]
     fn printed_lines_are_recognised() {
-        assert!(invokes_urzua(
-            &shell_line("pre-commit", HookOnNotRun::Warn),
-            None,
-            false
-        ));
+        assert!(invokes_urzua(&shell_line("pre-commit"), None, false));
         assert!(invokes_urzua(
             &foreign_line("node", "pre-commit"),
             None,
@@ -2520,55 +2412,11 @@ mod tests {
     }
 
     #[test]
-    fn the_hooks_own_fail_on_decides_what_is_printed() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    fn whitespace_inside_strings_is_kept_and_outside_removed() {
         assert_eq!(
-            fail_on_of(&args(&["check", "--fail-on", "warning"]), FailOn::Error),
-            FailOn::Warning
+            one_line("{\n  \"a b\": \"x \\\" y\",\n  \"c\": [1, 2]\n}"),
+            "{\"a b\":\"x \\\" y\",\"c\":[1,2]}"
         );
-        assert_eq!(
-            fail_on_of(&args(&["check", "--fail-on=error"]), FailOn::Warning),
-            FailOn::Error
-        );
-        assert_eq!(
-            fail_on_of(&args(&["check"]), FailOn::Warning),
-            FailOn::Warning
-        );
-    }
-
-    fn version(v: &str) -> Vec<u64> {
-        v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
-    }
-
-    #[test]
-    fn first_version_names_the_release_that_ships_hooks_run() {
-        let changelog = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../CHANGELOG.md"
-        ))
-        .expect("CHANGELOG.md");
-        let mut sections: Vec<(String, String)> = Vec::new();
-        for line in changelog.lines() {
-            if let Some(rest) = line.strip_prefix("## ") {
-                let v = rest.split_whitespace().next().unwrap_or("").to_string();
-                sections.push((v, String::new()));
-            } else if let Some(last) = sections.last_mut() {
-                last.1.push_str(line);
-                last.1.push('\n');
-            }
-        }
-        let shipped = sections
-            .iter()
-            .rev()
-            .find(|(_, body)| body.contains("urzua hooks install"));
-        match shipped {
-            Some((v, _)) => assert_eq!(FIRST_VERSION, v, "hooks run first shipped in {v}"),
-            None => assert!(
-                version(FIRST_VERSION) > version(env!("CARGO_PKG_VERSION")),
-                "FIRST_VERSION {FIRST_VERSION} must name the coming release, newer than {}",
-                env!("CARGO_PKG_VERSION")
-            ),
-        }
     }
 
     #[test]
@@ -2577,16 +2425,5 @@ mod tests {
         assert_eq!(repos_indent("repos:\n  - repo: x\n").unwrap(), "  ");
         assert!(repos_indent("repos:\n  - repo: x\nci:\n  a: 1\n").is_err());
         assert!(repos_indent("repos: []\n").is_err());
-    }
-
-    #[test]
-    fn blocking_findings_respect_fail_on_and_waivers() {
-        let r = serde_json::json!({"findings": [
-            {"rule": "a", "severity": "error", "file": "x.md", "line": 3, "message": "m"},
-            {"rule": "b", "severity": "warning", "file": "y.md", "message": "w"},
-            {"rule": "c", "severity": "error", "file": "z.md", "message": "z", "waived": "W-1"}
-        ]});
-        assert_eq!(blocking_findings(&r, FailOn::Error), vec!["a x.md:3: m"]);
-        assert_eq!(blocking_findings(&r, FailOn::Warning).len(), 2);
     }
 }

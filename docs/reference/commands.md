@@ -608,16 +608,16 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 `--write-config` appends it to `.pre-commit-config.yaml`.
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
-config (default `check --base HEAD` and `check`; only `check` or `audit` may be named) and prints, on
-stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
-prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
-finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
-cannot run, the hook prints one line saying the records were NOT checked, how to install or upgrade urzua
-and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
-[CI](ci.md#local-hooks).
+config (default `check --base HEAD` and `check`; only `check` or `audit` may be named) and prints the
+check's report on one line of stdout and nothing else. A clean run prints nothing (`hooks.print_success:
+true` prints the report) and exits 0; a blocking finding exits 1 and stops the commit or push. When urzua
+cannot give a verdict (it is missing, cannot start, is a release without `hooks run`, the configuration
+does not load, or the check exits 2 or ends without a report) the hook exits 2, stops the commit or push,
+and prints one `not-run` report and nothing else; nothing in the configuration turns that off (`ADR-107`).
+See [CI](ci.md#local-hooks).
 
 Output: `status` (`ok`, `drift` from `status` when a hook is `missing`, `not-wired`, `not-executable`,
-`unmanaged-call` (urzua is mentioned outside the managed block, which text cannot prove runs), `stale-policy`,
+`unmanaged-call` (urzua is mentioned outside the managed block, which text cannot prove runs),
 `stale-block`, `duplicated`, `declared-missing`, `declared-not-executable` or `declared-no-call`; a declared hook
 that is plausible is `declared`, which counts as wired), `not-run` when `install` or `uninstall` refused),
 `action`, `dry_run`, `layout`, `items` (`{hook, path, state}`), `stanza`, `problems`. `uninstall` removes

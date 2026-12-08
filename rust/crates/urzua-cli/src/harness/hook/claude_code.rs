@@ -134,7 +134,7 @@ impl Run {
         if !person.is_empty() {
             members.push(("systemMessage", s(person)));
         }
-        if !agent.is_empty() && agent != person {
+        if !agent.is_empty() {
             members.push((
                 "hookSpecificOutput",
                 obj(vec![

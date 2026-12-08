@@ -98,6 +98,27 @@ need to do".
   reads the policy from the configuration when it runs; the block carries it only for the cases where it cannot ask
   urzua, and `hooks status` reports a block whose policy differs from the configuration.
 
+## Amendment (2026-12-08): a hook that cannot run urzua blocks, and `hooks.on_not_run` is removed
+
+`ADR-107`, which the maintainer accepted on 2026-11-28 ("Accept ADR-107 (a hook that cannot run urzua blocks)":
+answered "accept", decision #7 on the org status page), supersedes the part of the amendment of 2026-11-16 that made an
+installed hook warn and let the commit through when urzua could not run, and the `hooks.on_not_run` key it added. The
+Decision above and the rest of that amendment are unchanged. `MILE-368` delivers it:
+
+- **The hooks block.** The block, the one-line form `urzua hooks install` offers for a hook it will not write and the
+  pre-commit framework's `entry` exit 2 when urzua cannot give a verdict: it is not found or not executable, cannot
+  start, is a release without `hooks run`, the configuration does not load, the check exits 2, or it ends without a
+  report. They then print one `not-run` report and nothing else: urzua's own when it printed one, otherwise a literal
+  the hook carries. A blocking finding exits 1 and a clean run 0, each printing urzua's report alone (on a clean run
+  only with `print_success`).
+- **No switch.** `hooks.on_not_run`, `URZUA_HOOKS_ON_NOT_RUN` and the `hooks run` exit 3 are removed with no
+  replacement. A configuration that still names `hooks.on_not_run` does not load, as for any other unknown key under
+  `hooks` (`SPEC-3`). `urzua hooks status` reports a block an older release wrote as `stale-block`, and the
+  `stale-policy` state is gone.
+- **What stays.** Only CI is relied on as the guarantee: a commit the hook stopped is not a check that ran, and
+  `git commit --no-verify` remains git's own way past a hook. This repository's own `.git-hooks/pre-commit` and
+  `.git-hooks/pre-push` follow in the maintainer's edit of those protected files.
+
 ## Reversibility
 
 Easy to extend and to relax. The decision adds `doctor` reporting and a rule that layers share one command; dropping a local layer changes nothing for CI. The cost of being wrong is a layer that is installed but loose.
@@ -126,3 +147,4 @@ Easy to extend and to relax. The decision adds `doctor` reporting and a rule tha
 > | 2026-11-16 | The amendment of 2026-11-16 revised again before merge: the block goes at the top of a hook, so urzua runs first and the rest of the hook is untouched (the orchestrator's decision, pending maintainer review), replacing placement before a final `exit` or `exec` and the refusals that came with it; "wired" means a call urzua can prove runs; `uninstall` applies `install`'s guards. **Why:** a re-check of the pull request found that reading a hook's text to find where it ends failed on `return`, `false; exit $?`, line continuations and `set -e`, and that `uninstall` wrote outside the repository. | **substantive** |
 > | 2026-11-16 | The amendment of 2026-11-16 gains the declare-and-prove design (the orchestrator's decision, pending maintainer review, quoting the maintainer): text proves nothing but the managed block; a hook the repository maintains is declared under `hooks:` and proven by `urzua hooks verify --run`. **Why:** a third review found hand-written lines reported as wired that never ran urzua (`exit 0; urzua check`), and the maintainer asked for configuration that supports repositories, this one included, whose hooks run urzua after guard code. | **substantive** |
 > | 2026-11-16 | The amendment of 2026-11-16: `urzua hooks verify --run` runs each hook for real, urzua's check included; the probe only records that urzua was reached and never changes what it does (the orchestrator's decision, pending maintainer review). **Why:** a fourth review landed a broken commit by spoofing the trigger of the earlier design, in which the probe made urzua skip its check. | **substantive** |
+> | 2026-12-08 | Amendment added: a hook that cannot run urzua blocks with the `not-run` report, and `hooks.on_not_run` is removed, as `ADR-107` (accepted 2026-11-28) decides; the Decision and the rest of the 2026-11-16 amendment are unchanged. Pending the maintainer's acceptance, which is the merge of the pull request that adds it. **Why:** `MILE-368`. | **substantive** |

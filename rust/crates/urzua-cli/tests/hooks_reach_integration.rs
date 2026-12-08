@@ -149,9 +149,9 @@ fn old_urzua(dir: &Path) -> String {
 }
 
 #[test]
-fn a_binary_without_hooks_run_is_not_run_and_obeys_the_policy() {
+fn a_binary_without_hooks_run_blocks_with_the_not_run_literal() {
     let dir = fixture("old-binary");
-    // `set -e`, as husky v9 runs hooks: the block must still reach its policy.
+    // `set -e`, as husky v9 runs hooks: the block must still reach its verdict.
     write_exec(
         &dir.join(".git/hooks/pre-commit"),
         "#!/bin/sh\nset -e\necho orig\n",
@@ -168,25 +168,18 @@ fn a_binary_without_hooks_run_is_not_run_and_obeys_the_policy() {
     common::git(&dir, &["add", "-A"]);
     let out = commit_with(&dir, &old);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("upgrade urzua"), "{stderr}");
+    assert!(!out.status.success(), "{stderr}");
+    let r: serde_json::Value = serde_json::from_str(stderr.trim())
+        .unwrap_or_else(|_| panic!("the not-run literal alone: {stderr}"));
+    assert_eq!(r["status"], "not-run", "{stderr}");
     assert!(
-        stderr.contains("upgrade urzua to 0.4.6 or later"),
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("urzua hooks run exited 2"),
         "{stderr}"
     );
-    assert!(stderr.contains("orig"), "{stderr}");
-    assert!(!stderr.contains("unrecognized subcommand"), "{stderr}");
-    assert!(!String::from_utf8_lossy(&out.stdout).contains("not-run"));
-
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
-    urzua(&dir, &["hooks", "install"]);
-    common::git(&dir, &["add", "-A"]);
-    let out = commit_with(&dir, &old);
-    assert!(!out.status.success());
+    assert!(!stderr.contains("orig"), "{stderr}");
 }
 
 #[test]
@@ -257,7 +250,7 @@ fn the_chmod_fix_quotes_the_path() {
 }
 
 #[test]
-fn the_framework_stanza_prints_urzuas_not_run_message_when_urzua_is_missing() {
+fn the_framework_stanza_prints_the_not_run_literal_when_urzua_is_missing() {
     let dir = fixture("framework-missing");
     std::fs::write(dir.join(".pre-commit-config.yaml"), "repos:\n").unwrap();
     let (code, _) = urzua(&dir, &["hooks", "install", "--write-config"]);
@@ -265,12 +258,9 @@ fn the_framework_stanza_prints_urzuas_not_run_message_when_urzua_is_missing() {
     let text = std::fs::read_to_string(dir.join(".pre-commit-config.yaml")).unwrap();
     let doc: yaml_serde::Value = yaml_serde::from_str(&text).unwrap();
     let entry = doc["repos"][0]["hooks"][0]["entry"].as_str().unwrap();
-    let script = entry
-        .strip_prefix("sh -c '")
-        .and_then(|e| e.strip_suffix('\''))
-        .unwrap();
+    assert!(entry.starts_with("sh -c '"), "{entry}");
     let out = std::process::Command::new("sh")
-        .args(["-c", script])
+        .args(["-c", entry])
         .env_remove("URZUA_BIN")
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&dir)
@@ -280,8 +270,9 @@ fn the_framework_stanza_prints_urzuas_not_run_message_when_urzua_is_missing() {
         return;
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("urzua did not run"), "{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    let r: serde_json::Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert_eq!(r["status"], "not-run", "{stderr}");
 }
 
 #[test]
@@ -317,7 +308,7 @@ fn a_linked_worktree_and_a_submodule_write_into_their_git_directory() {
 }
 
 #[test]
-fn the_line_printed_for_an_outside_hook_follows_the_not_run_policy() {
+fn the_line_printed_for_an_outside_hook_blocks_without_urzua() {
     let dir = fixture("printed-line");
     let outside = common::TempDir::new("urzua-hooks-printed-target");
     common::git(
@@ -340,8 +331,9 @@ fn the_line_printed_for_an_outside_hook_follows_the_not_run_policy() {
         return;
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("NOT checked"), "{stderr}");
+    assert!(!out.status.success(), "{stderr}");
+    let r: serde_json::Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert_eq!(r["status"], "not-run", "{stderr}");
 }
 
 /// One original hook body, with `{R}` standing for a command whose status
@@ -401,7 +393,8 @@ fn assert_round_trip(dir: &Path, hook: &Path, label: &str) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{label}: {stderr}");
     assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-12-broken.md"),
+        stderr.contains("\"rule\":\"header.required-fields\"")
+            && stderr.contains("\"file\":\"docs/adr/ADR-12-broken.md\""),
         "{label}: {stderr}"
     );
     std::fs::remove_file(dir.join("docs/adr/ADR-12-broken.md")).unwrap();
@@ -461,6 +454,11 @@ const HUSKY_SH: &str = "if [ -z \"$husky_skip_init\" ]; then\n  readonly husky_s
 fn husky_v8_runs_the_block_once_after_its_source_line() {
     for r in ["true", "false"] {
         let dir = fixture("husky-v8");
+        std::fs::write(
+            dir.join(".urzua/config.yaml"),
+            format!("{CONFIG}hooks:\n  print_success: true\n"),
+        )
+        .unwrap();
         write_exec(&dir.join(".husky/_/husky.sh"), HUSKY_SH);
         let hook = dir.join(".husky/pre-commit");
         write_exec(
@@ -479,7 +477,7 @@ fn husky_v8_runs_the_block_once_after_its_source_line() {
         record(&dir, "ADR-20-once", false);
         let out = commit(&dir);
         let runs = String::from_utf8_lossy(&out.stderr)
-            .matches("no blocking findings")
+            .matches("\"schema_version\":")
             .count();
         assert!(runs <= 1, "the block ran {runs} times");
     }
@@ -633,13 +631,8 @@ fn uninstall_never_writes_outside_the_repository() {
 }
 
 #[test]
-fn an_unreadable_config_still_blocks_when_block_was_installed() {
+fn an_unreadable_config_blocks() {
     let dir = fixture("unreadable");
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
     urzua(&dir, &["hooks", "install"]);
     std::fs::write(dir.join(".urzua/config.yaml"), "schema_version: [\n").unwrap();
     record(&dir, "ADR-30-x", false);

@@ -237,16 +237,6 @@ fn when_urzua_cannot_judge_the_edit_proceeds_and_says_so() {
         .as_str()
         .unwrap()
         .contains("did NOT judge"));
-    // No binary at all.
-    let v = adapter(&root, "write-wrong", &[("PATH", "/usr/bin:/bin")]);
-    assert!(!denied(&v), "{v}");
-    assert!(
-        v["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("could NOT run"),
-        "{v}"
-    );
     // An Edit whose text is not in the file cannot be turned into a proposal.
     let v = adapter(&root, "edit-missing", &[]);
     assert!(
@@ -254,6 +244,21 @@ fn when_urzua_cannot_judge_the_edit_proceeds_and_says_so() {
             .as_str()
             .unwrap()
             .contains("did NOT judge"),
+        "{v}"
+    );
+}
+
+#[test]
+fn when_urzua_cannot_run_at_all_the_edit_is_refused_with_the_not_run_report() {
+    let root = fixture("cannot-run", RECORD);
+    // No binary at all: a hook that cannot run urzua refuses (`ADR-107`).
+    let v = adapter(&root, "write-wrong", &[("PATH", "/usr/bin:/bin")]);
+    assert!(denied(&v), "{v}");
+    let reason = hook(&v)["permissionDecisionReason"].as_str().unwrap();
+    let report: serde_json::Value = serde_json::from_str(reason).unwrap();
+    assert_eq!(report["status"], "not-run", "{v}");
+    assert!(
+        report["error"].as_str().unwrap().contains("could not run"),
         "{v}"
     );
 }
