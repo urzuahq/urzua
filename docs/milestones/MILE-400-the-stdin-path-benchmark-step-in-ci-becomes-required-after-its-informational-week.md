@@ -3,7 +3,7 @@ Stable-Id: 01M98BQJQMZQ94BBQXPYG4GJQH
 Status: Planned
 Phase: '1'
 Track: code-health
-Blocked-on: MILE-398 -- its workflow change adds the benchmark step to CI, informational at first
+Blocked-on: —
 ---
 # 400 — The stdin-path benchmark step in CI becomes required after its informational week
 
@@ -25,3 +25,4 @@ The maintainer chose, in decision 1060 on 2026-12-02: "waive item 3 for .git/urz
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-07 | Initial record, `Status: Planned`. **Why:** the maintainer's decision 1060 (quoted above) asks for the step to become required after a week; filed so the second half is tracked, not built. | **structural** |
+> | 2026-12-08 | `Blocked-on` cleared: `MILE-398` is Done and the informational step runs from #736 (merged 5fdfe68). First CI reading, on #736's own run (47917391408) on GitHub's runner: p95 1.285 s in the work tree and 1.525 s under `--at HEAD`, the second over the 1.5 s budget, so the week's runs decide whether the budget holds before this item's second criterion can be met. **Why:** the step this milestone waited on has shipped. | **structural** |
