@@ -22,7 +22,7 @@ the step has already changed the work tree, so the report says nothing ran when 
 An agent that reads `not-run` as "nothing happened" may retry or report no change, leaving the
 written record unreviewed; a second `repin` then finds nothing to re-pin and hides the first write.
 Decision 1529 (org status page, 2026-12-08) says "refusal is status not-run, exit 2"; a failure
-after acting is not a refusal, and SPEC-2 0.208 lists "a check that examined no record" as one.
+after acting is not a refusal, and SPEC-2 0.209 lists "a check that examined no record" as one.
 Which status and exit code a failure after a write takes is a design call, not yet made.
 
 ## Why nothing caught it

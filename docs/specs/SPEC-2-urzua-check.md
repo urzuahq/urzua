@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.208'
+Version: '0.209'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:0fa8a5ca669b9553988d1e7a940ad30d637dd8d157ed3597b48806e86b7a84d6, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:bd7f50b0aefb52032724fef96b6f6b3e43cf586d51abeec171ef63c092249b61, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:36a3fe64440ed979efc9f482f68c8693f68ec48ce465fc94f82dc4cd018a45a4, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:bd7f50b0aefb52032724fef96b6f6b3e43cf586d51abeec171ef63c092249b61, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -258,6 +258,19 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   more. A tracked record missing from the working tree that nothing has staged for deletion (an `rm`,
   or a `mv` before `git add`) is treated the same way, as removed, and a `missing-record` warning
   notice names it, so a record never vanishes in silence and the run is not `not-run`.
+- **During a pending merge** (`MERGE_HEAD` exists, with any number of merge heads) the merge base is
+  taken against the pending merge commit, whose parents are `HEAD` and every merge head (`BUG-235`).
+  When `<ref>` resolves to one of those merge heads (`--base MERGE_HEAD`, what the pre-commit hook
+  runs mid-merge), the changed set is further limited to the paths whose working-tree content differs
+  from **every** parent: the conflict resolutions and whatever the merge itself adds. A path equal to
+  `HEAD`'s version is the branch's own change, already judged in its pull request, and one equal to
+  a merge head's came in with that head; neither is charged to the merge (`BUG-263`). The comparison
+  is by whole file: a file both sides edited, even one git merged without a conflict, differs from
+  every parent and is charged with the branch's whole change to it (`BUG-264`). The narrowing limits
+  what the diff rules charge and the reported `changed_paths`, not the examined set: dependents are
+  still found from every path that differs from the merge base, so a reference one side adds to a
+  record the other side deleted is judged. A merge head that is an annotated tag is compared as the
+  commit it tags. Any other `<ref>` during a merge keeps the rule above.
 - The **examined set** is the changed records plus their dependents, and `files_examined`,
   `records_read_by_any_rule` and the findings are limited to it. A dependent is an unchanged record
   that (a) names a changed or deleted record's id in any header field (a pointer, narrative or
@@ -1833,4 +1846,6 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-07 | Bumped to `0.206`. Adds the rule `field.value-format` (a field value breaking the `pattern`, `forbid_pattern` or `max_length` its type declares in `field_formats`; on by default at `error` only for a configuration that declares one) to the generated rule and action tables and to "Rules that are on by default". **Why:** `MILE-381`: a field whose values are open but shaped could not be judged. | **substantive** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3fb1bbb5d539 -> 0fa8a5ca669b, `rust/crates/urzua-cli/tests/check_integration.rs` 29a42827e725 -> bd7f50b0aefb. Reason: check.rs: declaration_read_by names `field_formats` for field.value-format (MILE-381); nothing else changed; check_integration.rs: the header-none census fixture also declares `field_formats` so field.value-format is held to the out-of-scope census (MILE-381); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Bumped to `0.207`. Every report that carries `status` carries `schema_version`, the integer `1`, raised only when an existing key changes meaning; `describe` is named as the one answer that is not a report and so carries none. **Why:** `MILE-359`, as `ADR-108` decision item 5 states it: a consumer reads the key to know which meaning a report's keys have. Additive to every report. | **substantive** |
-> | 2026-12-08 | Bumped to `0.208`. `urzua harness record` prints one report of its own instead of relaying the reports of the commands it runs: `status`, `schema_version`, both `next_action` keys (always `null`), the child reports in `reports`, and urzua's own keys `step`, `record`, `review`, `pull_request_lines`, `message` and `problems`; a refusal is `not-run`, exit 2 (it was exit 1 or 2 with text on stderr), and it writes nothing on stderr. This replaces the call of the 2026-11-24 row that it prints no report of its own. **Why:** `MILE-366` items 3, 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |
+> | 2026-12-08 | Bumped to `0.208`. During a pending merge judged against one of its merge heads (`--base MERGE_HEAD`), the changed set is only the paths that differ from every parent of the pending merge commit; a path left as the branch had it, or as a merge head brought it, is not charged. **Why:** `BUG-263`: the pre-commit hook charged a merge of main with the branch's own protected-path changes, so `diff.decider-required` blocked an agent from ever committing the merge. Other `--base` runs are unchanged. | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 0fa8a5ca669b -> 36a3fe64440e. Reason: rust/crates/urzua-cli/src/commands/check.rs: head_changes_for's GitChanges literal sets the new unnarrowed field to None (BUG-263 review); no behavior changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.209`. `urzua harness record` prints one report of its own instead of relaying the reports of the commands it runs: `status`, `schema_version`, both `next_action` keys (always `null`), the child reports in `reports`, and urzua's own keys `step`, `record`, `review`, `pull_request_lines`, `message` and `problems`; a refusal is `not-run`, exit 2 (it was exit 1 or 2 with text on stderr), and it writes nothing on stderr. This replaces the call of the 2026-11-24 row that it prints no report of its own. **Why:** `MILE-366` items 3, 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |
