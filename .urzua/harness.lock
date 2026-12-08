@@ -30,7 +30,7 @@
       "event": "PostToolUse",
       "matcher": "Bash",
       "handler": "post-command",
-      "hash": "sha256:bc37fa74e839cf39a43e02ffb1cea2fc2c9fb30f2fcb7ce67e84ca692d5e8ce2"
+      "hash": "sha256:8b5bef025f37dd5afbfa78d21cd068037917ded1bef1f357f5ceeae37d2af853"
     },
     {
       "file": ".claude/settings.json",
@@ -44,7 +44,7 @@
       "event": "PreToolUse",
       "matcher": "Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
       "handler": "edit",
-      "hash": "sha256:a173dc96853f0b05958d8cf60ca7c3ffd2b20230b2fd0c6a1260166a606b2b30"
+      "hash": "sha256:d0b328debc843b4efef9c87adcb581bc147c4a4ce4e60efb9d9f9deff1b3d810"
     },
     {
       "file": ".claude/settings.json",

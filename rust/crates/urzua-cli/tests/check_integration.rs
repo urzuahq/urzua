@@ -4292,58 +4292,119 @@ fn run_pre_commit(name: &str, bin: Option<&str>) -> std::process::Output {
         .unwrap()
 }
 
-#[test]
-fn pre_commit_hook_says_loudly_when_the_binary_is_absent() {
-    let out = run_pre_commit("hook-nobin", None);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("NOT RUN"),
-        "must say it did not run: {stderr}"
-    );
-    assert!(
-        stderr.contains("CI"),
-        "must say CI is the guarantee: {stderr}"
-    );
-    assert!(
-        stderr.contains("make build"),
-        "must say how to fix it: {stderr}"
-    );
-    // Warn, not fail: a fresh clone must still be able to make the commit
-    // that builds (ADR-71 option D: hooks cannot be forced).
-    assert_eq!(out.status.code(), Some(0));
+/// The one JSON object a blocked run printed, with nothing else on stdout or
+/// stderr.
+fn only_report(out: &std::process::Output) -> serde_json::Value {
+    assert!(out.stdout.is_empty(), "{out:?}");
+    serde_json::from_slice(&out.stderr).unwrap_or_else(|e| panic!("{e}: {out:?}"))
+}
+
+fn assert_not_run(out: &std::process::Output, error: &str) {
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let v = only_report(out);
+    assert_eq!(v["status"], "not-run", "{v}");
+    assert_eq!(v["error_kinds"], serde_json::json!(["environment"]), "{v}");
+    assert_eq!(v["schema_version"], 1, "{v}");
+    assert!(v["error"].as_str().unwrap().contains(error), "{v}");
+    for key in ["next_action", "next_action_reason", "next_action_argv"] {
+        assert!(v[key].is_null(), "{key}: {v}");
+    }
+    assert_eq!(v["next_action_inputs"], serde_json::json!([]), "{v}");
 }
 
 #[test]
-fn pre_commit_hook_stops_a_commit_on_a_blocking_finding_and_shows_it() {
+fn pre_commit_hook_blocks_with_the_not_run_report_when_the_binary_is_absent() {
+    let out = run_pre_commit("hook-nobin", None);
+    assert_not_run(&out, "make build");
+}
+
+#[test]
+fn pre_commit_hook_stops_a_commit_on_a_blocking_finding_and_shows_only_the_report() {
     let out = run_pre_commit(
         "hook-block",
         Some("#!/bin/sh\necho '{\"findings\":[\"bad header\"]}'\nexit 1\n"),
     );
-    assert_eq!(out.status.code(), Some(1));
-    let all = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(
-        all.contains("bad header"),
-        "findings must be visible: {all}"
-    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(only_report(&out)["findings"][0], "bad header");
 }
 
 #[test]
-fn pre_commit_hook_reports_a_check_that_could_not_run() {
+fn pre_commit_hook_blocks_on_a_check_that_could_not_run() {
     let out = run_pre_commit("hook-notrun", Some("#!/bin/sh\necho oops >&2\nexit 2\n"));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("NOT RUN"), "{stderr}");
-    assert_eq!(out.status.code(), Some(0));
+    assert_not_run(&out, "urzua check exited 2 without a report");
+    let out = run_pre_commit("hook-died", Some("#!/bin/sh\nexit 139\n"));
+    assert_not_run(&out, "urzua check exited 139 without a report");
+    let relayed = r#"{"status":"not-run","error":"the configuration does not load","error_kinds":["config"],"schema_version":1,"next_action":null,"next_action_reason":null,"next_action_argv":null,"next_action_inputs":[]}"#;
+    let out = run_pre_commit(
+        "hook-relay",
+        Some(&format!("#!/bin/sh\necho '{relayed}'\nexit 2\n")),
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(
+        only_report(&out)["error_kinds"],
+        serde_json::json!(["config"])
+    );
 }
 
 #[test]
 fn pre_commit_hook_passes_silently_on_a_clean_check() {
     let out = run_pre_commit("hook-clean", Some("#!/bin/sh\necho '{}'\nexit 0\n"));
-    assert_eq!(out.status.code(), Some(0));
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("NOT RUN"));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+}
+
+/// Runs this repository's pre-push hook in a fixture whose `rust/target` holds
+/// `bin` (or nothing), with stand-ins for `cargo` and `make rust-build`.
+fn run_pre_push(name: &str, bin: Option<&str>) -> std::process::Output {
+    run_pre_push_building(name, bin, "@true")
+}
+
+/// As [`run_pre_push`], with `build` as the recipe of `make rust-build`.
+fn run_pre_push_building(name: &str, bin: Option<&str>, build: &str) -> std::process::Output {
+    let dir = hook_fixture(name);
+    std::fs::create_dir_all(dir.join("rust")).unwrap();
+    std::fs::write(dir.join("Makefile"), format!("rust-build:\n\t{build}\n")).unwrap();
+    if let Some(body) = bin {
+        plant_hook(&dir.join("rust/target/release/urzua"), body, true);
+    }
+    let stubs = common::TempDir::new("urzua-pre-push-stubs");
+    plant_hook(
+        &stubs.join("cargo"),
+        "#!/bin/sh\necho compiling\nexit 0\n",
+        true,
+    );
+    let mut path = vec![stubs.to_path_buf()];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    Command::new("bash")
+        .arg(repo_root().join(".git-hooks/pre-push"))
+        .current_dir(&dir)
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn pre_push_hook_blocks_with_the_not_run_report_when_urzua_cannot_give_a_verdict() {
+    assert_not_run(&run_pre_push("push-nobin", None), "make build");
+    assert_not_run(
+        &run_pre_push("push-notrun", Some("#!/bin/sh\necho oops >&2\nexit 2\n")),
+        "urzua check exited 2 without a report",
+    );
+    let out = run_pre_push(
+        "push-block",
+        Some("#!/bin/sh\necho '{\"findings\":[\"bad header\"]}'\nexit 1\n"),
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(only_report(&out)["findings"][0], "bad header");
+    let out = run_pre_push_building(
+        "push-nobuild",
+        Some("#!/bin/sh\necho '{}'\nexit 0\n"),
+        "@echo 'error[E0308]: mismatched types'; exit 1",
+    );
+    assert_not_run(&out, "urzua could not be built");
+    let out = run_pre_push("push-clean", Some("#!/bin/sh\necho '{}'\nexit 0\n"));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
 }
 
 /// The acceptance case: the real binary, a real hook, a planted bad header.
