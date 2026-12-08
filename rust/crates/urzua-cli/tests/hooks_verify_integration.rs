@@ -681,7 +681,9 @@ fn check_scope(dir: &Path, base: &str) -> (Option<i32>, Vec<String>, Vec<String>
 }
 
 /// A merge pending in the working tree is judged as CI judges the committed merge against the
-/// branch merged in: the paths main gained since the fork are not charged to it.
+/// branch merged in: the paths main gained since the fork are not charged to it. The branch's only
+/// change is the record the merge resolves, since a path left as the branch had it is the
+/// branch's own change and is not charged mid-merge.
 #[test]
 fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main() {
     let dir = fixture("merge-scope", "");
@@ -703,11 +705,12 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
     .unwrap();
     common::git(&dir, &["commit", "-qam", "branch", "--no-verify"]);
     common::git(&dir, &["checkout", "-q", "main"]);
-    std::fs::write(
-        dir.join("docs/adr/ADR-b.md"),
-        "---\nStatus: Draft\n---\n# R\nmain\n",
-    )
-    .unwrap();
+    for (n, text) in [
+        ("a", "---\nStatus: Draft\n---\n# R\nmain a\n"),
+        ("b", "---\nStatus: Draft\n---\n# R\nmain\n"),
+    ] {
+        std::fs::write(dir.join(format!("docs/adr/ADR-{n}.md")), text).unwrap();
+    }
     common::git(&dir, &["commit", "-qam", "main", "--no-verify"]);
     common::git(&dir, &["checkout", "-q", "side"]);
     // The branch is `side`; what it merges in is `main`.
@@ -716,11 +719,13 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
         .current_dir(&dir)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(!out.status.success(), "the merge conflicts in ADR-a");
+    std::fs::write(
+        dir.join("docs/adr/ADR-a.md"),
+        "---\nDate: 2026-01-01\n---\n# R\nresolved\n",
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
     let pending = check_scope(&dir, "MERGE_HEAD");
     common::git(&dir, &["commit", "-q", "--no-verify", "-m", "merge"]);
     let committed = check_scope(&dir, "main");
@@ -728,4 +733,54 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
     assert_eq!(pending.0, Some(1), "the planted missing Status blocks");
     assert_eq!(pending.1, vec!["docs/adr/ADR-a.md".to_string()]);
     assert!(!pending.2.is_empty(), "the findings compared are not empty");
+}
+
+/// `BUG-263`: a pending merge charges only what differs from every parent, but a record one side
+/// deleted still makes the other side's reference to it a dependent, as it does outside a merge.
+#[test]
+fn a_reference_main_adds_to_a_record_the_branch_deleted_is_judged_mid_merge() {
+    let dir = fixture(
+        "merge-dependent",
+        "    known_fields: [Implements]\n    pointer_fields: [Implements]\n    narrative_fields: []\n",
+    );
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        config.replace("error}", "error, pointer.resolution: error}"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/adr/ADR-2-b.md"),
+        "---\nStatus: Draft\n---\n# B\n",
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "--no-verify", "-m", "records"]);
+    common::git(&dir, &["branch", "-M", "main"]);
+    common::git(&dir, &["checkout", "-q", "-b", "side"]);
+    common::git(&dir, &["rm", "-q", "docs/adr/ADR-2-b.md"]);
+    common::git(&dir, &["commit", "-q", "--no-verify", "-m", "branch"]);
+    common::git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(
+        dir.join("docs/adr/ADR-1-a.md"),
+        "---\nStatus: Draft\nImplements: ADR-2\n---\n# A\n",
+    )
+    .unwrap();
+    common::git(&dir, &["commit", "-qam", "main", "--no-verify"]);
+    common::git(&dir, &["checkout", "-q", "side"]);
+    let out = common::isolated_git()
+        .args(["merge", "-q", "--no-ff", "--no-commit", "main"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let (code, changed, findings) = check_scope(&dir, "MERGE_HEAD");
+    assert!(changed.is_empty(), "{changed:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.starts_with("\"pointer.resolution\"")),
+        "{findings:?}"
+    );
+    assert_eq!(code, Some(1), "{findings:?}");
 }

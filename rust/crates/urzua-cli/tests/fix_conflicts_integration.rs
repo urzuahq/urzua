@@ -2221,3 +2221,59 @@ fn a_symbol_one_side_pulled_a_doc_comment_into_is_refused_observed_failing() {
     let dir = symbol_with_leading_doc_fixture();
     refused_untouched(&dir, "the lines above");
 }
+
+fn pin_findings(v: &serde_json::Value) -> Vec<&serde_json::Value> {
+    v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "diff.pin-changed-unattested")
+        .collect()
+}
+
+fn changed_paths(v: &serde_json::Value) -> Vec<&str> {
+    let mut paths: Vec<&str> = v["scope"]["changed_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().unwrap())
+        .collect();
+    paths.sort_unstable();
+    paths
+}
+
+/// `BUG-235`: a re-pin that came in with `main` is not charged to a merge of `main` judged against
+/// `MERGE_HEAD`, though against the branch's old tip it is.
+#[test]
+fn a_merge_is_not_charged_with_the_re_pins_main_brought_in() {
+    let dir = fixture("merge-incoming", None, None);
+    ok(&dir, &["checkout", "-q", "-b", "z", "main~1"]);
+    std::fs::write(dir.join("z.txt"), "z\n").unwrap();
+    commit_all(&dir, "z");
+    ok(&dir, &["merge", "-q", "--no-ff", "--no-commit", "main"]);
+    let (_, v) = urzua(&dir, &["check", "--base", "HEAD"]);
+    assert!(!pin_findings(&v).is_empty(), "the old tip charges it: {v}");
+    let (code, v) = urzua(&dir, &["check", "--base", "MERGE_HEAD"]);
+    assert_eq!(changed_paths(&v), Vec::<&str>::new(), "{v}");
+    assert!(pin_findings(&v).is_empty(), "{v}");
+    assert_eq!(code, Some(0), "{v}");
+}
+
+/// A record conflict whose pin `fix --conflicts` recomputed differs from both parents, so the
+/// merge is charged with it and its attested rows are judged.
+#[test]
+fn a_resolved_pin_conflict_is_judged_against_merge_head() {
+    let dir = fixture("merge-resolved", None, None);
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "MERGE_HEAD"]);
+    assert_eq!(changed_paths(&v), [REC, "src/a.rs"], "{v}");
+    assert!(pin_findings(&v).is_empty(), "{v}");
+    assert_eq!(code, Some(0), "{v}");
+}
