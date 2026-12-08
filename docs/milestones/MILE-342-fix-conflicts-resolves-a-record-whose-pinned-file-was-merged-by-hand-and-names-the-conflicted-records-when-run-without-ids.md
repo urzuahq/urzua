@@ -17,14 +17,16 @@ On 2026-11-17 four pull requests merged main after other work had landed. `urzua
 
 ## Done means
 
-- For a conflicted record whose pinned file has no conflict markers in the working tree, `fix --conflicts --apply` keeps both sides' revision rows in date order and, per locator, takes the side that re-pinned since the merge base; where both sides re-pinned, it re-pins against the merged file and writes one row saying both sides had re-pinned and the pin was recomputed from the merged content, with the attestation the command was given; shown by a test for each of the three cases.
+- For a conflicted record whose pinned file has no conflict markers in the working tree, `fix --conflicts --apply` keeps both sides' revision rows in date order and, per locator, takes the side that re-pinned since the merge base; where both sides re-pinned, it re-pins against the merged file and writes one row saying both sides had re-pinned and the pin was recomputed from the merged content, with the attestation the command was given; shown by a test for each of the three cases. — waived: scope-changed-by-decision (ADR-67) -- the maintainer's decision 1850 of 2026-12-08, "a: append the branch's rows after main's; amend ADR-67", replaces the date order with the judged side's rows in place and the other side's appended (ADR-67's amendment of 2026-12-08, BUG-266); item 6 carries the rest of this item with that order
 - It still refuses when the pinned file itself has conflict markers, naming the file to resolve first.
 - No revision row from either side is lost and no Done-means text changes, shown by a test that compares the resolved record with both parents.
 - Run with `--apply` and neither `--ids` nor `--force`, the answer lists the conflicted records and carries a `next_action` that names them.
 - The acceptance corpus holds a case built from a real three-way merge of two branches that both re-pinned one file.
+- For a conflicted record whose pinned file has no conflict markers in the working tree, `fix --conflicts --apply` keeps both sides' revision rows, the rows of the side the commit hook judges against (`MERGE_HEAD` in a merge, `HEAD` in a cherry-pick or rebase) in place and the other side's appended after them, and, per locator, takes the side that re-pinned since the merge base; where both sides re-pinned, it re-pins against the merged file and writes one row saying both sides had re-pinned and the pin was recomputed from the merged content, with the attestation the command was given; shown by a test for each of the three cases.
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-18 | Initial record, `Status: Planned`. **Why:** on 2026-11-17 agents resolved 34 conflicted records by hand across four merges, by one rule the tool could apply. | **structural** |
+> | 2026-12-08 | Item 1 waived (`scope-changed-by-decision`) with its text unchanged, and item 6 added: item 1 with the judged side's rows kept in place and the other side's appended in place of the date order. **Why:** maintainer decision 1850 of 2026-12-08, "a: append the branch's rows after main's; amend ADR-67"; `ADR-67`'s amendment of 2026-12-08; `BUG-266`. | **substantive** |
