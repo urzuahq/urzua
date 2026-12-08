@@ -109,8 +109,8 @@ pub struct Prepared {
     pub versions: (Option<String>, Option<String>),
     /// Every row after the log's first, in the order written back: the
     /// incoming side's rows as it has them, then each row only this branch
-    /// has after the last row dated on or before it. A merge and a rebase of
-    /// the same two branches give the same order.
+    /// has, in this branch's order. A merge and a rebase of the same two
+    /// branches give the same order.
     pub rows: Vec<String>,
     /// How many of `rows` the base lacks: the rows the two sides added.
     pub rows_added: usize,
@@ -366,25 +366,16 @@ fn pair_moved_locators(pins: &mut [PinSides]) -> Option<String> {
     conflict
 }
 
-/// The incoming side's rows, then each row only this branch has, placed after
-/// the last row dated on or before it, so within a date this branch's rows
-/// come last.
+/// The incoming side's rows in its own order, then each row only this branch
+/// has: the merged result differs from the incoming side only by rows appended
+/// to its log, which is what a decided record's log may take
+/// (`section.decided-body-changed`, judged against `MERGE_HEAD`).
 fn ordered_rows<'r>(incoming: &'r [LogRow], this: &'r [LogRow]) -> Vec<&'r LogRow> {
     let mut out: Vec<&LogRow> = Vec::new();
-    for row in incoming {
+    for row in incoming.iter().chain(this) {
         if !out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
             out.push(row);
         }
-    }
-    for row in this {
-        if out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
-            continue;
-        }
-        let at = out
-            .iter()
-            .rposition(|o| o.date <= row.date)
-            .map_or(0, |i| i + 1);
-        out.insert(at, row);
     }
     out
 }
@@ -407,7 +398,6 @@ fn item_difference(ours: &[ItemLines], theirs: &[ItemLines]) -> Option<String> {
 }
 
 struct LogRow {
-    date: String,
     raw: String,
     class: String,
 }
@@ -594,7 +584,6 @@ fn normalise(content: &str, shape: &Shape<'_>) -> Result<Normalised, String> {
     let mut rows = Vec::new();
     for entry in log.entries.iter().skip(1).rev() {
         rows.push(LogRow {
-            date: entry.date.clone(),
             raw: doc.line(entry.line).unwrap_or_default().to_string(),
             class: crate::config::strip_emphasis(&entry.change_class).to_string(),
         });
@@ -1147,31 +1136,22 @@ mod tests {
         assert!(!states_version("> | d | Fixed 2 typos. | x |", "2"));
     }
 
-    fn row(date: &str, raw: &str) -> LogRow {
+    fn row(raw: &str) -> LogRow {
         LogRow {
-            date: date.into(),
             raw: raw.into(),
             class: String::new(),
         }
     }
 
     #[test]
-    fn within_a_date_the_incoming_rows_come_first_and_this_branch_last() {
-        let incoming = [
-            row("2026-01-01", "b0"),
-            row("2026-03-01", "m1"),
-            row("2026-03-01", "m2"),
-        ];
-        let this = [
-            row("2026-01-01", "b0"),
-            row("2026-03-01", "y1"),
-            row("2026-02-01", "y0"),
-        ];
+    fn the_incoming_rows_keep_their_places_and_this_branchs_follow() {
+        let incoming = [row("b0"), row("m1"), row("m2")];
+        let this = [row("b0"), row("y1"), row("y0")];
         let order: Vec<&str> = ordered_rows(&incoming, &this)
             .iter()
             .map(|r| r.raw.as_str())
             .collect();
-        assert_eq!(order, ["b0", "y0", "m1", "m2", "y1"]);
+        assert_eq!(order, ["b0", "m1", "m2", "y1", "y0"]);
     }
 
     #[test]

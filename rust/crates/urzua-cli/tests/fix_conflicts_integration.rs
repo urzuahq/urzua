@@ -62,7 +62,7 @@ const REC: &str = "docs/adr/ADR-1-a.md";
 
 fn record(hash: &str, version: &str, body: &str) -> String {
     format!(
-        "---\nVersion: '{version}'\nEmbodiment: Implemented\nRealized-by: 'spec:docs/s.md, code:src/a.rs@sha256:{hash}, test:t.rs'\n---\n# ADR-1: T\n\n{body}\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+        "---\nVersion: '{version}'\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: 'spec:docs/s.md, code:src/a.rs@sha256:{hash}, test:t.rs'\n---\n# ADR-1: T\n\n{body}\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
     )
 }
 
@@ -156,7 +156,10 @@ fn assert_resolved(dir: &Path) {
     let y = text.find("Re-baselined by y").expect("y's row kept");
     let x = text.find("Re-baselined by x").expect("x's row kept");
     let m = text.find("Pin recomputed on merge").expect("the merge row");
-    assert!(y < x && x < m, "rows in date order, merge row last: {text}");
+    assert!(
+        x < y && y < m,
+        "main's rows, then this branch's, merge row last: {text}"
+    );
     assert!(text.contains("No person wrote a reason"), "{text}");
     assert!(text.contains("tester"), "{text}");
 }
@@ -205,8 +208,37 @@ fn a_record_both_merged_sides_re_pinned_is_resolved_on_merge_observed_failing() 
     assert_clean_after_commit(&dir, &["commit", "-q", "--no-edit"]);
 }
 
+/// BUG-266: this branch's row is dated before main's newer one; the merge
+/// commit's hook judges the record against `MERGE_HEAD`, so this branch's row
+/// placed before main's reads as a row inserted into a decided record's log.
 #[test]
-fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_in_date_order() {
+fn a_decided_records_merge_keeps_the_merged_in_rows_and_appends_this_branchs() {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = fixture_with("decided", &config, ("2", "3", "structural"), (None, None));
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let x = text.find("Re-baselined by x").expect("main's row kept");
+    let y = text
+        .find("Re-baselined by y")
+        .expect("this branch's row kept");
+    assert!(x < y, "main's row stays where main has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "MERGE_HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
+#[test]
+fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_main_first() {
     let dir = fixture("rebase", None, None);
     assert!(
         !git(&dir, &["rebase", "-q", "main"]),
