@@ -3,7 +3,6 @@
 //! written out into `config.yaml` as ordinary, visible rules -- never referenced
 //! by name -- and a starter template per type into `.urzua/templates/`.
 
-use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -29,7 +28,6 @@ type Transition = (&'static str, &'static [&'static str]);
 /// edits a visible line.
 pub(crate) struct Profile {
     pub(crate) name: &'static str,
-    summary: &'static str,
     /// Required header fields after the status field (named by the status
     /// role's default, never a literal here), including the role the type is
     /// accountable to.
@@ -50,7 +48,6 @@ pub(crate) struct Profile {
 pub(crate) const PROFILES: &[Profile] = &[
     Profile {
         name: "adr",
-        summary: "architecture decision record: a choice already made",
         required_fields: &["Date", "Author", "Deciders", "Stable-Id"],
         values: &["Proposed", "Accepted", "Rejected", "Superseded"],
         success: &["Accepted"],
@@ -66,7 +63,6 @@ pub(crate) const PROFILES: &[Profile] = &[
     },
     Profile {
         name: "rfc",
-        summary: "request for comments: a proposal still open for discussion",
         required_fields: &["Date", "Author", "Stable-Id"],
         values: &["Draft", "Discussion", "Accepted", "Rejected", "Superseded"],
         success: &["Accepted"],
@@ -83,7 +79,6 @@ pub(crate) const PROFILES: &[Profile] = &[
     },
     Profile {
         name: "spec",
-        summary: "specification: what a subject does, versioned",
         required_fields: &["Date", "Version", "Author", "Subject", "Stable-Id"],
         values: &["Draft", "Accepted", "Shipped"],
         success: &["Accepted", "Shipped"],
@@ -97,7 +92,6 @@ pub(crate) const PROFILES: &[Profile] = &[
     // Provisional: RFC-1 leaves open whether a PRD fits the core+profile model.
     Profile {
         name: "prd",
-        summary: "product requirements document, with a named owner",
         required_fields: &["Date", "Author", "Owner", "Stable-Id"],
         values: &["Draft", "Review", "Approved", "Rejected", "Superseded"],
         success: &["Approved"],
@@ -588,64 +582,6 @@ fn write_directories(
     Ok(out)
 }
 
-/// Whether a menu can be shown: only to a person at a terminal.
-pub(crate) fn can_prompt() -> bool {
-    std::io::stdin().is_terminal()
-}
-
-/// Reads the type selection from `input`, showing the menu on `out` (stderr in
-/// practice: stdout carries only the JSON report). Names or menu numbers,
-/// separated by commas or spaces.
-pub(crate) fn prompt_selection(
-    input: &mut impl BufRead,
-    out: &mut impl Write,
-) -> Result<Vec<String>, String> {
-    let _ = writeln!(
-        out,
-        "No records found. Choose the record types to govern (numbers or names, comma-separated):"
-    );
-    for (i, p) in PROFILES.iter().enumerate() {
-        let _ = writeln!(out, "  {}) {:<5} {}", i + 1, p.name, p.summary);
-    }
-    let _ = write!(out, "types> ");
-    let _ = out.flush();
-    let mut line = String::new();
-    input
-        .read_line(&mut line)
-        .map_err(|e| format!("could not read the selection: {e}"))?;
-    let mut chosen = Vec::new();
-    for token in line.split(|c: char| c == ',' || c.is_whitespace()) {
-        if token.is_empty() {
-            continue;
-        }
-        let name = match token.parse::<usize>() {
-            Ok(n) => PROFILES
-                .get(n.wrapping_sub(1))
-                .map(|p| p.name.to_string())
-                .ok_or_else(|| format!("{n} is not a menu number (1-{})", PROFILES.len()))?,
-            Err(_) => token.to_string(),
-        };
-        chosen.push(name);
-    }
-    if chosen.is_empty() {
-        return Err(format!(
-            "no record type selected; pass --types with some of: {}",
-            available()
-        ));
-    }
-    Ok(chosen)
-}
-
-/// The menu on a terminal, then the same path as `--types`.
-pub(crate) fn run_interactive(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
-    let stdin = std::io::stdin();
-    let selection = prompt_selection(&mut stdin.lock(), &mut std::io::stderr());
-    match selection {
-        Ok(types) => run(ctx, &types, dir),
-        Err(why) => emit(&CouldNotRun::new(FailureKind::Usage, why)),
-    }
-}
-
 /// Greenfield mode. Writes the templates (never over an existing one), then the
 /// config whole or not at all. An existing config is a no-op only when this
 /// selection would write exactly it.
@@ -737,34 +673,6 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn select(input: &str) -> Result<Vec<String>, String> {
-        let mut out = Vec::new();
-        prompt_selection(&mut input.as_bytes(), &mut out)
-    }
-
-    #[test]
-    fn the_menu_accepts_numbers_and_names() {
-        assert_eq!(select("1, rfc 3\n").unwrap(), ["adr", "rfc", "spec"]);
-    }
-
-    #[test]
-    fn an_empty_or_out_of_range_selection_is_refused() {
-        assert!(select("\n").is_err());
-        assert!(select("").is_err());
-        assert!(select("9\n").unwrap_err().contains("not a menu number"));
-        assert!(select("0\n").is_err());
-    }
-
-    #[test]
-    fn the_menu_is_shown_on_the_prompt_writer_not_stdout() {
-        let mut out = Vec::new();
-        let _ = prompt_selection(&mut "adr\n".as_bytes(), &mut out);
-        let shown = String::from_utf8(out).unwrap();
-        for p in PROFILES {
-            assert!(shown.contains(p.name), "{shown}");
-        }
-    }
 
     #[test]
     fn every_profile_loads_and_starts_in_its_first_status() {

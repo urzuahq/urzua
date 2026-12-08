@@ -407,8 +407,8 @@ enum Command {
     ///
     /// With no records yet, `--types adr,rfc,spec,prd` selects built-in profiles
     /// (written out as visible config, with a starter template each) instead of
-    /// adopting; `--dir` sets the layout root (default `docs`). On a terminal in a
-    /// repository with no record directory, `init` asks which types to govern.
+    /// adopting; `--dir` sets the layout root (default `docs`). In a repository with
+    /// no record directory, `init` without `--types` refuses and suggests it.
     Init {
         /// Print the configuration the run would write, and write nothing.
         #[arg(long)]

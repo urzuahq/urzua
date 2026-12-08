@@ -526,8 +526,14 @@ fn remove(
                 field,
                 &old,
             )?;
-            let edited =
-                urzua_core::fix::pin::apply_remove(text, &old, found.span, ctx, &id, &shape);
+            let edited = urzua_core::fix::pin::apply_remove(
+                text,
+                &old,
+                (found.span, found.whole_clause.as_deref()),
+                ctx,
+                &id,
+                &shape,
+            );
             removal = Some(found);
             edited
         })?;

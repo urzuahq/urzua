@@ -1108,3 +1108,106 @@ fn every_report_carries_the_schema_version() {
         "{ran:?}"
     );
 }
+
+/// The stderr of every command `describe` lists, run in one corpus in its order
+/// with `env` set, the safe ones and the ones that write. Left out: the
+/// `exempt` commands, which speak a host's protocol, and `harness record`,
+/// whose text for the person at the terminal has no report key yet (MILE-366).
+///
+/// The corpus makes `new` and `waive` note something: `new waiver` creates the
+/// type's directory, and the waiver type's `known_fields` lacks the fields a
+/// waiver scoped to the configuration file needs.
+fn stderr_of_every_command(env: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    let dir = common::waive::fixture("stderr", common::waive::two_noisy());
+    std::fs::remove_dir(dir.join("docs/waiver")).unwrap();
+    let d = describe();
+    let mut noisy = Vec::new();
+    let mut ran = Vec::new();
+    for command in d["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        if command["profile"] == "exempt" || name == "harness record" {
+            continue;
+        }
+        let argv = match name {
+            "new" => vec!["new".to_string(), "waiver".into(), "A title".into()],
+            _ => with_example(command, &[]),
+        };
+        let out = common::urzua()
+            .args(&argv)
+            .envs(env.iter().copied())
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        if !out.stderr.is_empty() {
+            noisy.push(format!(
+                "{argv:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
+        }
+        ran.push(name.to_string());
+    }
+    for expected in ["check", "waive", "new", "init", "harness status"] {
+        assert!(ran.iter().any(|n| n == expected), "{ran:?}");
+    }
+    (noisy, ran)
+}
+
+/// MILE-366: a command that prints a report writes nothing to stderr, since
+/// `describe`'s `log` is null and no structured log can be asked for.
+#[test]
+fn every_command_that_prints_a_report_writes_nothing_to_stderr() {
+    assert!(describe()["log"].is_null());
+    let (noisy, _) = stderr_of_every_command(&[]);
+    assert!(noisy.is_empty(), "{}", noisy.join("\n"));
+}
+
+/// MILE-366: what a dependency writes to stderr is captured, not passed on.
+/// `GIT_TRACE` makes every git that urzua runs write trace lines to its stderr,
+/// and `RUST_BACKTRACE` asks the runtime for a backtrace on a panic.
+#[test]
+fn a_dependency_writing_to_stderr_does_not_reach_urzuas_stderr() {
+    let (noisy, _) = stderr_of_every_command(&[("GIT_TRACE", "1"), ("RUST_BACKTRACE", "full")]);
+    assert!(noisy.is_empty(), "{}", noisy.join("\n"));
+}
+
+/// MILE-366: no command prints colour, a pager or a progress display. Every safe
+/// command prints the same bytes on stdout with a terminal-like environment
+/// (`TERM` set, `NO_COLOR` unset, `CLICOLOR_FORCE` set) as without one.
+#[test]
+fn stdout_is_the_same_bytes_with_and_without_a_terminal_like_environment() {
+    let dir = fixture_corpus();
+    let d = describe();
+    let mut differ = Vec::new();
+    let mut ran = 0;
+    for command in d["commands"].as_array().unwrap() {
+        if command["safe"] != true || command["profile"] == "exempt" {
+            continue;
+        }
+        let argv = with_example(command, &[]);
+        let run = |terminal: bool| {
+            let mut cmd = common::urzua();
+            cmd.args(&argv)
+                .current_dir(&dir)
+                .stdin(std::process::Stdio::null());
+            if terminal {
+                cmd.env("TERM", "xterm-256color")
+                    .env("CLICOLOR_FORCE", "1")
+                    .env("COLORTERM", "truecolor")
+                    .env_remove("NO_COLOR");
+            } else {
+                cmd.env_remove("TERM")
+                    .env_remove("CLICOLOR_FORCE")
+                    .env_remove("COLORTERM")
+                    .env("NO_COLOR", "1");
+            }
+            cmd.output().unwrap().stdout
+        };
+        if run(true) != run(false) {
+            differ.push(format!("{argv:?}"));
+        }
+        ran += 1;
+    }
+    assert!(ran > 5, "{ran}");
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}

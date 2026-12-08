@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.34'
+Version: '0.35'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:498c33adc64a07fc98c1d1a082c18a3b0e8daf41a19ac534dd44433dbd46c8f8, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:e4f6e92a173b18a55d8e9b40948e09e7f0590df6a0bee50c4ed02ab6c07a4ea7, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:00e039e2bbc994e81646c0b34e8de3adcaf57bab02aab6bdfa25f270c0621a8c, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:98517eae0c2e6942f2fffe8dfda1991d89f3eb5054d069e9e57ed8ad7125f97f
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:eb6b27973e041a6cda8d0334af3084e22899a233d9ffc2df26376c439c0c8a69, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:e4f6e92a173b18a55d8e9b40948e09e7f0590df6a0bee50c4ed02ab6c07a4ea7, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:3edcf41766b7b4d4b3d3fbac51c77cf4cf99e09a0de96d71f9681198147e46a7, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:4d1d998ef0e5c0d8daeef0aa4c14e58a7f452dc8909081bbf527696b6187b5dc
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -17,7 +17,7 @@ Parent: SPEC-1
 `init` is where a repository acquires a governed corpus, and it is the first sixty seconds of the
 product. It has two modes. Adopt infers which record types already exist from the tree and produces
 the configuration every other command reads. Greenfield, for a repository with no records yet,
-chooses the types to govern from a menu of built-in profiles (`--types`, or a prompt on a terminal)
+chooses the types to govern from the built-in profiles (`--types`)
 and writes the profile's rules out as that same configuration.
 
 Adopt is also where the multi-document-type position becomes visible for an existing corpus. Nearly
@@ -77,17 +77,16 @@ live, and no rule needs to know it exists.
 ## Type selection (greenfield)
 
 ```
-urzua init                          # on a terminal, in a repository with no record directory: a menu
-urzua init --types adr,rfc,spec     # non-interactive
+urzua init --types adr,rfc,spec
 urzua init --types adr --dir docs   # layout root
 ```
 
 `--types` takes a comma-separated list of built-in profile names and selects greenfield mode whatever
 the repository holds; `--dir` is the layout root, default `docs`, and each type lives in `<dir>/<type>`
 (a relative path inside the repository, with no `..` and no hidden component). Without `--types`, `init`
-runs adopt; only when adopt finds no record directory, the config does not exist and standard input is a
-terminal does it show the menu on standard error and read the selection from standard input (numbers or
-names). With no terminal it refuses exactly as adopt does, so a script never blocks on a prompt. `--dir`
+runs adopt; when adopt finds no record directory it refuses, with `init --types` as its next action. `init`
+never reads a terminal or standard input, and prints the same report whether or not one is attached
+(`MILE-366`). `--dir`
 without `--types`, when adopt would run, is refused rather than ignored. An unknown type name, a name
 listed twice and an empty list are refused by name, with the available profiles, and nothing is written.
 
@@ -428,3 +427,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` c8dc9d5fd2a8 -> 670d1bbc7c24, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` b6fdfdbb3652 -> 00e039e2bbc9. Reason: Read the diff of rust/crates/urzua-cli/src/commands/init.rs, rust/crates/urzua-cli/src/commands/init_greenfield.rs against main. rust/crates/urzua-cli/src/commands/init.rs: its CouldNotRun::from(..) calls name a kind (usage for --dir in adopt, internal for a generated config that does not load, environment otherwise); nothing else changed; also rust/crates/urzua-cli/src/commands/init_greenfield.rs: its CouldNotRun::from(..) calls name a kind (usage for the selection, profiles and layout root, internal for a generated config that does not load, environment otherwise); nothing else changed. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 670d1bbc7c24 -> 498c33adc64a. Reason: Read the diff of rust/crates/urzua-cli/src/commands/init.rs against main. rust/crates/urzua-cli/src/commands/init.rs: origin/main merged in (the greenfield next action is now an argv); this branch names an error kind on each could-not-run, usage for --dir, internal for a generated config that does not load, environment otherwise. The claims each record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 5fca64adc779 -> 498c33adc64a, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` b6fdfdbb3652 -> 00e039e2bbc9. Reason: Read the diff of each pinned file against its pin. init.rs: each CouldNotRun is built with a kind (no repository, an unreadable directory and existing files are environment, an argument conflict is usage, a config that does not round-trip is internal); what init proposes and writes is unchanged; also init_greenfield.rs: each CouldNotRun is built with a kind (bad --types arguments are usage, write failures are environment, a config that does not round-trip is internal); the config written is unchanged. The claims the record cites are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.35`. The interactive menu is removed: `init` without `--types` in a repository with no record directory refuses with `init --types` as its next action, on a terminal or not. **Why:** `MILE-366`, the published agent CLI contract 1.1 (RFC-4): no command reads a terminal or changes its output by whether a stream is one. | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 498c33adc64a -> eb6b27973e04, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 00e039e2bbc9 -> 3edcf41766b7, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 98517eae0c2e -> 4d1d998ef0e5. Reason: init.rs: run_adopt no longer opens the greenfield menu on a terminal; with no record directory it always refuses with the init --types next action it already gave without a terminal (MILE-366); adopt and greenfield are otherwise unchanged; also init_greenfield.rs: can_prompt, prompt_selection, run_interactive, their unit tests and the profiles' menu-only summary field are removed (MILE-366); the profiles, templates and the --types path are unchanged; also init_greenfield_integration.rs: the terminal-menu test is replaced by one that runs init piped and under a pseudo-terminal and finds the same report and nothing shown **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

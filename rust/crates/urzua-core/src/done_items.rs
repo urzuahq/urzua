@@ -147,6 +147,9 @@ pub struct Clause {
     /// Whether it is entirely locators; a clause that is not is also a shape
     /// issue, and the item reads as unresolved.
     pub valid: bool,
+    /// The separator and evidence marker that open a clause on the item's
+    /// first line; `None` for a final-line clause.
+    pub opener: Option<String>,
 }
 
 /// A valid waiver clause.
@@ -616,6 +619,8 @@ fn build_item(n: usize, builder: Builder, decl: &ItemsDecl, issues: &mut Vec<Sha
             line,
             text: clause,
             valid: problems.is_empty(),
+            opener: (line == builder.first_line)
+                .then(|| format!("{}{}", decl.clause_separator, decl.evidence_marker)),
         }
     });
     let waiver =
