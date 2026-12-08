@@ -3,8 +3,8 @@ Stable-Id: 01M98XGP2YCPET63WJ1AQEJQMV
 Status: Planned
 Phase: '1'
 Track: engine-extensibility
-Blocked-on: ADR-111 -- waits on its acceptance, the ADR that decides RFC-52
-Implements: RFC-52
+Blocked-on: —
+Implements: RFC-52, ADR-111
 ---
 # 405 — Configuration can declare evidence categories any record may cite
 
@@ -29,3 +29,4 @@ Evidence categories are fixed in code (`rules/embodiment.rs`, `parse_realized_by
 > |---|---|---|
 > | 2026-12-07 | Initial record, `Status: Planned`. **Why:** decision 1206 (org status page, 2026-12-07), the maintainer's answer: "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **structural** |
 > | 2026-12-08 | `Blocked-on` moved from `RFC-52` to `ADR-111`, the `Proposed` ADR that decides it. `Status` unchanged. **Why:** the maintainer accepted `RFC-52` and `RFC-54` on the org status page (tasks 1494 and 1495, 2026-12-08), and decision 1195 (org status page, 2026-12-07) set the order of an accepted RFC, then its ADR, then the build: "A: a separate RFC for name-based ids, then an ADR, then MILE-380". | **structural** |
+> | 2026-12-08 | `Blocked-on` cleared and `Implements` gains `ADR-111`: the ADR it waited on is accepted. `Status` unchanged. **Why:** the maintainer accepted `ADR-111` on the org status page (task 1828, 2026-12-08, commit a0d3d1d). | **structural** |
