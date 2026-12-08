@@ -4,7 +4,7 @@ Stable-Id: 01M2W1994CH6D121YBRPAD620R
 Phase: '1'
 Track: schema-governance
 Implements: SPEC-1
-Depends-on: MILE-98, MILE-126, MILE-132, MILE-136, MILE-137, MILE-138, MILE-139, MILE-140, MILE-141, MILE-142, MILE-143, MILE-125, COND-5
+Depends-on: MILE-98, MILE-126, MILE-132, MILE-136, MILE-137, MILE-138, MILE-139, MILE-140, MILE-141, MILE-142, MILE-143, MILE-125, COND-5, COND-8
 Blocked-on: null
 ---
 # 102 — Replace a hand-written linter outright, with that linter deleted
@@ -83,3 +83,4 @@ warning, which the Phase 0 exit forbids.
 > | 2026-11-14 | `Depends-on` and `Blocked-on` now name `COND-5`, the 0.4.0 release. The fifth Done-means item now says the filename rename ships as `urzua migrate filenames` (`MILE-134`); the header-shape rewrite stays a one-off script, and what the item requires is unchanged. **Why:** an external review (finding 9.4) found `urzua roadmap` reporting this milestone ready though the adopter's switchover needs the release, and the item calling the rename "not a shipped command" after `MILE-134` shipped it. | **substantive** |
 > | 2026-11-14 | `Blocked-on` cleared. **Why:** `COND-5` (the 0.4.x release) is `Met`, by the `v0.4.2` release page; this record's own Done means are unchanged. | **structural** |
 > | 2026-12-07 | Scheduled: a sizing spike for the first Done-means item (diff both linters' findings on the adopter's corpus) runs in R2 (2026-12-15 to 2026-12-23), ahead of the switchover in R4. **Why:** the maintainer's answer on the org status page on 2026-12-07, decision 1157: "a: Yes, spike it in R2". | **structural** |
+> | 2026-12-08 | `Depends-on` gains `COND-8`, which holds the anonymised findings diff of the adopter's switchover of 2026-11-14 (0 old-only findings beyond the two checks dropped on purpose; 33 of 33 planted violations caught). It shows four Done-means items: the findings diff, the pre-commit hook, the editor hook and the one-off scripts. They carry no evidence locator yet: this repository's `embodiment.tiers` declares no `record` tier, and citing a condition as `spec:` would overstate it as a specification. Two items are not shown. The CI item: the adopter's CI change of 2026-12-08 replaced the push trigger with a merge-queue trigger, so the job no longer runs on every push to the default branch. The deletion item: the old linter is deleted, but zero standing warnings rests on 111 waivers that all expire on 2027-02-05. `Status` unchanged. **Why:** the maintainer's decision 1519 on the org status page, 2026-12-08: "a: File a condition record with the anonymised diff as evidence; MILE-102's items cite it"; the items cite it once a `record` tier is declared. | **structural** |

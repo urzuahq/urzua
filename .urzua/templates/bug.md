@@ -4,6 +4,7 @@
 > Status: Open | Fixed | WontFix
 > Found-in: how/where this was actually discovered
 > Realized-by: test:path/to/test.rs#test_name (the test proving this is fixed; several: test:a.rs#one, test:b.rs#two)
+> Implements: the milestone that plans this fix, as a record ID. Leave it empty if none does.
 
 ## What was wrong
 
