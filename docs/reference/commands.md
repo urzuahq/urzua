@@ -204,7 +204,7 @@ findings print this command, `urzua fix --apply --ids <B>`.
   item's evidence clause), the version field and rows added to the revision log. With `--apply` (and
   `--ids` or `--force`, and an identity) it keeps both sides' rows (the rows of the side the commit
   hook judges against where that side has them, then the other side's: `MERGE_HEAD`'s first in a
-  merge, `HEAD`'s first in a cherry-pick or a rebase), takes the higher
+  merge, `HEAD`'s first in a cherry-pick, a rebase or a stash pop), takes the higher
   version, recomputes each pin both sides moved from the merged file and appends a row saying the pin
   was recomputed on merge. Any other conflict is `refused` with its reason and left untouched; a record
   whose pinned file is itself still unmerged lists that file under `waits_on`, and `next_action` says to

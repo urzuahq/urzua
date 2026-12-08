@@ -20,8 +20,9 @@ pub struct Stages<'a> {
     pub ours: &'a str,
     pub theirs: &'a str,
     /// Theirs keeps its revision-log rows in place: only in a merge, whose
-    /// commit is judged against `MERGE_HEAD`. A cherry-pick and a rebase are
-    /// judged against `HEAD` (ours), so ours keeps them.
+    /// commit is judged against `MERGE_HEAD`. A cherry-pick, a rebase and a
+    /// conflict with no such head (a stash pop) are judged against `HEAD`
+    /// (ours), so ours keeps them.
     pub rows_in_place_theirs: bool,
 }
 
@@ -108,9 +109,9 @@ pub struct Prepared {
     pub pins: Vec<PinSides>,
     pub versions: (Option<String>, Option<String>),
     /// Every row after the log's first, in the order written back: the
-    /// incoming side's rows as it has them, then each row only this branch
-    /// has, in this branch's order. A merge and a rebase of the same two
-    /// branches give the same order.
+    /// judged side's rows as it has them (theirs in a merge, ours otherwise,
+    /// see `Stages::rows_in_place_theirs`), then each row only the other side
+    /// has, in that side's order.
     pub rows: Vec<String>,
     /// How many of `rows` the base lacks: the rows the two sides added.
     pub rows_added: usize,

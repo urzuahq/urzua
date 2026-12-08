@@ -287,6 +287,56 @@ fn a_decided_records_rebase_keeps_heads_rows_and_appends_the_replayed_ones() {
     decided_rows_stay_in_place_for_head("decided-rebase", &["rebase", "-q", "main"]);
 }
 
+/// BUG-266: a conflicting `git stash pop` leaves no `MERGE_HEAD`,
+/// `REBASE_HEAD` or `CHERRY_PICK_HEAD`; its result is committed onto, and
+/// judged against, `HEAD`, so `HEAD`'s row stays in place even when the
+/// stash's row is dated before it.
+#[test]
+fn a_decided_records_stash_pop_keeps_heads_rows_and_appends_the_stashed_ones() {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = common::TempDir::new("urzua-conflicts-decided-stash");
+    for d in ["docs/adr", "src", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    ok(&dir, &["init", "-q", "-b", "main"]);
+    ok(&dir, &["config", "user.email", "test@example.com"]);
+    ok(&dir, &["config", "user.name", "test"]);
+    std::fs::write(dir.join(".urzua/config.yaml"), config).unwrap();
+    std::fs::write(dir.join("docs/s.md"), "s\n").unwrap();
+    std::fs::write(dir.join("t.rs"), "t\n").unwrap();
+    std::fs::write(dir.join("src/a.rs"), A_RS).unwrap();
+    let base = record(&sha256(A_RS), "1", "Body.");
+    std::fs::write(dir.join(REC), &base).unwrap();
+    commit_all(&dir, "base");
+    let row =
+        |date: &str, who: &str| format!("{base}> | {date} | Noted by {who}. | **structural** |\n");
+    std::fs::write(dir.join(REC), row("2026-03-15", "stash")).unwrap();
+    ok(&dir, &["stash", "-q"]);
+    std::fs::write(dir.join(REC), row("2026-04-01", "main")).unwrap();
+    commit_all(&dir, "main");
+    assert!(
+        !git(&dir, &["stash", "pop", "-q"]),
+        "the stash pop conflicts"
+    );
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let kept = text.find("Noted by main").expect("HEAD's row kept");
+    let moved = text.find("Noted by stash").expect("the stash's row kept");
+    assert!(kept < moved, "HEAD's row stays where HEAD has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
 #[test]
 fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_main_first() {
     let dir = fixture("rebase", None, None);
