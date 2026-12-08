@@ -1386,8 +1386,7 @@ impl InitContext<'_> {
     }
 }
 
-/// Adopt mode unless `--types` selects greenfield (or, on a terminal in a
-/// repository with no record directory, the menu does). Never clobbers an
+/// Adopt mode unless `--types` selects greenfield. Never clobbers an
 /// existing config; `--dry-run` proposes the config the real run writes (its
 /// `config_yaml` is byte-identical to the written file) and differs in the
 /// report's `dry_run` and `written` fields, and in the real run omitting
@@ -1449,13 +1448,10 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
     ) {
         Ok(pair) => pair,
         Err(ProposeError::NothingToAdopt(why)) => {
-            if config_exists || !crate::commands::init_greenfield::can_prompt() {
-                return emit(&CouldNotRun::new(FailureKind::Environment, why).with_next_action(
-                        GREENFIELD_ARGV,
-                        "no record directory to adopt; greenfield mode writes a config for the types --types names",
-                    ));
-            }
-            return crate::commands::init_greenfield::run_interactive(ctx, dir);
+            return emit(&CouldNotRun::new(FailureKind::Environment, why).with_next_action(
+                GREENFIELD_ARGV,
+                "no record directory to adopt; greenfield mode writes a config for the types --types names",
+            ));
         }
         Err(e) => return emit(&CouldNotRun::new(FailureKind::Environment, e.message())),
     };

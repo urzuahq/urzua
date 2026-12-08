@@ -89,6 +89,10 @@ pub struct Removal {
     /// `(item number, line)` of each item whose evidence clause cites the pin
     /// and is not edited.
     pub remaining: Vec<(usize, usize)>,
+    /// The opener of the evidence clause removed whole: the pin is the only
+    /// locator of a waived item's first-line clause, and a waived item needs no
+    /// evidence clause (`ADR-96` section 1, rule 4).
+    pub whole_clause: Option<String>,
 }
 
 /// The 1-based, inclusive line range of `field` in `record`'s header: from its
@@ -164,6 +168,7 @@ pub fn locate_removal(
         (Some(span), _, _) => Ok(Removal {
             span,
             remaining: items,
+            whole_clause: None,
         }),
         (None, true, _) => Err(format!(
             "'{needle}' is in {field}, but its lines in the record cannot be located (a quoted or flow-style key, for one); remove it from {field} by hand"
@@ -171,9 +176,28 @@ pub fn locate_removal(
         (None, false, Some((first, rest))) => Ok(Removal {
             span: (first.1, first.1),
             remaining: rest.to_vec(),
+            whole_clause: waived_sole_clause(record, first.0, &needle),
         }),
         (None, false, None) => Err(format!("'{needle}' is not in the record's evidence")),
     }
+}
+
+/// The opener of item `n`'s evidence clause when the item is waived and
+/// `needle` is the clause's only locator, on the item's first line.
+fn waived_sole_clause(record: &crate::record::Record, n: usize, needle: &str) -> Option<String> {
+    let item = record.items.as_ref()?.items.iter().find(|i| i.n == n)?;
+    let clause = item.evidence.as_ref()?;
+    (item.waiver.is_some() && clause.text.trim() == needle)
+        .then(|| clause.opener.clone())
+        .flatten()
+}
+
+/// Removes the clause `opener` followed by `needle` from `text`.
+fn remove_clause(text: &str, opener: &str, needle: &str) -> Option<String> {
+    let at = text.find(opener)?;
+    let rest = &text[at + opener.len()..];
+    let after = rest.trim_start().strip_prefix(needle)?;
+    Some(format!("{}{after}", &text[..at]))
 }
 
 /// Removes `needle` and its separating comma from `text`, whether the entries
@@ -207,11 +231,12 @@ fn remove_entry(text: &str, needle: &str) -> Option<String> {
 }
 
 /// Removes the pinned entry `old` (with its separating comma) from the lines
-/// `span` names, and appends the attributed row.
+/// `span` names, and appends the attributed row. With `whole_clause`, a sole
+/// entry is removed with the clause opener before it.
 pub fn apply_remove(
     content: &str,
     old: &PinnedEntry,
-    span: (usize, usize),
+    (span, whole_clause): ((usize, usize), Option<&str>),
     (today, attestation, reason): (&str, &Attestation, &str),
     log_id: &crate::config::RevisionLogId,
     shape: &crate::config::RevisionLogShape,
@@ -230,7 +255,12 @@ pub fn apply_remove(
     let sole = || {
         format!("'{needle}' is not one of several evidence entries; remove a record's only locator by hand")
     };
-    field = remove_entry(&field, &needle).ok_or_else(sole)?;
+    field = match remove_entry(&field, &needle) {
+        Some(f) => f,
+        None => whole_clause
+            .and_then(|opener| remove_clause(&field, opener, &needle))
+            .ok_or_else(sole)?,
+    };
     while let Some(next) = remove_entry(&field, &needle) {
         field = next;
     }

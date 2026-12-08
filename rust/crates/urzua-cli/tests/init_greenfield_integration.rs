@@ -490,13 +490,14 @@ fn adopt_reports_a_root_level_record_it_could_not_classify() {
     assert!(report["notices"].to_string().contains("0007-stray.md"));
 }
 
-/// MILE-114: on a terminal, `init` in a repository with no record directory
-/// shows a menu and reads the selection. `script` gives the binary a pseudo
-/// terminal; the binary's standard output is redirected to a file inside it, so
-/// the transcript holds the menu (standard error) and the file holds only the JSON report.
+/// MILE-366: `init` never reads a terminal. Run once with standard input a pipe
+/// and once under `script`, which gives the binary a pseudo terminal, it prints
+/// the same report; the binary's standard output is redirected to a file inside
+/// `script`, so the transcript holds anything shown on the terminal.
 #[test]
-fn on_a_terminal_init_asks_which_types_to_govern() {
+fn init_prints_the_same_report_with_and_without_a_terminal() {
     let dir = repo("menu");
+    let (_, piped, _) = run(dir.path(), &["init"]);
     let binary = common::urzua().get_program().to_os_string();
     let stdout_file = dir.path().join("..").join(format!(
         "urzua-menu-stdout-{}.json",
@@ -529,24 +530,15 @@ fn on_a_terminal_init_asks_which_types_to_govern() {
         .unwrap();
     let out = child.wait_with_output().unwrap();
     let transcript = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(
-        transcript.contains("Choose the record types"),
-        "the menu goes to the terminal (standard error): {transcript}"
-    );
     let stdout = std::fs::read_to_string(&stdout_file).unwrap();
     let _ = std::fs::remove_file(&stdout_file);
-    assert!(
-        !stdout.contains("Choose the record types"),
-        "the menu never reaches standard output: {stdout}"
-    );
-    let report: serde_json::Value =
+    let on_terminal: serde_json::Value =
         serde_json::from_str(stdout.trim()).expect("standard output is the JSON report only");
-    let names: Vec<&str> = report["proposed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["adr", "spec"], "{stdout}");
-    assert!(dir.path().join(".urzua/config.yaml").is_file());
+    assert_eq!(on_terminal, piped, "transcript: {transcript}");
+    // The terminal echoes the typed input back; nothing else may appear.
+    assert!(
+        transcript.replace("adr, 3", "").trim().is_empty(),
+        "nothing is shown: {transcript}"
+    );
+    assert!(!dir.path().join(".urzua").exists());
 }

@@ -103,13 +103,7 @@ const COMMANDS: &[Entry] = &[
         scopes: &["paths"],
         ..base("import", true)
     },
-    Entry {
-        stdin: Some((
-            "text",
-            "On a terminal in a repository with no record directory: which record types to govern.",
-        )),
-        ..base("init", false)
-    },
+    base("init", false),
     base("harness install", false),
     base("harness status", true),
     base("harness update", false),
