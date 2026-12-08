@@ -230,6 +230,9 @@ pub struct GitChanges {
     /// `--no-renames` a renamed file is a deletion plus an addition, so the
     /// new name is in here.
     pub added: std::collections::HashSet<PathBuf>,
+    /// The whole change against the merge base when a pending merge narrowed the sets above to
+    /// what the merge itself is charged with (`BUG-263`): dependents are still found from it.
+    pub unnarrowed: Option<Box<GitChanges>>,
 }
 
 impl GitChanges {
@@ -240,7 +243,17 @@ impl GitChanges {
         for path in paths {
             self.changed.insert(path.clone());
             self.added.insert(path.clone());
+            if let Some(full) = self.unnarrowed.as_mut() {
+                full.changed.insert(path.clone());
+                full.added.insert(path.clone());
+            }
         }
+    }
+
+    /// The whole change, which dependents are found from: [`Self::unnarrowed`] when a pending
+    /// merge narrowed this one, else this one.
+    pub fn unnarrowed(&self) -> &GitChanges {
+        self.unnarrowed.as_deref().unwrap_or(self)
     }
 }
 
@@ -264,6 +277,9 @@ pub fn git_remotes(repo_root: &Path) -> Vec<String> {
 /// the new name is always listed on its own. A deleted path is listed too,
 /// and also in `deleted`: a record that was deleted is no longer in the
 /// tree, but whatever referred to it is affected by the change.
+///
+/// A pending merge judged against one of its merge heads is narrowed further by
+/// [`pending_merge_parents`].
 pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, DiscoveryError> {
     // A ref beginning with `-` would be read by git as an option.
     if base.starts_with('-') {
@@ -323,12 +339,80 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
         }
         changed.insert(path);
     }
+    let mut unnarrowed = None;
+    if let Some(parents) = pending_merge_parents(repo_root, &probe) {
+        unnarrowed = Some(Box::new(GitChanges {
+            merge_base: merge_base.clone(),
+            changed: changed.clone(),
+            deleted: deleted.clone(),
+            added: added.clone(),
+            unnarrowed: None,
+        }));
+        for parent in parents {
+            let differs = paths_differing_from(repo_root, &parent)?;
+            changed.retain(|p| differs.contains(p));
+        }
+        deleted.retain(|p| changed.contains(p));
+        added.retain(|p| changed.contains(p));
+    }
     Ok(GitChanges {
         merge_base,
         changed,
         deleted,
         added,
+        unnarrowed,
     })
+}
+
+/// The parents of the pending merge commit (`HEAD` and every merge head) when a merge is in
+/// progress and `base` resolves to one of its merge heads, else `None`. The merge is then charged
+/// only with the paths that differ from every parent: one equal to `HEAD` is the branch's own
+/// change, already judged in its pull request, and one equal to a merge head came in with it.
+fn pending_merge_parents(repo_root: &Path, base: &str) -> Option<Vec<String>> {
+    let heads = merge_heads(repo_root);
+    if heads.is_empty() {
+        return None;
+    }
+    // A merged annotated tag leaves the tag object in `MERGE_HEAD`: compare commits.
+    let commit_of = |rev: &str| {
+        run_git(
+            repo_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ],
+        )
+        .ok()
+        .map(|s| s.trim().to_string())
+    };
+    let resolved = commit_of(base)?;
+    if !heads
+        .iter()
+        .any(|h| commit_of(h).as_deref() == Some(resolved.as_str()))
+    {
+        return None;
+    }
+    let mut parents = vec!["HEAD".to_string()];
+    parents.extend(heads);
+    Some(parents)
+}
+
+/// Every path whose working-tree content differs from `commit`'s, deletions and additions included.
+fn paths_differing_from(
+    repo_root: &Path,
+    commit: &str,
+) -> Result<std::collections::HashSet<PathBuf>, DiscoveryError> {
+    let diff = run_git(
+        repo_root,
+        &["diff", "--name-only", "--no-renames", "-z", commit, "--"],
+    )?;
+    Ok(diff
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(PathBuf::from)
+        .collect())
 }
 
 /// The renames git detects between `merge_base` and the working tree, new path
@@ -2197,6 +2281,7 @@ mod tests {
             changed: std::collections::HashSet::new(),
             deleted: std::collections::HashSet::new(),
             added: std::collections::HashSet::new(),
+            unnarrowed: None,
         };
         let draft = PathBuf::from("docs/adr/draft.md");
         changes.add_untracked([&draft]);

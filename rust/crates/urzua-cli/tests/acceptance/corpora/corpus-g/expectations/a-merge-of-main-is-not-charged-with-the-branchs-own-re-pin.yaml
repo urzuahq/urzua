@@ -1,0 +1,25 @@
+id: a-merge-of-main-is-not-charged-with-the-branchs-own-re-pin
+corpus: corpus-g
+bugs: [BUG-263]
+# Branch y pins ADR-0002's locator by hand with no Pinned row, a change its own pull request was
+# judged on; branch x edits ADR-0001's body, as y does differently. Merging x into y stops on that conflict, and
+# `check --base MERGE_HEAD` (the pre-commit hook mid-merge) charges the merge only with what
+# differs from both parents: the conflicted ADR-0001, not y's ADR-0002 pin.
+mutation_exempt: "diff.pin-changed-unattested runs at the stricter of the head's and the base's level, so switching it off in the head leaves it on; the case asserts the finding is absent, which charging the branch's own pin (the narrowing removed) makes present"
+commits:
+  - branch: x
+    write:
+      records/ADR-0001-queue.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/queue.rs\n---\n# ADR-0001 — Queue\n\nThe queue is implemented in src/queue.rs, on x.\n"
+  - branch: y
+    write:
+      records/ADR-0001-queue.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/queue.rs\n---\n# ADR-0001 — Queue\n\nThe queue is implemented in src/queue.rs, on y.\n"
+      records/ADR-0002-cache.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/cache.rs@sha256:355bbec9ac74cb7f501044b1ce1bb00b425b1e52a9cd3538cea3c2de436937bc\n---\n# ADR-0002 — Cache\n"
+merge: x
+invocation: [check, --base, MERGE_HEAD]
+expect_exit: 0
+expect_json:
+  - {at: /scope/changed_paths, equals: [records/ADR-0001-queue.md]}
+expect_no_findings:
+  - rule: diff.pin-changed-unattested
+expect_rules_ran:
+  - diff.pin-changed-unattested
