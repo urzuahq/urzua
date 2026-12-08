@@ -86,6 +86,28 @@ fn a_panic_exits_2_with_a_not_run_result() {
     );
 }
 
+/// MILE-366: a panic prints nothing to stderr, not the runtime's panic message
+/// nor a backtrace, and its report is on stdout.
+#[test]
+fn a_panic_prints_nothing_to_stderr_and_its_report_on_stdout() {
+    let dir = fixture("panic-stderr");
+    let out = bin()
+        .arg("check")
+        .env("URZUA_TEST_PANIC", "1")
+        .env("RUST_BACKTRACE", "full")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["status"], "not-run", "{report}");
+    assert_eq!(report["error_kinds"], serde_json::json!(["internal"]));
+}
+
 #[test]
 fn a_closed_stdout_does_not_panic() {
     let dir = fixture("closed-stdout");

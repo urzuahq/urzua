@@ -1,0 +1,14 @@
+id: fix-pin-remove-takes-a-waived-items-only-locator
+corpus: corpus-g
+bugs: [BUG-261]
+# src/cache.rs is the only locator of a waived Done-means item's evidence clause. A waived item
+# needs no clause, so `--remove` takes the locator with its clause opener; the old code refused it
+# as a record's only locator.
+commits:
+  - write:
+      records/ADR-0018-waived-sole.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: test:src/queue.rs\n---\n# ADR-0018 — Waived sole\n\n## Done means\n\n- Criterion — evidence: code:src/cache.rs@sha256:2222222222222222222222222222222222222222222222222222222222222222 — waived: not-applicable -- the criterion was dropped\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+invocation: [--config, .urzua/items.yaml, fix, --pin, --apply, --ids, records/ADR-0018-waived-sole.md, --remove, "src/cache.rs", --by, ana, --actor, agent, --reason, "the waived criterion no longer cites cache.rs."]
+expect_exit: 0
+expect_json:
+  - {at: /status, equals: applied}
+mutation_exempt: fix --pin writes a record and runs no rule, so there is no rule to switch off.

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.181'
+Version: '0.182'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:b1bf087f4c9441348bc41807a3c14691d16cdba096b07aa8c53924059bb218f1, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:cd24797adbd9f84d2bee882167901dbfdcaa9feff6559992c387fb91a8987ccf, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -273,8 +273,8 @@ Two details carry weight:
   directories, and past a number claimed in any of them on another local or remote-tracking ref. An
   entry is validated like `dir` (it names a directory below the repository root, written in canonical form: no `./` or empty component and no trailing `/`, so `./docs/adr`, `docs/adr/` and `docs//adr` are load errors that name `docs/adr`); a directory listed
   twice, and a directory owned by two types, are load errors; an `extra_dirs` entry that does not
-  exist is reported by `type.dir-matches-nothing`, and `urzua new` numbers without it and says so on
-  stderr. `exclude_files` names files in any of the directories. Two types sharing a prefix remain
+  exist is reported by `type.dir-matches-nothing`, and `urzua new` numbers without it and says so in a
+  `notices` entry. `exclude_files` names files in any of the directories. Two types sharing a prefix remain
   refused: the namespace is one type's.
 - **A record type's directories may be recursive: `recursive`** (`RFC-35`, `MILE-254`). With
   `recursive: true`, `dir` and every `extra_dirs` entry hold records in every folder beneath them as
@@ -3209,3 +3209,4 @@ proves this configuration produces the three findings.
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` f38ba80819e3 -> 28a0b9aa93db. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains `recursive` (serde default false); owns_dir also matches folders beneath a recursive directory; validate_recursive_dirs (run last in validate_record_types) refuses a recursive directory containing another declared directory with the new NestedDir error; test fixtures set recursive: false. A type without `recursive` behaves as before. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Bumped to `0.181`. Adds the per-type `field_formats` key (`pattern`, `forbid_pattern`, `max_length` per declared field) and its rule `field.value-format`, on by default at `error` wherever a type declares one, with load errors for an invalid pattern and a field the type does not declare. The separate key (not a mapping inside `field_values`), unanchored patterns, a length in characters and the refusal of the status, pointer and narrative fields were decided by the builder on 2026-12-07, pending maintainer review. **Why:** `MILE-381`: a field whose values are open but shaped could not be judged, and `RFC-52`'s skill records need a name pattern and length limits. | **substantive** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 28a0b9aa93db -> b1bf087f4c94. Reason: config.rs: RecordTypeConfig gains the optional `field_formats` key and the load calls field_formats::validate (MILE-381); a test literal gains `field_formats: None`; existing keys unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.182`. `urzua new` reports a missing `extra_dirs` entry in its `notices` only, not on stderr. **Why:** `MILE-366`: a command printing a report writes nothing on stderr. | **substantive** |

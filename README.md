@@ -175,7 +175,8 @@ urzua check docs/    # validates against it
 ```
 
 No records yet? Pick the types from built-in profiles instead (written out into the config, with a
-starter template each; on a terminal, plain `init` asks):
+starter template each; without `--types`, `init` in a repository with no records refuses and
+suggests it):
 
 ```sh
 /path/to/urzua/rust/target/release/urzua init --types adr,rfc,spec --dir docs

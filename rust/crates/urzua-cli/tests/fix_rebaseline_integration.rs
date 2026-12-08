@@ -2127,6 +2127,36 @@ fn fix_pin_remove_takes_an_item_only_pin_from_the_first_item_and_names_the_rest_
     assert_eq!(still[0]["item"], 2, "{report}");
 }
 
+/// A waived item needs no evidence clause (`ADR-96` section 1, rule 4), so the
+/// only locator of a waived item's clause is removed with the clause, and the
+/// row the tool writes accounts for it. An unwaived item's only locator is
+/// still refused (BUG-261).
+#[test]
+fn fix_pin_remove_takes_a_waived_items_only_locator_with_its_clause_observed_failing() {
+    let dir = pin_in_field_and_item(
+        "remove-waived-sole",
+        " 'test:t.rs'",
+        "code:src/a.rs@sha256:HASH — waived: not-applicable -- the criterion was dropped",
+    );
+    let out = pin_edit(&dir, "--remove", "src/a.rs");
+    assert_eq!(json(&out)["status"], "applied", "{out:?}");
+    let text = std::fs::read_to_string(dir.join(A)).unwrap();
+    assert!(
+        text.contains("- Criterion — waived: not-applicable -- the criterion was dropped\n"),
+        "{text}"
+    );
+    commit_all(&dir);
+    assert!(unattested(&check_base(&dir)).is_empty());
+
+    let unwaived = pin_in_field_and_item(
+        "remove-unwaived-sole",
+        " 'test:t.rs'",
+        "code:src/a.rs@sha256:HASH",
+    );
+    let out = pin_edit(&unwaived, "--remove", "src/a.rs");
+    assert_ne!(json(&out)["status"], "applied", "{out:?}");
+}
+
 #[test]
 fn fix_pin_remove_leaves_a_comment_line_in_the_field_alone_observed_failing() {
     let dir = pin_in_field_and_item(
