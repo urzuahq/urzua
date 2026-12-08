@@ -130,11 +130,12 @@ much as to a change's own author. The loop:
    per PR describing what an adopter would care about — skip it for the same cases "Before calling
    anything done" already exempts (CI config, internal refactors, docs-only changes) — then `gh pr
    comment <n> --body "@coderabbitai review"` after pushing, `gh api repos/{owner}/{repo}/commits/<sha>/check-runs` (REST; `gh pr checks` uses GraphQL, which can be blocked) polled until
-   resolved. **Never force-push.** Merging
-   belongs to the human running the session, with one exception: when the maintainer has authorized
-   merging for the session, an agent may squash-merge (or enable squash auto-merge on) a PR once CI
-   is green on the current head and an agent review found nothing blocking. Without that
-   authorization, merging belongs to the human, every time.
+   resolved. **Never force-push.** An agent may
+   squash-merge its own PR once every required check is green on the current head, garita's class
+   needs no person, and a fresh independent review of that head found nothing blocking (the
+   maintainer's decision 1064). A PR that touches a protected path (garita's `protected` class, the
+   owned paths in `.github/CODEOWNERS`), moves a record's `Status` to a decided value, or cuts a
+   release is merged by the maintainer, every time.
 
 ## Use the tool on itself
 
@@ -254,8 +255,11 @@ text and waive it with the decision quoted (`ADR-96`, item waivers; `ADR-101`, n
 
 `authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
 decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths (`.claude`,
-`.claude-plugin`, `plugins`, `.git-hooks`, `.github/workflows`, `.github/actions`, `.github/scripts`, `knope.toml`,
-`.urzua/config.yaml`, `.urzua/templates`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
+`.claude-plugin`, `plugins`, `.git-hooks`, `.github`, `knope.toml`, `.urzua/config.yaml`, `.urzua/templates`,
+`.urzua/override-log.md`, `.urzua/harness.lock`, `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/release.toml`, `CHANGELOG.md`, `scripts/install.sh`,
+`scripts/install-test.sh`, `rust/deny.toml`, `rust/rust-toolchain.toml`, `rust/crates/*/Cargo.toml`, any `.env`,
+`.env.*`, `*.pem` or `*.key` file, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and any `*.tla`
+or `*.qnt` file, the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
 edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that does either (a
 file hard-linked to a protected or gated one included, on Unix), and no override lifts it;
 a person edits outside the agent harness. In CI `diff.decider-required` checks that the pull request's

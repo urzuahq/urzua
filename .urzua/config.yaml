@@ -677,7 +677,13 @@ authority:
   gates:
     - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
     - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
-    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github/workflows", ".github/actions", ".github/scripts", "knope.toml", ".urzua/config.yaml", ".urzua/templates"]
+    # The same paths as `protected` in .garita/config.yaml and the owned paths in
+    # .github/CODEOWNERS (decision 1064).
+    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github", "knope.toml", ".urzua/config.yaml", ".urzua/templates", ".urzua/override-log.md", ".urzua/harness.lock",
+              "rust/Cargo.toml", "rust/Cargo.lock", "rust/release.toml", "CHANGELOG.md", "scripts/install.sh", "scripts/install-test.sh",
+              "rust/deny.toml", "rust/rust-toolchain.toml", "rust/crates/*/Cargo.toml",
+              "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore",
+              ".coderabbit.yaml", ".garita", ".orch", "AGENTS.md", "**/*.tla", "**/*.qnt"]
       by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records
@@ -971,9 +977,10 @@ rules:
   # pull request's author in the `maintainers` group (ADR-89 section 4, MILE-200). The gate action
   # writes the actors file and passes it as `--actors`; a local run has none and reports `info`. It
   # proves authorship only, and cannot tell an agent under the maintainer's token from the maintainer.
-  # `require_evidence` stays off here (maintainer decision, 2026-11-06): CI records the actors and does
-  # not fail on them, which matches the accepted risk of ADR-89 section 4.
-  diff.decider-required: error
+  # `require_evidence` is on (maintainer decision 1244, 2026-12-07, replacing the 2026-11-06 one made
+  # while agents used the maintainer's token): agents author as the urzuahq-agents App, so a gated
+  # change with no actors file (an API outage) fails at error instead of passing at info.
+  diff.decider-required: {level: error, require_evidence: true}
   # Prose citations of decision ids resolve (MILE-136). RFC-822 and RFC-4122
   # are public standards that share the RFC prefix, not records (MILE-156).
   citation.resolution:

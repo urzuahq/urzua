@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M85S5G8B3NY8QHMDBSEC4XGQ
-Status: Proposed
+Status: Accepted
 Date: 2026-11-24
+Accepted-on: 2026-12-07
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
@@ -116,3 +117,4 @@ arguments is the hard part to give up, and nothing argues for that.
 > | 2026-11-24 | Revised while Proposed, after the published agent CLI contract's maintainers answered review on pull request #647: the top-level `args` is empty and each global is declared on the commands that take it; relations refused in code are declared; "needs one of two" and "required unless" rules are stated in `means`; `migrate schema` loses its example, which named a record field. | **substantive** |
 > | 2026-11-24 | Revised while Proposed, after an independent review of pull request #647: `safe` means writes nothing, as the contract defines it, not also quick, so `audit` is safe. | **substantive** |
 > | 2026-11-24 | Revised while Proposed, after the published agent CLI contract moved to `v1.1.0-rc.4`: the vendored schemas are that tag's; "needs one of two" and "required unless" rules are declared as `requires_any` and `required_unless` instead of only in `means`. `describe` still does not list itself. | **substantive** |
+> | 2026-12-07 | Status changed from Proposed to Accepted. **Why:** the maintainer's answer on the org status page on 2026-12-07, decision 1171, "Accept ADR-108 as the shape of urzua describe and schema_version": answered "A: accept ADR-108 as written" (recorded via page by beauwilliams@github). | **structural** |

@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.36'
+Version: '0.39'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -60,7 +60,9 @@ nine sections, grouped by what kind of guardrail they are:
   Amendment or a new narrowing/superseding record, never a silent edit to Decision/Consequences.
 - **A record's Status: who sets it** — filing a record isn't deciding it; an ADR's or RFC's `Status`
   is the maintainer's. The PR that fully delivers a milestone sets its `Realized-by` and `Done`
-  itself (`MILE-183`); covers any other field asserting a decision was reached on someone's behalf,
+  itself (`MILE-183`). A bug fixed in the PR that files it is filed `Fixed` there, with the test that
+  proves the fix in `Realized-by`, and the maintainer's merge of that PR is the decision (`ADR-84`,
+  `MILE-117`); a bug filed without a fix stays `Open`. Covers any other field asserting a decision was reached on someone's behalf,
   not just the literal `Status` key.
 - **Don't build speculative capability** — ship the smallest thing a real, evidenced case needs; the
   same discipline applies to *discovering* an existing shim whose justification no longer holds, not
@@ -311,3 +313,6 @@ and this section claims only what each place does.
 > | 2026-11-17 | Bumped to `0.35`. The claim for `in_session: ask` describes the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the rows of 2026-11-17 for `0.33` and `0.34` describe intermediate states the merged change does not contain (a stored approval and a report of approvals a shell command wrote); `0.35` describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-11-28 | Bumped to `0.36`. `AGENTS.md`'s list of protected paths names every path `authority.gates` in `.urzua/config.yaml` protects: `.claude-plugin`, `plugins`, `.github/actions`, `.github/scripts` and `knope.toml` are added. The rule is unchanged; the prose had fallen behind the configuration. **Why:** an agent changed `.github/actions/urzua-gate` in pull request 659 while the prose list left that path out. | **structural** |
+> | 2026-12-07 | Bumped to `0.37`. The Status claim states the bug case: a bug fixed in the PR that files it is filed `Fixed` there, with its test in `Realized-by`, and the merge is the decision; `AGENTS.md` already says so and is unchanged. **Why:** decision 1177 (org status page, 2026-12-07), the maintainer's answer: "A: confirm ADR-84 and AGENTS.md; add the bug case to SPEC-19 and close MILE-117". | **substantive** |
+> | 2026-12-07 | Bumped to `0.38`. Correction to the `0.37` row above: `AGENTS.md` says only that a bug follows the fixed-in-PR convention; that the maintainer's merge is the decision for a bug is stated here, in this claim, not in `AGENTS.md`, which is unchanged. **Why:** the independent review of pull request #728. | **structural** |
+> | 2026-12-07 | Bumped to `0.39`. `AGENTS.md`'s list of protected paths follows `authority.gates` in `.urzua/config.yaml`, which now names the same paths as garita's `protected` list and `.github/CODEOWNERS`: `.github` whole, the files the harness keeps (`.urzua/override-log.md`, `.urzua/harness.lock`), the release files, installers, toolchain and supply-chain settings, secret files, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and TLA+ and Quint specs. The review loop's merge step says an agent merges its own PR once checks, garita and a fresh independent review pass, and that the maintainer merges a protected path, a decided `Status` and a release. **Why:** the maintainer's decision 1064 of 2026-12-02 ("A": auto-merge guarded; protected stays mine), relayed by central with their words "Let's relax garita policy to allow you to ship without my approval, auto merge"; part 1, garita's `protected` class, merged in #730. | **structural** |

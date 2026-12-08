@@ -129,6 +129,14 @@ jobs:
       - name: SPEC-2 rule table is current
         working-directory: .
         run: make rule-table-check
+      # MILE-398: `check --stdin-path` on one record of this corpus answers
+      # within 1.5 s at p95 over 20 runs, in the work tree and `--at HEAD`,
+      # against the release binary built above. Informational for a week
+      # (decision 1060, 2026-12-02), then required.
+      - name: check --stdin-path within its budget (MILE-398)
+        working-directory: .
+        continue-on-error: true
+        run: python3 scripts/bench-stdin-path.py
       # The records gate is the reusable unit other repositories adopt
       # (MILE-180), run here against the binary just built: `urzua check`, and
       # on a pull request `urzua check --base` against the PR base, reported as
