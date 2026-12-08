@@ -4,6 +4,7 @@
 > Status: Planned | InProgress | Done | WontDo
 > Phase: the phase number this milestone belongs to
 > Track: track-name
+> Implements: the RFC or ADR this milestone realizes, as record IDs (several: RFC-1, ADR-2). Leave it empty if no decision exists yet.
 > Blocked-on: what has to be true before this can move, citing a record ID if there is one. `—` if nothing.
 
 ## What
