@@ -213,7 +213,26 @@ fn fill(record: &Path) {
 
 fn json_path(stdout: &[u8]) -> String {
     let v: serde_json::Value = serde_json::from_slice(stdout).expect("step 1 prints JSON");
-    v["path"].as_str().expect("path").to_string()
+    v["record"].as_str().expect("record").to_string()
+}
+
+/// The one report of a `harness record` step, which writes nothing on stderr
+/// (MILE-366).
+fn record_report(out: &Output) -> serde_json::Value {
+    assert!(
+        out.stderr.is_empty(),
+        "harness record wrote to stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("a step prints one JSON report")
+}
+
+/// The text of a refused step: its error and the problems it found.
+fn refusal(out: &Output) -> String {
+    let report = record_report(out);
+    assert_eq!(out.status.code(), Some(2), "{report}");
+    assert_eq!(report["status"], "not-run", "{report}");
+    format!("{} {}", report["error"], report["problems"])
 }
 
 fn status_line(path: &Path) -> String {
@@ -253,15 +272,17 @@ fn each_command_drafts_a_record_that_check_examined_and_passes() {
 
         let pinned = pinned_bin(&dir);
         let out = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            out.status.success(),
-            "{command}: {stderr}\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
+        let step = record_report(&out);
+        assert!(out.status.success(), "{command}: {step}");
 
         // The check examined the record (not a clean run over nothing) and was clean.
-        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let report = step["reports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["command"][0] == "check")
+            .unwrap_or_else(|| panic!("{command}: no check report: {step}"))["report"]
+            .clone();
         assert_eq!(report["files_examined"], 1, "{command}: {report}");
         // A finding the repository has waived (a configuration finding is kept by every
         // scope) is reported but does not make the run unclean.
@@ -272,7 +293,11 @@ fn each_command_drafts_a_record_that_check_examined_and_passes() {
             .filter(|f| f["waived"].is_null())
             .count();
         assert_eq!(unwaived, 0, "{command}: {report}");
-        assert!(stderr.contains("examined 1 record"), "{command}: {stderr}");
+        let message = step["message"].as_str().unwrap();
+        assert!(
+            message.contains("examined 1 record"),
+            "{command}: {message}"
+        );
 
         // The record, and the regenerated index when the type declares one, are staged.
         let staged = git(&dir, &["diff", "--cached", "--name-only"]);
@@ -302,11 +327,7 @@ fn a_decision_status_written_into_the_draft_is_refused_and_nothing_is_staged() {
         std::fs::write(&path, text.replacen(&scaffolded, "Status: Accepted", 1)).unwrap();
 
         let out = run_step(&dir, &s[1], "", &record);
-        assert_eq!(out.status.code(), Some(1), "{command} must refuse");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("refusing"),
-            "{command}"
-        );
+        assert!(refusal(&out).contains("refusing"), "{command}");
         assert_eq!(
             git(&dir, &["diff", "--cached", "--name-only"]).trim(),
             "",
@@ -327,8 +348,7 @@ fn a_field_urzua_new_did_not_write_is_refused() {
     )
     .unwrap();
     let out = run_step(&dir, &s[1], "", &record);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("refusing"));
+    assert!(refusal(&out).contains("refusing"));
 }
 
 #[test]
@@ -342,7 +362,7 @@ fn the_helper_returns_to_fill_and_fills_only_the_fields_left_empty() {
         String::from_utf8_lossy(&out.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let to_fill = report["to_fill"]
+    let to_fill = report["reports"][0]["report"]["to_fill"]
         .as_array()
         .expect("urzua new's to_fill is returned");
     assert!(
@@ -364,14 +384,13 @@ fn the_helper_returns_to_fill_and_fills_only_the_fields_left_empty() {
         .replacen(&scaffolded, "Status: Accepted", 1);
     std::fs::write(&path, edited).unwrap();
     let out = run_step(&dir, &s[1], "", &record);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("scaffolded value of Status"), "{stderr}");
+    let error = refusal(&out);
+    assert!(error.contains("scaffolded value of Status"), "{error}");
     assert!(
-        !stderr.contains("Deciders"),
-        "filling an empty field is allowed: {stderr}"
+        !error.contains("Deciders"),
+        "filling an empty field is allowed: {error}"
     );
-    assert!(stderr.contains("fills empty fields"), "{stderr}");
+    assert!(error.contains("fills empty fields"), "{error}");
 }
 
 fn sweep_examined(dir: &Path) -> u64 {

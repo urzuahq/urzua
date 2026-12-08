@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.39'
+Version: '0.40'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -159,10 +159,12 @@ the engine and an adapter per agent that only translates. The contract is `SPEC-
   helper `.claude/hooks/urzua-record.sh` they call (through `bash`, because the install does not set an executable bit). `/amend` only adds: it refuses any change to the Decision
   text, a removed list item or blank line included, and requires an added `## Amendment (date)` section and
   revision-log row. `/repin` refuses an empty reason, lists the stale pins, runs
-  `urzua fix --rebaseline --apply --actor agent` and prints the `Re-pin:` line for the pull request body.
+  `urzua fix --rebaseline --apply --actor agent` and puts the `Re-pin:` line for the pull request body in its
+  report's `pull_request_lines`.
   `/reverify` (`ADR-97`) refuses an empty reason, lists the `urzua reverify` review, runs
-  `urzua reverify --apply --actor agent` and prints the `Pinned:` (when it wrote a first pin) and `Re-verified:`
-  lines for the pull request body; it holds no schema knowledge and a changed pin is still `/repin`'s.
+  `urzua reverify --apply --actor agent` and puts the `Pinned:` (when it wrote a first pin) and `Re-verified:`
+  lines for the pull request body in its report's `pull_request_lines`; each step of `urzua harness record`
+  prints one JSON report and nothing on stderr (`MILE-366`, `SPEC-2`); it holds no schema knowledge and a changed pin is still `/repin`'s.
   `/done` runs `urzua fix --apply --actor agent` and never writes a state itself (`ADR-70`, amendment of
   2026-11-05); it stops when the engine computes nothing, and `fix` refuses a state an `authority` gate names.
   A type named like a lifecycle command is refused at install, and `urzua harness status` reports a command
@@ -316,3 +318,4 @@ and this section claims only what each place does.
 > | 2026-12-07 | Bumped to `0.37`. The Status claim states the bug case: a bug fixed in the PR that files it is filed `Fixed` there, with its test in `Realized-by`, and the merge is the decision; `AGENTS.md` already says so and is unchanged. **Why:** decision 1177 (org status page, 2026-12-07), the maintainer's answer: "A: confirm ADR-84 and AGENTS.md; add the bug case to SPEC-19 and close MILE-117". | **substantive** |
 > | 2026-12-07 | Bumped to `0.38`. Correction to the `0.37` row above: `AGENTS.md` says only that a bug follows the fixed-in-PR convention; that the maintainer's merge is the decision for a bug is stated here, in this claim, not in `AGENTS.md`, which is unchanged. **Why:** the independent review of pull request #728. | **structural** |
 > | 2026-12-07 | Bumped to `0.39`. `AGENTS.md`'s list of protected paths follows `authority.gates` in `.urzua/config.yaml`, which now names the same paths as garita's `protected` list and `.github/CODEOWNERS`: `.github` whole, the files the harness keeps (`.urzua/override-log.md`, `.urzua/harness.lock`), the release files, installers, toolchain and supply-chain settings, secret files, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and TLA+ and Quint specs. The review loop's merge step says an agent merges its own PR once checks, garita and a fresh independent review pass, and that the maintainer merges a protected path, a decided `Status` and a release. **Why:** the maintainer's decision 1064 of 2026-12-02 ("A": auto-merge guarded; protected stays mine), relayed by central with their words "Let's relax garita policy to allow you to ship without my approval, auto merge"; part 1, garita's `protected` class, merged in #730. | **structural** |
+> | 2026-12-08 | Bumped to `0.40`. `/repin` and `/reverify` put their lines for the pull request body in the `pull_request_lines` of the one JSON report `urzua harness record` prints, not on stderr, and `AGENTS.md`'s instruction to list every re-pin and its reason names those lines (that edit to `AGENTS.md` and the regenerated `.claude/commands/` are a protected-path patch the maintainer applies). **Why:** `MILE-366` items 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |

@@ -1076,8 +1076,7 @@ fn every_required_argument_is_refused_when_missing() {
 /// `ADR-108` starts at 1, whether it answers or refuses. Each command `describe`
 /// lists is run, in its order, in one corpus, so `harness status` reads what
 /// `harness install` wrote. Left out: the `exempt` commands, which speak a
-/// host's protocol, and `harness record`, which relays the reports of the
-/// commands it runs (SPEC-2, "Next action").
+/// host's protocol.
 #[test]
 fn every_report_carries_the_schema_version() {
     let dir = fixture_corpus();
@@ -1085,7 +1084,7 @@ fn every_report_carries_the_schema_version() {
     let mut ran = Vec::new();
     for command in d["commands"].as_array().unwrap() {
         let name = command["name"].as_str().unwrap();
-        if command["profile"] == "exempt" || name == "harness record" {
+        if command["profile"] == "exempt" {
             continue;
         }
         let argv = match name {
@@ -1104,15 +1103,16 @@ fn every_report_carries_the_schema_version() {
         ran.push(name);
     }
     assert!(
-        ran.contains(&"check") && ran.contains(&"harness status"),
+        ran.contains(&"check")
+            && ran.contains(&"harness status")
+            && ran.contains(&"harness record"),
         "{ran:?}"
     );
 }
 
 /// The stderr of every command `describe` lists, run in one corpus in its order
 /// with `env` set, the safe ones and the ones that write. Left out: the
-/// `exempt` commands, which speak a host's protocol, and `harness record`,
-/// whose text for the person at the terminal has no report key yet (MILE-366).
+/// `exempt` commands, which speak a host's protocol.
 ///
 /// The corpus makes `new` and `waive` note something: `new waiver` creates the
 /// type's directory, and the waiver type's `known_fields` lacks the fields a
@@ -1125,7 +1125,7 @@ fn stderr_of_every_command(env: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     let mut ran = Vec::new();
     for command in d["commands"].as_array().unwrap() {
         let name = command["name"].as_str().unwrap();
-        if command["profile"] == "exempt" || name == "harness record" {
+        if command["profile"] == "exempt" {
             continue;
         }
         let argv = match name {
@@ -1147,7 +1147,14 @@ fn stderr_of_every_command(env: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
         }
         ran.push(name.to_string());
     }
-    for expected in ["check", "waive", "new", "init", "harness status"] {
+    for expected in [
+        "check",
+        "waive",
+        "new",
+        "init",
+        "harness status",
+        "harness record",
+    ] {
         assert!(ran.iter().any(|n| n == expected), "{ran:?}");
     }
     (noisy, ran)
@@ -1160,6 +1167,102 @@ fn every_command_that_prints_a_report_writes_nothing_to_stderr() {
     assert!(describe()["log"].is_null());
     let (noisy, _) = stderr_of_every_command(&[]);
     assert!(noisy.is_empty(), "{}", noisy.join("\n"));
+}
+
+/// MILE-366, SPEC-2: `harness record` prints one report, the base report of
+/// the contract with the reports of the commands it ran in `reports`, whether
+/// a step runs or is refused (`not-run`, exit 2).
+#[test]
+fn the_record_report_validates_against_the_contracts_report_schema() {
+    let dir = fixture_corpus();
+    for args in [
+        vec!["init", "-q"],
+        vec!["config", "user.email", "t@example.com"],
+        vec!["config", "user.name", "t"],
+    ] {
+        assert!(std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&dir)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let (refused, code) = run(&dir, &["harness", "record", "repin", "docs/adr/0001-x.md"]);
+    assert_eq!(code, 2, "{refused}");
+    assert_eq!(refused["status"], "not-run", "{refused}");
+    assert_eq!(
+        refused["error_kinds"],
+        serde_json::json!(["usage"]),
+        "{refused}"
+    );
+    validate("report.schema.json", &refused).unwrap_or_else(|e| panic!("{e}\n{refused}"));
+    let (ran, code) = run(&dir, &["harness", "record", "new", "adr", "A title"]);
+    assert_eq!(code, 0, "{ran}");
+    assert_eq!(ran["status"], "ok", "{ran}");
+    assert_eq!(ran["reports"][0]["command"][0], "new", "{ran}");
+    assert!(ran["reports"][0]["report"]["status"].is_string(), "{ran}");
+    assert!(
+        ran["record"].as_str().unwrap().starts_with("docs/adr/"),
+        "{ran}"
+    );
+    validate("report.schema.json", &ran).unwrap_or_else(|e| panic!("{e}\n{ran}"));
+}
+
+/// MILE-366: `eprintln!` is left only in the commands that speak a host's
+/// protocol, whose streams the contract leaves to the host: `harness hook`
+/// (protocol `harness-hook`) and `hooks run` (protocol `git-hook`).
+#[test]
+fn eprintln_is_left_only_in_the_protocol_commands() {
+    const PROTOCOL: [&str; 3] = [
+        "urzua-cli/src/harness/hook/mod.rs",
+        "urzua-cli/src/harness/hook/claude_code.rs",
+        "urzua-cli/src/commands/hooks.rs",
+    ];
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut stack: Vec<PathBuf> = std::fs::read_dir(crates)
+        .unwrap()
+        .map(|e| e.unwrap().path().join("src"))
+        .filter(|p| p.is_dir())
+        .collect();
+    let mut found = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(crates)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            let used = code
+                .lines()
+                .any(|l| l.contains("eprintln!") && !l.trim_start().starts_with("//"));
+            if used {
+                found.push(rel);
+            }
+        }
+    }
+    found.sort();
+    let stray: Vec<&String> = found
+        .iter()
+        .filter(|f| !PROTOCOL.contains(&f.as_str()))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "eprintln! outside the protocol commands: {stray:?}"
+    );
+    assert!(
+        !found.is_empty(),
+        "the walk found no source file using eprintln!"
+    );
 }
 
 /// MILE-366: what a dependency writes to stderr is captured, not passed on.
