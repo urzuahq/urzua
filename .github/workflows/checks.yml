@@ -28,20 +28,38 @@ jobs:
   # not their sum, sets the wall-clock time (ADR-98). `result` is the one job a
   # caller should depend on: the nested job names are not stable, `result` is.
 
-  # Everything that does not need a build of the tests or of the release binary.
-  lint:
-    name: lint (fmt, clippy, deny, release scripts)
+  # The acceptance runner is one custom-harness process nextest cannot
+  # partition, so the filter leaves it to the acceptance jobs below.
+  rust:
+    uses: urzuahq/platform/.github/workflows/rust.yml@206fff26b529d1b685b84f1367dab37c12d228fa # v0.9.0
+    permissions:
+      contents: read
+    with:
+      ref: ${{ inputs.ref }}
+      working-directory: rust
+      leak-prefix: urzua-
+      shards: 3
+      filter: 'not binary(acceptance)'
+      # Tests read the repository's own history (embodiment drift, blame) and
+      # acceptance_bug_gate.rs diffs against origin/main.
+      fetch-depth: 0
+      # MILE-382's lifecycle model checker: a pinned tool, not a Cargo dependency.
+      cargo-install: everystate@0.4.5
+      # acceptance_bug_gate.rs fails when a pull request adds an entry to the bug
+      # gap files, their ceiling or the ledger (SPEC-4, "Bug coverage gate"); the
+      # `bug-lists-grow` label is the explicit override, so the addition is named.
+      test-env: |
+        CARGO_PROFILE_DEV_DEBUG=line-tables-only
+        URZUA_BUG_LISTS_MAY_GROW=${{ contains(github.event.pull_request.labels.*.name, 'bug-lists-grow') && '1' || '' }}
+
+  # The release tooling's planted-violation cases and the leak guard's own;
+  # none needs a Rust build.
+  scripts:
+    name: release scripts and leak guard
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      # Line tables are enough for a panic backtrace; full debug info only
-      # makes the build and the cache bigger.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,49 +68,25 @@ jobs:
           # The release invariants compare the manifest version with the newest
           # tag, so this needs history and tags.
           fetch-depth: 0
-      - name: install the pinned toolchain (rustup auto-detects rust-toolchain.toml)
-        run: |
-          rustup show
-          rustup component add rustfmt clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust
-          shared-key: lint
-          # Pull requests restore main's cache and never write one, so a branch
-          # cannot evict it.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: cargo fmt --check
-        run: cargo fmt --all -- --check
-      - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # Supply-chain and unused-dependency gates (MILE-176). Pinned prebuilt
-      # binaries with a checksum, so CI does not compile them on every run.
-      - uses: urzuahq/platform/ci/actions/install-cargo-tools@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
-      - name: cargo machete (unused dependencies)
-        run: cargo machete
-      - name: cargo deny (advisories, bans, licenses, sources)
-        run: cargo deny check
       # The release tool must tolerate the structured claim field a changeset
       # fragment carries (`closes`). The knope pin and its checksum are written
       # once, in the platform install-knope unit the two release workflows use too.
       - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
       - name: knope tolerates the closes key (ADR-85)
-        working-directory: .
         run: .github/scripts/knope-closes-compat.test.sh
       # Guards that previously ran only under `make ci`, so a broken release
       # guard passed CI, and publish-release's pre-tag gate skipped the release
       # invariants.
       - name: release guard planted-violation cases
-        working-directory: .
         run: .github/scripts/release-guard.test.sh
       - name: release invariants planted-violation cases
-        working-directory: .
         run: .github/scripts/release-invariants.test.sh
       - name: release invariants on this ref
-        working-directory: .
         run: |
           .github/scripts/release-invariants.sh \
             .changeset rust/Cargo.toml "$(git tag --sort=-v:refname | head -1)"
+      - name: leak guard planted-violation cases
+        run: .github/scripts/test-no-leak.test.sh
 
   # The release build and the checks that read the binary it produces.
   build:
@@ -204,62 +198,6 @@ jobs:
         working-directory: .
         run: rust/target/release/urzua harness status
 
-  # The test suite, sharded: cargo-nextest deals the tests out round-robin by
-  # `--partition count:i/n`, and every shard runs under the leak guard. The
-  # shard count is a number to raise when a shard nears the timeout; no other
-  # file names it.
-  test:
-    name: test (shard ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      # A red shard must not hide another's failure; `result` still fails on any.
-      fail-fast: false
-      matrix:
-        shard: ["1/3", "2/3", "3/3"]
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      # acceptance_bug_gate.rs fails when a pull request adds an entry to the bug
-      # gap files, their ceiling or the ledger (SPEC-4, "Bug coverage gate"); the
-      # `bug-lists-grow` label is the explicit override, so the addition is named.
-      URZUA_BUG_LISTS_MAY_GROW: ${{ contains(github.event.pull_request.labels.*.name, 'bug-lists-grow') && '1' || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-          # Tests read the repository's own history (embodiment drift, blame).
-          fetch-depth: 0
-      - name: install the pinned toolchain (rustup auto-detects rust-toolchain.toml)
-        run: rustup show
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust
-          shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: urzuahq/platform/ci/actions/install-nextest@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
-      # MILE-382's lifecycle model checker: a pinned tool, not a Cargo dependency.
-      - name: cache everystate 0.4.5
-        id: everystate-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/everystate
-          key: everystate-0.4.5-${{ runner.os }}
-      - name: install everystate 0.4.5
-        if: steps.everystate-cache.outputs.cache-hit != 'true'
-        run: cargo install everystate --version 0.4.5 --locked
-      - name: cargo nextest, shard ${{ matrix.shard }} (and no leaked fixture directories)
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          .github/scripts/test-no-leak.test.sh
-          .github/scripts/ci-tests.sh nextest "$SHARD"
-      # nextest does not run doctests; one shard does.
-      - name: doctests
-        if: matrix.shard == '1/3'
-        run: .github/scripts/ci-tests.sh doctest
 
   # The corpus acceptance runner is one custom-harness process, so nextest
   # cannot partition it; it has its own i/n switch. A shard cannot judge the
@@ -342,7 +280,7 @@ jobs:
   # and a skip (a shard that never started) are all red.
   result:
     name: rust (fmt, clippy, test, build)
-    needs: [lint, build, test, acceptance, acceptance-gate]
+    needs: [rust, scripts, build, acceptance, acceptance-gate]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
