@@ -118,3 +118,5 @@
   reason: "a second wall-clock read in the scope cache's source; a property of the source text, which no urzua command run over a corpus reads, so the_wall_clock_is_read_in_one_place is the evidence"
 - bug: BUG-260
   reason: "the milestone and bug templates lacking an Implements line; template content that the acceptance corpus runs never scaffold from, so scaffold_implements_integration is the evidence"
+- bug: BUG-263
+  reason: "check --base MERGE_HEAD charging a merge with the branch's own change; only a repository left mid-merge (MERGE_HEAD present) reaches it, which the acceptance corpus runs over checked-out corpora never stage, so the merge tests in authority_integration and fix_conflicts_integration are the evidence"

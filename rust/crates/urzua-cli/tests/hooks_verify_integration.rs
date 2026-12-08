@@ -682,7 +682,9 @@ fn check_scope(dir: &Path, base: &str) -> (Option<i32>, Vec<String>, Vec<String>
 }
 
 /// A merge pending in the working tree is judged as CI judges the committed merge against the
-/// branch merged in: the paths main gained since the fork are not charged to it.
+/// branch merged in: the paths main gained since the fork are not charged to it. The branch's only
+/// change is the record the merge resolves, since a path left as the branch had it is the
+/// branch's own change and is not charged mid-merge.
 #[test]
 fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main() {
     let dir = fixture("merge-scope", "");
@@ -704,11 +706,12 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
     .unwrap();
     common::git(&dir, &["commit", "-qam", "branch", "--no-verify"]);
     common::git(&dir, &["checkout", "-q", "main"]);
-    std::fs::write(
-        dir.join("docs/adr/ADR-b.md"),
-        "---\nStatus: Draft\n---\n# R\nmain\n",
-    )
-    .unwrap();
+    for (n, text) in [
+        ("a", "---\nStatus: Draft\n---\n# R\nmain a\n"),
+        ("b", "---\nStatus: Draft\n---\n# R\nmain\n"),
+    ] {
+        std::fs::write(dir.join(format!("docs/adr/ADR-{n}.md")), text).unwrap();
+    }
     common::git(&dir, &["commit", "-qam", "main", "--no-verify"]);
     common::git(&dir, &["checkout", "-q", "side"]);
     // The branch is `side`; what it merges in is `main`.
@@ -717,11 +720,13 @@ fn check_against_merge_head_mid_merge_matches_the_committed_merge_against_main()
         .current_dir(&dir)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(!out.status.success(), "the merge conflicts in ADR-a");
+    std::fs::write(
+        dir.join("docs/adr/ADR-a.md"),
+        "---\nDate: 2026-01-01\n---\n# R\nresolved\n",
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
     let pending = check_scope(&dir, "MERGE_HEAD");
     common::git(&dir, &["commit", "-q", "--no-verify", "-m", "merge"]);
     let committed = check_scope(&dir, "main");

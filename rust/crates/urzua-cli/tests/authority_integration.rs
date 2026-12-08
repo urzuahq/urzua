@@ -983,3 +983,69 @@ fn a_prefix_lines_records_base_status_is_read_as_the_loader_reads_it() {
         "{message}"
     );
 }
+
+/// A branch whose own commit changed a protected path, left mid-merge of `main` with a conflict in
+/// `PATH_1` resolved by hand; `extra` runs before `check` to add what the resolution itself changes.
+fn merge_with_resolved_conflict(name: &str, extra: impl Fn(&Path)) -> (i32, serde_json::Value) {
+    let dir = fixture(name, &config());
+    git(&dir, &["branch", "-M", "main"]);
+    git(&dir, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(dir.join(".claude/settings.json"), "{\"a\": 1}\n").unwrap();
+    std::fs::write(dir.join(PATH_1), PROPOSED.replace("prose", "side")).unwrap();
+    git(&dir, &["commit", "-qam", "side"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join(PATH_1), PROPOSED.replace("prose", "main")).unwrap();
+    git(&dir, &["commit", "-qam", "main"]);
+    git(&dir, &["checkout", "-q", "side"]);
+    let merged = Command::new("git")
+        .args(["merge", "-q", "--no-ff", "--no-commit", "main"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!merged.status.success(), "the merge conflicts in {PATH_1}");
+    std::fs::write(dir.join(PATH_1), PROPOSED.replace("prose", "resolved")).unwrap();
+    extra(&dir);
+    git(&dir, &["add", "-A"]);
+    let actors = write_actors(
+        &dir,
+        serde_json::json!({"schema": 1, "pr_author": "mallory"}),
+    );
+    let out = urzua(
+        &dir,
+        &["check", "--base", "MERGE_HEAD", "--actors", &actors],
+    )
+    .output()
+    .unwrap();
+    (out.status.code().unwrap(), json(&out))
+}
+
+fn changed_paths(v: &serde_json::Value) -> Vec<&str> {
+    let mut paths: Vec<&str> = v["scope"]["changed_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().unwrap())
+        .collect();
+    paths.sort_unstable();
+    paths
+}
+
+#[test]
+fn a_merge_is_not_charged_with_the_branchs_own_protected_path_change() {
+    let (code, v) = merge_with_resolved_conflict("merge-own", |_| {});
+    assert_eq!(changed_paths(&v), [PATH_1], "{v}");
+    assert!(decider_findings(&v).is_empty(), "{v}");
+    assert_eq!(code, 0, "{v}");
+}
+
+#[test]
+fn a_protected_path_the_merge_itself_changes_is_still_judged() {
+    let (code, v) = merge_with_resolved_conflict("merge-adds", |dir| {
+        std::fs::write(dir.join(".claude/added.json"), "{}\n").unwrap();
+    });
+    assert_eq!(changed_paths(&v), [".claude/added.json", PATH_1], "{v}");
+    let found = decider_findings(&v);
+    assert_eq!(found.len(), 1, "{v}");
+    assert_eq!(found[0]["file"], ".claude/added.json");
+    assert_eq!(code, 1, "{v}");
+}

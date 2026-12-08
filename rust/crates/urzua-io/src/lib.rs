@@ -264,6 +264,9 @@ pub fn git_remotes(repo_root: &Path) -> Vec<String> {
 /// the new name is always listed on its own. A deleted path is listed too,
 /// and also in `deleted`: a record that was deleted is no longer in the
 /// tree, but whatever referred to it is affected by the change.
+///
+/// A pending merge judged against one of its merge heads is narrowed further by
+/// [`pending_merge_parents`].
 pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, DiscoveryError> {
     // A ref beginning with `-` would be read by git as an option.
     if base.starts_with('-') {
@@ -323,12 +326,54 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
         }
         changed.insert(path);
     }
+    if let Some(parents) = pending_merge_parents(repo_root, &probe) {
+        for parent in parents {
+            let differs = paths_differing_from(repo_root, &parent)?;
+            changed.retain(|p| differs.contains(p));
+        }
+        deleted.retain(|p| changed.contains(p));
+        added.retain(|p| changed.contains(p));
+    }
     Ok(GitChanges {
         merge_base,
         changed,
         deleted,
         added,
     })
+}
+
+/// The parents of the pending merge commit (`HEAD` and every merge head) when a merge is in
+/// progress and `base` resolves to one of its merge heads, else `None`. The merge is then charged
+/// only with the paths that differ from every parent: one equal to `HEAD` is the branch's own
+/// change, already judged in its pull request, and one equal to a merge head came in with it.
+fn pending_merge_parents(repo_root: &Path, base: &str) -> Option<Vec<String>> {
+    let heads = merge_heads(repo_root);
+    if heads.is_empty() {
+        return None;
+    }
+    let resolved = run_git(repo_root, &["rev-parse", "--verify", "--quiet", base]).ok()?;
+    if !heads.iter().any(|h| h == resolved.trim()) {
+        return None;
+    }
+    let mut parents = vec!["HEAD".to_string()];
+    parents.extend(heads);
+    Some(parents)
+}
+
+/// Every path whose working-tree content differs from `commit`'s, deletions and additions included.
+fn paths_differing_from(
+    repo_root: &Path,
+    commit: &str,
+) -> Result<std::collections::HashSet<PathBuf>, DiscoveryError> {
+    let diff = run_git(
+        repo_root,
+        &["diff", "--name-only", "--no-renames", "-z", commit, "--"],
+    )?;
+    Ok(diff
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(PathBuf::from)
+        .collect())
 }
 
 /// The renames git detects between `merge_base` and the working tree, new path
