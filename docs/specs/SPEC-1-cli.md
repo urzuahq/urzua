@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5AJB7EBVDWVSMCSYZQ
-Version: '0.61'
+Version: '0.62'
 Date: 2026-07-29
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:ddf97a9e42ba425d360ca8d6e93ed7f55b26ebcd543f29524f4d039b4f53bb1a, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
+Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:4c8166dfb75e53bb9ec86e3f471c202f485fb09b49aa0a75e07366825ac426d9, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
 Author: beauwilliams
 Subject: 'The `urzua` CLI: its command surface, output contract, and the cross-cutting rules every command obeys -- the parent of the per-command and per-type specs split out from it.'
 Implements: ADR-1, ADR-2, ADR-3
@@ -93,8 +93,8 @@ Phase 1 is done when, and only when:
 **Specified in full by SPEC-5.** Adopts an existing corpus in place without moving files, inferring
 record types from what's already on disk and writing `.urzua/config.yaml`. For a repository with no
 records, `--types adr,rfc,spec,prd` (with `--dir` for the layout root) selects built-in profiles that
-are written out into the config, with a starter template per type; on a terminal, `init` asks which
-types to govern. Absent from this spec's original command surface — the gap surfaced when the
+are written out into the config, with a starter template per type; without `--types`, `init`
+refuses and suggests it (`MILE-366`). Absent from this spec's original command surface — the gap surfaced when the
 bootstrap plan needed it.
 
 ### `urzua new <type> [title]`
@@ -508,3 +508,5 @@ None. Every question this spec carried has been answered or routed:
 > | 2026-12-02 | Bumped to `0.61`. `check --stdin-path` gains `--at <rev>`, named under `urzua check` and specified in `SPEC-2`. **Why:** `MILE-399` -- a caller judging a pull request needs each commit's answer, not the work tree's. | **substantive** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 172-582) 5b3a6c876fa4 -> 0660cbb9e155. Reason: main.rs#Command: check gains the --at <REV> argument with its help text (MILE-399); no other command or flag changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 173-588) 0660cbb9e155 -> ddf97a9e42ba. Reason: Read the diff of each pinned file. main.rs#Command: the New variant gains the `--in <FOLDER>` argument; no other variant changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.62`. `init` without `--types` in a repository with no records refuses and suggests it; it no longer asks on a terminal. **Why:** `MILE-366` item 1 removes the menu (#745); a review of #745 found this sentence still described it. | **substantive** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-595) ddf97a9e42ba -> 4c8166dfb75e. Reason: main.rs: the Init command's doc comment (its --help text) says init without --types refuses and suggests it instead of asking on a terminal; no code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
