@@ -234,7 +234,7 @@ impl Ctx<'_> {
             base: &base,
             ours: &ours,
             theirs: &theirs,
-            incoming_is_theirs: heads.as_ref().map_or(true, |h| h.incoming_is_theirs),
+            rows_in_place_theirs: heads.as_ref().map_or(true, |h| h.rows_in_place_theirs),
         };
         let prepared = match conflicts::prepare(&stages, &shape) {
             Ok(p) => p,

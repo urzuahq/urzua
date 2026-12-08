@@ -19,10 +19,10 @@ pub struct Stages<'a> {
     pub base: &'a str,
     pub ours: &'a str,
     pub theirs: &'a str,
-    /// Theirs is the side being merged into this branch (a merge or a
-    /// cherry-pick); `false` in a rebase, where ours is the upstream being
-    /// replayed onto and theirs is this branch's own commit.
-    pub incoming_is_theirs: bool,
+    /// Theirs keeps its revision-log rows in place: only in a merge, whose
+    /// commit is judged against `MERGE_HEAD`. A cherry-pick and a rebase are
+    /// judged against `HEAD` (ours), so ours keeps them.
+    pub rows_in_place_theirs: bool,
 }
 
 /// What the record's type declares that a resolution reads.
@@ -186,12 +186,12 @@ pub fn prepare(stages: &Stages<'_>, shape: &Shape<'_>) -> Result<Prepared, Strin
         only(&ours.rows, &theirs.rows),
         only(&theirs.rows, &ours.rows),
     );
-    let (incoming, this) = if stages.incoming_is_theirs {
+    let (in_place, appended) = if stages.rows_in_place_theirs {
         (&theirs.rows, &ours.rows)
     } else {
         (&ours.rows, &theirs.rows)
     };
-    let rows = ordered_rows(incoming, this);
+    let rows = ordered_rows(in_place, appended);
     let added_rows: Vec<String> = rows
         .iter()
         .filter(|r| !base.rows.iter().any(|b| row_key(&b.raw) == row_key(&r.raw)))
@@ -366,13 +366,13 @@ fn pair_moved_locators(pins: &mut [PinSides]) -> Option<String> {
     conflict
 }
 
-/// The incoming side's rows in its own order, then each row only this branch
-/// has: the merged result differs from the incoming side only by rows appended
-/// to its log, which is what a decided record's log may take
-/// (`section.decided-body-changed`, judged against `MERGE_HEAD`).
-fn ordered_rows<'r>(incoming: &'r [LogRow], this: &'r [LogRow]) -> Vec<&'r LogRow> {
+/// The rows of the side the commit is judged against, in its own order, then
+/// each row only the other side has: the result differs from that side only by
+/// rows appended to its log, which is what a decided record's log may take
+/// (`section.decided-body-changed`).
+fn ordered_rows<'r>(in_place: &'r [LogRow], appended: &'r [LogRow]) -> Vec<&'r LogRow> {
     let mut out: Vec<&LogRow> = Vec::new();
-    for row in incoming.iter().chain(this) {
+    for row in in_place.iter().chain(appended) {
         if !out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
             out.push(row);
         }
@@ -1144,10 +1144,10 @@ mod tests {
     }
 
     #[test]
-    fn the_incoming_rows_keep_their_places_and_this_branchs_follow() {
-        let incoming = [row("b0"), row("m1"), row("m2")];
-        let this = [row("b0"), row("y1"), row("y0")];
-        let order: Vec<&str> = ordered_rows(&incoming, &this)
+    fn the_judged_sides_rows_keep_their_places_and_the_others_follow() {
+        let in_place = [row("b0"), row("m1"), row("m2")];
+        let appended = [row("b0"), row("y1"), row("y0")];
+        let order: Vec<&str> = ordered_rows(&in_place, &appended)
             .iter()
             .map(|r| r.raw.as_str())
             .collect();

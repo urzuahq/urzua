@@ -23,6 +23,9 @@ pub(crate) struct Heads {
     /// A merge or cherry-pick brings theirs into this branch; a rebase
     /// replays this branch's commit (theirs) onto ours.
     pub(crate) incoming_is_theirs: bool,
+    /// Only a merge: its commit is judged against `MERGE_HEAD` (theirs), a
+    /// cherry-pick's and a rebase's against `HEAD` (ours).
+    pub(crate) rows_in_place_theirs: bool,
 }
 
 /// Why a pin could not be recomputed.
@@ -69,6 +72,7 @@ pub(crate) fn heads(repo_root: &Path) -> Result<Heads, String> {
             base,
             bases,
             incoming_is_theirs: true,
+            rows_in_place_theirs: true,
         });
     }
     for head in ["REBASE_HEAD", "CHERRY_PICK_HEAD"] {
@@ -81,6 +85,7 @@ pub(crate) fn heads(repo_root: &Path) -> Result<Heads, String> {
                 bases: vec![base.clone()],
                 base,
                 incoming_is_theirs: head == "CHERRY_PICK_HEAD",
+                rows_in_place_theirs: false,
             });
         }
     }

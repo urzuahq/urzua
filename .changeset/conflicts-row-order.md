@@ -3,4 +3,4 @@ default: patch
 closes: [BUG-266]
 ---
 
-`urzua fix --conflicts --apply` keeps the merged-in branch's revision-log rows where that branch has them and adds your branch's rows after them, instead of placing each of your rows by date among theirs. A merge commit whose hook runs `urzua check --base MERGE_HEAD` is no longer blocked by `section.decided-body-changed` on an Accepted record both branches added rows to.
+`urzua fix --conflicts --apply` keeps the revision-log rows of the side your commit is judged against where that side has them and adds the other side's rows after them, instead of placing rows by date: in a merge the branch you merge in keeps its rows in place, in a cherry-pick or a rebase the checked-out `HEAD` does. A merge commit whose hook runs `urzua check --base MERGE_HEAD` is no longer blocked by `section.decided-body-changed` on an Accepted record both branches added rows to. A cherry-pick, which the hook judges with `urzua check --base HEAD`, is not blocked either.

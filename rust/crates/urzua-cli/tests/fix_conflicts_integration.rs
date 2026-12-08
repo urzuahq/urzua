@@ -237,6 +237,56 @@ fn a_decided_records_merge_keeps_the_merged_in_rows_and_appends_this_branchs() {
     assert_eq!(code, Some(0), "{v}");
 }
 
+/// BUG-266: a cherry-pick's and a rebase's commit is judged against `HEAD`
+/// (no `MERGE_HEAD`), so `HEAD`'s rows stay in place and the picked or
+/// replayed commit's rows follow them.
+fn decided_rows_stay_in_place_for_head(name: &str, start: &[&str]) {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = fixture_with(name, &config, ("2", "3", "structural"), (None, None));
+    assert!(!git(&dir, start), "git {start:?} conflicts");
+    let head_text = String::from_utf8(
+        Command::new("git")
+            .args(["show", &format!("HEAD:{REC}")])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (head_row, other_row) = if head_text.contains("Re-baselined by y") {
+        ("Re-baselined by y", "Re-baselined by x")
+    } else {
+        ("Re-baselined by x", "Re-baselined by y")
+    };
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let kept = text.find(head_row).expect("HEAD's row kept");
+    let moved = text.find(other_row).expect("the other side's row kept");
+    assert!(kept < moved, "HEAD's row stays where HEAD has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
+#[test]
+fn a_decided_records_cherry_pick_keeps_heads_rows_and_appends_the_picked_ones() {
+    decided_rows_stay_in_place_for_head("decided-pick", &["cherry-pick", "x"]);
+}
+
+#[test]
+fn a_decided_records_rebase_keeps_heads_rows_and_appends_the_replayed_ones() {
+    decided_rows_stay_in_place_for_head("decided-rebase", &["rebase", "-q", "main"]);
+}
+
 #[test]
 fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_main_first() {
     let dir = fixture("rebase", None, None);
