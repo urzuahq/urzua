@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.206'
+Version: '0.207'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:0fa8a5ca669b9553988d1e7a940ad30d637dd8d157ed3597b48806e86b7a84d6, code:rust/crates/urzua-core/src/rules.rs@sha256:1725525deb868e51b737c9cfdbd39eb0f97e6bd529895635a1ec1f3b46163a89, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:bd7f50b0aefb52032724fef96b6f6b3e43cf586d51abeec171ef63c092249b61, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -896,6 +896,18 @@ covers it.
 Every finding's `file` is relative to the repository root, including a finding about the configuration
 (`.urzua/config.yaml`), so a report compares and baselines across checkouts (`BUG-185`). A `--config`
 outside the repository has no relative form and is named as given.
+
+### Schema version (`MILE-359`, `ADR-108`)
+
+Every report that carries `status` carries `schema_version`, an integer, the type the published agent
+CLI contract's `report.schema.json` gives it. It is `1`, and it is raised only when one of a report's
+existing keys changes meaning; a key added does not raise it. It is printed by the one serialisation
+every report goes through, beside the `next_action` keys below, so every command's report, a
+`not-run` report, a panic's report and each `urzua mcp` tool result carry it. It is one number for
+urzua's reports, not one per command. A command whose output is not a report carries no
+`schema_version`: `urzua describe`, whose answer is the contract's `describe` object (every command
+urzua runs, its arguments, profile and safety, the environment variables and the configuration it
+reads, at `contract_version` `1.0`), and the commands listed below as printing no report.
 
 ### Next action (`MILE-72`)
 
@@ -1805,3 +1817,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-02 | Bumped to `0.205`. A run whose index answered without adding an entry touches the file, so the four kept are the most recently used, not the most recently written, and only regular files count toward them. **Why:** a review of `MILE-398`'s pull request: a warm index is never rewritten, so four branch builds evicted the installed `urzua`'s index, and a directory with an index's name took one of the four places. | **substantive** |
 > | 2026-12-07 | Bumped to `0.206`. Adds the rule `field.value-format` (a field value breaking the `pattern`, `forbid_pattern` or `max_length` its type declares in `field_formats`; on by default at `error` only for a configuration that declares one) to the generated rule and action tables and to "Rules that are on by default". **Why:** `MILE-381`: a field whose values are open but shaped could not be judged. | **substantive** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3fb1bbb5d539 -> 0fa8a5ca669b, `rust/crates/urzua-cli/tests/check_integration.rs` 29a42827e725 -> bd7f50b0aefb. Reason: check.rs: declaration_read_by names `field_formats` for field.value-format (MILE-381); nothing else changed; check_integration.rs: the header-none census fixture also declares `field_formats` so field.value-format is held to the out-of-scope census (MILE-381); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-07 | Bumped to `0.207`. Every report that carries `status` carries `schema_version`, the integer `1`, raised only when an existing key changes meaning; `describe` is named as the one answer that is not a report and so carries none. **Why:** `MILE-359`, as `ADR-108` decision item 5 states it: a consumer reads the key to know which meaning a report's keys have. Additive to every report. | **substantive** |

@@ -64,6 +64,7 @@
     "rules_selected": [
       "header.required-fields"
     ],
+    "schema_version": 1,
     "scope": {
       "base": null,
       "include_untracked": false,

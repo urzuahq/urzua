@@ -10,13 +10,14 @@ use urzua_core::status_model::StatusDecl;
 
 /// The keys at the top of `urzua export --format json` that every export
 /// carries, and those it carries only when something asks for them.
-pub(crate) const TOP_KEYS: [&str; 10] = [
+pub(crate) const TOP_KEYS: [&str; 11] = [
     "status",
     "record_count",
     "types",
     "type_roles",
     "read",
     "records",
+    "schema_version",
     "next_action",
     "next_action_argv",
     "next_action_reason",
@@ -177,7 +178,7 @@ Run it from the repository root. It prints one JSON object holding every record.
         keys(&RECORD_KEYS, &RECORD_OPTIONAL)
     );
     out.push_str(
-        "`state` is one of finished, dropped, under-way, not-started, open, none, computed from the configuration. The three `next_action` keys are the envelope every urzua command prints; a view can ignore them. Read `type_roles` for what each type means to a view (`work`, `part_of`, `value_fields`, `waits_through`) and `read` for the commit and branch the records were read at.\n\n",
+        "`state` is one of finished, dropped, under-way, not-started, open, none, computed from the configuration. `schema_version` and the `next_action` keys are the envelope every urzua command prints; a view can ignore them. Read `type_roles` for what each type means to a view (`work`, `part_of`, `value_fields`, `waits_through`) and `read` for the commit and branch the records were read at.\n\n",
     );
     out.push_str("This repository's configuration declares these record types; use no others:\n");
     for t in types {
