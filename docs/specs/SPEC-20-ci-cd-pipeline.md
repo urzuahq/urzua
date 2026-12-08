@@ -43,23 +43,26 @@ runs platform's `ci-gate` unit, which fails when any of them failed, was cancell
 allowed skip is `changeset` outside a pull request. It is the only name a ruleset should require; the jobs
 nested inside a called workflow have unstable names (`ADR-95`).
 
-Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope, nextest,
-cargo-deny and cargo-machete installs are the org's shared CI units, `urzuahq/platform/ci/actions/<unit>`,
-pinned by commit sha (`v0.6.0`, `21886db0`). Their own tests (the gate's planted-violation cases and the
-one-place tool pins) run in that repository's CI; this one trusts the pinned sha, and a bump is a change to
-that sha alone. **`workflow-lint`** runs the org standard's workflow lint (RFC-1 R1, R2, R4, R5) over every
+Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope install are the
+org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.6.0`, `21886db0`);
+the nextest, cargo-deny and cargo-machete installs are pinned inside platform's reusable `rust.yml`
+(below), which this repository pins by its own sha. Their own tests (the gate's planted-violation cases and
+the one-place tool pins) run in that repository's CI; this one trusts the pinned shas, and a bump is a
+change to those shas alone. **`workflow-lint`** runs the org standard's workflow lint (RFC-1 R1, R2, R4, R5) over every
 workflow file.
 
 - **`rust`** calls the reusable workflow `checks.yml` (`ADR-47`), with `pull-requests: write` so the gate
   can post its one updating comment. `publish-release.yml` calls the same workflow against the commit it is
   about to tag, so there is one definition of the gate rather than two that can drift. `checks.yml` runs
   its work as jobs that run side by side, so the slowest one, not their sum, sets the wall-clock time
-  (`ADR-98`, Accepted). Each checks out with `fetch-depth: 0` (`embodiment.consistency`'s drift check
+  (`ADR-98`, Accepted). Every job of `checks.yml` that checks out the tree, and the test job of `rust.yml`, does so with
+`fetch-depth: 0` (`embodiment.consistency`'s drift check
   (`ADR-32`) reads git blame/log history on locators, and a shallow checkout makes it silently unable to
   detect anything, not an error):
   - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha (`v0.9.0`, `206fff26`), which
     runs its own lint and test jobs. Lint: `cargo fmt --check`, `cargo clippy -- -D warnings`, and
-    `cargo machete` and `cargo deny check` as pinned prebuilt binaries verified by checksum. Test: the
+    `cargo machete` and `cargo deny check` as pinned prebuilt binaries verified by checksum. Build:
+    `cargo build --workspace --locked`. Test: the
     pinned, checksummed cargo-nextest runs `--partition count:i/3` over every test target except
     `acceptance` (the filter `not binary(acceptance)`), under platform's leak guard with the prefix
     `urzua-` (a fresh `TMPDIR` that must be empty of `urzua-*` entries afterwards, `BUG-193`); shard 1 also
@@ -95,8 +98,9 @@ workflow file.
     runs the `ci-gate` unit, which fails unless every needed job's result is `success`. A failure, a
     cancellation, a skip (a shard that never started) and a missing result are all red.
 
-  Caches: one `rust-cache` key per kind of work (platform's `rust.yml` keeps its own for lint and test,
-  `checks.yml` one for `release`), written only by runs on `main`
+  Caches: one `rust-cache` key per kind of work (`release` and `test` in `checks.yml`, the second used by
+  the acceptance jobs; platform's `rust.yml` keeps its own for lint, build and test, and a cache of the
+  `cargo-install` tools), written only by runs on `main`
   (`save-if`); a pull request restores it and never writes, so a branch cannot evict it. Test builds keep
   line tables only (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`).
 - **`changeset`** (`changeset required`, the platform `changeset` unit): requires a `.changeset/*.md` fragment added in the diff, or
