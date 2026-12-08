@@ -23,7 +23,8 @@ evidence has nothing computed, and the command says so and stops.
    tick, reword or remove an item to make it pass. Otherwise add them to the record's evidence field.
    Do not touch any state value.
 2. Apply. This runs `urzua fix --apply --ids RECORD --actor agent`, stages the record and runs
-   `urzua check` on it with its examined count.
+   `urzua check` on it. It prints one JSON report: both reports in `reports`, and the examined count in
+   its `message`; a refusal is `not-run`, exit 2, with an `error`.
 
    ```bash step
    urzua harness record done "$RECORD"

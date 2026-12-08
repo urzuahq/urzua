@@ -329,7 +329,9 @@ Do none of these.
   so always pass `--actor agent` (the row records the source and the actor kind; the label is your
   claim, not proof). The reason must say what actually changed in the pinned code, not
   that the pin was stale. Look at the diff of the pinned file before re-pinning, list every re-pin
-  and its reason in the PR body so a reviewer can check it, and never re-pin to quiet drift you have
+  and its reason in the PR body so a reviewer can check it (`/repin` and `/reverify` put each
+  `Re-pin:`, `Pinned:` and `Re-verified:` line in the `pull_request_lines` of the JSON report
+  `urzua harness record` prints; copy them from there), and never re-pin to quiet drift you have
   not read.
 
 ## Don't build speculative capability
