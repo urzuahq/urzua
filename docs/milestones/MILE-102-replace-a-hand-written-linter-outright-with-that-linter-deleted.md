@@ -56,16 +56,16 @@ warning, which the Phase 0 exit forbids.
 
 - **Findings are diffed before the old linter is deleted.** Both linters run on the adopter's corpus
   and their findings are compared. Any check the old linter catches that urzua misses blocks the
-  switchover until it is closed by a rule or consciously dropped with the reason recorded.
+  switchover until it is closed by a rule or consciously dropped with the reason recorded. — evidence: spec:docs/conditions/COND-0008-an-adopter-replaced-its-hand-written-record-linter-with-urzua-and-deleted-it.md
 - **The CI wiring is replicated.** One job runs on every pull request and every push to the default
   branch, with no label or path gate and with full history checked out. It feeds the required gate:
   an error finding blocks, and a warn-only step does not. The base ref is passed on pull requests so
   diff-based checks can run, and a requested diff that fails is a hard error, not a silent downgrade.
-- **A pre-commit hook runs the integrity checks** (no base ref, so no diff checks).
+- **A pre-commit hook runs the integrity checks** (no base ref, so no diff checks). — evidence: spec:docs/conditions/COND-0008-an-adopter-replaced-its-hand-written-record-linter-with-urzua-and-deleted-it.md
 - **An editor hook blocks an Embodiment edit** that disagrees with the value urzua computes, with an
-  explicit logged override as the only way past it.
+  explicit logged override as the only way past it. — evidence: spec:docs/conditions/COND-0008-an-adopter-replaced-its-hand-written-record-linter-with-urzua-and-deleted-it.md
 - **The one-off scripts are written and run:** the filename rename to the declared convention, and the
-  header-shape rewrite to the canonical shape (`MILE-85`). The rename is the shipped `urzua migrate filenames` (`MILE-134`), which this switchover may use instead of a one-off script; the header-shape rewrite is not a shipped command.
+  header-shape rewrite to the canonical shape (`MILE-85`). The rename is the shipped `urzua migrate filenames` (`MILE-134`), which this switchover may use instead of a one-off script; the header-shape rewrite is not a shipped command. — evidence: spec:docs/conditions/COND-0008-an-adopter-replaced-its-hand-written-record-linter-with-urzua-and-deleted-it.md
 - **The old linter is deleted** from the adopter's repository, together with its CI steps and hooks,
   and urzua governs that repository with zero standing warnings.
 
@@ -83,3 +83,4 @@ warning, which the Phase 0 exit forbids.
 > | 2026-11-14 | `Depends-on` and `Blocked-on` now name `COND-5`, the 0.4.0 release. The fifth Done-means item now says the filename rename ships as `urzua migrate filenames` (`MILE-134`); the header-shape rewrite stays a one-off script, and what the item requires is unchanged. **Why:** an external review (finding 9.4) found `urzua roadmap` reporting this milestone ready though the adopter's switchover needs the release, and the item calling the rename "not a shipped command" after `MILE-134` shipped it. | **substantive** |
 > | 2026-11-14 | `Blocked-on` cleared. **Why:** `COND-5` (the 0.4.x release) is `Met`, by the `v0.4.2` release page; this record's own Done means are unchanged. | **structural** |
 > | 2026-12-07 | Scheduled: a sizing spike for the first Done-means item (diff both linters' findings on the adopter's corpus) runs in R2 (2026-12-15 to 2026-12-23), ahead of the switchover in R4. **Why:** the maintainer's answer on the org status page on 2026-12-07, decision 1157: "a: Yes, spike it in R2". | **structural** |
+> | 2026-12-08 | Four Done-means items cite `COND-8` as evidence: the findings diff, the pre-commit hook, the editor hook and the one-off scripts. `COND-8` holds the anonymised findings diff of the adopter's switchover of 2026-11-14 (0 old-only findings beyond the two checks dropped on purpose; 33 of 33 planted violations caught). Two items stay without evidence. The CI item: the adopter's CI change of 2026-12-08 replaced the push trigger with a merge-queue trigger, so the job no longer runs on every push to the default branch; it remains until the push trigger is restored or a decision accepts merge-queue runs instead. The deletion item: the old linter is deleted, but zero standing warnings rests on 111 waivers that all expire on 2027-02-05, after which `check` blocks; it remains until those findings are repaired or re-waived with reasons. The cited records use `spec:` because this repository's `embodiment.tiers` declares no `record` tier. `Status` is computed by `urzua fix --apply`. **Why:** the maintainer's decision 1519 on the org status page, 2026-12-08: "a: File a condition record with the anonymised diff as evidence; MILE-102's items cite it". | **structural** |
