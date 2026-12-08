@@ -7,3 +7,7 @@ page:
     date: Accepted-on
     # An adr is accepted from Proposed; an rfc from Draft or Discussion.
     from: [Proposed, Draft, Discussion]
+gates:
+  coderabbit:
+    trigger: {mode: auto, comment: "@coderabbitai review", as: user}
+    result: {review_by: "coderabbitai[bot]", unavailable_text: ["Rate limit exceeded"]}
