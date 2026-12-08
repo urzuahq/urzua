@@ -1,0 +1,70 @@
+---
+Stable-Id: 01M9AZH28500BPNCMA2DPQSEJH
+Status: Fixed
+Found-in: "A review of the records gate in .github/workflows/checks.yml on main at 357ec5e1, 2026-12-08"
+Realized-by: code:.github/workflows/ci.yml@sha256:4ef37910a5fcb80344ce29b1359670b8d21ed051a744721d261dd8c2652ad7ee, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
+Implements:
+---
+# 265 — The records gate judges diff.decider-required with the pull request's own build, so a pull request can change the rule and pass its own authority gate
+
+## What was wrong
+
+The `build` job in `.github/workflows/checks.yml` builds urzua from the pull request and runs the
+records gate (`.github/actions/urzua-gate`, `binary: rust/target/release/urzua`) with that build.
+`diff.decider-required` is the check that a gated status move or a protected-path change was made
+or approved by a decider (`ADR-89` section 4). Its code (`rust/crates/urzua-core/src/rules/decider.rs`,
+`authority.rs`, the actors handling in `urzua-cli`) lives under `rust/`, which is not a protected
+path. A pull request could therefore change that code so the rule reports nothing, and in the same
+pull request change a protected path or move a record to a gated status. The gate would judge it
+with the changed rule and pass.
+
+Reproduced on a disposable worktree of main at 357ec5e1: `decider_required` changed to drop every
+finding, `.github/workflows/ci.yml` given one extra line, and the ADR at `Proposed` moved to
+`Accepted`, with an actors file naming a non-decider author. The pull request's build reported 0
+`diff.decider-required` findings and exited 0; the build of main reported the protected-path change
+and the gated move as errors and exited 1.
+
+The `gate-released` job does not cover this: it runs the pinned v0.4.7 release over that release's
+own corpus, not over the pull request's diff.
+
+## Why nothing caught it
+
+The gate was designed to self-host: urzua's own CI judges its records with the binary it just
+built, which is right for every rule except the one that decides who may change the gate. The
+decider table is read from the base revision (`authority.decider_table: base`) and the head's
+rule settings cannot loosen the base's, but both protections are code in the build being judged.
+Nothing ran the rule from a build the pull request could not change.
+
+## References
+
+- The fix is a CI change under `.github/`, a protected path, so it arrives as a patch the
+  maintainer applies: a `ci.yml` job, `authority-base`, required by `ci`, that on a pull request
+  and in a merge queue builds urzua from the base branch, loads the base branch's
+  `.urzua/config.yaml`, and runs `check --base origin/<base> --rules diff.decider-required
+  --actors FILE` on the head checkout. The verdict script (`.github/scripts/base-authority-gate.sh`)
+  is taken from the base branch, fails when a selected rule did not run or the check could not run,
+  and blocks on an unwaived non-info `diff.decider-required` finding.
+- `diff.decider-required` judges only a record it can read. A pull request can leave a gated record
+  unreadable to the base build and so never examined: a symlink to a file holding `Status:
+  Accepted` (`identity.record-symlink-escapes`), the frontmatter fences removed, or `Status` written
+  twice (`header.required-fields`); each exited 0 with 0 gated paths examined. The same run therefore
+  also selects the rules that decide whether a record is read and what its status and identity are
+  (`identity.record-symlink-escapes`, `identity.collision`, `header.required-fields`,
+  `header.case-variant-key`, `header.field-case-mismatch`, `status.undeclared-value`,
+  `filename.identity-pattern`) and blocks on their non-info findings on a path the pull request
+  changes, or with no path. Their waivers are not honoured there: the pull request can add a waiver
+  record, and one scoped to the record with the fences removed let it pass. Their findings
+  elsewhere, and every other rule's, are the head build's gate's to judge.
+- A head configuration the base build cannot parse is never loaded by that job; changing it is a
+  protected-path change the job reports.
+- What remains outside it is the accepted risk of `ADR-89` section 4: a pull request that changes
+  its own workflow is run with that workflow.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-08 | Initial record, `Status: Open`. **Why:** the fix is a protected CI change the maintainer applies; the record stays `Open` until it is on main. | **structural** |
+> | 2026-12-08 | References name the record-reading rules the base run also blocks on, without their waivers. **Why:** a review found a pull request could make a gated record unreadable to the base build (a symlink, the fences removed, `Status` written twice) so its status move was never examined, and a waiver the pull request adds silenced the rule that reports it. | **structural** |
+> | 2026-12-08 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: .github/workflows/ci.yml@sha256:4ef37910a5fc, .github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2, .github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f18 Reason: the authority-base job in ci.yml runs base-authority-gate.sh, taken from the base branch, with the base branch's build and config; base-authority-gate.test.sh runs first in the job and plants the verdict cases (blocking, info and waived decider findings, read-rule findings on changed and unchanged paths, with no path and waived, a rule that did not run, a run that could not run, non-JSON output, a missing base ref) **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-08 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
