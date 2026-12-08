@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:8d213fec3d1940d54a0eea77422b2218166f0fcac1441643fb35dfe6fd30037b, code:.github/workflows/checks.yml@sha256:661d3e66286898a48dd48a93dba6af9edd1537e2fadd54b8a0571fab98d71128, code:.github/workflows/prepare-release.yml@sha256:a916acc46c5530c5efce898ec955f655fd717ba3b0c72e9f3388d80db725a7b3, code:.github/workflows/publish-release.yml@sha256:65c8a4f2489dac64f4469410a333a6555e42ced471e6a991a319cdc581dc17b7, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:beaaf0ac9f236ab8b3c586fa602d7f0780339e3ef1772f9b307a22ed622b12f2, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1
+Realized-by: code:.github/workflows/ci.yml@sha256:4ef37910a5fcb80344ce29b1359670b8d21ed051a744721d261dd8c2652ad7ee, code:.github/workflows/checks.yml@sha256:661d3e66286898a48dd48a93dba6af9edd1537e2fadd54b8a0571fab98d71128, code:.github/workflows/prepare-release.yml@sha256:a916acc46c5530c5efce898ec955f655fd717ba3b0c72e9f3388d80db725a7b3, code:.github/workflows/publish-release.yml@sha256:65c8a4f2489dac64f4469410a333a6555e42ced471e6a991a319cdc581dc17b7, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:beaaf0ac9f236ab8b3c586fa602d7f0780339e3ef1772f9b307a22ed622b12f2, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.28'
+Version: '0.29'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -40,7 +40,7 @@ its run always finishes.
 
 The required check is the aggregate job **`ci`**. It `needs` every other job, runs `if: always()`, and
 runs platform's `ci-gate` unit, which fails when any of them failed, was cancelled or was skipped; the one
-allowed skip is `changeset` outside a pull request. It is the only name a ruleset should require; the jobs
+allowed skips are `changeset` outside a pull request and `authority-base` on a push to `main`. It is the only name a ruleset should require; the jobs
 nested inside a called workflow have unstable names (`ADR-95`).
 
 Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope, nextest,
@@ -115,6 +115,28 @@ workflow file.
 - **`gate-released`** (`gate (pinned release)`): the pinned release, installed through the same unit an
   adopter uses (checksum and attestation verified), run over this repository's corpus as of that release
   tag. Its version, sha256 and ref are bumped together by hand when a release is cut.
+- **`authority-base`** (`authority gate (base branch build)`, `BUG-265`): on a pull request and in a merge
+  queue, `diff.decider-required` judged by a build the pull request cannot change. The `rust` job's gate
+  runs the pull request's own build, and `rust/` is not a protected path, so a pull request could change
+  the rule's code and pass its own authority gate. This job checks out the base branch at the workspace
+  root and the head under `head/`, builds the base branch's urzua (`cargo build --release --locked`,
+  restoring the `release` cache without writing it), copies the base branch's `.urzua/config.yaml` out of
+  the checkout, and runs `.github/scripts/base-authority-gate.sh` on the head checkout: `urzua --config
+  <base config> check --base origin/<base> --rules diff.decider-required,<the record-reading rules>`, with
+  the pull request's actors file (none in a merge queue, so a gated change is judged unproven, as in
+  `checks.yml`). The head's configuration is never loaded, so one the base build cannot parse is still
+  judged, and changing it is itself a protected-path change. The record-reading rules
+  (`identity.record-symlink-escapes`, `identity.collision`, `header.required-fields`,
+  `header.case-variant-key`, `header.field-case-mismatch`, `status.undeclared-value`,
+  `filename.identity-pattern`) are selected because the rule judges only a record it can read; their
+  non-info findings block on a path the pull request changes, or with no path, and their waivers are not
+  honoured, since the pull request can add one. An unwaived non-info `diff.decider-required` finding
+  blocks. It fails closed: exit 2, never a pass, when there is no base build or configuration, the base
+  ref is not in the checkout, `check` could not run, the report is not JSON, or a selected rule did not
+  run. The verdict script and its planted cases (`base-authority-gate.test.sh`, run first) are taken from
+  the base branch; only before the script exists there is the head's copy used, with a warning. `ci`
+  requires the job, and allows it to skip only on a push. A pull request that changes its own workflow
+  is still run with that workflow (`ADR-89` section 4's accepted risk).
 
 Concurrency is workflow-level, so a new commit on a pull request cancels the whole superseded run, and no
 other event does. GitHub's documented behaviour is that a queued run replaces the pending run in a group
@@ -341,3 +363,6 @@ replays the original payload.
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 15b503e22758 -> 8d213fec3d19, `.github/workflows/checks.yml` de9860167c3a -> d4fcd668bc26, `.github/workflows/prepare-release.yml` 0e4d28280d1a -> a916acc46c55, `.github/workflows/publish-release.yml` 5e64e08cc31c -> 65c8a4f2489d. Reason: Read the diff of each pinned file; adopting the org's shared CI units (platform v0.6.0, 21886db0) changes no gate's verdict. ci.yml: the changeset job runs the platform changeset unit (same release-paths, fragment and live-label rule), a workflow-lint job is added and the ci aggregate needs it, and the aggregate runs the platform ci-gate unit with the same allow-skipped changeset off pull requests. checks.yml: lint installs cargo-deny 0.19.4 and cargo-machete 0.9.1 through install-cargo-tools and knope through install-knope, and drops the knope-pin, nextest-pin and ci-gate planted-violation steps, which run in platform's CI; test installs nextest 0.9.151 through install-nextest; result runs the ci-gate unit. prepare-release.yml and publish-release.yml: knope 0.23.0 through the platform install-knope unit. Makefile: drops the ci-gate-test, knope-pin and nextest-pin targets from make ci. Same tool versions throughout. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` d4fcd668bc26 -> e39e4ba33053. Reason: Read the diff of each pinned file: checks.yml's test job caches and installs everystate 0.4.5 (cargo install --locked, actions/cache v6.1.0 pinned by sha) after the nextest install, for MILE-382's lifecycle model tests; no existing step, gate or tool version changes. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` e39e4ba33053 -> 661d3e662868. Reason: checks.yml gains one step, the informational check --stdin-path benchmark (MILE-398, decision 1060, continue-on-error); no existing step changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 8d213fec3d19 -> 4ef37910a5fc. Reason: ci.yml adds the authority-base job (builds the base branch's urzua and judges diff.decider-required and the record-reading rules with the base config) and makes ci need it, allowing it to skip only on push; the existing jobs, triggers, concurrency and changeset gate this record cites are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.29`. `ci.yml` gains `authority-base`, which judges `diff.decider-required` and the record-reading rules with an urzua built from the base branch and the base branch's configuration, fails closed, ignores those rules' waivers and is required by `ci` (skipped only on a push). **Why:** `BUG-265`, a pull request could change the rule's code and pass its own authority gate; the job is the maintainer's apply in PR #757. | **substantive** |
+> | 2026-12-08 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 2 file-level, 0 scoped. Evidence: .github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2, .github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f18 Reason: the authority-base job in ci.yml runs base-authority-gate.sh, taken from the base branch, with the base branch's build and config; base-authority-gate.test.sh runs first in the job and plants the verdict cases (blocking, info and waived decider findings, read-rule findings on changed and unchanged paths, with no path and waived, a rule that did not run, a run that could not run, non-JSON output, a missing base ref) **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |

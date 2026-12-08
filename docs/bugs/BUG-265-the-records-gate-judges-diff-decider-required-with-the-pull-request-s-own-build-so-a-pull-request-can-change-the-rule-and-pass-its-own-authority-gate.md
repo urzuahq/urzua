@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M9AZH28500BPNCMA2DPQSEJH
-Status: Open
+Status: Fixed
 Found-in: "A review of the records gate in .github/workflows/checks.yml on main at 357ec5e1, 2026-12-08"
-Realized-by:
+Realized-by: code:.github/workflows/ci.yml@sha256:4ef37910a5fcb80344ce29b1359670b8d21ed051a744721d261dd8c2652ad7ee, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Implements:
 ---
 # 265 — The records gate judges diff.decider-required with the pull request's own build, so a pull request can change the rule and pass its own authority gate
@@ -66,3 +66,5 @@ Nothing ran the rule from a build the pull request could not change.
 > |---|---|---|
 > | 2026-12-08 | Initial record, `Status: Open`. **Why:** the fix is a protected CI change the maintainer applies; the record stays `Open` until it is on main. | **structural** |
 > | 2026-12-08 | References name the record-reading rules the base run also blocks on, without their waivers. **Why:** a review found a pull request could make a gated record unreadable to the base build (a symlink, the fences removed, `Status` written twice) so its status move was never examined, and a waiver the pull request adds silenced the rule that reports it. | **structural** |
+> | 2026-12-08 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: .github/workflows/ci.yml@sha256:4ef37910a5fc, .github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2, .github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f18 Reason: the authority-base job in ci.yml runs base-authority-gate.sh, taken from the base branch, with the base branch's build and config; base-authority-gate.test.sh runs first in the job and plants the verdict cases (blocking, info and waived decider findings, read-rule findings on changed and unchanged paths, with no path and waived, a rule that did not run, a run that could not run, non-JSON output, a missing base ref) **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-08 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
