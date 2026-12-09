@@ -35,6 +35,7 @@ pub struct FixArgs {
     pub replace: Option<String>,
     pub remove: Option<String>,
     pub base: Option<String>,
+    pub from_commit: Option<String>,
 }
 
 /// Why a command could not run: the sentence `urzua` prints as `not-run`.
@@ -77,7 +78,7 @@ pub(crate) fn rule_enabled(config: &Config, rule: &str) -> bool {
 
 /// `run` with every refusal as an `Err`, so each step can stop with `?`.
 fn run_checked(config_path: Option<PathBuf>, mut args: FixArgs) -> Result<ExitCode, Refusal> {
-    if args.pin || args.replace.is_some() || args.remove.is_some() {
+    if args.pin || args.replace.is_some() || args.remove.is_some() || args.from_commit.is_some() {
         return run_pin(config_path, &args);
     }
     let reason = check_usage(&args)?;
@@ -239,7 +240,9 @@ fn pending_action(rebaseline: bool) -> NextAction {
 /// they are reported; the validated `--reason` (empty when none applies).
 /// `fix --pin`, with the flags that belong to other modes refused.
 fn run_pin(config_path: Option<PathBuf>, args: &FixArgs) -> Result<ExitCode, Refusal> {
-    if !args.pin {
+    if args.from_commit.is_some() {
+        check_from_commit_usage(args)?;
+    } else if !args.pin {
         return Err(refuse_usage("--replace and --remove belong to --pin: `urzua fix --pin --replace OLD=NEW` or `--remove OLD`"));
     }
     if args.rebaseline
@@ -250,7 +253,7 @@ fn run_pin(config_path: Option<PathBuf>, args: &FixArgs) -> Result<ExitCode, Ref
     {
         return Err(refuse_usage("urzua fix --pin cannot be combined with --rebaseline, --conflicts, --stdin-path, --force or PATHS (--ids names the records)"));
     }
-    if args.apply && args.ids.is_empty() {
+    if args.apply && args.ids.is_empty() && args.from_commit.is_none() {
         return Err(refuse_usage(
             "urzua fix --pin --apply: pass --ids <record,...>; a pin is attested record by record",
         ));
@@ -273,8 +276,27 @@ fn run_pin(config_path: Option<PathBuf>, args: &FixArgs) -> Result<ExitCode, Ref
             replace: args.replace.as_deref(),
             remove: args.remove.as_deref(),
             base: args.base.as_deref(),
+            from_commit: args.from_commit.as_deref(),
         },
     )
+}
+
+/// The flags `--from-commit` cannot be combined with: the records come from
+/// the commit's trailers, and it is its own mode.
+fn check_from_commit_usage(args: &FixArgs) -> Result<(), Refusal> {
+    if args.pin
+        || args.replace.is_some()
+        || args.remove.is_some()
+        || args.rebaseline
+        || args.conflicts
+        || args.stdin_path.is_some()
+        || !args.paths.is_empty()
+        || args.force
+        || !args.ids.is_empty()
+    {
+        return Err(refuse_usage("urzua fix --from-commit takes the records from the commit's trailers: it cannot be combined with --pin, --replace, --remove, --rebaseline, --conflicts, --stdin-path, --force, --ids or PATHS"));
+    }
+    Ok(())
 }
 
 fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
