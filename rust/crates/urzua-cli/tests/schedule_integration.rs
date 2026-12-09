@@ -441,3 +441,34 @@ fn a_type_that_declares_no_schedule_keeps_the_natural_order_and_carries_no_sched
     assert_eq!(ids(&r["ready"]), ["MILE-2", "MILE-10"], "{r}");
     assert!(r["records"]["MILE-2"].get("priority").is_none(), "{r}");
 }
+
+#[test]
+fn records_of_types_with_different_priority_orders_sort_by_each_ones_own_rank() {
+    let base = config(
+        "",
+        "    schedule: {target: Target, priority: Priority, priority_order: [High, Medium, Low]}\n",
+    );
+    let note = "    known_fields: [Target]\n    pointer_fields: []\n    narrative_fields: []\n";
+    assert!(base.contains(note));
+    let cfg = base.replace(
+        note,
+        "    known_fields: [Target, Priority]\n    pointer_fields: []\n    narrative_fields: []\n    schedule: {priority: Priority, priority_order: [Low, High]}\n",
+    );
+    let dir = repo(
+        "cross-type",
+        &cfg,
+        &[
+            (1, "Status: Planned\nPriority: High\n"),
+            (2, "Status: Planned\nPriority: Low\n"),
+            (3, "Status: Planned\nDepends-on: NOTE-1, NOTE-2\n"),
+        ],
+        &[
+            (1, "Status: Open\nPriority: Low\n"),
+            (2, "Status: Open\nPriority: High\n"),
+        ],
+    );
+    let r = roadmap(&dir);
+    let want = ["MILE-1", "NOTE-1", "NOTE-2", "MILE-2"];
+    assert_eq!(ids(&r["ready"]), want, "{r}");
+    assert_eq!(ids(&r["waves"][0]), want, "{r}");
+}

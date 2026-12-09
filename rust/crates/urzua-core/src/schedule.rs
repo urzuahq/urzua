@@ -37,43 +37,42 @@ pub struct Schedule {
     pub priority_order: Option<Vec<String>>,
 }
 
+/// Where one record's priority sorts. Each record's key comes from its own
+/// type's declaration, so comparing two keys is a total order even when the
+/// records' types declare different `priority_order` lists.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PriorityKey {
+    tier: u8,
+    rank: f64,
+}
+
+impl PriorityKey {
+    /// A record whose type declares no priority, or states no value: last.
+    pub const MISSING: PriorityKey = PriorityKey { tier: 2, rank: 0.0 };
+
+    pub fn order(&self, other: &Self) -> Ordering {
+        self.tier
+            .cmp(&other.tier)
+            .then_with(|| self.rank.total_cmp(&other.rank))
+    }
+}
+
 impl Schedule {
-    /// How urgent a priority value is: smaller sorts first, `None` is a value
-    /// that says nothing. A listed value ranks by its place in
-    /// `priority_order`; with none declared a number ranks by its value.
-    /// Anything else ranks after every one that does.
-    pub fn priority_cmp(&self, a: Option<&str>, b: Option<&str>) -> Ordering {
-        enum Rank {
-            Listed(usize),
-            Number(f64),
-            Other,
-            Missing,
+    /// How urgent a priority value is. A value `priority_order` lists ranks by
+    /// its place; with no `priority_order` a number ranks by its value. Any
+    /// other value ranks after those, and no value ranks last.
+    pub fn priority_key(&self, value: Option<&str>) -> PriorityKey {
+        let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+            return PriorityKey::MISSING;
+        };
+        let rank = match &self.priority_order {
+            Some(order) => order.iter().position(|o| o == v).map(|i| i as f64),
+            None => v.parse::<f64>().ok().filter(|n| n.is_finite()),
+        };
+        match rank {
+            Some(rank) => PriorityKey { tier: 0, rank },
+            None => PriorityKey { tier: 1, rank: 0.0 },
         }
-        let rank = |v: Option<&str>| match v.map(str::trim).filter(|v| !v.is_empty()) {
-            None => Rank::Missing,
-            Some(v) => match &self.priority_order {
-                Some(order) => order
-                    .iter()
-                    .position(|o| o == v)
-                    .map_or(Rank::Other, Rank::Listed),
-                None => v
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|n| n.is_finite())
-                    .map_or(Rank::Other, Rank::Number),
-            },
-        };
-        let tier = |r: &Rank| match r {
-            Rank::Listed(_) | Rank::Number(_) => 0,
-            Rank::Other => 1,
-            Rank::Missing => 2,
-        };
-        let (ra, rb) = (rank(a), rank(b));
-        tier(&ra).cmp(&tier(&rb)).then_with(|| match (&ra, &rb) {
-            (Rank::Listed(x), Rank::Listed(y)) => x.cmp(y),
-            (Rank::Number(x), Rank::Number(y)) => x.total_cmp(y),
-            _ => Ordering::Equal,
-        })
     }
 }
 

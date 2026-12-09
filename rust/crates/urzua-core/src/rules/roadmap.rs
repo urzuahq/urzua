@@ -506,17 +506,15 @@ impl<'a> Order<'a> {
     /// date with a missing or unreadable one last, then identifier.
     fn schedule_cmp(&self, a: &str, b: &str) -> Ordering {
         let (ia, ib) = (RecordId::new(a), RecordId::new(b));
-        let priority = match self.schedule_of(&ia).or_else(|| self.schedule_of(&ib)) {
-            Some(s) => s.priority_cmp(
-                self.scheduled(&ia, |s| s.priority.as_deref())
-                    .flatten()
-                    .as_deref(),
-                self.scheduled(&ib, |s| s.priority.as_deref())
+        let priority = |id: &RecordId| match self.schedule_of(id) {
+            Some(s) => s.priority_key(
+                self.scheduled(id, |s| s.priority.as_deref())
                     .flatten()
                     .as_deref(),
             ),
-            None => Ordering::Equal,
+            None => crate::schedule::PriorityKey::MISSING,
         };
+        let priority = priority(&ia).order(&priority(&ib));
         let day = |id: &RecordId| {
             let value = self.scheduled(id, |s| s.target.as_deref()).flatten()?;
             super::date_unix(&value).ok()
