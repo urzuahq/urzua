@@ -1,0 +1,9 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; milestone declares schedule.target; not a record.
+  - path: docs/milestones/MILE-1-late.md
+    irregularity: a Target before the as-of date on a Planned milestone.
+  - path: docs/milestones/MILE-2-delivered.md
+    irregularity: none -- the same past Target on a Done milestone.
+  - path: docs/milestones/MILE-3-ahead.md
+    irregularity: none -- a Target after the as-of date.

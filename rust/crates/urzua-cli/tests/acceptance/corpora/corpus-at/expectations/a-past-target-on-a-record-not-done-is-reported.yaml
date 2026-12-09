@@ -1,0 +1,15 @@
+id: a-past-target-on-a-record-not-done-is-reported
+corpus: corpus-at
+# As of 2026-06-01, MILE-1's Target has passed while it is Planned; MILE-2 is Done and MILE-3
+# is not yet due, so neither is reported.
+invocation: [check, docs/, --as-of, "2026-06-01"]
+expect_exit: 0
+expect_rules_ran:
+  - schedule.past-target
+expect_findings:
+  - rule: schedule.past-target
+    file: docs/milestones/MILE-1-late.md
+    message_contains: "Target 2026-03-01 has passed"
+expect_no_findings:
+  - {rule: schedule.past-target, file: docs/milestones/MILE-2-delivered.md}
+  - {rule: schedule.past-target, file: docs/milestones/MILE-3-ahead.md}

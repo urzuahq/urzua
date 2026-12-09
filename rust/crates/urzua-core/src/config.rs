@@ -1506,6 +1506,15 @@ pub struct RecordTypeConfig {
         deserialize_with = "crate::field_formats::deserialize"
     )]
     pub field_formats: Option<BTreeMap<String, crate::field_formats::FieldFormat>>,
+    /// The fields that hold the type's target date, estimate and priority
+    /// (`MILE-410`), read by `urzua roadmap` and `schedule.past-target`. See
+    /// `schedule`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::schedule::deserialize"
+    )]
+    pub schedule: Option<crate::schedule::Schedule>,
     /// Which spec documents this type's schema as a coherent feature area
     /// (MILE-0077/ADR-0041 -- "does this type need a spec" stays editorial,
     /// never inferred). Omitted means none currently covers this type, which
@@ -3479,6 +3488,7 @@ pub fn parse_with_document_models(
         .map_err(|reason| ConfigError::InvalidLocatorResolvers { reason })?;
     crate::field_values::validate(&config.record_types)?;
     crate::field_formats::validate(&config.record_types)?;
+    crate::schedule::validate(&config.record_types)?;
     let status_decls = crate::status_model::validate(&config.record_types, &config.embodiment)?;
     config.declared_status_entries = crate::status_model::DeclaredStatusEntries::of(&status_decls);
     crate::status_model::validate_items_rule(&config.record_types, &status_decls, &config.rules)?;
@@ -5863,6 +5873,7 @@ mod tests {
             narrative_fields: None,
             field_values: None,
             field_formats: None,
+            schedule: None,
             spec: None,
             relation_fields: None,
             companion_fields: None,
