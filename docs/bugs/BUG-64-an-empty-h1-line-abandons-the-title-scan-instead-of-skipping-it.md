@@ -2,7 +2,7 @@
 Stable-Id: 01M2WCN953GF5BXSZB5DFM2AD9
 Status: Fixed
 Found-in: "Round 6 of the 0.4.0 release review"
-Realized-by: test:rust/crates/urzua-core/src/rules/filename.rs#an_empty_h1_skips_that_line_and_keeps_looking@sha256:7f93591749a88e6144fd1daaf800c07ad210255a73053c0725a8e5c7b28cc5e7
+Realized-by: test:rust/crates/urzua-core/src/rules/filename.rs#an_empty_h1_skips_that_line_and_keeps_looking@sha256:0afbabb0e71ff27999c3cc4d9b4503a8018b6af7b8ba4478431f3aaa4dee4bbe
 ---
 # 64 — An empty H1 line abandons the title scan instead of skipping it
 
@@ -36,3 +36,4 @@ exercised.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-05 | `Regression-test` moved into `Realized-by` as 1 `test:` locator and the field retired (ADR-84). **Why:** ADR-84 makes `Realized-by` the one evidence field for every record type, so `status.delivery-agreement` can hold this record's `Status` to it. | **structural** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/rules/filename.rs#an_empty_h1_skips_that_line_and_keeps_looking` (lines 791-804) 7f93591749a8 -> 0afbabb0e71f. Reason: Read the diff of each pinned file. filename.rs: filename_title_consistency takes the Config and, for a name-id record only, compares the declared identity.field with the name instead of an H1; identity_findings_for_type names the name-id grammar for a name-id type; tests pass Config::default() and numbered checks are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

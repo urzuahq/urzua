@@ -832,6 +832,20 @@ pub fn today() -> String {
     clock().date.clone()
 }
 
+/// The evaluation time for a long-lived process: the `--as-of` date when one
+/// was given, else the wall clock read at this call. A server that judges dates
+/// on each request reads this, since [`now_unix`] is fixed for the whole run.
+pub fn evaluation_unix_at_call() -> i64 {
+    evaluation_unix_given(CLOCK.get())
+}
+
+fn evaluation_unix_given(fixed: Option<&EvaluationClock>) -> i64 {
+    match fixed {
+        Some(c) if matches!(c.source, AsOfSource::Flag) => c.unix,
+        _ => Date::unix_now(),
+    }
+}
+
 /// The instant this call is made, UTC, as `YYYY-MM-DDTHH:MM:SSZ`. Unlike
 /// [`today`] it is read at each call, ignores `--as-of` and is never cached: it
 /// says when a view of the records was taken, which a long-lived process must
@@ -2921,5 +2935,32 @@ mod tests {
         let now = read_instant();
         assert_eq!(now.len(), 20);
         assert!(now.ends_with('Z') && now.as_bytes()[10] == b'T');
+    }
+}
+
+#[cfg(test)]
+mod evaluation_at_call_tests {
+    use super::*;
+
+    fn clock_at(unix: i64, source: AsOfSource) -> EvaluationClock {
+        EvaluationClock {
+            date: date_of_unix(unix).unwrap(),
+            unix,
+            source,
+        }
+    }
+
+    #[test]
+    fn a_clock_read_earlier_in_the_run_does_not_hold_back_the_time_at_call() {
+        let stale = clock_at(86_400, AsOfSource::Clock);
+        let now = Date::unix_now();
+        assert!(evaluation_unix_given(Some(&stale)) >= now);
+        assert!(evaluation_unix_given(None) >= now);
+    }
+
+    #[test]
+    fn an_as_of_date_holds_for_every_call() {
+        let fixed = clock_at(86_400, AsOfSource::Flag);
+        assert_eq!(evaluation_unix_given(Some(&fixed)), 86_400);
     }
 }
