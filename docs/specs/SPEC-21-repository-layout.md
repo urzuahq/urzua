@@ -1,5 +1,5 @@
 ---
-Version: '0.11'
+Version: '0.12'
 Date: 2026-09-19
 Status: Accepted
 Embodiment: Verified
@@ -42,7 +42,7 @@ inventory attached to it, which is what this spec now holds.
 | `.changeset/` | Pending release fragments (`ADR-29`), consumed by `knope` at release time. |
 | `.git-hooks/` | The pre-commit and pre-push hooks installed by `make hooks-install`. |
 | `.garita/` | `config.yaml`, the risk classes `garita risk` reads to say whether a change needs a person to merge. |
-| `.orch/` | `config.yml`, which turns on the orchestration status page's Merge and Accept buttons for this repository; the page reads it from the default branch. |
+| `.orch/` | `config.yml`, the orchestration settings for this repository: which of the status page's Merge, Accept and Apply buttons work, and the review gates orch runs on a pull request (`gates`); they are read from the default branch. |
 
 Root files: `Makefile`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
 `SECURITY.md`, `LICENSE`, `CHANGELOG.md`, `knope.toml`, `.coderabbit.yaml`, `.gitignore`.
@@ -109,3 +109,4 @@ the speculative reservation this spec exists to stop accumulating.
 > | 2026-11-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 2ec6154f8a65 -> 3dfcdd16fc11. Reason: Read the diff of each pinned file; adopting the org's shared CI units (platform v0.6.0, 21886db0) changes no gate's verdict. ci.yml: the changeset job runs the platform changeset unit (same release-paths, fragment and live-label rule), a workflow-lint job is added and the ci aggregate needs it, and the aggregate runs the platform ci-gate unit with the same allow-skipped changeset off pull requests. checks.yml: lint installs cargo-deny 0.19.4 and cargo-machete 0.9.1 through install-cargo-tools and knope through install-knope, and drops the knope-pin, nextest-pin and ci-gate planted-violation steps, which run in platform's CI; test installs nextest 0.9.151 through install-nextest; result runs the ci-gate unit. prepare-release.yml and publish-release.yml: knope 0.23.0 through the platform install-knope unit. Makefile: drops the ci-gate-test, knope-pin and nextest-pin targets from make ci. Same tool versions throughout. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-02 | Bumped to `0.11`. The layout table lists `.orch/`, the orchestration page's settings. **Why:** pull request 706 adds `.orch/config.yml`, at the org orchestrator's request of 2026-12-02 relaying the maintainer's decision that the page's Merge and Accept buttons work only for repositories that turn them on there. | **structural** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 3dfcdd16fc11 -> 8f97f1082b39. Reason: Makefile adds the bench-stdin-path target, which runs scripts/bench-stdin-path.py (MILE-398), and lists it in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.12`. The `.orch/` row names the Apply button and the review gates (`gates`) as well as Merge and Accept. **Why:** pull request 756 adds `gates.coderabbit` to `.orch/config.yml` (the maintainer's Apply, task 1642 on the org status page, at the org orchestrator's request relaying kit decision 0006), and the row had not named `page.apply`. | **structural** |
