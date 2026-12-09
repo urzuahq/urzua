@@ -71,7 +71,7 @@ pub(crate) fn esc(text: &str) -> String {
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// The CSP source of an inline element: `'sha256-<base64 of the digest>'`.
-fn csp_hash(content: &str) -> String {
+pub(super) fn csp_hash(content: &str) -> String {
     let hex = urzua_io::sha256_hex_of_str(content);
     let bytes: Vec<u8> = (0..hex.len() / 2)
         .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
