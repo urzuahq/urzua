@@ -437,7 +437,8 @@ mod tests {
     fn declared(pattern: &str) -> CompiledIdentity {
         CompiledIdentity::compile(&crate::document_model::IdentityDecl {
             from: crate::document_model::IdentitySource::Filename,
-            pattern: pattern.to_string(),
+            pattern: Some(pattern.to_string()),
+            field: None,
         })
         .unwrap()
     }

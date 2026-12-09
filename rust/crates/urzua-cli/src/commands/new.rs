@@ -29,6 +29,7 @@ pub fn run(
     title: Option<String>,
     by: Option<String>,
     folder: Option<PathBuf>,
+    name: Option<String>,
 ) -> ExitCode {
     let Workspace {
         repo_root,
@@ -45,11 +46,49 @@ pub fn run(
             Err(why) => return fail(Failure::usage(why)),
         };
 
+    let target = NewTarget {
+        repo_root: &repo_root,
+        config: &config,
+        record_type: &record_type,
+        type_config,
+        dir: &dir,
+        title,
+        by,
+    };
+    match name_identity(&record_type, type_config, name) {
+        Ok(None) => run_numbered(target),
+        Ok(Some((compiled, name))) => run_named(target, &compiled, name),
+        Err(failure) => fail(failure),
+    }
+}
+
+/// What `new` writes and where, whichever way the record is identified.
+struct NewTarget<'a> {
+    repo_root: &'a Path,
+    config: &'a urzua_core::config::Config,
+    record_type: &'a str,
+    type_config: &'a urzua_core::config::RecordTypeConfig,
+    dir: &'a Path,
+    title: Option<String>,
+    by: Option<String>,
+}
+
+/// `new` for a numbered type: the number taken past every claimed one.
+fn run_numbered(target: NewTarget<'_>) -> ExitCode {
+    let NewTarget {
+        repo_root,
+        config,
+        record_type,
+        type_config,
+        dir,
+        title,
+        by,
+    } = target;
     let opts = &config.new;
     let mut notices: Vec<Notice> = Vec::new();
     let mut pull = disabled_pull_report();
     // Held to the end of the run: the file write happens under the lock.
-    let _lock = match scan_pull_requests(&repo_root, opts, &mut pull, &mut notices) {
+    let _lock = match scan_pull_requests(repo_root, opts, &mut pull, &mut notices) {
         Ok(lock) => lock,
         Err(why) => return fail(Failure::environment(why)),
     };
@@ -60,8 +99,8 @@ pub fn run(
         display_number,
         skipped,
     } = match number_record(
-        &repo_root,
-        &record_type,
+        repo_root,
+        record_type,
         type_config,
         opts,
         &mut pull,
@@ -73,7 +112,7 @@ pub fn run(
 
     let title = title.unwrap_or_else(|| "Title".to_string());
     let (type_prefix, filename) = match build_filename(
-        &record_type,
+        record_type,
         type_config,
         &title,
         display_number,
@@ -84,14 +123,14 @@ pub fn run(
     };
 
     let stable_id = urzua_id::StableId::generate();
-    let identity = match resolve_author(by.as_deref(), &repo_root) {
+    let identity = match resolve_author(by.as_deref(), repo_root) {
         Ok(id) => id,
         Err(failure) => return fail(failure),
     };
 
     let (content, to_fill) = render_record(&NewRecordInputs {
-        repo_root: &repo_root,
-        record_type: &record_type,
+        repo_root,
+        record_type,
         type_config,
         compiled: compiled.as_ref(),
         type_prefix: &type_prefix,
@@ -104,17 +143,18 @@ pub fn run(
     });
 
     let (file_path, gate) = (dir.join(&filename), config.authority.as_ref());
-    if let Err(why) = write_new_record(gate, &repo_root, &dir, &file_path, &content) {
+    if let Err(why) = write_new_record(gate, repo_root, dir, &file_path, &content) {
         return fail(Failure::environment(why));
     }
 
-    push_closing_notices(&mut notices, identity.warning, type_config, &record_type);
+    push_closing_notices(&mut notices, identity.warning, type_config, record_type);
 
     emit(&NewReport {
         status: ReportStatus::Ok,
-        stage: needs_staging(&config),
-        path: repo_relative(&repo_root, &file_path),
-        display_number,
+        stage: needs_staging(config),
+        path: repo_relative(repo_root, &file_path),
+        display_number: Some(display_number),
+        name: None,
         stable_id: Some(stable_id.as_str().to_string()),
         pull_refs: pull,
         skipped,
@@ -122,6 +162,190 @@ pub fn run(
         status_from: urzua_core::new_record::status_from(type_config),
         notices,
     })
+}
+
+/// The type's name identity and the `--name` given, when the type declares
+/// name ids (`ADR-112`); `None` for a numbered type, which refuses `--name`.
+fn name_identity(
+    record_type: &str,
+    type_config: &urzua_core::config::RecordTypeConfig,
+    name: Option<String>,
+) -> Result<Option<(urzua_core::document_model::CompiledIdentity, Option<String>)>, Failure> {
+    match compile_declared_identity(record_type, type_config) {
+        Ok((_, Some(compiled))) if compiled.is_name() => Ok(Some((compiled, name))),
+        Err(why) => Err(Failure::usage(why)),
+        Ok(_) if name.is_some() => Err(Failure::usage(format!(
+            "--name is read only by a record type that declares `identity: {{from: name}}`; record type '{record_type}' is numbered"
+        ))),
+        Ok(_) => Ok(None),
+    }
+}
+
+/// `new` for a type whose id is the record's name (`ADR-112` point 6): the
+/// name is `--name` verbatim, else derived from the title; no number is
+/// assigned, a `Stable-Id` still is, and a name the type already holds is
+/// refused, never suffixed.
+fn run_named(
+    target: NewTarget<'_>,
+    compiled: &urzua_core::document_model::CompiledIdentity,
+    name: Option<String>,
+) -> ExitCode {
+    let NewTarget {
+        repo_root,
+        config,
+        record_type,
+        type_config,
+        dir,
+        title,
+        by,
+    } = target;
+    let title = title.unwrap_or_else(|| "Title".to_string());
+    let (name, source) =
+        match chosen_name(repo_root, record_type, type_config, compiled, &title, name) {
+            Ok(chosen) => chosen,
+            Err(failure) => return fail(failure),
+        };
+    let mut notices: Vec<Notice> = Vec::new();
+    let type_prefix = type_prefix(record_type, type_config);
+    let filename = format!("{name}.md");
+    let stable_id = urzua_id::StableId::generate();
+    let identity = match resolve_author(by.as_deref(), repo_root) {
+        Ok(id) => id,
+        Err(failure) => return fail(failure),
+    };
+    let template = read_template(repo_root, record_type);
+    let id_field: Vec<(&str, &str)> = compiled
+        .id_field()
+        .map(|f| (f, name.as_str()))
+        .into_iter()
+        .collect();
+    let today = urzua_io::today();
+    let spec = urzua_core::new_record::ScaffoldSpec {
+        header_fields: &id_field,
+        ..urzua_core::new_record::ScaffoldSpec::plain(
+            type_config,
+            Some(compiled),
+            &type_prefix,
+            &filename,
+            0,
+            &title,
+            stable_id.as_str(),
+            &identity.name,
+            &today,
+        )
+    };
+    let (content, to_fill) =
+        urzua_core::new_record::scaffold_record_reporting(&spec, template.as_deref());
+    let file_path = dir.join(&filename);
+    if let Err(why) = write_new_record(
+        config.authority.as_ref(),
+        repo_root,
+        dir,
+        &file_path,
+        &content,
+    ) {
+        return fail(Failure::environment(why));
+    }
+    push_closing_notices(&mut notices, identity.warning, type_config, record_type);
+    emit(&NewReport {
+        status: ReportStatus::Ok,
+        stage: needs_staging(config),
+        path: repo_relative(repo_root, &file_path),
+        display_number: None,
+        name: Some(urzua_core::report::NewName { id: name, source }),
+        stable_id: Some(stable_id.as_str().to_string()),
+        pull_refs: disabled_pull_report(),
+        skipped: Vec::new(),
+        to_fill,
+        status_from: urzua_core::new_record::status_from(type_config),
+        notices,
+    })
+}
+
+/// The name a new record takes: `--name` verbatim, else derived from the
+/// title; refused outside the grammar or when the type already holds it.
+fn chosen_name(
+    repo_root: &Path,
+    record_type: &str,
+    type_config: &urzua_core::config::RecordTypeConfig,
+    compiled: &urzua_core::document_model::CompiledIdentity,
+    title: &str,
+    name: Option<String>,
+) -> Result<(String, urzua_core::report::NameSource), Failure> {
+    use urzua_core::document_model::is_name_id;
+    let (name, source) = match name {
+        Some(given) if is_name_id(&given) => (given, urzua_core::report::NameSource::Given),
+        Some(given) => {
+            return Err(Failure::usage(format!(
+                "--name '{given}' is not a name id: use lowercase letters, digits and hyphens, not all digits"
+            )))
+        }
+        None => {
+            let derived = urzua_core::new_record::slugify(title);
+            if !is_name_id(&derived) {
+                return Err(Failure::usage(format!(
+                    "title '{title}' derives the name '{derived}', which is empty or all digits; pass --name"
+                )));
+            }
+            (derived, urzua_core::report::NameSource::Derived)
+        }
+    };
+    let existing =
+        named_record_path(repo_root, type_config, compiled, &name).map_err(Failure::environment)?;
+    let Some(existing) = existing else {
+        return Ok((name, source));
+    };
+    let argv = ["urzua", "new", record_type, title, "--name", "<name>"];
+    let next =
+        urzua_core::report::NextAction::runs_as_printed(argv, "a name this type does not hold yet")
+            .with_input("<name>", "--name", "a name id this type does not hold yet");
+    Err(Failure::with_next(
+        urzua_core::report::FailureKind::Usage,
+        format!(
+            "record type '{record_type}' already holds the name '{name}' ({}); a name is never suffixed to make it unique, so pass --name with another",
+            existing.display()
+        ),
+        next,
+    ))
+}
+
+/// The record of the type that already holds `name`, in any of its
+/// directories (one id namespace, `MILE-130`).
+fn named_record_path(
+    repo_root: &Path,
+    type_config: &urzua_core::config::RecordTypeConfig,
+    compiled: &urzua_core::document_model::CompiledIdentity,
+    name: &str,
+) -> Result<Option<PathBuf>, String> {
+    for declared_dir in type_config.all_dirs() {
+        let mut pending = vec![repo_root.join(declared_dir)];
+        while let Some(folder) = pending.pop() {
+            let entries = match std::fs::read_dir(&folder) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("could not read {}: {e}", folder.display())),
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if type_config.recursive && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    pending.push(path);
+                    continue;
+                }
+                let Some(file_name) = entry.file_name().into_string().ok() else {
+                    continue;
+                };
+                if !urzua_core::record::is_governed_record_filename(&file_name)
+                    || type_config.excludes(&file_name)
+                {
+                    continue;
+                }
+                if compiled.identify(&file_name).name.as_deref() == Some(name) {
+                    return Ok(Some(repo_relative(repo_root, &path)));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The record type and the absolute folder the record is written into.
@@ -231,7 +455,7 @@ pub(crate) fn build_filename(
     let filename = match declared_identity {
         Some((decl, identity)) => urzua_core::new_record::declared_file_name(
             identity,
-            &decl.pattern,
+            decl.pattern.as_deref().unwrap_or_default(),
             &type_prefix,
             display_number,
             &slug,

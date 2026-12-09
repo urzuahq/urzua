@@ -703,6 +703,10 @@ pub fn parent_standings<'a>(config: &Config, records: &'a [Record]) -> Vec<Paren
 
 /// Computes every record's view.
 pub fn compute(input: &ViewInput<'_>) -> ViewModel {
+    crate::rules::with_name_id_prefixes(input.config, || compute_in_scope(input))
+}
+
+fn compute_in_scope(input: &ViewInput<'_>) -> ViewModel {
     let ViewInput {
         records,
         config,

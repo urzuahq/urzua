@@ -238,7 +238,7 @@ pub fn gate_and_run(
             let severity = level
                 .severity()
                 .expect("a level other than off has a severity");
-            let (exec, mut findings) = run();
+            let (exec, mut findings) = with_name_id_prefixes(config, run);
             resolve_actions(id, &mut findings);
             for f in &mut findings {
                 // A level the rule declared for this finding's own field

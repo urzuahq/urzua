@@ -64,7 +64,7 @@ pub(crate) fn load_config(path: &PathBuf) -> Result<Config, Failure> {
             format!("could not read config at {}: {e}", path.display()),
         )
     })?;
-    urzua_core::config::parse(&content).map_err(|e| match e {
+    let config = urzua_core::config::parse(&content).map_err(|e| match e {
         // The structured form rides along so a could-not-run report can carry
         // `{found, supported, current, migration}` (`ADR-77`).
         urzua_core::config::ConfigError::SchemaVersionOutOfWindow(v) => Failure {
@@ -74,7 +74,9 @@ pub(crate) fn load_config(path: &PathBuf) -> Result<Config, Failure> {
             next: None,
         },
         other => Failure::of(urzua_core::report::FailureKind::Config, other.to_string()),
-    })
+    })?;
+    urzua_core::rules::set_name_id_prefixes(&config);
+    Ok(config)
 }
 
 /// Whether a record type governs the file at `rel_path`: the file sits directly

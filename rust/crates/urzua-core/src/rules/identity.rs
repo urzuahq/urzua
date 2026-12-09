@@ -341,7 +341,8 @@ mod tests {
                 crate::document_model::CompiledIdentity::compile(
                     &crate::document_model::IdentityDecl {
                         from: crate::document_model::IdentitySource::Filename,
-                        pattern: pattern.to_string(),
+                        pattern: Some(pattern.to_string()),
+                        field: None,
                     },
                 )
                 .unwrap(),

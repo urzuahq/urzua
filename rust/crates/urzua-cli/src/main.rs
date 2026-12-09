@@ -196,6 +196,11 @@ enum Command {
         /// the type's `dir`.
         #[arg(long = "in", value_name = "FOLDER")]
         folder: Option<PathBuf>,
+        /// The record's name, for a type whose id is its name (`identity: {from:
+        /// name}`): lowercase letters, digits and hyphens. Defaults to a name
+        /// derived from the title; agents should always pass it.
+        #[arg(long)]
+        name: Option<String>,
     },
 
     /// Draft one pending waiver per rule and file for the current findings.
@@ -939,7 +944,8 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             title,
             by,
             folder,
-        } => commands::new::run(config, record_type, title, by, folder),
+            name,
+        } => commands::new::run(config, record_type, title, by, folder, name),
         Command::Waive(args) => commands::waive::run(config, args),
         Command::Audit => commands::audit::run(config),
         Command::Migrate { target } => dispatch_migrate(config, target),

@@ -1373,6 +1373,23 @@ impl RecordTypeConfig {
         })
     }
 
+    /// Whether the type declares `identity: {from: name}` (`ADR-112`).
+    pub fn declares_name_ids(&self) -> bool {
+        self.identity
+            .as_ref()
+            .and_then(|v| v.get("from"))
+            .and_then(|v| v.as_str())
+            == Some("name")
+    }
+
+    /// The prefix a record's id opens with: the declared `prefix`, else the
+    /// type name upper-cased.
+    pub fn id_prefix(&self, record_type: &str) -> String {
+        self.prefix
+            .clone()
+            .unwrap_or_else(|| record_type.to_ascii_uppercase())
+    }
+
     /// Whether `file_name` is declared a non-record file of this type
     /// (`exclude_files`): it is not loaded and no rule examines it.
     pub fn excludes(&self, file_name: &str) -> bool {
@@ -1906,6 +1923,17 @@ impl RecordTypeConfig {
             .as_ref()
             .and_then(|d| d.required)
             .unwrap_or(true)
+    }
+}
+
+impl Config {
+    /// The id prefixes of the record types that declare name ids (`ADR-112`).
+    pub fn name_id_prefixes(&self) -> Vec<String> {
+        self.record_types
+            .iter()
+            .filter(|(_, t)| t.declares_name_ids())
+            .map(|(name, t)| t.id_prefix(name))
+            .collect()
     }
 }
 
