@@ -72,6 +72,7 @@ impl ReportScope {
 struct Context<'a> {
     session: &'a Session,
     claims: Vec<(String, String)>,
+    trailer_claims: Vec<(String, String)>,
     published_files: Vec<rules::PublishedFile>,
     boundaries: Vec<rules::ResolvedBoundary>,
     ignore_marker: Option<String>,
@@ -373,6 +374,7 @@ impl<'a> Context<'a> {
             collisions: &self.collisions,
             untracked_records: &self.untracked_records,
             claims: &self.claims,
+            trailer_claims: &self.trailer_claims,
             published_files: &self.published_files,
             boundaries: &self.boundaries,
             ignore_marker: self.ignore_marker.as_deref(),
@@ -1759,6 +1761,7 @@ fn selection_wants(selection: Option<&[String]>, ids: &[&str]) -> bool {
 /// files, index artifacts, the override log and the back-pointer sources.
 struct SourceInputs {
     claims: Vec<(String, String)>,
+    trailer_claims: Vec<(String, String)>,
     published_files: Vec<rules::PublishedFile>,
     boundaries: Vec<rules::ResolvedBoundary>,
     ignore_marker: Option<String>,
@@ -1767,6 +1770,63 @@ struct SourceInputs {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+}
+
+/// The claims the declared commit trailers make on the `--base` range. Without
+/// `trailers` declared no commit message is read; declared without `--base`,
+/// there is no range, and a notice says nothing was read.
+fn read_trailer_claims(
+    session: &Session,
+    scope: &ReportScope,
+    opts: Option<&rules::ClaimOpts>,
+    notices: &mut Vec<Notice>,
+) -> Vec<(String, String)> {
+    let Some(opts) = opts.filter(|o| !o.trailers.is_empty()) else {
+        return Vec::new();
+    };
+    let subject = rules::RULE_CLAIM_STATUS_AGREEMENT.to_string();
+    let notice = |severity, message: String| Notice {
+        severity,
+        subject: subject.clone(),
+        message,
+        detail: None,
+    };
+    let Some(changes) = scope.changed.as_ref() else {
+        notices.push(notice(
+            NoticeSeverity::Info,
+            "`trailers` is declared, but no --base range was given, so no commit message was read"
+                .to_string(),
+        ));
+        return Vec::new();
+    };
+    match urzua_io::commit_trailers_since(&session.repo_root, &changes.merge_base) {
+        Ok(commits) => {
+            let commits: Vec<rules::CommitTrailers> = commits
+                .into_iter()
+                .map(|(commit, trailers)| rules::CommitTrailers { commit, trailers })
+                .collect();
+            let claims = rules::trailer_claims(&commits, &opts.trailers);
+            notices.push(notice(
+                NoticeSeverity::Info,
+                format!(
+                    "read {} commit trailer claim(s) from the commits since {}",
+                    claims.len(),
+                    changes.merge_base
+                ),
+            ));
+            claims
+        }
+        Err(e) => {
+            notices.push(notice(
+                NoticeSeverity::Warning,
+                format!(
+                    "could not read the commits since {}: {e}",
+                    changes.merge_base
+                ),
+            ));
+            Vec::new()
+        }
+    }
 }
 
 /// Stage 2a: read the source files the rules are handed.
@@ -1796,6 +1856,7 @@ fn read_source_inputs(
     if let Some(opts) = &claim_opts {
         notices.extend(rules::claim_field_notices(&claims, opts));
     }
+    let trailer_claims = read_trailer_claims(session, scope, claim_opts.as_ref(), notices);
 
     let boundary_opts: rules::PublishedPathOpts = config
         .enabled_rule_opts(rules::RULE_BOUNDARY_PUBLISHED_PATH_REFERENCE)
@@ -1831,6 +1892,7 @@ fn read_source_inputs(
     ));
     Ok(SourceInputs {
         claims,
+        trailer_claims,
         published_files,
         boundaries,
         ignore_marker,
@@ -2674,6 +2736,7 @@ fn load_context<'a>(
         Context {
             session,
             claims: sources.claims,
+            trailer_claims: sources.trailer_claims,
             published_files: sources.published_files,
             boundaries: sources.boundaries,
             ignore_marker: sources.ignore_marker,

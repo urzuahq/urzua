@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.187'
+Version: '0.188'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:d21359e50de4376635c6670fa16d92cba2f1d78e24a898fa42424c82a12bec72, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -911,6 +911,17 @@ closes: [BUG-60, BUG-61]
   `strict` off, `check` adds a notice saying so. `verb_claims` without `closes` is a load-time
   error whether the value is `true` or `false`, and so is the option on any other rule. Absent, the
   reading is unchanged. Removing the reading from the engine is a separate decision.
+- **`trailers`** (`MILE-412`, optional, a list of trailer keys) declares commit-message trailers as a
+  second claim source, beside the fragment: `trailers: [Closes, Implements]`. The engine names no
+  key. On a `--base` run each commit on `<merge base>..HEAD` is read as git parses its trailers, and
+  a trailer whose key is declared (compared without case) claims to close each record reference in
+  its value. The claim is judged as a closing-verb claim is (the record must be at a status its type
+  declares terminal or `closed_statuses` lists) and has the same message,
+  `claims to close MILE-1, but MILE-1 has Status Planned`, with the commit (`commit <hash>`) as the
+  file and the line 1. Without `--base` no commit is read and a notice says so; with the option
+  undeclared no commit message is ever read. An empty list, a blank or repeated key, or one with
+  anything but letters, digits and hyphens is a load error, and so is the option on any other rule.
+  The rule's level is the usual switch.
 - **The value is one line:** a flow list `[A-1, B-2]`, a single id, or `[]`. Single or double
   quotes around an id are read as the id. The parser is deliberately small: it reads the `---`
   block the file begins with, reads only the declared key, and ignores every other key, including the
@@ -1314,6 +1325,7 @@ the builder on 2026-11-16, pending maintainer review.
 | `comment_leaders` | `embodiment.back-pointer-resolution` | `<!--`, `///`, `//!`, `//`, `/*`, `--`, `#`, `;`, `*` | replaces; tried longest first at the start of a line |
 | `trailing_comment_leaders` | `embodiment.back-pointer-resolution` | `<!--`, `//`, `/*`, `--`, `#` | replaces; open a comment after code, following whitespace |
 | `closing_verbs` | `claim.status-agreement` | `closes`, `fixes`, `resolves` | replaces; words of letters or digits, compared without case |
+| `trailers` | `claim.status-agreement` | none; no commit message is read | declares the trailer keys read as a claim on a `--base` run (`MILE-412`); letters, digits and hyphens, compared without case |
 | `phrases` | a `y-statement` section shape | `in the context of`, `facing`, `we decided`, `to achieve`, `accepting` | replaces; compared without case or spacing |
 | `statuses.placeholders` | a record type | `name`, `name(s)`, `yyyy-mm-dd`, `tbd`, `todo`, `(project lead)`, `(session author)` | replaces for that type; whole values, compared without case |
 | `rejected_values` | `override.unreviewed` | none beyond the floor | adds to the floor of what is never a reviewer |
@@ -3323,3 +3335,5 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 353d85d30380 -> 36934c3fc2ae. Reason: config.rs: RecordTypeConfig gains layout and entry with validation, and path predicates (governs_path, holds_path, walks_beneath) for folder records **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 36934c3fc2ae -> 39e3265819a9. Reason: config.rs: ConfigError::NestedDir carries one by_folder flag in place of two strings, keeping the error small; message text unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 36251c4ce480 and 39e3265819a9 -> d21359e50de4; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.187 by this merge, the next number above the higher side's 0.186, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.186 and 0.185, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-09 | Bumped to `0.188`. `claim.status-agreement` gains the optional `trailers` option: commit-message trailer keys a repository declares as a claim source, read over the `--base` range, judged and worded as a closing-verb claim; none declared reads no commit message. **Why:** `MILE-412`. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d21359e50de4 -> 71e5a1102096. Reason: config.rs: RuleSetting gains the trailers list option, validated with the closing_verbs vocabulary checks plus a trailer-key character check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
