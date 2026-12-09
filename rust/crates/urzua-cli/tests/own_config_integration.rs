@@ -44,7 +44,7 @@ fn own_config_declares_a_level_for_every_shipped_rule() {
 /// Rules the build ships that the configuration cannot declare yet: the latest
 /// release rejects a rule key it does not know, so the line is added once a release
 /// carries the rule.
-const NOT_YET_RELEASED: &[&str] = &["evidence.accepted-uncited"];
+const NOT_YET_RELEASED: &[&str] = &[];
 
 fn git(dir: &Path, args: &[&str]) {
     assert!(Command::new("git")
@@ -450,4 +450,82 @@ fn own_config_shape_accepts_a_drift_baseline_on_consistency() {
         .as_ref()
         .expect("drift_baseline is read");
     assert_eq!(baseline.git_ref, "v0.3.0");
+}
+
+fn decision(stable_id: &str, number: u32, status: &str) -> String {
+    format!(
+        "---\nStable-Id: {stable_id}\nStatus: {status}\n---\n# {number} — A decision\n\nx\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Filed. | **structural** |\n"
+    )
+}
+
+/// MILE-378: this repository declares `evidence.accepted-uncited` at `info` over
+/// accepted ADRs and accepted or shipped specs, at the test tier. An accepted ADR
+/// and a shipped spec no test cites are reported; an accepted ADR a `Verifies:`
+/// comment cites, a proposed ADR and an accepted RFC are not, and the population
+/// counts only the three eligible records.
+#[test]
+fn the_own_config_reports_an_accepted_adr_or_spec_no_test_cites_at_info() {
+    let dir = repo(
+        "accepted-uncited",
+        &[
+            (
+                "docs/adr/ADR-1-uncited.md",
+                &decision("01M6JS58VTV16JK13MJWQZTPG1", 1, "Accepted"),
+            ),
+            (
+                "docs/adr/ADR-2-cited.md",
+                &decision("01M6JS58VTV16JK13MJWQZTPG2", 2, "Accepted"),
+            ),
+            (
+                "docs/adr/ADR-3-proposed.md",
+                &decision("01M6JS58VTV16JK13MJWQZTPG3", 3, "Proposed"),
+            ),
+            (
+                "docs/rfc/RFC-4-accepted.md",
+                &decision("01M6JS58VTV16JK13MJWQZTPG4", 4, "Accepted"),
+            ),
+            (
+                "docs/specs/SPEC-5-shipped.md",
+                &decision("01M6JS58VTV16JK13MJWQZTPG5", 5, "Shipped"),
+            ),
+            (
+                "rust/crates/urzua-cli/tests/t.rs",
+                "// Verifies: ADR-2\n#[test]\nfn t() {}\n",
+            ),
+        ],
+    );
+    let out = urzua(&dir, &["check", "docs/"]);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON on stdout");
+    let mut found: Vec<(String, String)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "evidence.accepted-uncited")
+        .map(|f| {
+            (
+                f["file"].as_str().unwrap().to_string(),
+                f["severity"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            ("docs/adr/ADR-1-uncited.md".to_string(), "info".to_string()),
+            (
+                "docs/specs/SPEC-5-shipped.md".to_string(),
+                "info".to_string()
+            ),
+        ],
+        "{report}"
+    );
+    let execution = report["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["rule"] == "evidence.accepted-uncited")
+        .unwrap();
+    assert_eq!(execution["population"]["eligible"], 3, "{execution}");
+    assert_eq!(execution["population"]["examined"], 3, "{execution}");
 }
