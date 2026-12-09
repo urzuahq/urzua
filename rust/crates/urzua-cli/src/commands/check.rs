@@ -2761,12 +2761,7 @@ fn load_context<'a>(
                 config,
                 &discovered.paths,
             ),
-            live_paths: discovered
-                .paths
-                .iter()
-                .filter(|p| !discovered.staged_deletions.contains(*p))
-                .cloned()
-                .collect(),
+            live_paths: live_paths(discovered),
             changed_paths: diff.changed_paths,
             added_paths: diff.added_paths,
             renamed_paths: diff.renamed_paths,
@@ -2790,6 +2785,16 @@ fn load_context<'a>(
         },
         notices,
     ))
+}
+
+/// The discovered paths that are not staged for deletion.
+fn live_paths(discovered: &urzua_io::DiscoveredFiles) -> Vec<PathBuf> {
+    discovered
+        .paths
+        .iter()
+        .filter(|p| !discovered.staged_deletions.contains(*p))
+        .cloned()
+        .collect()
 }
 
 /// The added records that are a rename, not a creation (`header.scaffold-mismatch`,
