@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.186'
+Version: '0.187'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:39e3265819a94724095dad84a984c5dadfd62a8fdafa466132bd2d446ba5c0e2, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:d21359e50de4376635c6670fa16d92cba2f1d78e24a898fa42424c82a12bec72, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -622,6 +622,36 @@ Two details carry weight:
       field_formats:
         name: {pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', max_length: 64}
         description: {max_length: 1024, forbid_pattern: '<[A-Za-z/]'}
+  ```
+
+  `schedule` (`MILE-410`) is a per-type block naming the header fields that hold a record's target
+  date, estimate and priority: `{target: <field>, estimate: <field>, priority: <field>,
+  priority_order: [<value>, ...]}`, every key optional and at least one declared. The engine names
+  none of the fields; a repository chooses them. `target` holds a `YYYY-MM-DD` date, read by
+  `schedule.past-target` and by `urzua roadmap`. `priority_order` lists the values of `priority`
+  from most to least urgent: a value it does not list sorts after those it does, and with no
+  `priority_order` a numeric priority sorts ascending. `urzua roadmap` orders the records of each wave
+  and of the ready set by priority, then target date (earliest first, a missing or unreadable date
+  last), then identifier, and carries `target`, `estimate` and `priority` on a record of a type that
+  names them (`SPEC-2`). `schedule.past-target`, on by default at `info` for a configuration in
+  which some type declares `schedule.target` (and not run otherwise), reports a record whose target
+  is before today (UTC, or `--as-of`) while its status is not one its type declares `success` or
+  `failure`. The load refuses a block that declares nothing, an unknown key, a blank field name, a
+  field in neither `required_fields` nor `known_fields`, the status field, a `pointer_fields` or
+  `narrative_fields` field, one field named by two keys, a `priority_order` with no `priority`, an
+  empty or blank one or one listing a value twice, and a `target` on a type whose `statuses` declare
+  no `success` or `failure` status, because a record that is done could not be told from one that is
+  late. `urzua explain --types` lists the declaration.
+
+  ```yaml
+  record_types:
+    milestone:
+      known_fields: [Target, Estimate, Priority]
+      schedule:
+        target: Target
+        estimate: Estimate
+        priority: Priority
+        priority_order: [P0, P1, P2]
   ```
 
 
@@ -3283,9 +3313,13 @@ proves this configuration produces the three findings.
 > | 2026-12-08 | Bumped to `0.182`. `urzua new` reports a missing `extra_dirs` entry in its `notices` only, not on stderr. **Why:** `MILE-366`: a command printing a report writes nothing on stderr. | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` cd24797adbd9 -> f7be8de7725f. Reason: Read the diff of own_config_integration.rs: NOT_YET_RELEASED is emptied because the config declares evidence.accepted-uncited, and one test is added for that declaration (MILE-378); no existing assertion changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.183`. A tier of the `embodiment` declaration may name an evidence category beyond `test`, `code`, `spec` and `record` (`evidence: result`), which every record type may then cite in `Realized-by` and Done-means items, pinned like any locator and never run; a locator whose prefix no built-in or declared category names is `embodiment.locator-exists`' `locator-category-unknown`. A configuration that declares no further category reads as before. **Why:** `MILE-405`, `ADR-111` item 3; decision 1206 (org status page, 2026-12-07): "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **substantive** |
+> | 2026-12-09 | Bumped to `0.184`. Adds the per-type `schedule` key (`target`, `estimate`, `priority`, `priority_order`, each naming a declared field) and its rule `schedule.past-target`, on by default at `info` wherever a type declares `schedule.target`, with load errors for an undeclared, status, pointer or narrative field, a repeated field, a `priority_order` without `priority`, and a `target` on a type with no finishing status. **Why:** `MILE-410` (first part, this pull request): `urzua roadmap` could not order work by a priority or a date a repository declares, and nothing reported a target that had passed. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> d959c29008d6. Reason: config.rs: RecordTypeConfig gains the optional `schedule` key and the load calls schedule::validate (MILE-410); no existing key changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.184`. `identity: {from: name}` takes a record's id from its file name, with no number, in `ADR-112`'s grammar; one name across `dir` and `extra_dirs` is an `identity.collision`; `field` names a header field that must equal the id, reported by `filename.title-consistency`; a name id is a reference only where a type declares name ids; `check` reports `examined.name_ids`. A configuration that declares no name ids reads as before. **Why:** `MILE-380`'s name-id items for the file layout, built to `ADR-112`. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> 353d85d30380. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains declares_name_ids and id_prefix and Config gains name_id_prefixes, read-only helpers; no parsing or validation changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 353d85d30380 and d959c29008d6 -> 36251c4ce480; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.185 by this merge, the next number above the higher side's 0.184, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.184, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-09 | Bumped to `0.185`. `layout: folder` with `entry` makes each record a folder read from its entry file, every other file an attachment; its id is read from the folder name, numbered or under `identity: {from: name}`; `folder.entry-missing`, `folder.attachment-missing` and `folder.attachment-unreferenced`, on by default once a type declares the layout; `examined.attachments`; `urzua new` writes `<dir>/<name>/<entry>`; `citation.path-exists` accepts a path relative to the folder. A configuration that declares no folder layout reads as before. **Why:** `MILE-380`'s folder-layout and attachment items, built to `ADR-111` point 1 and `ADR-112` point 1. | **substantive** |
 > | 2026-12-09 | Bumped to `0.186`. `folder.entry-missing` also reports a path directly in a `layout: folder` directory, outside every record folder (a stray entry file, a symlinked folder), unless `exclude_files` names it; `folder.attachment-missing` reads reference definitions and percent-decodes a destination with its parentheses balanced; `check --stdin-path` reports `not-run` for an attachment, so a full `check` finds a broken link added in one. **Why:** review of #769: each was skipped in silence or misread. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 353d85d30380 -> 36934c3fc2ae. Reason: config.rs: RecordTypeConfig gains layout and entry with validation, and path predicates (governs_path, holds_path, walks_beneath) for folder records **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 36934c3fc2ae -> 39e3265819a9. Reason: config.rs: ConfigError::NestedDir carries one by_folder flag in place of two strings, keeping the error small; message text unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 36251c4ce480 and 39e3265819a9 -> d21359e50de4; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.187 by this merge, the next number above the higher side's 0.186, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.186 and 0.185, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |

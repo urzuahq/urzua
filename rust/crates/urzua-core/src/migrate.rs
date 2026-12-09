@@ -141,6 +141,7 @@ mod tests {
                     narrative_fields: None,
                     field_values: None,
                     field_formats: None,
+                    schedule: None,
                     spec: None,
                     relation_fields: None,
                     companion_fields: None,

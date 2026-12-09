@@ -123,6 +123,15 @@ pub struct RoadmapRecord {
     /// dependents stay blocked: blocked is derived from its written `Status`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<RoadmapItems>,
+    /// The values of the fields the record's type declares under `schedule`
+    /// (`MILE-410`): the key is present when the type names the field, `null`
+    /// when the record states no value. Absent when the type names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Option<String>>,
 }
 
 /// `RoadmapRecord.items`.
@@ -286,6 +295,7 @@ type Dependents<'a> = BTreeMap<&'a RecordId, Vec<&'a RecordId>>;
 
 /// The scoped, classified graph every later roadmap step reads.
 struct Order<'a> {
+    config: &'a Config,
     index: &'a RecordIndex<'a>,
     /// X -> {Y} reads "X depends on Y" over every declared pair.
     depends: SequenceGraph,
@@ -450,6 +460,7 @@ impl<'a> Order<'a> {
             .cloned()
             .collect();
         let mut order = Order {
+            config,
             index,
             depends,
             scope,
@@ -469,6 +480,52 @@ impl<'a> Order<'a> {
             .cloned()
             .collect();
         order
+    }
+
+    fn schedule_of(&self, id: &RecordId) -> Option<&crate::schedule::Schedule> {
+        self.config
+            .record_types
+            .get(&self.index.get(id)?.record_type)?
+            .schedule
+            .as_ref()
+    }
+
+    /// The value of the schedule field `pick` names for the record's type:
+    /// `None` when the type names none, `Some(None)` when the record states no
+    /// value for it.
+    fn scheduled(
+        &self,
+        id: &RecordId,
+        pick: impl Fn(&crate::schedule::Schedule) -> Option<&str>,
+    ) -> Option<Option<String>> {
+        let field = pick(self.schedule_of(id)?)?;
+        Some(present(self.index[id].header.get(field)).map(str::to_string))
+    }
+
+    /// The declared order of two records (`MILE-410`): priority, then target
+    /// date with a missing or unreadable one last, then identifier.
+    fn schedule_cmp(&self, a: &str, b: &str) -> Ordering {
+        let (ia, ib) = (RecordId::new(a), RecordId::new(b));
+        let priority = |id: &RecordId| match self.schedule_of(id) {
+            Some(s) => s.priority_key(
+                self.scheduled(id, |s| s.priority.as_deref())
+                    .flatten()
+                    .as_deref(),
+            ),
+            None => crate::schedule::PriorityKey::MISSING,
+        };
+        let priority = priority(&ia).order(&priority(&ib));
+        let day = |id: &RecordId| {
+            let value = self.scheduled(id, |s| s.target.as_deref()).flatten()?;
+            super::date_unix(&value).ok()
+        };
+        let target = match (day(&ia), day(&ib)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        };
+        priority.then(target).then_with(|| natural_cmp(a, b))
     }
 
     fn state(&self, id: &RecordId) -> Standing {
@@ -701,6 +758,9 @@ impl<'a> Order<'a> {
                     blocked_by,
                     blocks: self.blocked_work(dependents, id),
                     items: None,
+                    target: self.scheduled(id, |s| s.target.as_deref()),
+                    estimate: self.scheduled(id, |s| s.estimate.as_deref()),
+                    priority: self.scheduled(id, |s| s.priority.as_deref()),
                 },
             ));
         }
@@ -910,11 +970,12 @@ pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
         waves[*w].push(id.as_str().to_string());
     }
     for layer in &mut waves {
-        layer.sort_by(|a, b| natural_cmp(a, b));
+        layer.sort_by(|a, b| order.schedule_cmp(a, b));
     }
 
     let dependents = order.dependents();
-    let (entries, ready) = order.record_entries(&included, &wave, &dependents);
+    let (entries, mut ready) = order.record_entries(&included, &wave, &dependents);
+    ready.sort_by(|a, b| order.schedule_cmp(a, b));
     let critical_path = order.critical_path(&included, &wave, &dependents);
     let groups = order.groups(config, &mut notes);
     finish_notes(&order, config, &slots, &mut notes);

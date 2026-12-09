@@ -1606,6 +1606,7 @@ mod tests {
                     narrative_fields: None,
                     field_values: None,
                     field_formats: None,
+                    schedule: None,
                     spec: None,
                     companion_fields: None,
                     relation_fields: Some(crate::config::RelationFields {

@@ -17,7 +17,7 @@ record_types:
     prefix: WORK
     header_shape: yaml-frontmatter
     required_fields: [Status, Stable-Id]
-    known_fields: [Kind, Embodiment, Realized-by, Depends-on, Blocks, Note, Opened]
+    known_fields: [Kind, Embodiment, Realized-by, Depends-on, Blocks, Note, Opened, Due, Size, Rank]
     relation_fields: {date: Opened}
     companion_fields:
       - [embodiment_state, embodiment_locator]
@@ -25,6 +25,7 @@ record_types:
       Kind: [build, decision]
     field_formats:
       Opened: {pattern: '^[0-9]{4}-', max_length: 10}
+    schedule: {target: Due, estimate: Size, priority: Rank, priority_order: [high, low]}
     pointer_fields: [Depends-on, Blocks]
     narrative_fields: [Note]
     spec: SPEC-1

@@ -81,6 +81,7 @@ pub const RULE_EMBODIMENT_BACK_POINTER_RESOLUTION: &str = "embodiment.back-point
 pub const RULE_EMBODIMENT_REQUIRES_ACCEPTED_STATUS: &str = "embodiment.requires-accepted-status";
 pub const RULE_EVIDENCE_ACCEPTED_UNCITED: &str = "evidence.accepted-uncited";
 pub const RULE_DATE_FIELD_VALID: &str = "date.field-valid";
+pub const RULE_SCHEDULE_PAST_TARGET: &str = "schedule.past-target";
 pub const RULE_DATE_FIELD_ORDER: &str = "date.field-order";
 pub const RULE_EMBODIMENT_BACK_POINTER_DECISION_ACCEPTED: &str =
     "embodiment.back-pointer-decision-accepted";
