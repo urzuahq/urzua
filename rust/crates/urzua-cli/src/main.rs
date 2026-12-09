@@ -196,6 +196,11 @@ enum Command {
         /// the type's `dir`.
         #[arg(long = "in", value_name = "FOLDER")]
         folder: Option<PathBuf>,
+        /// The record's name, for a type whose id is its name (`identity: {from:
+        /// name}`): lowercase letters, digits and hyphens. Defaults to a name
+        /// derived from the title; agents should always pass it.
+        #[arg(long)]
+        name: Option<String>,
     },
 
     /// Draft one pending waiver per rule and file for the current findings.
@@ -354,7 +359,38 @@ enum Command {
     /// One graph over the sequencing pairs `roadmap.pairs` declares. Read-only;
     /// nothing is stored. A repository that declares none gets a note saying
     /// there is no roadmap, not an empty one.
-    Roadmap,
+    ///
+    /// `--format html` draws the roadmap as one page (waves, the ready set by
+    /// group, the critical path, what is blocked, and each declared target with
+    /// a past-due one marked) instead of JSON, which stays the default. It is
+    /// written to `--out` (default `.urzua/cache/roadmap.html`), or answered at
+    /// 127.0.0.1 with `--serve`, as `urzua board` does. Stdout stays JSON.
+    Roadmap {
+        /// The output format. JSON, the default, prints the roadmap; `html`
+        /// writes or serves the page.
+        #[arg(long, value_enum)]
+        format: Option<RoadmapFormat>,
+        /// With `--format html`: where to write the page. Default
+        /// `.urzua/cache/roadmap.html`.
+        #[arg(
+            long,
+            value_name = "PATH",
+            requires = "format",
+            conflicts_with = "serve"
+        )]
+        out: Option<PathBuf>,
+        /// With `--format html`: serve the page at 127.0.0.1 instead of writing
+        /// a file, until interrupted.
+        #[arg(long, requires = "format")]
+        serve: bool,
+        /// With `--serve`: the port to listen on. 0, the default, takes a free one.
+        #[arg(long, requires = "serve", default_value_t = 0)]
+        port: u16,
+        /// With `--serve`: a `Host` name to answer besides `localhost` and
+        /// `127.0.0.1` (any port); a request for another name gets 403.
+        #[arg(long = "allowed-host", value_name = "NAME", requires = "serve")]
+        allowed_hosts: Vec<String>,
+    },
 
     /// Deprecated alias of `check`: runs every rule the configuration
     /// declares and prints `check`'s report, plus a deprecation notice that
@@ -538,8 +574,9 @@ enum Command {
         #[arg(long)]
         reason: Option<String>,
         /// Pin evidence with an attributed row: without --replace or --remove,
-        /// give every unpinned `code:` and `test:` locator of the --ids records
-        /// its first pin. Without --apply it lists what it would pin.
+        /// give every unpinned `code:` and `test:` locator of the --ids records,
+        /// and one of each category `embodiment.tiers` declares, its first pin.
+        /// Without --apply it lists what it would pin.
         #[arg(long)]
         pin: bool,
         /// With --pin: move a pin to another locator, `OLD=NEW` (a new scope, a
@@ -798,6 +835,14 @@ impl From<ActorArg> for urzua_core::fix::ActorKind {
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
+enum RoadmapFormat {
+    /// The roadmap as JSON (the default).
+    Json,
+    /// One self-contained HTML page.
+    Html,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
 enum ExportFormat {
     /// Not implemented: exits 2.
     Agdr,
@@ -891,7 +936,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         Command::Explain { full: true, .. } => commands::explain_types::refuse_full_alone(),
         Command::Explain { path, rule, .. } => commands::explain::run(config, path, rule),
         Command::Graph => commands::graph::run(config),
-        Command::Roadmap => commands::roadmap::run(config),
+        roadmap @ Command::Roadmap { .. } => dispatch_roadmap(config, roadmap),
         board @ Command::Board { .. } => dispatch_board(config, board),
         Command::Mcp { root } => commands::mcp::run(config, root),
         Command::New {
@@ -899,7 +944,8 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             title,
             by,
             folder,
-        } => commands::new::run(config, record_type, title, by, folder),
+            name,
+        } => commands::new::run(config, record_type, title, by, folder, name),
         Command::Waive(args) => commands::waive::run(config, args),
         Command::Audit => commands::audit::run(config),
         Command::Migrate { target } => dispatch_migrate(config, target),
@@ -971,6 +1017,29 @@ fn dispatch_export(config: Option<PathBuf>, export: Command) -> ExitCode {
         ),
         ExportFormat::Agdr => not_implemented("export"),
     }
+}
+
+fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
+    let Command::Roadmap {
+        format,
+        out,
+        serve,
+        port,
+        allowed_hosts,
+    } = roadmap
+    else {
+        unreachable!("dispatch_roadmap is called only for the Roadmap command")
+    };
+    commands::roadmap::run(
+        config,
+        commands::roadmap::RoadmapArgs {
+            html: matches!(format, Some(RoadmapFormat::Html)),
+            out,
+            serve,
+            port,
+            allowed_hosts,
+        },
+    )
 }
 
 fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
@@ -1166,7 +1235,7 @@ fn command_name(command: &Command) -> &'static str {
         Command::Check { .. } => "check",
         Command::Explain { .. } => "explain",
         Command::Graph => "graph",
-        Command::Roadmap => "roadmap",
+        Command::Roadmap { .. } => "roadmap",
         Command::Board { .. } => "board",
         Command::Mcp { .. } => "mcp",
         Command::Audit => "audit",

@@ -108,7 +108,12 @@ pub fn run(config_path: Option<PathBuf>, args: BoardArgs) -> ExitCode {
     emit_or_not_run(if args.prompt {
         print_prompt(config_path)
     } else if args.serve {
-        super::board_server::serve(config_path, args.port, args.allowed_hosts)
+        super::board_server::serve(
+            super::board_server::Page::Board,
+            config_path,
+            args.port,
+            args.allowed_hosts,
+        )
     } else {
         write_file(config_path, args.out)
     })
@@ -220,7 +225,7 @@ pub(super) fn stamp(config_path: &Option<PathBuf>) -> Result<Stamp, Failure> {
         .config
         .record_types
         .values()
-        .flat_map(|t| t.all_dirs().map(|d| (d, t.recursive)))
+        .flat_map(|t| t.all_dirs().map(|d| (d, t.walks_beneath())))
         .collect();
     dirs.sort_unstable();
     dirs.dedup();

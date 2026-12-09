@@ -130,10 +130,18 @@ pub fn identity_record_symlink_escapes(
     let candidates: Vec<&PathBuf> = tracked
         .iter()
         .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(crate::record::is_governed_record_filename)
-                && config.record_types.values().any(|t| t.owns_dir(p.parent()))
+            config
+                .record_types
+                .values()
+                .any(|t| match t.folder_entry() {
+                    Some(_) => t.governs_path(p),
+                    None => {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(crate::record::is_governed_record_filename)
+                            && t.owns_dir(p.parent())
+                    }
+                })
         })
         .collect();
     let population = census(PopulationUnit::Path, candidates, |_| Outcome::Examined);
@@ -341,12 +349,14 @@ mod tests {
                 crate::document_model::CompiledIdentity::compile(
                     &crate::document_model::IdentityDecl {
                         from: crate::document_model::IdentitySource::Filename,
-                        pattern: pattern.to_string(),
+                        pattern: Some(pattern.to_string()),
+                        field: None,
                     },
                 )
                 .unwrap(),
             ),
             fields: None,
+            folder: false,
         };
         Record::parse_with_model(
             std::path::PathBuf::from(path),

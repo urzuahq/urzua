@@ -1373,10 +1373,121 @@ impl RecordTypeConfig {
         })
     }
 
+    /// The entry file name of a `layout: folder` type, `None` under `layout:
+    /// file`.
+    pub fn folder_entry(&self) -> Option<&str> {
+        match self.layout {
+            Layout::Folder => self.entry.as_deref(),
+            Layout::File => None,
+        }
+    }
+
+    /// Whether this type governs the repository-relative `rel_path` as one of
+    /// its records. Under `layout: file`, a markdown file in one of the type's
+    /// directories that is not a template and not excluded; under `layout:
+    /// folder`, the `entry` file of a folder whose parent is one of the type's
+    /// directories (`ADR-111`).
+    pub fn governs_path(&self, rel_path: &std::path::Path) -> bool {
+        let Some(file_name) = rel_path.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        match self.folder_entry() {
+            Some(entry) => {
+                file_name == entry
+                    && self.owns_dir(rel_path.parent().and_then(std::path::Path::parent))
+            }
+            None => {
+                self.owns_dir(rel_path.parent())
+                    && crate::record::is_governed_record_filename(file_name)
+                    && !self.excludes(file_name)
+            }
+        }
+    }
+
+    /// Whether a listing of the type's directories must enter the folders
+    /// beneath them: the type is `recursive`, or its records are folders.
+    pub fn walks_beneath(&self) -> bool {
+        self.recursive || self.folder_entry().is_some()
+    }
+
+    /// Whether `rel_path` belongs to this type's records: under `layout:
+    /// file`, it sits in one of the type's directories; under `layout:
+    /// folder`, it is inside a folder that sits in one (an entry file or an
+    /// attachment), or is a file the type excludes directly in one.
+    pub fn holds_path(&self, rel_path: &std::path::Path) -> bool {
+        if self.folder_entry().is_none() {
+            return self.owns_dir(rel_path.parent());
+        }
+        if self.owns_dir(rel_path.parent())
+            && rel_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| self.excludes(n))
+        {
+            return true;
+        }
+        self.record_folder_holding(rel_path).is_some()
+    }
+
+    /// The record folder of this `layout: folder` type that `rel_path` sits
+    /// inside, at any depth: the nearest ancestor folder whose own parent is
+    /// one of the type's directories. `None` under `layout: file`.
+    pub fn record_folder_holding<'p>(
+        &self,
+        rel_path: &'p std::path::Path,
+    ) -> Option<&'p std::path::Path> {
+        self.folder_entry()?;
+        rel_path
+            .ancestors()
+            .skip(1)
+            .find(|a| !a.as_os_str().is_empty() && self.owns_dir(a.parent()))
+    }
+
+    /// The folder a `layout: folder` record at `rel_path` (its entry file)
+    /// is: the path's parent. `None` under `layout: file`.
+    pub fn record_folder<'p>(&self, rel_path: &'p std::path::Path) -> Option<&'p std::path::Path> {
+        self.folder_entry()?;
+        rel_path.parent()
+    }
+
+    /// Whether the type declares `identity: {from: name}` (`ADR-112`).
+    pub fn declares_name_ids(&self) -> bool {
+        self.identity
+            .as_ref()
+            .and_then(|v| v.get("from"))
+            .and_then(|v| v.as_str())
+            == Some("name")
+    }
+
+    /// The prefix a record's id opens with: the declared `prefix`, else the
+    /// type name upper-cased.
+    pub fn id_prefix(&self, record_type: &str) -> String {
+        self.prefix
+            .clone()
+            .unwrap_or_else(|| record_type.to_ascii_uppercase())
+    }
+
     /// Whether `file_name` is declared a non-record file of this type
     /// (`exclude_files`): it is not loaded and no rule examines it.
     pub fn excludes(&self, file_name: &str) -> bool {
         self.exclude_files.iter().any(|f| f == file_name)
+    }
+}
+
+/// How a record type's records sit on disk (`ADR-111`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    /// One markdown file per record.
+    #[default]
+    File,
+    /// One folder per record, read from its `entry` file.
+    Folder,
+}
+
+impl Layout {
+    pub fn is_file(&self) -> bool {
+        *self == Layout::File
     }
 }
 
@@ -1398,6 +1509,15 @@ pub struct RecordTypeConfig {
     /// declared directory, of this type or another.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recursive: bool,
+    /// Whether a record is one file (`file`, the default) or a folder whose
+    /// `entry` file holds the header and body, every other file in it an
+    /// attachment of the record (`folder`, `ADR-111`).
+    #[serde(default, skip_serializing_if = "Layout::is_file")]
+    pub layout: Layout,
+    /// The file name a folder record's header and body are read from: read
+    /// only under `layout: folder`, which requires it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
     /// The raw `identity` declaration (RFC-33 layer 1, MILE-98), kept as the
     /// YAML value so the typed parse of every other key is unchanged;
     /// `parse_with_document_models` validates it afterwards. A key present
@@ -1506,6 +1626,15 @@ pub struct RecordTypeConfig {
         deserialize_with = "crate::field_formats::deserialize"
     )]
     pub field_formats: Option<BTreeMap<String, crate::field_formats::FieldFormat>>,
+    /// The fields that hold the type's target date, estimate and priority
+    /// (`MILE-410`), read by `urzua roadmap` and `schedule.past-target`. See
+    /// `schedule`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::schedule::deserialize"
+    )]
+    pub schedule: Option<crate::schedule::Schedule>,
     /// Which spec documents this type's schema as a coherent feature area
     /// (MILE-0077/ADR-0041 -- "does this type need a spec" stays editorial,
     /// never inferred). Omitted means none currently covers this type, which
@@ -1901,6 +2030,30 @@ impl RecordTypeConfig {
 }
 
 impl Config {
+    /// Whether any record type governs `rel_path` as one of its records
+    /// ([`RecordTypeConfig::governs_path`]).
+    pub fn governs_path(&self, rel_path: &std::path::Path) -> bool {
+        self.record_types.values().any(|t| t.governs_path(rel_path))
+    }
+
+    /// Whether any record type declares `layout: folder` (`ADR-111`).
+    pub fn declares_folder_records(&self) -> bool {
+        self.record_types
+            .values()
+            .any(|t| t.folder_entry().is_some())
+    }
+
+    /// The id prefixes of the record types that declare name ids (`ADR-112`).
+    pub fn name_id_prefixes(&self) -> Vec<String> {
+        self.record_types
+            .iter()
+            .filter(|(_, t)| t.declares_name_ids())
+            .map(|(name, t)| t.id_prefix(name))
+            .collect()
+    }
+}
+
+impl Config {
     /// The revision-log identity for a record of `record_type` (the default
     /// marker for a type the config does not declare).
     pub fn revision_log_id(&self, record_type: &str) -> RevisionLogId {
@@ -2277,8 +2430,9 @@ pub enum ConfigError {
     },
     #[error("record type '{record_type}' declares directory '{dir}' more than once -- list each directory once")]
     DuplicateDir { record_type: String, dir: String },
-    #[error("record type '{outer_type}' declares '{outer}' recursive, which contains '{inner}' of record type '{inner_type}' -- a directory holds one type's records; move '{inner}' out or drop `recursive`")]
+    #[error("record type '{outer_type}' declares '{outer}' {}, which contains '{inner}' of record type '{inner_type}' -- a directory holds one type's records; move '{inner}' out or drop {}", if *.by_folder { "`layout: folder`" } else { "recursive" }, if *.by_folder { "`layout: folder`" } else { "`recursive`" })]
     NestedDir {
+        by_folder: bool,
         outer: String,
         outer_type: String,
         inner: String,
@@ -2290,6 +2444,8 @@ pub enum ConfigError {
         first: String,
         second: String,
     },
+    #[error("record type '{record_type}' {reason}")]
+    InvalidLayout { record_type: String, reason: String },
     #[error("record type '{record_type}' declares exclude_files entry '{entry}', which is not a bare file name -- it would exclude nothing")]
     InvalidExcludedFile { record_type: String, entry: String },
     #[error("record types '{first}' and '{second}' both declare `role: {role}` -- one type suppresses findings")]
@@ -3479,6 +3635,7 @@ pub fn parse_with_document_models(
         .map_err(|reason| ConfigError::InvalidLocatorResolvers { reason })?;
     crate::field_values::validate(&config.record_types)?;
     crate::field_formats::validate(&config.record_types)?;
+    crate::schedule::validate(&config.record_types)?;
     let status_decls = crate::status_model::validate(&config.record_types, &config.embodiment)?;
     config.declared_status_entries = crate::status_model::DeclaredStatusEntries::of(&status_decls);
     crate::status_model::validate_items_rule(&config.record_types, &status_decls, &config.rules)?;
@@ -3617,6 +3774,12 @@ fn validate_record_types(config: &Config) -> Result<(), ConfigError> {
                 });
             }
         }
+        if let Some(reason) = layout_problem(rt) {
+            return Err(ConfigError::InvalidLayout {
+                record_type: name.clone(),
+                reason,
+            });
+        }
         for entry in &rt.exclude_files {
             let bare = !entry.is_empty()
                 && entry != "."
@@ -3662,16 +3825,42 @@ fn validate_record_types(config: &Config) -> Result<(), ConfigError> {
     validate_recursive_dirs(config)
 }
 
-/// A recursive directory owns every folder beneath it, so no other declared
-/// directory may sit there: two types would claim one record (`RFC-35`).
+/// Why a type's `layout` and `entry` do not declare a readable record shape.
+fn layout_problem(rt: &RecordTypeConfig) -> Option<String> {
+    match (rt.layout, rt.entry.as_deref()) {
+        (Layout::File, None) => None,
+        (Layout::File, Some(_)) => Some(
+            "declares `entry`, which is read only with `layout: folder`; add `layout: folder` or remove `entry`".into(),
+        ),
+        (Layout::Folder, None) => Some(
+            "declares `layout: folder` without `entry`, the file each record folder is read from; add `entry: <file name>`".into(),
+        ),
+        (Layout::Folder, Some(entry)) => {
+            let bare = !entry.contains(['/', '\\', '*', '?', '['])
+                && crate::record::is_governed_record_filename(entry);
+            (!bare).then(|| {
+                format!("declares `entry: {entry}`, which is not a bare markdown file name (`<name>.md`, not starting with `_`)")
+            })
+        }
+    }
+}
+
+/// A recursive directory owns every folder beneath it, and a `layout: folder`
+/// directory every record folder in it, so no other declared directory may
+/// sit there: two types would claim one record (`RFC-35`, `ADR-111`).
 fn validate_recursive_dirs(config: &Config) -> Result<(), ConfigError> {
-    for (outer_type, outer_rt) in config.record_types.iter().filter(|(_, rt)| rt.recursive) {
+    for (outer_type, outer_rt) in config
+        .record_types
+        .iter()
+        .filter(|(_, rt)| rt.recursive || rt.folder_entry().is_some())
+    {
         for outer in outer_rt.all_dirs() {
             for (inner_type, inner_rt) in &config.record_types {
                 for inner in inner_rt.all_dirs() {
                     let nested = std::path::Path::new(inner).starts_with(outer) && inner != outer;
                     if nested {
                         return Err(ConfigError::NestedDir {
+                            by_folder: !outer_rt.recursive,
                             outer: outer.to_string(),
                             outer_type: outer_type.clone(),
                             inner: inner.to_string(),
@@ -5851,6 +6040,8 @@ mod tests {
             dir: "docs/adr".to_string(),
             extra_dirs: Vec::new(),
             recursive: false,
+            layout: Default::default(),
+            entry: None,
             identity: None,
             fields: None,
             sections: None,
@@ -5863,6 +6054,7 @@ mod tests {
             narrative_fields: None,
             field_values: None,
             field_formats: None,
+            schedule: None,
             spec: None,
             relation_fields: None,
             companion_fields: None,

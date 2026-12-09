@@ -1,0 +1,18 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: >-
+      declares one `layout: folder` type whose records are folders read from SKILL.md, with name ids;
+      no `rules:` entry, the declaration turns the folder rules on; not a record.
+  - path: skills/pdf/SKILL.md
+    irregularity: >-
+      the entry file of the folder record SK-pdf; links scripts/run.py, which is there, and
+      scripts/gone.py, which is not.
+  - path: skills/pdf/scripts/run.py
+    irregularity: >-
+      none -- an attachment the entry file links.
+  - path: skills/pdf/orphan.txt
+    irregularity: >-
+      an attachment no link in the folder references.
+  - path: skills/stray/notes.txt
+    irregularity: >-
+      sits in a folder of the record directory that holds no SKILL.md, so the folder is no record.

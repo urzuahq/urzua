@@ -39,7 +39,10 @@ pub struct DocumentModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IdentitySource {
+    /// A number read from the file name by `pattern`.
     Filename,
+    /// The file name without its extension, with no number (`ADR-112`).
+    Name,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,22 +50,35 @@ pub enum IdentitySource {
 pub struct IdentityDecl {
     pub from: IdentitySource,
     /// A regular expression over the file name without its `.md` extension,
-    /// stored as written. Validated at load by [`CompiledIdentity::compile`].
-    pub pattern: String,
+    /// stored as written: required by `from: filename`, refused by `from:
+    /// name`. Validated at load by [`CompiledIdentity::compile`].
+    #[serde(default)]
+    pub pattern: Option<String>,
+    /// A header field whose value must equal the record's name id (`from:
+    /// name` only, `ADR-112` point 4).
+    #[serde(default)]
+    pub field: Option<String>,
 }
 
-/// An identity pattern, compiled. Its named groups: `prefix` (required, the
-/// type prefix the file name carries, which is also the form the H1 title
-/// opens with, `PREFIX-N`), `number` (required, all ASCII digits that fit a
-/// `u64`) and `slug` (optional, not read by the engine). A pattern without a
-/// `prefix` group is refused at load: a bare `0001-a.md` gets no identity
-/// (RFC-46 was rejected; such a corpus is renamed, ADR-36).
+/// An identity declaration, compiled. A `from: filename` pattern's named
+/// groups: `prefix` (required, the type prefix the file name carries, which is
+/// also the form the H1 title opens with, `PREFIX-N`), `number` (required, all
+/// ASCII digits that fit a `u64`) and `slug` (optional, not read by the
+/// engine). A pattern without a `prefix` group is refused at load: a bare
+/// `0001-a.md` gets no identity (RFC-46 was rejected; such a corpus is
+/// renamed, ADR-36). `from: name` reads the file name itself (`ADR-112`).
 #[derive(Debug, Clone)]
 pub struct CompiledIdentity {
-    regex: regex::Regex,
+    kind: IdentityKind,
 }
 
-/// What a declared identity pattern found in one record's file name.
+#[derive(Debug, Clone)]
+enum IdentityKind {
+    Pattern(regex::Regex),
+    Name { field: Option<String> },
+}
+
+/// What a declared identity found in one record's file name.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DeclaredIdentity {
     /// The `number` capture as written (padding kept), or `None` when the
@@ -70,32 +86,102 @@ pub struct DeclaredIdentity {
     pub number: Option<String>,
     /// The `prefix` capture. Always `Some` when `number` is.
     pub title_prefix: Option<String>,
+    /// The name id (`from: name`): the file name without its extension, when
+    /// it is in the name grammar ([`is_name_id`]).
+    pub name: Option<String>,
+}
+
+/// The name-id grammar (`ADR-112` point 2): lowercase ASCII letters, digits
+/// and hyphens, and not all digits, so `CMD-done` never reads as `CMD-12`.
+pub fn is_name_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !s.chars().all(|c| c.is_ascii_digit())
 }
 
 impl CompiledIdentity {
     pub fn compile(decl: &IdentityDecl) -> Result<Self, String> {
-        let regex = regex::Regex::new(&decl.pattern)
-            .map_err(|e| format!("`pattern` is not a valid regular expression: {e}"))?;
-        if !regex.capture_names().flatten().any(|n| n == "number") {
-            return Err(
-                "`pattern` must capture the record number as a `(?P<number>...)` group".into(),
-            );
+        match decl.from {
+            IdentitySource::Name => {
+                if decl.pattern.is_some() {
+                    return Err(
+                        "`from: name` takes the id from the file name and reads no `pattern`; remove it"
+                            .into(),
+                    );
+                }
+                if decl.field.as_deref().is_some_and(|f| f.trim().is_empty()) {
+                    return Err("`field` must not be blank".into());
+                }
+                Ok(Self {
+                    kind: IdentityKind::Name {
+                        field: decl.field.clone(),
+                    },
+                })
+            }
+            IdentitySource::Filename => {
+                if decl.field.is_some() {
+                    return Err(
+                        "`field` is read only with `from: name`: a numbered id has its H1 title checked instead"
+                            .into(),
+                    );
+                }
+                let Some(pattern) = decl.pattern.as_deref() else {
+                    return Err("`from: filename` needs a `pattern`".into());
+                };
+                if pattern.trim().is_empty() {
+                    return Err("`pattern` must not be blank".into());
+                }
+                let regex = regex::Regex::new(pattern)
+                    .map_err(|e| format!("`pattern` is not a valid regular expression: {e}"))?;
+                if !regex.capture_names().flatten().any(|n| n == "number") {
+                    return Err(
+                        "`pattern` must capture the record number as a `(?P<number>...)` group"
+                            .into(),
+                    );
+                }
+                if !regex.capture_names().flatten().any(|n| n == "prefix") {
+                    return Err(
+                        "`pattern` must capture the type prefix as a `(?P<prefix>...)` group: a file \
+                         name without the type prefix gets no identity (rename it to `TYPE-NNNN-slug.md`)"
+                            .into(),
+                    );
+                }
+                Ok(Self {
+                    kind: IdentityKind::Pattern(regex),
+                })
+            }
         }
-        if !regex.capture_names().flatten().any(|n| n == "prefix") {
-            return Err(
-                "`pattern` must capture the type prefix as a `(?P<prefix>...)` group: a file \
-                 name without the type prefix gets no identity (rename it to `TYPE-NNNN-slug.md`)"
-                    .into(),
-            );
+    }
+
+    /// Whether the id is the record's name rather than a number.
+    pub fn is_name(&self) -> bool {
+        matches!(self.kind, IdentityKind::Name { .. })
+    }
+
+    /// The header field that must equal the name id, when one is declared.
+    pub fn id_field(&self) -> Option<&str> {
+        match &self.kind {
+            IdentityKind::Name { field } => field.as_deref(),
+            IdentityKind::Pattern(_) => None,
         }
-        Ok(Self { regex })
     }
 
     /// Reads a file name (with or without `.md`). A name the pattern does not
-    /// match, or whose `number` is not all ASCII digits, has no number.
+    /// match, or whose `number` is not all ASCII digits, has no number; under
+    /// `from: name`, a stem outside the name grammar has no name.
     pub fn identify(&self, file_name: &str) -> DeclaredIdentity {
         let stem = crate::record::strip_md_extension(file_name).unwrap_or(file_name);
-        let Some(caps) = self.regex.captures(stem) else {
+        let regex = match &self.kind {
+            IdentityKind::Name { .. } => {
+                return DeclaredIdentity {
+                    name: is_name_id(stem).then(|| stem.to_string()),
+                    ..DeclaredIdentity::default()
+                };
+            }
+            IdentityKind::Pattern(regex) => regex,
+        };
+        let Some(caps) = regex.captures(stem) else {
             return DeclaredIdentity::default();
         };
         let number = caps
@@ -111,6 +197,7 @@ impl CompiledIdentity {
             (Some(number), Some(prefix)) => DeclaredIdentity {
                 number: Some(number),
                 title_prefix: Some(prefix.to_string()),
+                name: None,
             },
             _ => DeclaredIdentity::default(),
         }
@@ -124,6 +211,9 @@ impl CompiledIdentity {
 pub struct RecordModel {
     pub identity: Option<CompiledIdentity>,
     pub fields: Option<FieldsSource>,
+    /// The type declares `layout: folder` (`ADR-111`): a record's path is its
+    /// folder's entry file, and its identity is read from the folder name.
+    pub folder: bool,
 }
 
 impl DocumentModel {
@@ -135,8 +225,24 @@ impl DocumentModel {
                 .map(CompiledIdentity::compile)
                 .transpose()?,
             fields: self.fields.as_ref().map(|f| f.from),
+            folder: false,
         })
     }
+}
+
+/// The resolved model a record type loads its records with: its declared
+/// document model, or none, and its `layout`.
+pub fn record_model(record_type: &str, config: &RecordTypeConfig) -> Result<RecordModel, String> {
+    let mut model = declared_model(record_type, config)
+        .map_err(|e| e.to_string())?
+        .map(|m| {
+            m.resolve()
+                .map_err(|e| format!("record type '{record_type}': {e}"))
+        })
+        .transpose()?
+        .unwrap_or_default();
+    model.folder = config.folder_entry().is_some();
+    Ok(model)
 }
 
 /// The validated declaration of one record type, if it declares any part.
@@ -572,13 +678,6 @@ pub(crate) fn validate_declarations(
         let fields = take::<FieldsDecl>(rt.fields.as_ref(), name, "fields")?;
         let sections = take::<SectionsDecl>(rt.sections.as_ref(), name, "sections")?;
         if let Some(i) = &identity {
-            if i.pattern.trim().is_empty() {
-                return Err(invalid(
-                    name,
-                    "identity",
-                    "`pattern` must not be blank".into(),
-                ));
-            }
             CompiledIdentity::compile(i).map_err(|reason| invalid(name, "identity", reason))?;
         }
         if let Some(sd) = &sections {
@@ -664,6 +763,31 @@ fn take<T: serde::de::DeserializeOwned>(
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_name_grammar_is_lowercase_letters_digits_and_hyphens_not_all_digits() {
+        for ok in ["done", "pdf-tools", "v2", "2fa", "a-1"] {
+            assert!(is_name_id(ok), "{ok}");
+        }
+        for bad in ["", "12", "Done", "pdf_tools", "pdf tools", "caf\u{e9}"] {
+            assert!(!is_name_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_name_identity_reads_the_stem_and_no_number() {
+        let name = CompiledIdentity::compile(&IdentityDecl {
+            from: IdentitySource::Name,
+            pattern: None,
+            field: Some("name".into()),
+        })
+        .unwrap();
+        let found = name.identify("pdf-tools.md");
+        assert_eq!(found.name.as_deref(), Some("pdf-tools"));
+        assert_eq!(found.number, None);
+        assert_eq!(name.identify("Pdf-Tools.md").name, None);
+        assert_eq!(name.id_field(), Some("name"));
+    }
+
     fn split(yaml: &str) -> Result<BTreeMap<String, DocumentModel>, ConfigError> {
         let c: crate::config::Config = yaml_serde::from_str(yaml).unwrap();
         validate_declarations(&c.record_types)
@@ -690,8 +814,8 @@ mod tests {
         let id = adr.identity.as_ref().unwrap();
         assert_eq!(id.from, IdentitySource::Filename);
         assert_eq!(
-            id.pattern,
-            r"^(?P<prefix>ADR)-(?P<number>\d+)-(?P<slug>.+)$"
+            id.pattern.as_deref(),
+            Some(r"^(?P<prefix>ADR)-(?P<number>\d+)-(?P<slug>.+)$")
         );
         assert_eq!(adr.fields.as_ref().unwrap().from, FieldsSource::PrefixLines);
         let s = adr.sections.as_ref().unwrap();
@@ -805,7 +929,8 @@ mod tests {
     fn identity(pattern: &str) -> CompiledIdentity {
         CompiledIdentity::compile(&IdentityDecl {
             from: IdentitySource::Filename,
-            pattern: pattern.to_string(),
+            pattern: Some(pattern.to_string()),
+            field: None,
         })
         .unwrap()
     }

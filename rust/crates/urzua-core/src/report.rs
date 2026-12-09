@@ -472,6 +472,12 @@ pub enum PopulationUnit {
     ConfigFile,
     /// One entry of a committed log a rule reads (`override.unreviewed`).
     Entry,
+    /// One folder holding a tracked file in a `layout: folder` type's
+    /// directory: a record folder, or one lacking the entry file (`ADR-111`).
+    Folder,
+    /// One attachment of a folder record: a tracked file in its folder other
+    /// than the entry file (`ADR-111`).
+    Attachment,
 }
 
 /// What a rule decided about one candidate it was handed.
@@ -964,6 +970,16 @@ pub enum AsOfSourceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Examined {
     pub files: usize,
+    /// The examined records whose id was read from their name (`ADR-112`
+    /// point 7), present only when a record type declares name ids, so a
+    /// declaration that matched nothing reads as zero, not as absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_ids: Option<usize>,
+    /// The attachments of the examined folder records (`ADR-111`), present
+    /// only when a record type declares `layout: folder`, so a folder type
+    /// with no attachment reads as zero, not as absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<usize>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1579,6 +1595,11 @@ pub struct ExplainReport {
     /// (`BUG-176`), when the config accepts that kind of locator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<CoverageExplanation>,
+    /// The record's id, when `path` is a record file or the argument was a
+    /// record id and a record type declares name ids: `PREFIX-N`, or
+    /// `PREFIX-name` for a name id (`ADR-112`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<String>,
     /// Every test or proof that cites the record, when `path` is a record
     /// file or the argument was a record id (`MILE-378`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1828,7 +1849,12 @@ pub struct NewReport {
     #[serde(skip)]
     pub stage: bool,
     pub path: PathBuf,
-    pub display_number: u32,
+    /// `null` for a type whose id is the record's name (`ADR-112`).
+    pub display_number: Option<u32>,
+    /// The name id written, and whether it was given or derived from the
+    /// title (`ADR-112` point 6); absent for a numbered type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<NewName>,
     /// `null` when the type's closed field set does not declare `Stable-Id`, so
     /// none was written (`BUG-182`).
     pub stable_id: Option<String>,
@@ -1847,6 +1873,21 @@ pub struct NewReport {
     pub status_from: Option<crate::new_record::StatusFrom>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<Notice>,
+}
+
+/// The name id `urzua new` wrote (`ADR-112` point 6).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct NewName {
+    pub id: String,
+    pub source: NameSource,
+}
+
+/// Whether a name id was passed with `--name` or derived from the title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NameSource {
+    Given,
+    Derived,
 }
 
 /// How a `urzua waive` run ended.
@@ -2479,7 +2520,11 @@ mod tests {
             },
             status: ReportStatus::Ok,
             files_examined: 1,
-            examined: Examined { files: 1 },
+            examined: Examined {
+                files: 1,
+                name_ids: None,
+                attachments: None,
+            },
             records_read_by_any_rule: 0,
             rules_executed: vec![],
             rules_selected: None,
@@ -2509,7 +2554,11 @@ mod tests {
             },
             status: ReportStatus::FindingsPresent,
             files_examined: 1,
-            examined: Examined { files: 1 },
+            examined: Examined {
+                files: 1,
+                name_ids: None,
+                attachments: None,
+            },
             records_read_by_any_rule: 1,
             rules_executed: vec![],
             rules_selected: None,

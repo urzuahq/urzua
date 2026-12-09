@@ -681,7 +681,7 @@ pub fn locator_problems(clause: &str) -> Vec<String> {
     }
     if let Some(lead) = crate::locator::realized_by_unrecognised(clause) {
         problems.push(format!(
-            "the evidence clause holds '{lead}', text that belongs to no locator entry: write `category:path` with no backticks, quotes or link, where the category is one of {} (`record:` cites a record by its path; each category counts toward the tier `embodiment.tiers` gives it, and `record` has none until a tier declares `evidence: record`) (grammar: {})",
+            "the evidence clause holds '{lead}', text that belongs to no locator entry: write `category:path` with no backticks, quotes or link, where the category is one of {} or one `embodiment.tiers` declares (`record:` cites a record by its path; each category counts toward the tier `embodiment.tiers` gives it, and `record` has none until a tier declares `evidence: record`) (grammar: {})",
             crate::locator::CATEGORIES.join(", "),
             crate::locator::GRAMMAR
         ));

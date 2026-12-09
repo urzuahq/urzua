@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5AJB7EBVDWVSMCSYZQ
-Version: '0.62'
+Version: '0.63'
 Date: 2026-07-29
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:4c8166dfb75e53bb9ec86e3f471c202f485fb09b49aa0a75e07366825ac426d9, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
+Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:76a966907c3deb95f9d3300143f435b792a212b93bc2311a5135438d1ddeb283, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
 Author: beauwilliams
 Subject: 'The `urzua` CLI: its command surface, output contract, and the cross-cutting rules every command obeys -- the parent of the per-command and per-type specs split out from it.'
 Implements: ADR-1, ADR-2, ADR-3
@@ -160,10 +160,22 @@ as under `--apply`), and `--force`, `--by` and `--actor` are usage errors (exit 
 ### `urzua roadmap`
 **Specified in full by SPEC-2** (the roadmap output). The order of work computed from the records:
 waves, the ready set, the critical path, what each record blocks and a grouping, over the sequencing
-pairs `roadmap.pairs` declares (SPEC-3). Read-only, nothing stored, always JSON. A repository that
+pairs `roadmap.pairs` declares (SPEC-3). Read-only, nothing stored, JSON unless `--format html` is
+given. A repository that
 declares no pair gets a `no-sequencing-pair` note, not an empty roadmap. Exit 0 whenever it could be
 computed; the roadmap reports cycles and records to re-plan in its own output and does not fail on
 them. `ADR-82`.
+
+`urzua roadmap --format html` draws the same roadmap as one self-contained page (no script, no
+external address; every record value escaped): each wave in the roadmap's order with each record's
+id, title, status, priority, target and estimate, the ready set by `roadmap.group_by`, the critical
+path and the blocked records with what they wait on. A record whose declared target is before today
+while its status is not one its type declares `success` or `failure` is marked `past target`, decided
+by `schedule.past-target` itself. A repository with no pair gets a page that says so. `--out <path>`
+writes it (default `.urzua/cache/roadmap.html`) and prints `status`, `file`, `bytes`, `record_count`
+and `wave_count`; `--serve [--port <n>] [--allowed-host <name>]...` answers it as `urzua board --serve`
+does (127.0.0.1 only, `GET` only, the same `Host` check, re-read on every request, `GET /stamp`), without
+`/check` or `/record/<id>`. `--out` and `--serve` need `--format html`; stdout stays JSON. `MILE-410`.
 
 ### `urzua refs refresh`
 Rewrites the committed snapshot of the repository's issue and pull request numbers that
@@ -510,3 +522,7 @@ None. Every question this spec carried has been answered or routed:
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 173-588) 0660cbb9e155 -> ddf97a9e42ba. Reason: Read the diff of each pinned file. main.rs#Command: the New variant gains the `--in <FOLDER>` argument; no other variant changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.62`. `init` without `--types` in a repository with no records refuses and suggests it; it no longer asks on a terminal. **Why:** `MILE-366` item 1 removes the menu (#745); a review of #745 found this sentence still described it. | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-595) ddf97a9e42ba -> 4c8166dfb75e. Reason: main.rs: the Init command's doc comment (its --help text) says init without --types refuses and suggests it instead of asking on a terminal; no code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-596) 4c8166dfb75e -> b007f9049841. Reason: main.rs: only the doc comment (help text) of fix --pin changed, saying it also gives a first pin to a locator of a category embodiment.tiers declares (MILE-405); no flag, command or output changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Bumped to `0.63`. `urzua roadmap --format html` writes the roadmap as one page (`--out`) or serves it (`--serve`, `--port`, `--allowed-host`), marking a record past its declared target with the test `schedule.past-target` applies; JSON stays the default. **Why:** `MILE-410`'s Done-means item for the HTML page and `--serve`, in this pull request. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-627) b007f9049841 -> db9486d6fc83. Reason: main.rs: the Roadmap command gains the --format, --out, --serve, --port and --allowed-host arguments and a RoadmapFormat enum, and its dispatch passes them on; no other command, emit or exit path changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-632) db9486d6fc83 -> 76a966907c3d. Reason: Read the diff of each pinned file after merging main. main.rs: the new subcommand gains --name and passes it to new::run; report.rs: adds Examined.name_ids, ExplainReport.record_id, NewReport.name and display_number as Option, NewName and NameSource; the Command enum gains the name argument; no other command or output path changed (ADR-112, MILE-380) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -300,14 +300,23 @@ pub fn rename_identity(record: &Record) -> Option<(String, String)> {
 /// number instead: `{type_prefix}-{number}` from the pattern's `number`
 /// capture, so a bare `0001-slug.md` is `ADR-0001` and a name the pattern
 /// does not match has no identifier.
+///
+/// A type that declares `identity: {from: name}` (`ADR-112`) is addressed as
+/// `{type_prefix}-{name}`: the pointer form, with no number.
 pub fn record_id(record: &Record) -> Option<String> {
     if let Some(declared) = &record.identity {
+        if let Some(name) = &declared.name {
+            return Some(format!("{}-{name}", record.type_prefix));
+        }
         return declared
             .number
             .as_ref()
             .map(|n| format!("{}-{n}", record.type_prefix));
     }
-    let stem = record.path.file_stem()?.to_str()?;
+    let stem = match record.folder {
+        Some(_) => record.identity_stem()?,
+        None => record.path.file_stem()?.to_str()?,
+    };
     let type_prefix = record.type_prefix.clone();
 
     let rest = stem.strip_prefix(&format!("{type_prefix}-"))?;
@@ -347,6 +356,11 @@ pub(super) fn strip_possessive(token: &str) -> &str {
 /// Shares its segment grammar with [`crate::new_record::parse_record_filename`]
 /// (`BUG-133`): two independent copies of "is this a valid record identifier"
 /// is how they drifted apart once already (`BUG-114`).
+///
+/// A token is also a reference when it is a name-id type's prefix joined to a
+/// name in the name grammar (`CMD-done`, `ADR-112`), for the types the
+/// running configuration declares `identity: {from: name}`
+/// ([`with_name_id_prefixes`]).
 pub(super) fn is_record_reference(token: &str) -> bool {
     use crate::new_record::{is_digit_segment, is_prefix_segment};
 
@@ -354,9 +368,64 @@ pub(super) fn is_record_reference(token: &str) -> bool {
     let Some((num, prefix_segments)) = segments.split_last() else {
         return false;
     };
-    is_digit_segment(num)
+    (is_digit_segment(num)
         && !prefix_segments.is_empty()
-        && prefix_segments.iter().all(|s| is_prefix_segment(s))
+        && prefix_segments.iter().all(|s| is_prefix_segment(s)))
+        || is_name_reference(token)
+}
+
+thread_local! {
+    /// The prefixes of the types the running configuration declares name ids
+    /// for. Set only by [`with_name_id_prefixes`].
+    static NAME_ID_PREFIXES: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether `id` is a name id (`PREFIX-name`) of a prefix the running
+/// configuration declares name ids for.
+pub fn is_declared_name_id(id: &str) -> bool {
+    is_name_reference(id)
+}
+
+fn is_name_reference(token: &str) -> bool {
+    NAME_ID_PREFIXES.with(|p| {
+        p.borrow().iter().any(|prefix| {
+            token
+                .strip_prefix(prefix.as_str())
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(crate::document_model::is_name_id)
+        })
+    })
+}
+
+/// Runs `f` with `config`'s name-id type prefixes read as reference prefixes,
+/// so a pointer, narrative field or prose naming `CMD-done` is a reference
+/// only where a type declares name ids; a configuration declaring none reads
+/// exactly the references it always did. Restores the previous set after.
+pub fn with_name_id_prefixes<R>(config: &Config, f: impl FnOnce() -> R) -> R {
+    with_name_id_prefix_list(config.name_id_prefixes(), f)
+}
+
+/// Reads `config`'s name-id prefixes for the rest of this thread's work: the
+/// CLI loads one configuration per command, and every index and reference it
+/// builds afterwards reads them, inside a rule run or not.
+pub fn set_name_id_prefixes(config: &Config) {
+    let prefixes = config.name_id_prefixes();
+    NAME_ID_PREFIXES.with(|p| *p.borrow_mut() = prefixes);
+}
+
+/// [`with_name_id_prefixes`] over prefixes already read from a configuration.
+pub fn with_name_id_prefix_list<R>(prefixes: Vec<String>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = std::mem::take(&mut self.0);
+            NAME_ID_PREFIXES.with(|p| *p.borrow_mut() = previous);
+        }
+    }
+    let previous = NAME_ID_PREFIXES.with(|p| std::mem::replace(&mut *p.borrow_mut(), prefixes));
+    let _restore = Restore(previous);
+    f()
 }
 
 pub(crate) fn scan_references(line: &str) -> Vec<String> {

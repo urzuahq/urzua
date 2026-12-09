@@ -34,5 +34,6 @@ mod new_refs;
 pub mod refs;
 pub mod reverify;
 pub mod roadmap;
+mod roadmap_page;
 pub mod rules;
 pub mod waive;

@@ -133,7 +133,11 @@ pub(crate) fn scaffold_header_for(
     template: Option<&str>,
 ) -> Option<Header> {
     let type_config = config.record_types.get(&record.record_type)?;
-    let file_name = record.path.file_name()?.to_str()?;
+    let file_name = match record.folder {
+        Some(_) => format!("{}.md", record.identity_name()?),
+        None => record.path.file_name()?.to_str()?.to_string(),
+    };
+    let file_name = file_name.as_str();
     let compiled = crate::document_model::declared_model(&record.record_type, type_config)
         .ok()
         .flatten()

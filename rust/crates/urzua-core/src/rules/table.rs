@@ -124,6 +124,8 @@ pub enum Declaration {
     FieldValues,
     /// `field_formats`, read by `field.value-format`.
     FieldFormats,
+    /// `schedule.target`, read by `schedule.past-target`.
+    ScheduleTarget,
     /// `statuses.require`, read by `status.required-field-missing`.
     StatusRequire,
     /// `statuses.forbid`, read by `status.forbidden-field-present`.
@@ -163,6 +165,7 @@ impl Declaration {
             Declaration::StatusValues => "statuses.values",
             Declaration::FieldValues => "field_values",
             Declaration::FieldFormats => "field_formats",
+            Declaration::ScheduleTarget => "schedule.target",
             Declaration::StatusRequire => "statuses.require",
             Declaration::StatusForbid => "statuses.forbid",
             Declaration::StatusTransitions => "statuses.transitions",
@@ -319,6 +322,17 @@ fn declares_field_formats(config: &crate::config::Config) -> bool {
         .any(|t| t.field_formats.is_some())
 }
 
+fn declares_folder_records(config: &crate::config::Config) -> bool {
+    config.declares_folder_records()
+}
+
+fn declares_schedule_target(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_target().is_some())
+}
+
 fn declares_status_require(config: &crate::config::Config) -> bool {
     config.declared_status_entries.require
 }
@@ -350,6 +364,13 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Error,
         under_selection: false,
         applies: Some(declares_field_formats),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PAST_TARGET,
+        level: crate::config::RuleLevel::Info,
+        under_selection: false,
+        applies: Some(declares_schedule_target),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -409,6 +430,27 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Warn,
         under_selection: false,
         applies: Some(declares_delivery_items),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ENTRY_MISSING,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_folder_records),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ATTACHMENT_MISSING,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_folder_records),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ATTACHMENT_UNREFERENCED,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_folder_records),
         counts_when_applied: true,
     },
     DefaultOn {
@@ -626,7 +668,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_FILENAME_TITLE_CONSISTENCY,
-        description: "The filename's display number and the H1's display number agree (ADR-3). The H1's id is read the way a filename's is (`BUG-32`): with a declared `identity` pattern, the leading token must be the pattern's `prefix` and a number (`SPEC-3`); with none, a leading `PREFIX-N` or a bare `N`. A title that does not match, such as `# 2026-09-16 Notes` or `# v1.2 Release`, is reported as carrying no record id and never read as a number, and a number too large to compare is reported as such.",
+        description: "The filename's display number and the H1's display number agree (ADR-3). The H1's id is read the way a filename's is (`BUG-32`): with a declared `identity` pattern, the leading token must be the pattern's `prefix` and a number (`SPEC-3`); with none, a leading `PREFIX-N` or a bare `N`. A title that does not match, such as `# 2026-09-16 Notes` or `# v1.2 Release`, is reported as carrying no record id and never read as a number, and a number too large to compare is reported as such. For a type declaring `identity: {from: name}` (`ADR-112`) the rule reads no H1: the header field its `identity.field` names must equal the record's name, and a differing value is reported naming the field, the value and the id; with no `field`, such a record is out of scope.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::OneRecord,
@@ -645,7 +687,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         phase: Phase::Main,
         companion: None,
         run: |c| {
-            filename_title_consistency(c.records, c.full_text)
+            filename_title_consistency(c.records, c.full_text, c.config)
         },
     },
     RuleDef {
@@ -1173,7 +1215,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_EMBODIMENT_LOCATOR_EXISTS,
-        description: "A `Realized-by` locator names a path that is not both git-tracked **and** present on disk, is empty, does not parse, or carries a scope (`#symbol` or `#L<a>-L<b>`) that does not resolve in the file, a scope without a pin, or a commit anchor (not yet supported). Tracked alone passes a staged deletion; on disk alone passes a gitignored file. A locator that resolves outside the repository (absolute, `..` or a link out) is never probed on disk, so it reads as not in the working tree, and a Done-means item that carries a valid waiver is not examined (the waiver holds while its evidence does not resolve). A locator naming a file that exists on disk but is not tracked by git is a separate variant from one naming nothing (`BUG-13`), because the repair is to track the file. A comma separates `Realized-by` entries only when a category prefix (`spec:`, `code:`, `test:`) follows it; any other comma is part of the path (`BUG-129`), and a path that itself contains `,<category>:` is read as two entries. The `locator_kinds` option (`file`, `directory`, `glob`; default `[file]`) declares which kinds a locator may be: a directory or glob is legal when it matches at least one tracked file present on disk, and one of a kind not declared is reported naming the option. The `pinnable` option (default `[file]`, each kind also in `locator_kinds`) declares which kinds may carry a `@sha256:` pin (`BUG-176`). The categories are `spec`, `code`, `test` and `record`; `record` cites a record's file by its path, which must name a record of a declared type (a `Realized-by` header and a Done-means item alike; one that does not is `locator-missing`), and counts toward the tier a configuration declares with `evidence: record` under `embodiment.tiers`.",
+        description: "A `Realized-by` locator names a path that is not both git-tracked **and** present on disk, is empty, does not parse, or carries a scope (`#symbol` or `#L<a>-L<b>`) that does not resolve in the file, a scope without a pin, or a commit anchor (not yet supported). Tracked alone passes a staged deletion; on disk alone passes a gitignored file. A locator that resolves outside the repository (absolute, `..` or a link out) is never probed on disk, so it reads as not in the working tree, and a Done-means item that carries a valid waiver is not examined (the waiver holds while its evidence does not resolve). A locator naming a file that exists on disk but is not tracked by git is a separate variant from one naming nothing (`BUG-13`), because the repair is to track the file. A comma separates `Realized-by` entries only when a category name and `:` follow it (a lowercase letter, then lowercase letters, digits, `-` or `_`); any other comma is part of the path (`BUG-129`), and a path that itself contains `,<name>:` is read as two entries. The `locator_kinds` option (`file`, `directory`, `glob`; default `[file]`) declares which kinds a locator may be: a directory or glob is legal when it matches at least one tracked file present on disk, and one of a kind not declared is reported naming the option. The `pinnable` option (default `[file]`, each kind also in `locator_kinds`) declares which kinds may carry a `@sha256:` pin (`BUG-176`). The categories are `spec`, `code`, `test` and `record`; `record` cites a record's file by its path, which must name a record of a declared type (a `Realized-by` header and a Done-means item alike; one that does not is `locator-missing`), and counts toward the tier a configuration declares with `evidence: record` under `embodiment.tiers`. A configuration may declare a further category by naming it as a tier's `evidence` under `embodiment.tiers` (`MILE-405`); a locator whose prefix neither a built-in nor a declared category names is `locator-category-unknown`, naming the prefix, and counts as no evidence.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::OneRecord,
@@ -1191,6 +1233,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
             VariantAction::new("locator-missing", ActionDecl::FIELD_SET),
             VariantAction::new("locator-untracked", ActionDecl::Exempt("the repair is `git add` on the named file, and no action kind addresses git: `run-command` is closed to `urzua` commands and `edit-config` edits configuration")),
             VariantAction::new("locator-malformed", ActionDecl::FIELD_SET),
+            VariantAction::new("locator-category-unknown", ActionDecl::FIELD_SET),
             VariantAction::new("locator-scope-unresolved", ActionDecl::FIELD_SET),
             VariantAction::new("locator-scope-unpinned", ActionDecl::RUN_COMMAND),
             VariantAction::new("locator-commit-anchor", ActionDecl::FIELD_SET),
@@ -1860,7 +1903,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_FILENAME_IDENTITY_PATTERN,
-        description: "A file directly in a type's `dir` whose name does not match the type's declared `identity.pattern` (or, for a type declaring none, the `TYPE-NNNN-slug.md` convention) is reported rather than left out of every rule's population (`MILE-120`). When every file in the directory is off-pattern, such as a bare-number corpus (`0001-slug.md`), it is one finding per type naming the expected file name for each file, since renaming is the supported route (`RFC-46` was rejected). The census counts each file examined, and omits a file the type declares in `exclude_files` (`MILE-150`).",
+        description: "A file directly in a type's `dir` whose name does not match the type's declared `identity.pattern` (or the name-id grammar for a type declaring `identity: {from: name}`, `ADR-112`; or, for a type declaring none, the `TYPE-NNNN-slug.md` convention) is reported rather than left out of every rule's population (`MILE-120`). When every file in the directory is off-pattern, such as a bare-number corpus (`0001-slug.md`), it is one finding per type naming the expected file name for each file, since renaming is the supported route (`RFC-46` was rejected). The census counts each file examined, and omits a file the type declares in `exclude_files` (`MILE-150`).",
         scope: Scope::Records,
         anchor: Anchor::Directory,
         judges: Judges::NotRecordLevel,
@@ -1882,6 +1925,72 @@ pub const RULE_TABLE: &[RuleDef] = &[
         run: |c| {
             filename_identity_pattern(c.records, c.config)
         },
+    },
+    RuleDef {
+        id: RULE_FOLDER_ENTRY_MISSING,
+        description: "A folder in the directory of a type declaring `layout: folder` (`ADR-111`) that holds a tracked file but not the type's `entry` file is reported, naming the folder: no record is read from it, so none of its files is judged. So is a path directly in the directory, outside every record folder (a stray entry file, or a symlinked folder, never entered), reported on the directory and naming the path, unless `exclude_files` names it. Under `recursive`, a folder holding only folders groups records and is not examined, and a folder inside a record folder belongs to that record. The population counts each folder examined, record folders and the directory included. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Files,
+        anchor: Anchor::Directory,
+        judges: Judges::NotRecordLevel,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("judges which files a folder holds, not a header"),
+        options: &[],
+        population: PopulationUnit::Folder,
+        actions: &[
+            VariantAction::new("folder-entry-missing", ActionDecl::Exempt("the fix is to add the entry file or move the folder, a file operation and not a field edit")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_entry_missing(c.config, c.live_paths),
+    },
+    RuleDef {
+        id: RULE_FOLDER_ATTACHMENT_MISSING,
+        description: "A markdown link in a folder record's entry file, or in a markdown attachment, whose target resolves inside the record's folder to no tracked file is reported on the record, naming the target and the file linking it (`ADR-111`). Inline links and reference definitions are read, a destination percent-decoded with its parentheses balanced as in CommonMark. A link resolves relative to the file holding it; one with a scheme, an absolute path, a `$` path template or only a fragment, one inside fenced code or an inline code span, and one resolving outside the folder are not read. The population counts the folder records' attachments. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        options: &[],
+        population: PopulationUnit::Attachment,
+        actions: &[
+            VariantAction::new("folder-attachment-missing", ActionDecl::Exempt("the fix is to add the file or correct the link, which no field edit expresses")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_attachment_missing(c.records, c.full_text, c.live_paths, c.read_text),
+    },
+    RuleDef {
+        id: RULE_FOLDER_ATTACHMENT_UNREFERENCED,
+        description: "An attachment of a folder record (a tracked file in its folder other than the entry file, outside any nested record folder) that nothing in the entry file or in another markdown attachment references is reported on the record, naming the attachment (`ADR-111`). A markdown link references it, and so does its path written outside a link, in prose or code (`scripts/run.py`, `` `examples/` ``), resolved relative to the file naming it; a reference to a folder references every file beneath it. The population counts the attachments examined. On by default at `warn` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        options: &[],
+        population: PopulationUnit::Attachment,
+        actions: &[
+            VariantAction::new("folder-attachment-unreferenced", ActionDecl::Exempt("the fix is to link the attachment or remove it, which no field edit expresses")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_attachment_unreferenced(c.records, c.full_text, c.live_paths, c.read_text),
     },
     RuleDef {
         id: RULE_STATUS_UNDECLARED_VALUE,
@@ -2136,6 +2245,31 @@ pub const RULE_TABLE: &[RuleDef] = &[
         companion: None,
         run: |c| {
             date_field_valid(c.records, c.config)
+        },
+    },
+    RuleDef {
+        id: RULE_SCHEDULE_PAST_TARGET,
+        description: "A record whose target date has passed while it is not done (`MILE-410`). The target is the field its type names as `schedule.target`; the date is compared with today in UTC, or with `--as-of`, and the record is done when its status is one its type declares `success` or `failure`, so the engine names no status. A date earlier than today on a record that is not done is a finding (`past-target`); a target that is not a real `YYYY-MM-DD` date is a finding too (`target-invalid`), never skipped. A missing, blank, placeholder or pending target is eligible and unexamined, as `field.quality` and `field.pending` own those states. A type declaring no `schedule.target` is not examined, and the population counts the targets read, so a run over none is distinguishable from a clean one. On by default at `info` wherever a type declares `schedule.target`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::OneRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleTarget),
+        header_none: HeaderNone::OutOfScope,
+        options: &[],
+        population: PopulationUnit::Field,
+        actions: &[
+            VariantAction::new("past-target", ActionDecl::Exempt("the remedy is a decision, not an edit: finish the work, move the date or drop the record")),
+            VariantAction::new("target-invalid", ActionDecl::FIELD_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_past_target(c.records, c.config, c.now_unix)
         },
     },
     RuleDef {
@@ -2906,6 +3040,7 @@ mod tests {
                 (RULE_STATUS_DONE_ITEMS_SHAPE, Declaration::DeliveryItems),
                 (RULE_STATUS_WAIVED_ITEM_STALE, Declaration::DeliveryItems),
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
+                (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
                 (RULE_SECTION_SHAPE, Declaration::SectionsRequired),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),

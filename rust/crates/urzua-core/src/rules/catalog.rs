@@ -63,6 +63,9 @@ pub const RULE_DIFF_SOURCE_AND_RECORDS_MIXED: &str = "diff.source-and-records-mi
 pub const RULE_DIFF_DECIDER_REQUIRED: &str = "diff.decider-required";
 pub const RULE_DIFF_PIN_CHANGED_UNATTESTED: &str = "diff.pin-changed-unattested";
 pub const RULE_FILENAME_IDENTITY_PATTERN: &str = "filename.identity-pattern";
+pub const RULE_FOLDER_ENTRY_MISSING: &str = "folder.entry-missing";
+pub const RULE_FOLDER_ATTACHMENT_MISSING: &str = "folder.attachment-missing";
+pub const RULE_FOLDER_ATTACHMENT_UNREFERENCED: &str = "folder.attachment-unreferenced";
 pub const RULE_STATUS_UNDECLARED_VALUE: &str = "status.undeclared-value";
 pub const RULE_STATUS_REQUIRED_FIELD_MISSING: &str = "status.required-field-missing";
 pub const RULE_STATUS_FORBIDDEN_FIELD_PRESENT: &str = "status.forbidden-field-present";
@@ -78,6 +81,7 @@ pub const RULE_EMBODIMENT_BACK_POINTER_RESOLUTION: &str = "embodiment.back-point
 pub const RULE_EMBODIMENT_REQUIRES_ACCEPTED_STATUS: &str = "embodiment.requires-accepted-status";
 pub const RULE_EVIDENCE_ACCEPTED_UNCITED: &str = "evidence.accepted-uncited";
 pub const RULE_DATE_FIELD_VALID: &str = "date.field-valid";
+pub const RULE_SCHEDULE_PAST_TARGET: &str = "schedule.past-target";
 pub const RULE_DATE_FIELD_ORDER: &str = "date.field-order";
 pub const RULE_EMBODIMENT_BACK_POINTER_DECISION_ACCEPTED: &str =
     "embodiment.back-pointer-decision-accepted";

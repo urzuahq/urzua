@@ -92,7 +92,7 @@ pub fn explain(records: &[Record], path: &str, config: &Config) -> Vec<Governing
         let Some(realized_by_value) = crate::rules::evidence_text(record, locator_field) else {
             continue;
         };
-        for entry in crate::locator::realized_by_locators(&realized_by_value) {
+        for entry in crate::locator::realized_by_evidence(&realized_by_value, &config.embodiment) {
             let Ok(locator) = entry.parsed else { continue };
             if locator.path != path {
                 continue;
@@ -141,6 +141,22 @@ pub struct GraphEdge {
 /// `build_normalized_index` silently picks one of two colliding records with
 /// no way for a caller to know an edge might point at the arbitrary winner).
 pub fn graph<'a>(
+    records: &'a [Record],
+    config: &Config,
+    pointer_fields_by_type: &HashMap<String, Vec<String>>,
+    narrative_fields_by_type: &HashMap<String, Vec<String>>,
+) -> (Vec<GraphEdge>, Vec<IdentifierCollision<'a>>) {
+    crate::rules::with_name_id_prefixes(config, || {
+        graph_in_scope(
+            records,
+            config,
+            pointer_fields_by_type,
+            narrative_fields_by_type,
+        )
+    })
+}
+
+fn graph_in_scope<'a>(
     records: &'a [Record],
     config: &Config,
     pointer_fields_by_type: &HashMap<String, Vec<String>>,
@@ -283,6 +299,8 @@ mod tests {
                     dir: "docs/x".to_string(),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,
@@ -295,6 +313,7 @@ mod tests {
                     narrative_fields: None,
                     field_values: None,
                     field_formats: None,
+                    schedule: None,
                     spec: None,
                     relation_fields: Some(relation_fields),
                     companion_fields: None,

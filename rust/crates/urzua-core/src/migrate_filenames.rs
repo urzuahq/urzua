@@ -43,6 +43,9 @@ pub enum SkipReason {
     /// The number is already another record's of the type, or two renames would take it:
     /// the files would share one record id, so none of them is renamed.
     NumberCollision,
+    /// The record is a folder (`layout: folder`, `ADR-111`): its id is read
+    /// from the folder name, and renaming its entry file would unmake it.
+    FolderRecord,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -275,6 +278,16 @@ fn plan_one(
             message,
         })
     };
+    if let Some(folder) = &record.folder {
+        return skip(
+            out,
+            SkipReason::FolderRecord,
+            format!(
+                "is the entry file of the folder record {}, whose id is read from the folder name; rename the folder by hand",
+                folder.display()
+            ),
+        );
+    }
     let name = match target_name(identity.as_ref(), &record.type_prefix, &file_name) {
         Ok(name) => name,
         Err((reason, message)) => return skip(out, reason, message),
@@ -437,7 +450,8 @@ mod tests {
     fn declared(pattern: &str) -> CompiledIdentity {
         CompiledIdentity::compile(&crate::document_model::IdentityDecl {
             from: crate::document_model::IdentitySource::Filename,
-            pattern: pattern.to_string(),
+            pattern: Some(pattern.to_string()),
+            field: None,
         })
         .unwrap()
     }

@@ -235,6 +235,8 @@ mod tests {
                         dir: "docs/notes".to_string(),
                         extra_dirs: Vec::new(),
                         recursive: false,
+                        layout: Default::default(),
+                        entry: None,
                         identity: None,
                         fields: None,
                         sections: None,
@@ -247,6 +249,7 @@ mod tests {
                         narrative_fields: None,
                         field_values: None,
                         field_formats: None,
+                        schedule: None,
                         spec: None,
                         relation_fields: None,
                         companion_fields: None,
@@ -272,6 +275,7 @@ mod tests {
                 header: crate::header::parse(&body),
                 identity: None,
                 items: None,
+                folder: None,
             };
 
             // The parser must recover the key before the rule can be held to
@@ -340,6 +344,7 @@ mod tests {
             header: crate::header::parse(body),
             identity: None,
             items: None,
+            folder: None,
         };
         let records = [record];
         let record_index = rules::build_normalized_index(&records);
@@ -395,6 +400,8 @@ mod tests {
                     dir: "docs/notes".to_string(),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,
@@ -412,6 +419,7 @@ mod tests {
                     narrative_fields: Some(fields(&["Blocked-on"])),
                     field_values: None,
                     field_formats: None,
+                    schedule: None,
                     spec: None,
                     relation_fields: None,
                     companion_fields: None,
@@ -474,7 +482,11 @@ mod tests {
             ),
             (
                 "filename.title-consistency",
-                rules::filename_title_consistency(&records, &full_text),
+                rules::filename_title_consistency(
+                    &records,
+                    &full_text,
+                    &crate::config::Config::default(),
+                ),
             ),
             (
                 "revision-log.change-class-required",
@@ -675,6 +687,8 @@ mod tests {
                         dir: dir.clone(),
                         extra_dirs: Vec::new(),
                         recursive: false,
+                        layout: Default::default(),
+                        entry: None,
                         identity: None,
                         fields: None,
                         sections: None,
@@ -687,6 +701,7 @@ mod tests {
                         narrative_fields: None,
                         field_values: None,
                         field_formats: None,
+                        schedule: None,
                         spec: None,
                         relation_fields: None,
                         companion_fields: None,

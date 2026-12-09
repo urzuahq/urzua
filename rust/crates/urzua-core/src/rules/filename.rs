@@ -3,18 +3,34 @@ use super::*;
 /// Rule 4 (Phase 6): a filename's own claimed number must match its
 /// document's H1 title. A rename that updates one and not the other is
 /// silent otherwise -- nothing else in this corpus cross-checks the two.
+///
+/// Generalised to a name id (`ADR-112` point 4): a record whose id is its
+/// name has no number for an H1 to claim, so the rule reads the header field
+/// its type's `identity.field` names, which must equal the name. A name-id
+/// type that names no field is out of scope.
 pub fn filename_title_consistency(
     records: &[Record],
     full_text: &HashMap<std::path::PathBuf, String>,
+    config: &Config,
 ) -> (RuleExecution, Vec<Finding>) {
     const RULE_ID: &str = RULE_FILENAME_TITLE_CONSISTENCY;
     let mut findings = Vec::new();
+    let mut id_fields: HashMap<&str, Option<String>> = HashMap::new();
 
     let (population, examined_records) = census_records(
         PopulationUnit::Record,
         records.iter().collect(),
         |record| record.path.clone(),
         |record| {
+            if let Some(name) = record.identity.as_ref().and_then(|d| d.name.as_deref()) {
+                let field = id_fields
+                    .entry(record.record_type.as_str())
+                    .or_insert_with(|| declared_id_field(config, &record.record_type));
+                let Some(field) = field.as_deref() else {
+                    return Outcome::OutOfScope;
+                };
+                return id_field_outcome(record, field, name, &mut findings);
+            }
             let Some(filename_number) = filename_number(record) else {
                 return Outcome::OutOfScopeNoIdentity;
             };
@@ -90,6 +106,55 @@ pub fn filename_title_consistency(
         RuleExecution::ran(RULE_ID, population, examined_records),
         findings,
     )
+}
+
+/// The field a name-id type declares must equal the id (`identity.field`).
+fn declared_id_field(config: &Config, record_type: &str) -> Option<String> {
+    let type_config = config.record_types.get(record_type)?;
+    let model = crate::document_model::declared_model(record_type, type_config)
+        .ok()
+        .flatten()?;
+    model.identity?.field
+}
+
+/// `field` of a name-id record against its name: absent is `header.required-fields`'
+/// to report, a differing value is a finding naming the field, the value and the id.
+fn id_field_outcome(
+    record: &Record,
+    field: &str,
+    name: &str,
+    findings: &mut Vec<Finding>,
+) -> Outcome {
+    if record.header.is_unreadable() {
+        return Outcome::Unreadable;
+    }
+    let Some(value) = record.header.get(field) else {
+        return Outcome::Absent;
+    };
+    if value.trim() != name {
+        findings.push(
+            Finding::new(
+                RULE_FILENAME_TITLE_CONSISTENCY,
+                FindingSeverity::Error,
+                record.path.clone(),
+                ActionSource::new("title-mismatch"),
+                format!(
+                    "field '{field}' is '{}', but the record's id is its {} name '{name}'; the two must be equal",
+                    value.trim(),
+                    if record.folder.is_some() { "folder" } else { "file" }
+                ),
+            )
+            .at_opt(
+                record
+                    .header
+                    .fields
+                    .iter()
+                    .find(|f| f.key.as_str() == field)
+                    .map(|f| f.line),
+            ),
+        );
+    }
+    Outcome::Examined
 }
 
 /// The number half of `record_id`'s `TYPE-NNNN` (ADR-36/BUG-2): any
@@ -328,15 +393,8 @@ fn identity_findings_for_type(
         .and_then(|t| t.identity.as_ref())
         .and_then(|v| v.get("pattern"))
         .and_then(|v| v.as_str());
-    let convention = match pattern {
-        Some(p) => format!("the declared identity pattern '{p}'"),
-        None => "the 'TYPE-NNNN-slug.md' convention".to_string(),
-    };
-    let guidance = |record: &Record| -> String {
-        let name = file_name_of(record);
-        let expected = expected_name(&record.type_prefix, &name, identity.as_ref());
-        format!("{name} -> {expected}")
-    };
+    let convention = convention_named(pattern, identity.as_ref());
+    let guidance = |record: &Record| rename_guidance(record, identity.as_ref());
     // A file with no number of its own is more often an index page than a
     // record, and renaming it would invent a record.
     let unnumbered: Vec<String> = off
@@ -388,8 +446,13 @@ fn identity_findings_for_type(
                 record.path.clone(),
                 ActionSource::new("identity-pattern-mismatch"),
                 format!(
-                    "file name does not match {convention} for record type '{type_name}', \
+                    "{} name does not match {convention} for record type '{type_name}', \
                      so it has no identity and identity-reading rules skip it; rename: {}{}",
+                    if record.folder.is_some() {
+                        "folder"
+                    } else {
+                        "file"
+                    },
                     guidance(record),
                     {
                         let name = file_name_of(record);
@@ -405,6 +468,38 @@ fn identity_findings_for_type(
     }
 }
 
+/// The naming convention an off-pattern file fails, as a finding names it.
+fn convention_named(
+    pattern: Option<&str>,
+    identity: Option<&crate::document_model::CompiledIdentity>,
+) -> String {
+    match pattern {
+        _ if identity.is_some_and(|i| i.is_name()) => {
+            "the name-id grammar (lowercase letters, digits and hyphens, not all digits)"
+                .to_string()
+        }
+        Some(p) => format!("the declared identity pattern '{p}'"),
+        None => "the 'TYPE-NNNN-slug.md' convention".to_string(),
+    }
+}
+
+/// `name -> expected` for one off-pattern record, a folder named without `.md`.
+fn rename_guidance(
+    record: &Record,
+    identity: Option<&crate::document_model::CompiledIdentity>,
+) -> String {
+    let name = file_name_of(record);
+    let expected = expected_name(&record.type_prefix, &name, identity);
+    let expected = match record.folder {
+        Some(_) => expected
+            .strip_suffix(".md")
+            .unwrap_or(&expected)
+            .to_string(),
+        None => expected,
+    };
+    format!("{name} -> {expected}")
+}
+
 /// The alternative to renaming a file that is not a record.
 fn exclude_files_hint(type_name: &str, names: &[String]) -> String {
     if names.is_empty() {
@@ -418,11 +513,7 @@ fn exclude_files_hint(type_name: &str, names: &[String]) -> String {
 }
 
 fn file_name_of(record: &Record) -> String {
-    record
-        .path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    record.identity_name().unwrap_or_default().to_string()
 }
 
 /// The name a file should have. A leading run of digits is the number the
@@ -437,6 +528,14 @@ fn expected_name(
     identity: Option<&crate::document_model::CompiledIdentity>,
 ) -> String {
     let stem = crate::record::strip_md_extension(file_name).unwrap_or(file_name);
+    if identity.is_some_and(|i| i.is_name()) {
+        let name = crate::new_record::slugify(stem);
+        return if crate::document_model::is_name_id(&name) {
+            format!("{name}.md")
+        } else {
+            "(a name in the name-id grammar)".to_string()
+        };
+    }
     let digits = stem.chars().take_while(char::is_ascii_digit).count();
     let (number, rest) = stem.split_at(digits);
     let rest = rest.trim_start_matches(['-', '_', ' ']);
@@ -492,7 +591,8 @@ mod tests {
             legacy_style.path.clone(),
             "---\nStatus: Accepted\n---\n# 37 — Y\n".to_string(),
         );
-        let (exec, findings) = filename_title_consistency(&[new_style, legacy_style], &full_text);
+        let (exec, findings) =
+            filename_title_consistency(&[new_style, legacy_style], &full_text, &Config::default());
         assert_eq!(examined(&exec), 1);
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
@@ -514,7 +614,7 @@ mod tests {
             r.path.clone(),
             "---\nStatus: Accepted\n---\n# 2 — X\n".to_string(),
         );
-        let (exec, findings) = filename_title_consistency(&[r], &full_text);
+        let (exec, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(examined(&exec), 1);
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
@@ -531,7 +631,7 @@ mod tests {
             r.path.clone(),
             "---\nStatus: Accepted\n---\n# 0099 — Wrong Number\n".to_string(),
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert!(findings[0].message.contains("36") && findings[0].message.contains("99"));
     }
@@ -545,7 +645,7 @@ mod tests {
             "docs/adr/ADR-7-x.md",
             "---\nStatus: Accepted\n---\n# Add Status Field\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert!(
             !findings[0].message.contains("no H1 title found"),
@@ -569,7 +669,7 @@ mod tests {
                 "docs/adr/ADR-7-x.md",
                 &format!("---\nStatus: Accepted\n---\n# {title}\n"),
             );
-            let (_, findings) = filename_title_consistency(&[r], &full_text);
+            let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
             assert_eq!(findings.len(), 1, "{title}: {findings:?}");
             let m = &findings[0].message;
             assert!(m.contains("carries no record id"), "{title}: {m}");
@@ -591,7 +691,7 @@ mod tests {
                 "docs/adr/ADR-7-x.md",
                 &format!("---\nStatus: Accepted\n---\n# {title}\n"),
             );
-            let (_, findings) = filename_title_consistency(&[r], &full_text);
+            let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
             assert!(findings.is_empty(), "{title}: {findings:?}");
         }
     }
@@ -603,7 +703,7 @@ mod tests {
             "docs/adr/ADR-7-x.md",
             "---\nStatus: Accepted\n---\n# 99999999999999999999999 — X\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert!(
             findings[0].message.contains("too large to compare"),
@@ -642,7 +742,7 @@ mod tests {
             "docs/adr/ADR-36-x.md",
             "---\nStatus: Accepted\n---\n# 99 — Wrong Number\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].line, Some(4));
     }
@@ -656,7 +756,7 @@ mod tests {
             "docs/adr/ADR-8-x.md",
             "---\nStatus: Accepted\n---\nProse, no heading.\n\n```sh\n# 1. install\n```\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert!(
             findings[0].message.contains("no H1 title found"),
@@ -679,7 +779,7 @@ mod tests {
                 "docs/adr/ADR-8-x.md",
                 &format!("---\nStatus: Accepted\n---\nProse.\n\n{body}"),
             );
-            let (_, findings) = filename_title_consistency(&[r], &full_text);
+            let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
             assert_eq!(findings.len(), 1);
             assert!(
                 findings[0].message.contains("no H1 title found"),
@@ -695,7 +795,7 @@ mod tests {
             "docs/adr/ADR-9-x.md",
             "---\nStatus: Accepted\n---\nNo heading anywhere.\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert_eq!(
             findings[0].message,
@@ -706,7 +806,7 @@ mod tests {
     #[test]
     fn filename_title_consistency_treats_an_empty_h1_as_absent() {
         let (r, full_text) = yaml_record("docs/adr/ADR-9-x.md", "---\nStatus: Accepted\n---\n# \n");
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert!(findings[0].message.contains("no H1 title found"));
     }
@@ -717,7 +817,7 @@ mod tests {
             "docs/adr/ADR-7-x.md",
             "---\nStatus: Accepted\n---\n# \n\n# ADR-9 — Wrong number\n",
         );
-        let (_, findings) = filename_title_consistency(&[r], &full_text);
+        let (_, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(findings.len(), 1);
         assert!(
             !findings[0].message.contains("no H1 title found"),
@@ -732,7 +832,7 @@ mod tests {
         let mut full_text = HashMap::new();
         full_text.insert(r.path.clone(), "# 0002 — Wrong Number\n".to_string());
 
-        let (exec, findings) = filename_title_consistency(&[r], &full_text);
+        let (exec, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(examined(&exec), 1);
         assert_eq!(findings.len(), 1);
         assert!(findings[0].message.contains('1'));
@@ -745,7 +845,7 @@ mod tests {
         let mut full_text = HashMap::new();
         full_text.insert(r.path.clone(), "# 0001 — Correct\n".to_string());
 
-        let (exec, findings) = filename_title_consistency(&[r], &full_text);
+        let (exec, findings) = filename_title_consistency(&[r], &full_text, &Config::default());
         assert_eq!(examined(&exec), 1);
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
@@ -756,12 +856,14 @@ mod tests {
                 crate::document_model::CompiledIdentity::compile(
                     &crate::document_model::IdentityDecl {
                         from: crate::document_model::IdentitySource::Filename,
-                        pattern: pattern.to_string(),
+                        pattern: Some(pattern.to_string()),
+                        field: None,
                     },
                 )
                 .unwrap(),
             ),
             fields: None,
+            folder: false,
         };
         let r = Record::parse_with_model(
             std::path::PathBuf::from(path),
@@ -773,7 +875,7 @@ mod tests {
         );
         let mut full_text = HashMap::new();
         full_text.insert(r.path.clone(), content.to_string());
-        filename_title_consistency(&[r], &full_text).1
+        filename_title_consistency(&[r], &full_text, &Config::default()).1
     }
 
     const PREFIXED: &str = r"^(?P<prefix>SPEC)-(?P<number>\d+)-.+$";
@@ -791,7 +893,11 @@ mod tests {
         let r = record("docs/adr/ADR-98-x.md", "adr", "# ADR-98 — X\n");
         let mut full_text = HashMap::new();
         full_text.insert(r.path.clone(), "# ADR-98 — X\n".to_string());
-        assert!(filename_title_consistency(&[r], &full_text).1.is_empty());
+        assert!(
+            filename_title_consistency(&[r], &full_text, &Config::default())
+                .1
+                .is_empty()
+        );
     }
 
     fn adr_config(identity: Option<&str>) -> Config {

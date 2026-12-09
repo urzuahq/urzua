@@ -797,6 +797,7 @@ mod tests {
             },
             identity: None,
             items: None,
+            folder: None,
         }
     }
 

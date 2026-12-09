@@ -35,7 +35,7 @@ fn cited_locators(config: &Config, record: &Record) -> Vec<String> {
         rules::relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
     // `Realized-by` plus the Done-means item clauses (`ADR-96`).
     rules::evidence_text(record, field)
-        .map(|value| rules::realized_by_locator_paths(&value))
+        .map(|value| rules::realized_by_locator_paths(&value, &config.embodiment))
         .unwrap_or_default()
 }
 
@@ -50,15 +50,9 @@ fn deleted_record_facts(
     let mut ids = Vec::new();
     let mut locators = Vec::new();
     for path in &changes.deleted {
-        let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !urzua_core::record::is_governed_record_filename(file_name) {
-            continue;
-        }
         for type_name in config.sorted_type_names() {
             let type_config = &config.record_types[type_name];
-            if !type_config.owns_dir(path.parent()) || type_config.excludes(file_name) {
+            if !type_config.governs_path(path) {
                 continue;
             }
             let content = urzua_io::read_at_commit(repo_root, &changes.merge_base, path)
@@ -94,13 +88,7 @@ fn touched_waiver_scopes(
     );
     if let Some(type_config) = config.record_types.get(type_name) {
         for path in &changes.changed {
-            let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if !urzua_core::record::is_governed_record_filename(file_name)
-                || !type_config.owns_dir(path.parent())
-                || type_config.excludes(file_name)
-            {
+            if !type_config.governs_path(path) {
                 continue;
             }
             // An added waiver has no old version: the read fails and there is
@@ -333,16 +321,7 @@ fn deleted_records(
     let mut deleted: Vec<&PathBuf> = changes.deleted.iter().collect();
     deleted.sort();
     for path in deleted {
-        let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !urzua_core::record::is_governed_record_filename(file_name) {
-            continue;
-        }
-        let Some(type_config) = declared
-            .iter()
-            .find(|t| t.owns_dir(path.parent()) && !t.excludes(file_name))
-        else {
+        let Some(type_config) = declared.iter().find(|t| t.governs_path(path)) else {
             continue;
         };
         let content = match urzua_io::read_at_commit(repo_root, &changes.merge_base, path) {

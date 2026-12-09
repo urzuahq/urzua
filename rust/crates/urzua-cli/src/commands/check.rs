@@ -717,7 +717,38 @@ pub(crate) fn execute_on(session: Session) -> Result<CheckReport, Failure> {
     run_opened(opened, CheckArgs::default())
 }
 
-fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+fn run_opened(opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+    let prefixes = opened.session.config.name_id_prefixes();
+    rules::with_name_id_prefix_list(prefixes, || run_opened_in_scope(opened, args))
+}
+
+/// The in-scope records whose id was read from their name (`ADR-112` point 7),
+/// `None` when no type declares name ids.
+fn name_id_count(session: &Session, scope: &ReportScope) -> Option<usize> {
+    if session.config.name_id_prefixes().is_empty() {
+        return None;
+    }
+    let count = session
+        .records
+        .iter()
+        .filter(|r| scope.in_scope.contains(&r.path))
+        .filter(|r| r.identity.as_ref().is_some_and(|d| d.name.is_some()))
+        .count();
+    Some(count)
+}
+
+fn attachment_count(session: &Session, scope: &ReportScope) -> Option<usize> {
+    if !session.config.declares_folder_records() {
+        return None;
+    }
+    Some(urzua_core::rules::attachments_examined(
+        &session.records,
+        &session.discovered.paths,
+        |p| scope.in_scope.contains(p),
+    ))
+}
+
+fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let CheckArgs {
         base,
         fail_on,
@@ -802,6 +833,8 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         files_examined,
         examined: urzua_core::report::Examined {
             files: files_examined,
+            name_ids: name_id_count(session, &scope),
+            attachments: attachment_count(session, &scope),
         },
         records_read_by_any_rule,
         rules_executed: executions,
@@ -860,6 +893,7 @@ fn declaration_read_by(id: &str) -> &'static str {
         | rules::RULE_STATUS_DONE_ITEMS_SHAPE
         | rules::RULE_STATUS_WAIVED_ITEM_STALE => "`statuses.delivery.items`",
         rules::RULE_FIELD_VALUE_FORMAT => "`field_formats`",
+        rules::RULE_SCHEDULE_PAST_TARGET => "`schedule.target`",
         _ => "`field_values`",
     }
 }
@@ -2727,7 +2761,10 @@ fn load_renamed_paths(
                     .into_iter()
                     .find(|t| {
                         let c = &session.config.record_types[*t];
-                        c.owns_dir(path.parent()) && !c.excludes(file_name)
+                        match c.folder_entry() {
+                            Some(_) => c.governs_path(path),
+                            None => c.owns_dir(path.parent()) && !c.excludes(file_name),
+                        }
                     })
                     .map_or("", String::as_str);
                 let record =
@@ -3241,7 +3278,7 @@ fn corpus_has_no_record_yet(session: &Session) -> bool {
             .discovered
             .paths
             .iter()
-            .any(|p| !hidden(p) && types.values().any(|rt| rt.owns_dir(p.parent())))
+            .any(|p| !hidden(p) && types.values().any(|rt| rt.holds_path(p)))
 }
 
 fn empty_corpus_notice(untracked: bool) -> Notice {

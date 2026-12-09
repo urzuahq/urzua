@@ -265,6 +265,9 @@ pub struct NewRecordParams<'a> {
     /// capture the declared pattern reads from the file name written beside it
     /// (`BUG-188`), so the two ids agree. `0` is unpadded.
     pub h1_width: usize,
+    /// The record's id is its name (`identity: {from: name}`, `ADR-112`), so
+    /// the H1 is the title alone, with no number.
+    pub h1_name_id: bool,
     /// The status a new record starts at: the first value of the type's
     /// declared `statuses.values`. `None` when the type declares none, and the
     /// field stays blank for a human.
@@ -539,7 +542,11 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
         out.push('\n');
     }
     out.push_str("---\n");
-    out.push_str(&format!("# {} — {}\n", params.h1_number(), params.title));
+    if params.h1_name_id {
+        out.push_str(&format!("# {}\n", params.title));
+    } else {
+        out.push_str(&format!("# {} — {}\n", params.h1_number(), params.title));
+    }
     (out, to_fill)
 }
 
@@ -700,6 +707,7 @@ pub fn scaffold_record_reporting(
             .and_then(|c| c.identify(spec.filename).number)
             .map_or(0, |n| n.len()),
         h1_prefix: spec.compiled.map(|_| spec.type_prefix),
+        h1_name_id: spec.compiled.is_some_and(|c| c.is_name()),
         initial_status: initial_status.as_deref(),
         status_field: type_config.relation_field(crate::config::RelationRole::Status),
         date_field: type_config.date_field(),
@@ -1124,6 +1132,7 @@ mod tests {
         let params = NewRecordParams {
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Date",
@@ -1151,6 +1160,7 @@ mod tests {
         let params = NewRecordParams {
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Date",
@@ -1183,6 +1193,7 @@ mod tests {
         let params = NewRecordParams {
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Date",
@@ -1209,6 +1220,7 @@ mod tests {
         let params = NewRecordParams {
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Date",
@@ -1264,7 +1276,8 @@ mod tests {
     fn compiled(pattern: &str) -> crate::document_model::CompiledIdentity {
         crate::document_model::CompiledIdentity::compile(&crate::document_model::IdentityDecl {
             from: crate::document_model::IdentitySource::Filename,
-            pattern: pattern.to_string(),
+            pattern: Some(pattern.to_string()),
+            field: None,
         })
         .unwrap()
     }
@@ -1318,6 +1331,7 @@ mod tests {
             display_number: 1,
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Created",
@@ -1349,6 +1363,7 @@ mod tests {
             display_number: 1,
             h1_prefix: None,
             h1_width: 0,
+            h1_name_id: false,
             initial_status: None,
             status_field: "Status",
             date_field: "Date",
@@ -1388,6 +1403,7 @@ mod tests {
             display_number: 4,
             h1_prefix: Some("ADR"),
             h1_width: 0,
+            h1_name_id: false,
             initial_status: Some("Proposed"),
             status_field: "State",
             date_field: "Date",
