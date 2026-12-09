@@ -3,7 +3,7 @@ Stable-Id: 01M85PWE8NAM86Y5ME164DMBN4
 Status: Planned
 Phase: '1'
 Track: integrations
-Depends-on: MILE-359, MILE-365, MILE-366, MILE-367, MILE-368, MILE-369
+Depends-on: MILE-359, MILE-365, MILE-366, MILE-367, MILE-368, MILE-369, ADR-114
 Blocked-on: —
 ---
 # 370 — urzua declares agent CLI contract 1.1: the vendored contract moves to its 1.1 tag and the schema tests follow
@@ -29,3 +29,4 @@ Contract 1.1 (the published agent CLI contract's RFC-4) is taken whole: urzua pr
 > |---|---|---|
 > | 2026-11-24 | Filed as planned work: nothing built, no evidence yet. It is one piece of conforming to the published agent CLI contract 1.1, whose RFC-4 the maintainer accepted: "I accept RFC, and yes allow option can be outside rule" (the contract's RFC-4, revision row of 2026-11-24). | **substantive** |
 > | 2026-11-27 | Partly delivered: `VERSION` names the contract's `v1.1.0` tag at `9e35d452`, and the vendored schemas and `SHA256SUMS` are byte-identical to that tag (unchanged since `v1.1.0-rc.4`). The contract's runner passes against urzua's main at `c72d0082` with `--require-run` (12 of 14 commands exercised). What remains: `describe` still prints `contract_version` `"1.0"` until MILE-359, MILE-366, MILE-368 and MILE-369 are `Done`, and the test and changeset items. Status stays `Planned`. | **structural** |
+> | 2026-12-09 | Waits on `ADR-114` (`Proposed`), added to `Depends-on`. If it is accepted, this milestone targets agent CLI contract 1.3, the version whose RFC-9 (Draft) lets urzua declare `cannot_run: report` for its exempt hook commands, in place of 1.1, and any item that assumes a hook blocks without the binary is waived citing `ADR-114`. Items are unchanged until then. `Status` stays `Planned`. **Why:** central's relay of 2026-12-09: "edit ADR-114 to cite it, re-scope MILE-369/370". | **structural** |

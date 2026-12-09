@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01M9E4YS1J5BH4QKQA1CRJFR05
-Status: Proposed
+Status: Accepted
 Date: 2026-12-09
+Accepted-on: 2026-12-09
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
@@ -34,6 +35,10 @@ section 5.1, which says a hook that cannot get a verdict from its tool blocks an
 this off". Passing that contract's runner and printing contract version 1.1 depend on it (`MILE-369`,
 `MILE-370`). Reversing `ADR-107` therefore costs conformance unless the contract changes too.
 
+The contract is changing. Its RFC-9 (Draft, contract version 1.3) lets a tool declare, in `describe`,
+`cannot_run: block` or `cannot_run: report` for each exempt hook command. The default is `block`, and
+the value is fixed for a release, so it is a declared, versioned posture and not a runtime switch.
+
 What the hooks do today (`ADR-89` section 4 and its amendments, `docs/reference/agent-harness.md`):
 `editor-hook` is `on_unjudged: allow`, while `acceptance` and `protected-paths` are `on_unjudged: deny`.
 Every protected path (about thirty, `AGENTS.md`) is refused at write time through the edit tools.
@@ -43,15 +48,15 @@ Every protected path (about thirty, `AGENTS.md`) is refused at write time throug
 | Option | Pros | Cons |
 |---|---|---|
 | A. Keep `ADR-107` and `ADR-89` as they are | Nothing to build; contract 1.1 conformance stays reachable | Contradicts accepted `RFC-56`; an ordinary edit is refused when urzua cannot run, although undoing it is one commit |
-| B. Adopt all three re-weighings now, and ask the contract to allow a report-only hook for a tool that cannot run (chosen) | Matches `RFC-56`; CI's merge gate stays the guarantee (`ADR-71`); an agent is not stopped by a missing binary | urzua stops conforming to contract RFC-4 section 5.1 until the contract changes; `MILE-369` and `MILE-370` wait on that |
+| B. Adopt all three re-weighings now, and declare `cannot_run: report` under the contract's RFC-9 (chosen) | Matches `RFC-56`; CI's merge gate stays the guarantee (`ADR-71`); an agent is not stopped by a missing binary; the posture is declared to every caller in `describe` | urzua conforms to the contract only from version 1.3, so `MILE-369` and `MILE-370` move from 1.1 to 1.3 and wait on RFC-9's acceptance |
 | C. Adopt only the `ADR-89` changes; keep `ADR-107`'s blocking hooks | Conformance kept | Half of `RFC-56`; the git and editor hooks still refuse on a missing binary |
 
 ## Decision
 
 In the context of accepted `RFC-56` and decision 2188, facing guardrails that refuse ordinary,
 cheaply undone acts at write time, we decided to size each refusal by `RFC-56`'s rule, to keep a
-person's attention on what is costly or silencing, accepting that urzua does not conform to the agent
-CLI contract's RFC-4 section 5.1 until that contract allows a report-only hook.
+person's attention on what is costly or silencing, accepting that urzua conforms to the agent CLI
+contract only from version 1.3, whose RFC-9 lets a tool declare a report-only hook.
 
 Specifically:
 
@@ -59,8 +64,9 @@ Specifically:
    hook or the editor hook that cannot get a verdict (the binary missing, unable to start, dying without
    a report, or answering `not-run`) prints the contract's `not-run` report and lets the action happen.
    CI's merge gate still fails closed, so nothing reaches the default branch unjudged (`ADR-71`).
-   `ADR-107` item 2 (no `hooks.on_not_run` key) stands: there is still no switch, only a different
-   fixed behaviour.
+   urzua declares `cannot_run: report` for each exempt hook command in `describe`, as the contract's
+   RFC-9 allows. `ADR-107` item 2 (no `hooks.on_not_run` key) stands: the posture is fixed for a
+   release and declared, not switched.
 2. **`on_unjudged` defaults to allow for edits, and to deny for a gated status move** (amends `ADR-89`).
    `protected-paths` changes to `on_unjudged: allow` with a report; `acceptance` stays `on_unjudged:
    deny`, since a gated status move decides something on a person's behalf.
@@ -71,8 +77,9 @@ Specifically:
    requires the maintainer before it merges.
 4. **More lockdown waits on evidence.** `MILE-277`, `MILE-216` and `MILE-389` wait on `COND-0009`, as
    `RFC-56` says.
-5. **The contract.** urzua asks the agent CLI contract to allow a hook that cannot run its tool to
-   report instead of blocking. Until it does, urzua does not claim contract version 1.1.
+5. **The contract.** urzua conforms to agent CLI contract version 1.3, whose RFC-9 allows the
+   declaration in item 1, and does not claim an earlier version. Until RFC-9 is accepted, urzua claims
+   no new contract version.
 
 ## Reversibility
 
@@ -87,7 +94,9 @@ case that would show it was wrong.
   maintainer's act). Their decision text stays.
 - `MILE-368` (fail-closed hooks) no longer describes the direction; its remaining items need the
   maintainer's call (waive or close). #754, which built them, is closed by decision 2188.
-- `MILE-369` and `MILE-370` (contract conformance and 1.1) wait on the contract change in item 5.
+- `MILE-369` and `MILE-370` (contract conformance and 1.1) move to contract 1.3 and wait on RFC-9's
+  acceptance (item 5). Their items that assume a blocking hook are waived, citing this ADR, once it is
+  `Accepted`.
 - `.urzua/config.yaml` (`on_unjudged` for `protected-paths`, the narrowed path list) and the
   `.git-hooks` scripts change. Both are protected paths, so they go to the maintainer as Apply cards.
 - `docs/reference/agent-harness.md`, `docs/reference/ci.md`, `SPEC-19` and `AGENTS.md`'s accepted-risk
@@ -99,9 +108,11 @@ case that would show it was wrong.
 - `ADR-107`, `ADR-89` (section 4 and its amendments), `ADR-71`.
 - `MILE-368`, `MILE-369`, `MILE-370`, `MILE-277`, `MILE-216`, `MILE-389`, `COND-0009`.
 - Decision 2188 (org status page, 2026-12-09).
+- The agent CLI contract's RFC-4 section 5.1, and its RFC-9 (Draft, contract version 1.3).
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Filed `Proposed`. **Why:** decision 2188 (org status page, 2026-12-09), the maintainer's answer: "a: close #754; draft an ADR deciding RFC-56 (amends ADR-107, ADR-89)". Acceptance is the maintainer's. | **structural** |
+> | 2026-12-09 | Cites the contract's RFC-9 (Draft, contract 1.3): item 1 declares `cannot_run: report` in `describe`, item 5 targets contract 1.3, and `MILE-369`/`MILE-370` move to 1.3. Still `Proposed`. **Why:** central's relay of 2026-12-09: "RFC-9 Draft is up ... Go ahead: edit ADR-114 to cite it, re-scope MILE-369/370, and file the Accept card with RFC-9 linked." | **substantive** |
