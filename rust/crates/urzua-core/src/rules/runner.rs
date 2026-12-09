@@ -428,6 +428,7 @@ mod tests {
             waived: None,
             declared_severity: declared,
             suggested_action: None,
+            detail: None,
             action_source: ActionSource::default(),
             message: String::new(),
         }

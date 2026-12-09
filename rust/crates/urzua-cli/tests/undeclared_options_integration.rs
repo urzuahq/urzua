@@ -27,7 +27,9 @@
 //! Every rule the config enables, and every other byte, is compared as is.
 //! One golden value was changed on purpose: `check-base.json`'s `blocking` is `true`,
 //! because the run exits 1 under `fail_on: warning` and `blocking` now says so
-//! (SPEC-2, version 0.162).
+//! (SPEC-2, version 0.162). `detail` on status.delivery-agreement and
+//! claim.status-agreement findings is added for every config (MILE-414,
+//! SPEC-2 0.213).
 //!
 //! A golden changes only when the output of an undeclared config changes on
 //! purpose, with the spec row that says so. To see what the current build says,
