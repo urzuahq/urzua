@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use urzua_core::report::FailingAs;
 use urzua_core::report::{ExportReport, Failure, ReportStatus};
 
-use super::board::{build_page, check_line, stamp, Listening, LAST_CHECK_SECS};
+use super::board::{build_page, check_line, stamp, stamp_in, Listening, Stamp, LAST_CHECK_SECS};
 use super::board_page::is_path_id;
 use crate::session::{Session, Workspace};
 
@@ -64,6 +64,8 @@ struct CheckState {
 struct Served {
     kind: Page,
     config_path: Option<PathBuf>,
+    /// The `--repo` repositories of a roadmap page; none for the board.
+    repos: Vec<PathBuf>,
     allowed_hosts: Vec<String>,
     page: Mutex<Option<Built>>,
     check: Mutex<CheckState>,
@@ -86,11 +88,13 @@ impl Drop for RunGuard<'_> {
 pub(super) fn serve(
     kind: Page,
     config_path: Option<PathBuf>,
+    repos: Vec<PathBuf>,
     port: u16,
     allowed_hosts: Vec<String>,
 ) -> Result<ExitCode, Failure> {
     // Fails before listening when the records cannot be read at all.
     Workspace::open(&[], config_path.clone())?;
+    super::roadmap::check_repos(&config_path, &repos)?;
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
         .failing(urzua_core::report::FailureKind::Environment)?;
@@ -113,6 +117,7 @@ pub(super) fn serve(
     let served = Arc::new(Served {
         kind,
         config_path,
+        repos,
         allowed_hosts: allowed_hosts.iter().map(|h| h.to_lowercase()).collect(),
         page: Mutex::new(None),
         check: Mutex::new(CheckState {
@@ -318,7 +323,7 @@ fn page_for(served: &Served, digest: &str) -> Result<String, Failure> {
             (page, Some(export))
         }
         Page::Roadmap => (
-            super::roadmap::build_page(&served.config_path, true)?.0,
+            super::roadmap::build_page(&served.config_path, &served.repos, true)?.0,
             None,
         ),
     };
@@ -416,6 +421,17 @@ fn run_check(served: &Served) -> String {
     }
 }
 
+/// The stamp of what the served page is drawn from: the repository, and for a
+/// roadmap read from several, each of them, so a change in any one rebuilds it.
+fn served_stamp(served: &Served) -> Result<Stamp, Failure> {
+    let mut stamp = stamp(&served.config_path)?;
+    for repo in &served.repos {
+        let other = stamp_in(std::slice::from_ref(repo), &None)?;
+        stamp.digest = urzua_io::sha256_hex_of_str(&format!("{}\n{}", stamp.digest, other.digest));
+    }
+    Ok(stamp)
+}
+
 fn answer(mut stream: TcpStream, served: &Served) -> std::io::Result<()> {
     let head = read_head(&mut stream)?;
     if !matches!(head.request, Request::Malformed) && !host_allowed(served, head.host.as_deref()) {
@@ -426,7 +442,7 @@ fn answer(mut stream: TcpStream, served: &Served) -> std::io::Result<()> {
         (_, request) => request,
     };
     match request {
-        Request::Stamp => match stamp(&served.config_path).map(|s| serde_json::to_string(&s)) {
+        Request::Stamp => match served_stamp(served).map(|s| serde_json::to_string(&s)) {
             Ok(Ok(json)) => respond(
                 &mut stream,
                 "200 OK",
@@ -442,7 +458,7 @@ fn answer(mut stream: TcpStream, served: &Served) -> std::io::Result<()> {
                 "the stamp could not be read\n",
             ),
         },
-        Request::Page => match stamp(&served.config_path).map(|s| s.digest) {
+        Request::Page => match served_stamp(served).map(|s| s.digest) {
             Ok(digest) => match page_for(served, &digest) {
                 Ok(page) => respond(
                     &mut stream,
