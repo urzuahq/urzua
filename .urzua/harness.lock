@@ -8,6 +8,7 @@
     ".claude/commands/adr.md": "words-sha256:38958d1407498c66ac5b852996666d4faea4f491b79270bb0c6c5384365f8988",
     ".claude/commands/amend.md": "words-sha256:f31193f45cd38a5f6a65ca18a984164fcbc3634f5071a0d5ca3333ae52ad968a",
     ".claude/commands/bug.md": "words-sha256:1ec7bbe109b42c8d1d4e3a997484d36d927dc4d6af6a966ddd963744f7b280aa",
+    ".claude/commands/command.md": "words-sha256:64e7d3f73d040d786fa3f186b985c097dd256ee2b545dc83f4982eaaee378f00",
     ".claude/commands/condition.md": "words-sha256:08e345e37fe1f0bebb94d481178573568261be3be699ba8be3e710d9f143099c",
     ".claude/commands/done.md": "words-sha256:3e22c16a0aa8e9f8bb44398432a39af04cb75f083d62a10d4492c78db88bcae0",
     ".claude/commands/milestone.md": "words-sha256:ec6ee07abd5ee4b2f74be786c140448a0d98e9dfd89c310c4e6c5ce98bf5c377",

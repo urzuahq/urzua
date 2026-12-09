@@ -63,6 +63,11 @@ pub struct Finding {
     /// `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggested_action: Option<SuggestedAction>,
+    /// The values the rule computed, as separate fields a consumer reads
+    /// without parsing `message` (milestone 414). Omitted when a rule has
+    /// none; never `null`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<std::collections::BTreeMap<String, DetailValue>>,
     /// What the rule knows that the declared action needs: the variant it is
     /// reporting and the target and value it computed. The rule table turns
     /// this into `suggested_action` (`rules::resolve_action`). Never
@@ -93,8 +98,17 @@ impl Finding {
             waived: None,
             declared_severity: None,
             suggested_action: None,
+            detail: None,
             action_source,
         }
+    }
+
+    /// One computed value, carried in `detail` as its own field.
+    pub fn with_detail(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.detail
+            .get_or_insert_with(Default::default)
+            .insert(key.to_string(), DetailValue::Text(value.into()));
+        self
     }
 
     /// The finding sits on this line of its file.
@@ -2582,6 +2596,7 @@ mod tests {
                 waived: waived.map(str::to_string),
                 declared_severity: None,
                 suggested_action: None,
+                detail: None,
                 action_source: ActionSource::default(),
             }],
             notices: vec![],
@@ -2599,6 +2614,7 @@ mod tests {
             waived: None,
             declared_severity: None,
             suggested_action: action,
+            detail: None,
             action_source: ActionSource::default(),
         })
         .unwrap()

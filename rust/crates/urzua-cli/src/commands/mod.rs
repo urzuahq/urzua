@@ -18,6 +18,7 @@ pub mod explain_types;
 pub mod export;
 pub mod fix;
 pub(crate) mod fix_conflicts;
+pub(crate) mod fix_from_commit;
 pub(crate) mod fix_pin;
 pub mod graph;
 pub mod hooks;

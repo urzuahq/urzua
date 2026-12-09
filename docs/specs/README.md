@@ -55,4 +55,6 @@ regenerates the list below from the records.
   urzua waive --from-report
 - [SPEC-26](SPEC-26-urzua-mcp.md) — Shipped, 2026-11-13
   urzua mcp
+- [SPEC-27](SPEC-27-the-command-record-type.md) — Draft, 2026-12-09
+  The command record type
 <!-- urzua:index:end -->

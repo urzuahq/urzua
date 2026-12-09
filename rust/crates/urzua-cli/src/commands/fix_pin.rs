@@ -20,6 +20,7 @@ use super::fix::{
     environment_of, refuse, refuse_environment, refuse_usage, repo_relative_ids,
     resolve_attestation, usage_of, validate_reason, Refusal,
 };
+use super::fix_from_commit::add_and_pin;
 use crate::emit;
 use crate::session::Session;
 
@@ -34,28 +35,32 @@ pub(crate) struct PinArgs<'a> {
     pub replace: Option<&'a str>,
     pub remove: Option<&'a str>,
     pub base: Option<&'a str>,
+    pub from_commit: Option<&'a str>,
 }
 
 #[derive(serde::Serialize)]
-struct PinEntryReport {
-    record: PathBuf,
-    action: &'static str,
-    pins: Vec<String>,
+pub(super) struct PinEntryReport {
+    pub(super) record: PathBuf,
+    pub(super) action: &'static str,
+    pub(super) pins: Vec<String>,
+    /// The locators `--from-commit` adds to the evidence field before pinning.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) added: Vec<String>,
     /// `code:` and `test:` locators left unpinned, each with why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    not_pinned: Vec<String>,
+    pub(super) not_pinned: Vec<String>,
     /// Whether the record has no revision log and the write creates one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    creates_revision_log: bool,
+    pub(super) creates_revision_log: bool,
     /// Done-means items that still cite a removed pin: `--remove` edits the
     /// evidence field only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    still_cited_by_items: Vec<ItemCopy>,
+    pub(super) still_cited_by_items: Vec<ItemCopy>,
 }
 
 /// A Done-means item whose evidence clause cites the pin.
 #[derive(serde::Serialize)]
-struct ItemCopy {
+pub(super) struct ItemCopy {
     item: usize,
     line: usize,
     locator: String,
@@ -72,6 +77,9 @@ struct PinReport {
     notices: Vec<Notice>,
     #[serde(skip)]
     failure_action: Option<NextAction>,
+    /// The commit `--from-commit` read, for the command `next_action` names.
+    #[serde(skip)]
+    from_commit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision_log_base: Option<urzua_core::report::RevisionLogBase>,
 }
@@ -89,6 +97,30 @@ impl Report for PinReport {
         }
         if self.status != "pins-available" {
             return None;
+        }
+        if let Some(rev) = &self.from_commit {
+            return Some(
+                NextAction::runs_as_printed(
+                    [
+                        "urzua",
+                        "fix",
+                        "--from-commit",
+                        rev.as_str(),
+                        "--apply",
+                        "--actor",
+                        "agent",
+                        "--reason",
+                        REASON_PLACEHOLDER,
+                    ],
+                    "the commit's trailers name records whose evidence lacks its changed files"
+                        .to_string(),
+                )
+                .with_input(
+                    REASON_PLACEHOLDER,
+                    "--reason",
+                    "why the commit's changed files carry the record's claim, one line without '|'",
+                ),
+            );
         }
         let ids: Vec<String> = self
             .records
@@ -156,6 +188,13 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
     let (repo_root, config) = (&session.repo_root, &session.config);
     let ids = repo_relative_ids(repo_root, args.ids);
     let args = PinArgs { ids: &ids, ..args };
+    let commit_plan = match args.from_commit {
+        Some(rev) => Some(super::fix_from_commit::plan(&session, rev).map_err(refuse_environment)?),
+        None => None,
+    };
+    if let Some(plan) = commit_plan.as_ref().filter(|p| !p.declared) {
+        return Ok(emit(&undeclared_report(plan)));
+    }
     if args.apply {
         config
             .attestation
@@ -168,21 +207,14 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
     } else {
         None
     };
-    let _lock = if args.apply {
-        Some(urzua_io::FixLock::acquire(repo_root).map_err(environment_of)?)
-    } else {
-        None
-    };
+    let _lock = args
+        .apply
+        .then(|| urzua_io::FixLock::acquire(repo_root).map_err(environment_of))
+        .transpose()?;
     let texts = crate::file_texts::FileTexts::new(repo_root.clone(), config);
     let read = |l: &Locator| crate::pins::read_pin(repo_root, config, &texts, l);
-    let selected: Vec<&Record> = session
-        .records
-        .iter()
-        .filter(|r| args.ids.is_empty() || args.ids.iter().any(|i| r.path == PathBuf::from(i)))
-        .collect();
-    let mut failed = unknown_ids(args.ids, &selected);
+    let (selected, mut failed, mut notices) = select(&session, commit_plan.as_ref(), args.ids);
     let mut done = Vec::new();
-    let mut notices: Vec<Notice> = Vec::new();
     let history = LogHistory::resolve(repo_root, args.base)
         .map_err(|e| refuse_environment(format!("urzua fix --pin: {e}")))?;
     let write = identity.as_ref().map(|w| Write {
@@ -193,9 +225,13 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
     });
     let mut failure_action = None;
     for record in selected {
-        let dispatch = |write: Option<&Write<'_>>| match (args.replace, args.remove) {
-            (Some(spec), _) => replace(record, config, &read, spec, write),
-            (_, Some(old)) => remove(record, config, repo_root, old, write),
+        let proposed = commit_plan
+            .as_ref()
+            .and_then(|p| p.targets.iter().find(|t| t.record == record.path));
+        let dispatch = |write: Option<&Write<'_>>| match (proposed, args.replace, args.remove) {
+            (Some(t), _, _) => add_and_pin(record, &t.proposed, (repo_root, config), &read, write),
+            (_, Some(spec), _) => replace(record, config, &read, spec, write),
+            (_, _, Some(old)) => remove(record, config, repo_root, old, write),
             _ => first_pins(record, config, &read, write, !args.ids.is_empty()),
         };
         let outcome = planned_outcome(
@@ -219,15 +255,55 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
         }
     }
     let created = done.iter().any(|e| e.creates_revision_log);
+    let changes = done.iter().any(|e| e.action != "unchanged");
     Ok(emit(&PinReport {
-        status: report_status(args.apply, done.is_empty(), failed.is_empty()),
+        status: report_status(args.apply, !changes, failed.is_empty()),
         records: done,
         failed,
         identity: identity.map(|i| i.report),
         notices: notices.into_iter().chain(history.notice(created)).collect(),
         failure_action,
+        from_commit: args.from_commit.map(str::to_string),
         revision_log_base: history.report(created),
     }))
+}
+
+/// The report for `--from-commit` when no trailer is declared: nothing was read.
+fn undeclared_report(plan: &super::fix_from_commit::Plan) -> PinReport {
+    PinReport {
+        status: "no-trailers-declared",
+        records: Vec::new(),
+        failed: Vec::new(),
+        identity: None,
+        notices: plan.notices.clone(),
+        failure_action: None,
+        from_commit: None,
+        revision_log_base: None,
+    }
+}
+
+/// The records a run works on, with the failures and notices that selection
+/// raises: those a commit's trailers name, else those `--ids` names (or all).
+fn select<'a>(
+    session: &'a Session,
+    plan: Option<&super::fix_from_commit::Plan>,
+    ids: &[String],
+) -> (Vec<&'a Record>, Vec<FixFailure>, Vec<Notice>) {
+    let selected: Vec<&Record> = session
+        .records
+        .iter()
+        .filter(|r| match plan {
+            Some(plan) => plan.targets.iter().any(|t| t.record == r.path),
+            None => ids.is_empty() || ids.iter().any(|i| r.path == PathBuf::from(i)),
+        })
+        .collect();
+    match plan {
+        Some(plan) => (selected, plan.failed.clone(), plan.notices.clone()),
+        None => {
+            let failed = unknown_ids(ids, &selected);
+            (selected, failed, Vec::new())
+        }
+    }
 }
 
 fn report_status(apply: bool, none_done: bool, none_failed: bool) -> &'static str {
@@ -239,7 +315,7 @@ fn report_status(apply: bool, none_done: bool, none_failed: bool) -> &'static st
     }
 }
 
-type PinOutcome = Result<Option<PinEntryReport>, String>;
+pub(super) type PinOutcome = Result<Option<PinEntryReport>, String>;
 
 /// One record's outcome. The listing runs first, writing nothing, so a record
 /// the log plan refuses is never written and is refused the same way in both
@@ -285,7 +361,7 @@ fn planned_outcome(
     }))
 }
 
-struct Write<'a> {
+pub(super) struct Write<'a> {
     history: &'a LogHistory<'a>,
     session: &'a Session,
     attestation: &'a Attestation,
@@ -294,7 +370,7 @@ struct Write<'a> {
 
 impl Write<'_> {
     /// Writes `edit(content)` to the record, refused under a path gate.
-    fn apply(
+    pub(super) fn apply(
         &self,
         record: &Record,
         edit: impl FnOnce(&str, (&str, &Attestation, &str)) -> Result<String, String>,
@@ -330,7 +406,7 @@ impl Write<'_> {
     }
 }
 
-fn log_shape(
+pub(super) fn log_shape(
     config: &Config,
     record: &Record,
 ) -> (
@@ -345,7 +421,7 @@ fn log_shape(
 
 /// The categories `--pin` gives a first pin: `code`, `test` and every category
 /// `embodiment.tiers` declares (`MILE-405`).
-fn first_pin_categories(config: &Config) -> Vec<String> {
+pub(super) fn first_pin_categories(config: &Config) -> Vec<String> {
     ["code", "test"]
         .into_iter()
         .chain(config.embodiment.declared_categories())
@@ -407,6 +483,7 @@ fn first_pins(
     Ok(Some(PinEntryReport {
         record: record.path.clone(),
         action: "pin",
+        added: Vec::new(),
         pins: pins
             .iter()
             .map(|p| format!("{}@sha256:{}", p.display, p.hash))
@@ -511,6 +588,7 @@ fn replace(
         record: record.path.clone(),
         action: "replace",
         pins: vec![old.text(), new.text()],
+        added: Vec::new(),
         not_pinned: Vec::new(),
         creates_revision_log: false,
         still_cited_by_items: Vec::new(),
@@ -571,6 +649,7 @@ fn remove(
         record: record.path.clone(),
         action: "remove",
         pins: vec![old.text()],
+        added: Vec::new(),
         not_pinned: Vec::new(),
         creates_revision_log: false,
         still_cited_by_items: remaining
