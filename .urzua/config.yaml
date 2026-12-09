@@ -706,12 +706,16 @@ authority:
     - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
     - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
     # The same paths as `protected` in .garita/config.yaml and the owned paths in
-    # .github/CODEOWNERS (decision 1064).
-    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github", "knope.toml", ".urzua/config.yaml", ".urzua/templates", ".urzua/override-log.md", ".urzua/harness.lock",
-              "rust/Cargo.toml", "rust/Cargo.lock", "rust/release.toml", "CHANGELOG.md", "scripts/install.sh", "scripts/install-test.sh",
-              "rust/deny.toml", "rust/rust-toolchain.toml", "rust/crates/*/Cargo.toml",
+    # .github/CODEOWNERS (decision 1064), sized by RFC-56 (decision 2403); the reason for
+    # each is in .garita/config.yaml.
+    - paths: [".github", ".garita", ".orch", ".coderabbit.yaml",
+              ".urzua/config.yaml", ".urzua/override-log.md", ".urzua/harness.lock",
+              ".claude/settings.json", "plugins/*/hooks/**", ".git-hooks",
+              "knope.toml", "rust/release.toml", ".claude-plugin", "plugins/*/.claude-plugin/**",
+              "scripts/install.sh",
+              "rust/Cargo.toml", "rust/Cargo.lock", "rust/crates/*/Cargo.toml", "rust/deny.toml",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore",
-              ".coderabbit.yaml", ".garita", ".orch", "AGENTS.md", "**/*.tla", "**/*.qnt"]
+              "AGENTS.md"]
       by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records

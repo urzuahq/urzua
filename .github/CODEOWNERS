@@ -1,36 +1,30 @@
 # Only the protected paths have an owner: a change to one needs the maintainer's
 # review. Every other path is unowned, so a change to it merges once its checks,
-# garita and an independent review pass (decision 1064). This list matches
+# garita and an independent review pass (decision 1064; sized by RFC-56,
+# decision 2403). This list matches
 # `protected` in .garita/config.yaml and the path gates in .urzua/config.yaml.
-/.claude/                       @beauwilliams
-/.claude-plugin/                @beauwilliams
-/plugins/                       @beauwilliams
-/.git-hooks/                    @beauwilliams
 /.github/                       @beauwilliams
-/knope.toml                     @beauwilliams
+/.garita/                       @beauwilliams
+/.orch/                         @beauwilliams
+/.coderabbit.yaml               @beauwilliams
 /.urzua/config.yaml             @beauwilliams
-/.urzua/templates/              @beauwilliams
 /.urzua/override-log.md         @beauwilliams
 /.urzua/harness.lock            @beauwilliams
+/.claude/settings.json          @beauwilliams
+/plugins/*/hooks/               @beauwilliams
+/.git-hooks/                    @beauwilliams
+/knope.toml                     @beauwilliams
+/rust/release.toml              @beauwilliams
+/.claude-plugin/                @beauwilliams
+/plugins/*/.claude-plugin/      @beauwilliams
+/scripts/install.sh             @beauwilliams
 /rust/Cargo.toml                @beauwilliams
 /rust/Cargo.lock                @beauwilliams
-/rust/release.toml              @beauwilliams
-/CHANGELOG.md                   @beauwilliams
-/scripts/install.sh             @beauwilliams
-/scripts/install-test.sh        @beauwilliams
-/rust/deny.toml                 @beauwilliams
-/rust/rust-toolchain.toml       @beauwilliams
 /rust/crates/*/Cargo.toml       @beauwilliams
+/rust/deny.toml                 @beauwilliams
 .env                            @beauwilliams
 .env.*                          @beauwilliams
 *.pem                           @beauwilliams
 *.key                           @beauwilliams
 /.gitignore                     @beauwilliams
-/.coderabbit.yaml               @beauwilliams
-/.garita/                       @beauwilliams
-/.orch/                         @beauwilliams
 /AGENTS.md                      @beauwilliams
-*.tla                           @beauwilliams
-*.TLA                           @beauwilliams
-*.qnt                           @beauwilliams
-*.QNT                           @beauwilliams

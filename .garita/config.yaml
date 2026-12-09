@@ -7,51 +7,57 @@ risk:
     # The highest class, which every protected path below matches.
     - { name: protected, approvals: 1 }
   default: guarded
-  # A person merges any change to these (class protected, decision 1064); every other
-  # change merges once its checks, garita and an independent review pass: urzua's protected paths (authority.gates in
-  # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
-  # and toolchain settings, anything that could hold or expose a secret, the review
-  # configuration, this file, the orchestration page's settings, and the instructions
-  # agents follow here.
+  # A person merges any change to these (class protected, decision 1064), sized by RFC-56
+  # (decision 2403): only what is hard to detect or undo, or what weakens the guard. Every
+  # other change merges once its checks, garita and an independent review pass, and a revert
+  # undoes it.
   protected:
-    # urzua's protected paths
-    - ".claude/**"
-    - ".claude-plugin/**"
-    - "plugins/**"
-    - ".git-hooks/**"
+    # CI and the merge gate: a change here can switch off the checks that judge every
+    # other change, including itself, and nothing later in the pipeline would notice.
     - ".github/**"
-    - "knope.toml"
+    - ".garita/**"
+    - ".orch/**"
+    - ".coderabbit.yaml"
+    # urzua's own gate: the rules that gate merges live in this one file, which cannot be
+    # split by section, so the whole file stays; the override log is the audit trail of
+    # bypassed hooks and the harness lock is the baseline drift is measured against.
     - ".urzua/config.yaml"
-    - ".urzua/templates/**"
-    # the files the urzua harness keeps for itself
     - ".urzua/override-log.md"
     - ".urzua/harness.lock"
-    # release: what a release rewrites and how it is cut
+    # The agent hook wiring, here and in the plugin adopters install: removing a hook
+    # entry silently stops the guard for every later session, and the plugin's copy
+    # ships to adopters with a release, beyond a revert's reach.
+    - ".claude/settings.json"
+    - "plugins/*/hooks/**"
+    # The git hook scripts run on every contributor's machine at each commit and push,
+    # before CI has judged the change that edited them; a revert cannot undo what ran.
+    - ".git-hooks/**"
+    # Release and tag config: a release publishes binaries and tags that a revert on
+    # main cannot recall, and the plugin manifests decide what adopters are offered.
+    - "knope.toml"
+    - "rust/release.toml"
+    - ".claude-plugin/**"
+    - "plugins/*/.claude-plugin/**"
+    # The installer adopters pipe to a shell: a bad change runs on their machines
+    # before anyone sees it, and a revert does not undo what already ran.
+    - "scripts/install.sh"
+    # New dependencies: garita matches paths, not the diff, so it cannot tell a
+    # dependency added from a version bumped; the manifests stay whole. deny.toml is the
+    # supply-chain policy, and loosening it is silent.
     - "rust/Cargo.toml"
     - "rust/Cargo.lock"
-    - "rust/release.toml"
-    - "CHANGELOG.md"
-    # installers
-    - "scripts/install.sh"
-    - "scripts/install-test.sh"
-    # supply chain and toolchain
-    - "rust/deny.toml"
-    - "rust/rust-toolchain.toml"
     - "rust/crates/*/Cargo.toml"
-    # secrets, and what decides whether one is tracked
+    - "rust/deny.toml"
+    # Secrets, and what decides whether one is tracked: an exposed secret stays exposed
+    # after a revert.
     - "**/.env"
     - "**/.env.*"
     - "**/*.pem"
     - "**/*.key"
     - ".gitignore"
-    # review configuration, this policy, the orchestration page settings, and the agent instructions
-    - ".coderabbit.yaml"
-    - ".garita/**"
-    - ".orch/**"
+    # The instructions agents follow here: weakening them lowers the guard on every later
+    # agent change, and no check reads them.
     - "AGENTS.md"
-    # TLA+ and Quint specs (also built into garita)
-    - "**/*.[tT][lL][aA]"
-    - "**/*.[qQ][nN][tT]"
   match:
     - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
     - { paths: ["rust/**", "scripts/**", "ts/**", "platform/**", "Makefile"], class: engine }
