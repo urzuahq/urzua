@@ -108,7 +108,12 @@ pub fn run(config_path: Option<PathBuf>, args: BoardArgs) -> ExitCode {
     emit_or_not_run(if args.prompt {
         print_prompt(config_path)
     } else if args.serve {
-        super::board_server::serve(config_path, args.port, args.allowed_hosts)
+        super::board_server::serve(
+            super::board_server::Page::Board,
+            config_path,
+            args.port,
+            args.allowed_hosts,
+        )
     } else {
         write_file(config_path, args.out)
     })
