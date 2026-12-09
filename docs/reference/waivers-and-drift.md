@@ -187,8 +187,9 @@ exactly when the file's content hash differs, with git history not consulted.
 Realized-by: "code:src/lib.rs@sha256:8c72b9bc...ac8, test:tests/db.rs@sha256:76e95a3b...6823"
 ```
 
-You rarely write hashes by hand. `reverify --pin-only` pins every unpinned `code:` and `test:`
-locator and records who did it and why. It needs `embodiment.claim-expired` declared (next section).
+You rarely write hashes by hand. `fix --pin --apply` gives every unpinned `code:`, `test:` or
+declared-category locator its first pin, and `reverify --pin-only` pins every unpinned `code:` and `test:`
+locator; both record who did it and why. It needs `embodiment.claim-expired` declared (next section).
 
 ```sh
 urzua reverify --pin-only --apply --ids docs/adr/ADR-0001-use-postgres.md \

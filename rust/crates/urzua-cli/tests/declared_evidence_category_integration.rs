@@ -164,3 +164,38 @@ fn without_the_declaration_the_same_prefix_is_a_finding() {
         .collect();
     assert_eq!(files, [ADR, BUG], "{report}");
 }
+
+#[test]
+fn fix_pin_gives_a_declared_category_locator_its_first_pin() {
+    let dir = fixture("first-pin", TIERS, "result");
+    std::fs::write(
+        dir.join(BUG),
+        format!("---\nStatus: Fixed\nRealized-by: result:{RESULT}\n---\n# 1: T\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"),
+    )
+    .unwrap();
+    commit_all(&dir, 0);
+    let listed = run(&dir, &["fix", "--pin", "--ids", BUG]);
+    assert_eq!(listed["status"], "pins-available", "{listed}");
+    let out = run(
+        &dir,
+        &[
+            "fix",
+            "--pin",
+            "--apply",
+            "--ids",
+            BUG,
+            "--by",
+            "ana",
+            "--actor",
+            "agent",
+            "--reason",
+            "run.json is the result this fix rests on.",
+        ],
+    );
+    assert_eq!(out["status"], "applied", "{out}");
+    let text = std::fs::read_to_string(dir.join(BUG)).unwrap();
+    assert!(
+        text.contains(&format!("result:{RESULT}@sha256:{}", sha256(V1))),
+        "{text}"
+    );
+}

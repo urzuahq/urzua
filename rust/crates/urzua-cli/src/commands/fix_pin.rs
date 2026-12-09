@@ -343,8 +343,19 @@ fn log_shape(
     )
 }
 
-/// Pins every unpinned `code:` and `test:` locator of the record. A record with
-/// none is skipped when listing everything and failed when named.
+/// The categories `--pin` gives a first pin: `code`, `test` and every category
+/// `embodiment.tiers` declares (`MILE-405`).
+fn first_pin_categories(config: &Config) -> Vec<String> {
+    ["code", "test"]
+        .into_iter()
+        .chain(config.embodiment.declared_categories())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Pins every unpinned `code:`, `test:` or declared-category locator of the
+/// record. A record with none is skipped when listing everything and failed
+/// when named.
 fn first_pins(
     record: &Record,
     config: &Config,
@@ -352,13 +363,14 @@ fn first_pins(
     write: Option<&Write<'_>>,
     named: bool,
 ) -> Result<Option<PinEntryReport>, String> {
-    let review = review_locators(record, config, &["code".into(), "test".into()], read);
+    let categories = first_pin_categories(config);
+    let review = review_locators(record, config, &categories, read);
     let pins = FirstPin::from_review(&review.locators);
     let not_pinned: Vec<String> = review
         .locators
         .iter()
         .filter(|l| !l.pinned && l.check == urzua_core::reverify::LocatorCheck::Unresolved)
-        .filter(|l| ["code", "test"].contains(&l.category.as_str()))
+        .filter(|l| categories.contains(&l.category))
         .map(|l| {
             format!(
                 "{}: {}",
@@ -373,7 +385,10 @@ fn first_pins(
                 "nothing could be pinned: {}",
                 not_pinned.join("; ")
             )),
-            (true, true) => Err("no unpinned code or test locator".to_string()),
+            (true, true) => Err(format!(
+                "no unpinned locator of a category --pin pins ({})",
+                categories.join(", ")
+            )),
             (false, true) => Ok(None),
         };
     }
@@ -465,7 +480,7 @@ fn replace(
     let old = pinned_entry(record, config, old_name.trim())?;
     let new_text = new_text.trim();
     let (category, spelling) = match new_text.split_once(':') {
-        Some((c, s)) if ["code", "test"].contains(&c) => (c.to_string(), s),
+        Some((c, s)) if first_pin_categories(config).iter().any(|k| k == c) => (c.to_string(), s),
         _ => (old.category.clone(), new_text),
     };
     let locator =
@@ -581,7 +596,7 @@ fn uncommitted_notices(repo_root: &std::path::Path, entry: &PinEntryReport) -> V
         .filter_map(|p| {
             let spelling = p.split("@sha256:").next()?;
             let spelling = spelling.split_once(':').map_or(spelling, |(c, rest)| {
-                if c == "code" || c == "test" { rest } else { spelling }
+                if urzua_core::locator::is_category_name(c) { rest } else { spelling }
             });
             let path = parse_locator(spelling).ok()?.path;
             let out = urzua_io::git::stdout_in(repo_root, &["status", "--porcelain", "--", &path]).ok()?;

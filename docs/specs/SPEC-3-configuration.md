@@ -2854,7 +2854,7 @@ embodiment:
   comment (`Verifies:` is `test`, `Implements:` is `code`). Those four category names are built into the
   engine. Any other name declares a further category (`MILE-405`, `ADR-111` item 3): with
   `- {state: Evaluated, evidence: result, claims_built: true}` a record of any type may cite
-  `result:results/eval.json`, pinned like any locator, and a resolving one lifts the record to `Evaluated`.
+  `result:results/eval.json`, pinned like any locator (`urzua fix --pin` gives it a first pin), and a resolving one lifts the record to `Evaluated`.
   urzua reads a cited file and never runs it; editing a pinned one is drift, as for any pin. A declared name
   is a lowercase letter followed by lowercase letters, digits, `-` or `_`, and anything else is refused at
   load. A `Realized-by` or Done-means locator whose prefix neither a built-in nor a declared category names
