@@ -62,17 +62,46 @@ fn record_area_folders<'c>(
     out
 }
 
+/// The paths directly in a `layout: folder` type's directory, keyed by that
+/// directory: no record reads them. Git tracks a symlinked folder as one such
+/// path, since discovery never enters it. A file `exclude_files` names is left out.
+fn loose_paths<'c>(
+    config: &'c Config,
+    live: &[PathBuf],
+) -> BTreeMap<PathBuf, Vec<(PathBuf, &'c str)>> {
+    let mut out: BTreeMap<PathBuf, Vec<(PathBuf, &str)>> = BTreeMap::new();
+    for type_config in config.record_types.values() {
+        let Some(entry) = type_config.folder_entry() else {
+            continue;
+        };
+        for dir in type_config.all_dirs().map(Path::new) {
+            let held: Vec<&PathBuf> = live.iter().filter(|p| p.starts_with(dir)).collect();
+            if held.is_empty() {
+                continue;
+            }
+            let loose = out.entry(dir.to_path_buf()).or_default();
+            for path in held.into_iter().filter(|p| p.parent() == Some(dir)) {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !type_config.excludes(name) {
+                    loose.push((path.clone(), entry));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A folder under a `layout: folder` type's directory that holds no entry
-/// file is reported, naming the folder (`ADR-111` point 1).
+/// file is reported, naming the folder (`ADR-111` point 1), and so is a path
+/// directly in the directory, outside every record folder.
 pub fn folder_entry_missing(config: &Config, live: &[PathBuf]) -> (RuleExecution, Vec<Finding>) {
     const RULE_ID: &str = RULE_FOLDER_ENTRY_MISSING;
     let folders = record_area_folders(config, live);
-    let candidates: Vec<(&PathBuf, &(bool, &str))> = folders.iter().collect();
-    let population = census(PopulationUnit::Folder, candidates.clone(), |_| {
-        Outcome::Examined
-    });
-    let findings = candidates
-        .into_iter()
+    let loose = loose_paths(config, live);
+    let candidates: Vec<&PathBuf> = folders.keys().chain(loose.keys()).collect();
+    let population = census(PopulationUnit::Folder, candidates, |_| Outcome::Examined);
+    let mut findings: Vec<Finding> = folders
+        .iter()
         .filter(|(_, (is_record, _))| !is_record)
         .map(|(folder, (_, entry))| {
             Finding::new(
@@ -86,6 +115,20 @@ pub fn folder_entry_missing(config: &Config, live: &[PathBuf]) -> (RuleExecution
             )
         })
         .collect();
+    for (dir, paths) in &loose {
+        for (path, entry) in paths {
+            findings.push(Finding::new(
+                RULE_ID,
+                FindingSeverity::Error,
+                dir.clone(),
+                ActionSource::new("folder-entry-missing"),
+                format!(
+                    "holds `{}` directly, outside any record folder, so no record reads it (a symlinked folder is not entered); move it into a folder of its own holding `{entry}`, or out of the directory",
+                    path.display()
+                ),
+            ));
+        }
+    }
     (
         RuleExecution::ran(RULE_ID, population, Vec::new()),
         findings,
@@ -338,35 +381,114 @@ pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
         if fence.is_some() {
             continue;
         }
+        if let Some(raw) = reference_definition(line) {
+            out.extend(link_target(raw));
+            continue;
+        }
         let masked = mask_inline_code(line);
         let mut rest = masked.as_str();
         while let Some(at) = rest.find("](") {
             rest = &rest[at + 2..];
-            let Some(end) = rest.find(')') else {
+            let Some((raw, after)) = inline_destination(rest) else {
                 break;
             };
-            let raw = rest[..end].trim();
-            rest = &rest[end + 1..];
-            let raw = raw
-                .strip_prefix('<')
-                .and_then(|r| r.split_once('>').map(|(t, _)| t))
-                .unwrap_or_else(|| raw.split_whitespace().next().unwrap_or(""));
-            let target = raw.split(['#', '?']).next().unwrap_or("");
-            let has_scheme = target
-                .split_once(':')
-                .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains('/'));
-            // A `$` target is a path template, resolved by whatever reads it.
-            if target.is_empty() || has_scheme || target.starts_with(['/', '$']) {
-                continue;
-            }
-            out.push(percent_decode_spaces(target));
+            rest = after;
+            out.extend(link_target(raw));
         }
     }
     out
 }
 
-fn percent_decode_spaces(target: &str) -> String {
-    target.replace("%20", " ")
+/// The destination of a link definition line (`[label]: target "title"`),
+/// indented at most three spaces.
+fn reference_definition(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let label_end = trimmed.strip_prefix('[')?.find("]:")?;
+    // `[^n]: prose` is a footnote, not a link definition.
+    if label_end == 0 || trimmed[1..].starts_with('^') {
+        return None;
+    }
+    let rest = trimmed[label_end + 3..].trim_start();
+    Some(match rest.strip_prefix('<') {
+        Some(r) => r.split_once('>').map_or(r, |(t, _)| t),
+        None => rest.split_whitespace().next().unwrap_or(""),
+    })
+}
+
+/// The destination of an inline link whose `](` was just passed, and the text
+/// after its closing `)`. Parentheses inside a destination balance, as in
+/// CommonMark; `None` when the link never closes.
+fn inline_destination(rest: &str) -> Option<(&str, &str)> {
+    let body = rest.trim_start();
+    let (dest, mut tail) = if let Some(r) = body.strip_prefix('<') {
+        let (t, after) = r.split_once('>')?;
+        (t, after)
+    } else {
+        let mut depth = 0usize;
+        let mut end = body.len();
+        let mut escaped = false;
+        for (i, c) in body.char_indices() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' if depth == 0 => {
+                    end = i;
+                    break;
+                }
+                ')' => depth -= 1,
+                c if c.is_whitespace() => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        (&body[..end], &body[end..])
+    };
+    let close = tail.find(')')?;
+    tail = &tail[close + 1..];
+    Some((dest, tail))
+}
+
+/// A link destination as a folder-relative path, or `None` for one that names
+/// nothing in the folder.
+fn link_target(raw: &str) -> Option<String> {
+    let target = raw.split(['#', '?']).next().unwrap_or("");
+    let has_scheme = target
+        .split_once(':')
+        .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains('/'));
+    // A `$` target is a path template, resolved by whatever reads it.
+    if target.is_empty() || has_scheme || target.starts_with(['/', '$']) {
+        return None;
+    }
+    Some(percent_decode(target))
+}
+
+fn percent_decode(target: &str) -> String {
+    let bytes = target.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| target.to_string())
 }
 
 /// `line` with each inline code span replaced by spaces.
@@ -418,6 +540,24 @@ mod tests {
         assert_eq!(
             markdown_link_targets(text),
             ["scripts/a.py", "img/x.png", "../other.md", "my file.md"]
+        );
+    }
+
+    #[test]
+    fn link_targets_decode_percent_escapes_balance_parentheses_and_read_definitions() {
+        let text = "[x](my%28file%29.md) [y](scripts/a(1).py \"t\") [z](caf%C3%A9.md)\n\
+                    [r1]: scripts/missing.py\n   [r2]: <docs/a b.md> \"title\"\n\
+                    [r3]: https://x.y/z\n[^1]: A footnote.\n    [code]: indented.md\n\
+                    ```\n[r4]: fenced.md\n```\n";
+        assert_eq!(
+            markdown_link_targets(text),
+            [
+                "my(file).md",
+                "scripts/a(1).py",
+                "café.md",
+                "scripts/missing.py",
+                "docs/a b.md"
+            ]
         );
     }
 

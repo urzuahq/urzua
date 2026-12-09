@@ -226,9 +226,9 @@ fn a_folder_lacking_the_entry_file_is_a_finding_naming_the_folder() {
             .contains("without the entry file `SKILL.md`"),
         "{report}"
     );
-    // The record folders and the folder lacking the entry are examined; the
-    // grouping folder `team` and the record's own `scripts` are not.
-    assert_eq!(population(&report, "folder.entry-missing")["examined"], 3);
+    // The record folders, the folder lacking the entry and `skills` itself are
+    // examined; the grouping folder `team` and the record's `scripts` are not.
+    assert_eq!(population(&report, "folder.entry-missing")["examined"], 4);
 }
 
 #[test]
@@ -521,4 +521,75 @@ fn a_configuration_without_a_folder_type_reports_no_attachments_and_leaves_the_r
             .unwrap_or_else(|| panic!("{rule}: {report}"));
         assert_eq!(executed["status"], "not-enabled", "{rule}: {report}");
     }
+}
+
+fn harness_record(dir: &Path, args: &[&str]) -> String {
+    let out = common::urzua()
+        .args(["harness", "record"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("urzua binary should run");
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn two_folder_records_drafted_together_each_keep_their_own_scaffold() {
+    let dir = fixture_repo(
+        "draft-two",
+        &config(""),
+        &[("skills/SK-1-pdf/SKILL.md", &skill("pdf", ""))],
+    );
+    harness_record(&dir, &["new", "skill", "Alpha"]);
+    harness_record(&dir, &["new", "skill", "Beta"]);
+    let alpha = "./skills/SK-2-alpha/SKILL.md".to_string();
+    let beta = dir
+        .join("skills/SK-3-beta/SKILL.md")
+        .to_string_lossy()
+        .into_owned();
+    for path in [alpha, beta] {
+        assert!(Path::new(&dir.join(&path)).is_file(), "{path}");
+        let stderr = harness_record(&dir, &["finish", &path]);
+        assert!(
+            !stderr.contains("was changed") && !stderr.contains("was not scaffolded"),
+            "{path}: {stderr}"
+        );
+    }
+    let staged = Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let staged = String::from_utf8_lossy(&staged.stdout);
+    for path in ["skills/SK-2-alpha/SKILL.md", "skills/SK-3-beta/SKILL.md"] {
+        assert!(staged.contains(path), "{path} not staged: {staged}");
+    }
+}
+
+#[test]
+fn a_file_or_symlinked_folder_directly_in_the_directory_is_a_finding_naming_it() {
+    let dir = fixture_repo(
+        "loose",
+        &config("    exclude_files: [README.md]\n"),
+        &[
+            ("skills/SK-1-pdf/SKILL.md", &skill("pdf", "")),
+            ("skills/SKILL.md", &skill("stray", "")),
+            ("skills/README.md", "# Skills\n"),
+            ("elsewhere/SK-2-web/SKILL.md", &skill("web", "")),
+        ],
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../elsewhere/SK-2-web", dir.join("skills/SK-2-web")).unwrap();
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-q", "-m", "link"]);
+    }
+    let (_, report) = run(&dir, &["check"]);
+    let found = messages(&report, "folder.entry-missing");
+    let named = |path: &str| found.iter().any(|m| m.contains(&format!("`{path}`")));
+    assert!(named("skills/SKILL.md"), "{report}");
+    #[cfg(unix)]
+    assert!(named("skills/SK-2-web"), "{report}");
+    assert!(!named("skills/README.md"), "{report}");
+    assert_eq!(found.len(), if cfg!(unix) { 2 } else { 1 }, "{report}");
 }

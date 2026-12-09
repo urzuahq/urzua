@@ -1911,7 +1911,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_FOLDER_ENTRY_MISSING,
-        description: "A folder in the directory of a type declaring `layout: folder` (`ADR-111`) that holds a tracked file but not the type's `entry` file is reported, naming the folder: no record is read from it, so none of its files is judged. Under `recursive`, a folder holding only folders groups records and is not examined, and a folder inside a record folder belongs to that record. The population counts each folder examined, record folders included. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        description: "A folder in the directory of a type declaring `layout: folder` (`ADR-111`) that holds a tracked file but not the type's `entry` file is reported, naming the folder: no record is read from it, so none of its files is judged. So is a path directly in the directory, outside every record folder (a stray entry file, or a symlinked folder, never entered), reported on the directory and naming the path, unless `exclude_files` names it. Under `recursive`, a folder holding only folders groups records and is not examined, and a folder inside a record folder belongs to that record. The population counts each folder examined, record folders and the directory included. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
         scope: Scope::Files,
         anchor: Anchor::Directory,
         judges: Judges::NotRecordLevel,
@@ -1933,7 +1933,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_FOLDER_ATTACHMENT_MISSING,
-        description: "A markdown link in a folder record's entry file, or in a markdown attachment, whose target resolves inside the record's folder to no tracked file is reported on the record, naming the target and the file linking it (`ADR-111`). A link resolves relative to the file holding it; one with a scheme, an absolute path, a `$` path template or only a fragment, one inside fenced code or an inline code span, and one resolving outside the folder are not read. The population counts the folder records' attachments. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        description: "A markdown link in a folder record's entry file, or in a markdown attachment, whose target resolves inside the record's folder to no tracked file is reported on the record, naming the target and the file linking it (`ADR-111`). Inline links and reference definitions are read, a destination percent-decoded with its parentheses balanced as in CommonMark. A link resolves relative to the file holding it; one with a scheme, an absolute path, a `$` path template or only a fragment, one inside fenced code or an inline code span, and one resolving outside the folder are not read. The population counts the folder records' attachments. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::CrossRecord,

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.185'
+Version: '0.186'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:39e3265819a94724095dad84a984c5dadfd62a8fdafa466132bd2d446ba5c0e2, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -322,12 +322,16 @@ Two details carry weight:
 
   - `folder.entry-missing` (error): a folder in the type's directory holding a tracked file but not
     the entry file, named. Under `recursive`, a folder holding only folders groups records and is not
-    examined; a folder inside a record folder belongs to that record. Its population counts folders.
+    examined; a folder inside a record folder belongs to that record. A path directly in the
+    directory, outside every record folder (a stray entry file, or a symlinked folder, which git
+    tracks as one path and discovery never enters), is reported on the directory, naming the path,
+    unless `exclude_files` names it. Its population counts folders, the directory included.
   - `folder.attachment-missing` (error): a markdown link in the entry file or a markdown attachment
     that resolves, relative to the file holding it, to a path inside the folder with no tracked file
     there, naming the link target and, when not the entry file, the file holding it. A link with a
     scheme, an absolute path, a `$` path template or only a fragment, or inside fenced code or an
-    inline code span, is not read.
+    inline code span, is not read. Inline links and reference definitions (`[r]: scripts/run.py`)
+    are read; a destination is percent-decoded and its parentheses balance, as in CommonMark.
   - `folder.attachment-unreferenced` (warning): an attachment that no markdown link and no path
     written in prose or code (`scripts/run.py`, `` `examples/` ``) in the entry file or another
     markdown attachment names; naming a folder names every file beneath it.
@@ -336,7 +340,9 @@ Two details carry weight:
   when a type declares `layout: folder`, so a declaration that matched nothing reads as zero. `entry`
   must be a bare markdown file name; `layout: folder` without `entry`, or `entry` without `layout:
   folder`, is a load error, as is a `layout: folder` directory containing another declared directory.
-  Omitted, `layout` is `file` and discovery is unchanged.
+  Omitted, `layout` is `file` and discovery is unchanged. `check --stdin-path` judges a governed
+  record's entry file, not an attachment (it reports `not-run` for one), so a broken link added in a
+  markdown attachment is found by a full `check`, not by the editor hook.
 - **A record type may declare its document model: `identity`, `fields` and `sections`**
   (`RFC-33` layer 1, `MILE-98`). Three optional keys under a record type, each a mapping with a
   required `from`:
@@ -3280,5 +3286,6 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.184`. `identity: {from: name}` takes a record's id from its file name, with no number, in `ADR-112`'s grammar; one name across `dir` and `extra_dirs` is an `identity.collision`; `field` names a header field that must equal the id, reported by `filename.title-consistency`; a name id is a reference only where a type declares name ids; `check` reports `examined.name_ids`. A configuration that declares no name ids reads as before. **Why:** `MILE-380`'s name-id items for the file layout, built to `ADR-112`. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> 353d85d30380. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains declares_name_ids and id_prefix and Config gains name_id_prefixes, read-only helpers; no parsing or validation changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.185`. `layout: folder` with `entry` makes each record a folder read from its entry file, every other file an attachment; its id is read from the folder name, numbered or under `identity: {from: name}`; `folder.entry-missing`, `folder.attachment-missing` and `folder.attachment-unreferenced`, on by default once a type declares the layout; `examined.attachments`; `urzua new` writes `<dir>/<name>/<entry>`; `citation.path-exists` accepts a path relative to the folder. A configuration that declares no folder layout reads as before. **Why:** `MILE-380`'s folder-layout and attachment items, built to `ADR-111` point 1 and `ADR-112` point 1. | **substantive** |
+> | 2026-12-09 | Bumped to `0.186`. `folder.entry-missing` also reports a path directly in a `layout: folder` directory, outside every record folder (a stray entry file, a symlinked folder), unless `exclude_files` names it; `folder.attachment-missing` reads reference definitions and percent-decodes a destination with its parentheses balanced; `check --stdin-path` reports `not-run` for an attachment, so a full `check` finds a broken link added in one. **Why:** review of #769: each was skipped in silence or misread. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 353d85d30380 -> 36934c3fc2ae. Reason: config.rs: RecordTypeConfig gains layout and entry with validation, and path predicates (governs_path, holds_path, walks_beneath) for folder records **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 36934c3fc2ae -> 39e3265819a9. Reason: config.rs: ConfigError::NestedDir carries one by_folder flag in place of two strings, keeping the error small; message text unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
