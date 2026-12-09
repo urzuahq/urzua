@@ -404,9 +404,9 @@ forward and inverse fields of every declared `relation_pairs` entry (tagged `poi
 ## roadmap
 
 ```text
-urzua roadmap
-urzua roadmap --format html [--out <path>]
-urzua roadmap --format html --serve [--port <n>] [--allowed-host <name>]...
+urzua roadmap [--repo <path>]...
+urzua roadmap [--repo <path>]... --format html [--out <path>]
+urzua roadmap [--repo <path>]... --format html --serve [--port <n>] [--allowed-host <name>]...
 ```
 
 The order of work, computed from the records: waves, the ready set, the critical path, what each
@@ -428,6 +428,22 @@ Without `--serve` it writes `--out` (default `.urzua/cache/roadmap.html`) and pr
 does (same `--port`, `--allowed-host`, `Host` check and re-read on every request, and `GET /stamp`) and
 answers `GET /` with the page; `/check` and `/record/<id>` are 404. `--out` and `--serve` without
 `--format html` are usage errors.
+
+`--repo <path>` (repeatable) merges other repositories' roadmaps into the current one's, and works
+with JSON, `--format html` and `--serve` alike (a served page re-reads every repository on each
+request). Each repository is read under its own `.urzua/config.yaml` (`-c` applies to the current one
+only): its own types, status vocabulary, pairs and schedule fields. A merged roadmap names each
+repository by its directory and qualifies every id as `<name>:<id>`, so two repositories' `MILE-1`
+never collide; each record carries `repository`. A dependency written `<name>:<id>` in a
+sequencing field (`Depends-on: beta:TASK-1`, or `Blocks:` on the cited side) resolves to that record
+in a repository that is read, and orders waves, the ready set, the critical path and `blocks` across
+them; whether it is finished is judged by the cited record's own repository. A citation of a
+repository that is not read, of a record it lacks, or of a type the pair does not carry orders
+nothing and is an `unresolved-claim` note, as an unresolvable reference is without `--repo`. The
+roadmap gains `repositories`: for each repository read, `records_examined` and the `open_work` it
+contributes, so one that contributed nothing shows. Priority ranks compare as each repository's
+`priority_order` ranks them. Two repositories with one directory name, or one named twice, are a
+usage error.
 
 ## board
 
