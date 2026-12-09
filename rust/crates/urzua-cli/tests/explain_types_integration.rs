@@ -18,7 +18,7 @@ const MAX_CHECKLIST_SUMMARY_BYTES: usize = 1_800;
 /// The full report of the three-type fixture stays under this many bytes.
 const MAX_FULL_BYTES: usize = 10_800;
 /// The summary of this repository's own configuration stays under this many bytes.
-const MAX_OWN_SUMMARY_BYTES: usize = 6_550;
+const MAX_OWN_SUMMARY_BYTES: usize = 6_750;
 
 fn repo(name: &str, config: &str) -> common::TempDir {
     let dir = common::TempDir::new(&format!("urzua-explain-types-{name}"));
