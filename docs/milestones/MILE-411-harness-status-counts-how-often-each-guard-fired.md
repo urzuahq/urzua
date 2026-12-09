@@ -1,0 +1,33 @@
+---
+Stable-Id: 01M9E290B8M9E7WF1MDZ2K1YYC
+Status: Planned
+Phase: '2'
+Track: harness
+Implements: RFC-56
+Blocked-on: —
+---
+# 411 — harness status counts how often each guard fired
+
+## What
+
+`urzua harness status` reports, for each guard the harness runs, how many times it refused an edit
+and how many times it reported a change after a command, over the session log it already keeps.
+
+## Why
+
+`RFC-56` sizes each guardrail by the damage it prevents and the time to detect and undo it. Without a
+count of how often each guard fires, that sizing can only be argued, not measured. The maintainer
+answered `RFC-56`'s open question on this in decision 2129 (org status page, 2026-12-09): "a: yes,
+file a milestone".
+
+## Done means
+
+- `urzua harness status` lists each guard with its count of refusals and of after-command reports, and a fixture session that triggers one refusal and one report shows each count as 1.
+- A guard that never fired is listed with a count of 0, not left out, so a quiet guard is distinguishable from one that did not run.
+- `docs/reference/agent-harness.md` documents the counts and where they are read from.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-09 | Filed `Planned`. **Why:** decision 2129 (org status page, 2026-12-09), the maintainer's answer to `RFC-56`'s open question: "a: yes, file a milestone". | **structural** |
