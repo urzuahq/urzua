@@ -389,11 +389,14 @@ pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
         let mut rest = masked.as_str();
         while let Some(at) = rest.find("](") {
             rest = &rest[at + 2..];
-            let Some((raw, after)) = inline_destination(rest) else {
-                break;
-            };
-            rest = after;
-            out.extend(link_target(raw));
+            match inline_destination(rest) {
+                Inline::Link(raw, after) => {
+                    rest = after;
+                    out.extend(link_target(raw));
+                }
+                Inline::NotLink => {}
+                Inline::Unclosed => break,
+            }
         }
     }
     out
@@ -406,29 +409,54 @@ fn reference_definition(line: &str) -> Option<&str> {
     if line.len() - trimmed.len() > 3 {
         return None;
     }
-    let label_end = trimmed.strip_prefix('[')?.find("]:")?;
+    let label = trimmed.strip_prefix('[')?;
+    let mut escaped = false;
+    let label_end = label.char_indices().find_map(|(i, c)| match c {
+        _ if escaped => {
+            escaped = false;
+            None
+        }
+        '\\' => {
+            escaped = true;
+            None
+        }
+        ']' => Some(i),
+        _ => None,
+    })?;
     // `[^n]: prose` is a footnote, not a link definition.
-    if label_end == 0 || trimmed[1..].starts_with('^') {
+    if label_end == 0 || label.starts_with('^') {
         return None;
     }
-    let rest = trimmed[label_end + 3..].trim_start();
+    let rest = label[label_end + 1..].strip_prefix(':')?.trim_start();
     Some(match rest.strip_prefix('<') {
         Some(r) => r.split_once('>').map_or(r, |(t, _)| t),
         None => rest.split_whitespace().next().unwrap_or(""),
     })
 }
 
-/// The destination of an inline link whose `](` was just passed, and the text
-/// after its closing `)`. Parentheses inside a destination balance, as in
-/// CommonMark; `None` when the link never closes.
-fn inline_destination(rest: &str) -> Option<(&str, &str)> {
+/// An inline link's destination, once its `](` is passed.
+enum Inline<'t> {
+    /// The destination and the text after the link's closing `)`.
+    Link(&'t str, &'t str),
+    /// Not a link, as CommonMark reads it: scanning goes on after the `](`.
+    NotLink,
+    /// The line ends inside the link.
+    Unclosed,
+}
+
+/// The destination of an inline link whose `](` was just passed: `<...>`, or
+/// a run without whitespace whose parentheses balance, then an optional
+/// quoted or parenthesised title and the closing `)`, as in CommonMark.
+fn inline_destination(rest: &str) -> Inline<'_> {
     let body = rest.trim_start();
-    let (dest, mut tail) = if let Some(r) = body.strip_prefix('<') {
-        let (t, after) = r.split_once('>')?;
-        (t, after)
+    let (dest, tail) = if let Some(r) = body.strip_prefix('<') {
+        match r.split_once('>') {
+            Some(split) => split,
+            None => return Inline::NotLink,
+        }
     } else {
         let mut depth = 0usize;
-        let mut end = body.len();
+        let mut end = None;
         let mut escaped = false;
         for (i, c) in body.char_indices() {
             match c {
@@ -436,27 +464,43 @@ fn inline_destination(rest: &str) -> Option<(&str, &str)> {
                 '\\' => escaped = true,
                 '(' => depth += 1,
                 ')' if depth == 0 => {
-                    end = i;
+                    end = Some(i);
                     break;
                 }
                 ')' => depth -= 1,
                 c if c.is_whitespace() => {
-                    end = i;
+                    end = Some(i);
                     break;
                 }
                 _ => {}
             }
         }
-        (&body[..end], &body[end..])
+        match end {
+            Some(_) if depth > 0 => return Inline::NotLink,
+            Some(at) => (&body[..at], &body[at..]),
+            None => return Inline::Unclosed,
+        }
     };
-    let close = tail.find(')')?;
-    tail = &tail[close + 1..];
-    Some((dest, tail))
+    let tail = tail.trim_start();
+    let after_title = match tail.chars().next() {
+        Some(q @ ('"' | '\'')) => tail[1..].find(q).map(|at| &tail[at + 2..]),
+        Some('(') => tail[1..].find(')').map(|at| &tail[at + 2..]),
+        Some(_) => Some(tail),
+        None => return Inline::Unclosed,
+    };
+    match after_title
+        .map(str::trim_start)
+        .and_then(|t| t.strip_prefix(')'))
+    {
+        Some(after) => Inline::Link(dest, after),
+        None => Inline::NotLink,
+    }
 }
 
 /// A link destination as a folder-relative path, or `None` for one that names
 /// nothing in the folder.
 fn link_target(raw: &str) -> Option<String> {
+    let raw = unescape(raw);
     let target = raw.split(['#', '?']).next().unwrap_or("");
     let has_scheme = target
         .split_once(':')
@@ -466,6 +510,22 @@ fn link_target(raw: &str) -> Option<String> {
         return None;
     }
     Some(percent_decode(target))
+}
+
+/// `raw` with each backslash-escaped ASCII punctuation character unescaped.
+fn unescape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(next) if c == '\\' && next.is_ascii_punctuation() => {
+                out.push(*next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 fn percent_decode(target: &str) -> String {
@@ -558,6 +618,23 @@ mod tests {
                 "scripts/missing.py",
                 "docs/a b.md"
             ]
+        );
+    }
+
+    #[test]
+    fn a_label_ends_at_its_first_bracket_escapes_unescape_and_a_non_link_is_skipped() {
+        assert_eq!(
+            markdown_link_targets("[Docs](docs.md) and [see]: stray\n"),
+            ["docs.md"]
+        );
+        assert_eq!(markdown_link_targets("[a](a\\(b.md)\n"), ["a(b.md"]);
+        assert_eq!(
+            markdown_link_targets("[a](un(bal.md) then [b](ok.md)\n"),
+            ["ok.md"]
+        );
+        assert_eq!(
+            markdown_link_targets("[a](open(x.md [b](ok.md \"t\") [c](<c d.md> 'e')\n"),
+            ["ok.md", "c d.md"]
         );
     }
 
