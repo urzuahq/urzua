@@ -127,6 +127,7 @@ pub(crate) fn plan(session: &Session, rev: &str) -> Result<Plan, String> {
         failed: Vec::new(),
         notices: Vec::new(),
     };
+    let sha = urzua_io::resolve_commit(repo_root, rev)?;
     let keys = config
         .enabled_rule_opts::<rules::ClaimOpts>(rules::RULE_CLAIM_STATUS_AGREEMENT)
         .map(|o| o.trailers)
@@ -142,7 +143,6 @@ pub(crate) fn plan(session: &Session, rev: &str) -> Result<Plan, String> {
         ));
         return Ok(plan);
     }
-    let sha = urzua_io::resolve_commit(repo_root, rev)?;
     if urzua_io::resolve_commit(repo_root, "HEAD").ok().as_deref() != Some(sha.as_str()) {
         plan.notices.push(notice(
             NoticeSeverity::Warning,

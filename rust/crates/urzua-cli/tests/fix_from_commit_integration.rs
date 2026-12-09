@@ -125,6 +125,37 @@ fn the_dry_run_lists_the_code_and_test_locators_per_record_and_writes_nothing() 
 }
 
 #[test]
+fn a_merge_commit_cites_only_what_the_merge_brought_in_observed_failing() {
+    let dir = fixture("merge", true, "work");
+    git(&dir, &["checkout", "-q", "-b", "feat"]);
+    std::fs::write(dir.join("src/feat.rs"), "fn f() {}\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "feat"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("src/main_only.rs"), "fn m() {}\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "main"]);
+    git(
+        &dir,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "feat",
+            "-m",
+            "Merge feat\n\nCloses: MILE-1",
+        ],
+    );
+    let (report, ok) = run(&dir, &["fix", "--from-commit", "HEAD"]);
+    assert!(ok, "{report}");
+    assert_eq!(
+        report["records"][0]["added"],
+        serde_json::json!(["code:src/feat.rs"]),
+        "src/main_only.rs was on main before the merge: {report}"
+    );
+}
+
+#[test]
 fn apply_adds_and_pins_through_the_pin_row_and_touches_no_other_record() {
     let dir = fixture("apply", true, "Do it\n\nCloses: MILE-1");
     let other = read(&dir, TWO);
@@ -203,6 +234,14 @@ fn without_a_declared_trailer_the_report_says_so_instead_of_an_empty_success() {
         "{report}"
     );
     assert_eq!(read(&dir, ONE), before);
+}
+
+#[test]
+fn a_rev_that_resolves_to_nothing_is_refused_even_without_a_declared_trailer_observed_failing() {
+    let dir = fixture("bad-rev", false, "Do it\n\nCloses: MILE-1");
+    let (report, ok) = run(&dir, &["fix", "--from-commit", "no-such-rev"]);
+    assert!(!ok, "{report}");
+    assert_eq!(report["status"], "not-run", "{report}");
 }
 
 #[test]
