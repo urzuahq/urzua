@@ -1,9 +1,11 @@
 ---
 Stable-Id: 01M8R8JPCD2Q5RYK7E16PQYNND
-Status: Draft
+Status: Accepted
 Date: 2026-12-01
+Accepted-on: 2026-12-08
 Author: beauwilliams
 Supersedes / Superseded-by:
+Deciders: beauwilliams
 ---
 # 52 — Folder records and field patterns for any record type
 

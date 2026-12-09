@@ -141,6 +141,86 @@ jobs:
           annotate: "false"
           comment: "false"
 
+  # diff.decider-required judged by an urzua built from the base branch, with
+  # the base branch's configuration. The records gate in checks.yml runs the
+  # pull request's own build, and rust/ is not a protected path, so a pull
+  # request could change the rule's code and pass its own authority gate.
+  # The rules that decide whether a changed record can be read, and what its
+  # status is, are judged with it, so a record the rule cannot read is not a pass.
+  # The base is checked out at the workspace root so the build reuses main's
+  # `release` cargo cache; the head is checked out under head/.
+  authority-base:
+    name: authority gate (base branch build)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.base_ref || github.event.merge_group.base_ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: head
+      - name: install the base branch's pinned toolchain
+        working-directory: rust
+        run: rustup show
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust
+          shared-key: release
+          save-if: "false"
+      - name: build the base branch's urzua
+        working-directory: rust
+        run: cargo build --workspace --release --locked
+      # The verdict script is the base branch's, so the pull request cannot
+      # rewrite the verdict it is judged by. Only before the script exists on
+      # the base (the change that adds it) is the head's copy used.
+      - name: choose the verdict script
+        id: gate
+        run: |
+          dir=.github/scripts
+          if [ ! -x "$dir/base-authority-gate.sh" ]; then
+            echo "::warning::the base branch has no $dir/base-authority-gate.sh yet, so the head's copy is used"
+            dir=head/$dir
+          fi
+          echo "dir=$GITHUB_WORKSPACE/$dir" >> "$GITHUB_OUTPUT"
+      - name: verdict logic planted cases
+        run: '"$DIR/base-authority-gate.test.sh"'
+        env:
+          DIR: ${{ steps.gate.outputs.dir }}
+      - name: judge diff.decider-required and the record-reading rules with the base build
+        env:
+          PR_BASE: ${{ github.base_ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ steps.gate.outputs.dir }}
+        run: |
+          set -uo pipefail
+          base="${PR_BASE:-${QUEUE_BASE#refs/heads/}}"
+          bin="$PWD/rust/target/release/urzua"
+          cp .urzua/config.yaml "$RUNNER_TEMP/base-config.yaml" || exit 2
+          # A merge-queue run has no pull request and writes no actors file;
+          # the rule then reports the gated change as unproven, as in checks.yml.
+          actors=""
+          if [ -n "$PR_NUMBER" ]; then
+            if .github/actions/urzua-gate/actors.sh "$RUNNER_TEMP/actors.json"; then
+              actors="$RUNNER_TEMP/actors.json"
+            else
+              echo "::warning::the actors file could not be written, so gated changes are judged without it"
+            fi
+          fi
+          cd head || exit 2
+          "$DIR/base-authority-gate.sh" \
+            "$bin" "$RUNNER_TEMP/base-config.yaml" "$base" "$RUNNER_TEMP/authority-base.json" ${actors:+"$actors"}
+
   # The org CI standard's lint of every workflow file (RFC-1 R1, R2, R4, R5).
   workflow-lint:
     name: workflow lint
@@ -157,10 +237,11 @@ jobs:
   # The one required check (ADR-95). It needs every other job and fails unless
   # each one succeeded: a failure, a cancellation and a skip all fail it, so a
   # shard that never started cannot read as a pass. The only job that may skip
-  # is `changeset`, which exists on pull requests alone.
+  # is `changeset`, which exists on pull requests alone, and `authority-base`,
+  # which has no base branch to build on a push.
   ci:
     name: ci
-    needs: [rust, changeset, release-invariants, gate-action, install-script, gate-released, workflow-lint]
+    needs: [rust, changeset, release-invariants, gate-action, install-script, gate-released, authority-base, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     if: always()
@@ -168,4 +249,4 @@ jobs:
       - uses: urzuahq/platform/ci/actions/ci-gate@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
         with:
           needs: ${{ toJSON(needs) }}
-          allow-skipped: ${{ github.event_name != 'pull_request' && 'changeset' || '' }}
+          allow-skipped: ${{ github.event_name == 'push' && 'changeset,authority-base' || github.event_name == 'merge_group' && 'changeset' || '' }}

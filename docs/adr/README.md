@@ -115,4 +115,6 @@ This directory holds urzua's ADRs, one `ADR-N-slug.md` file each. This index is 
 - [urzua describe states each command's inputs from the clap definitions and a per-command table, at contract version 1.0 until every 1.1 piece ships](ADR-108-urzua-describe-states-each-command-s-inputs-from-the-clap-definitions-and-a-per-command-table-at-contract-version-1-0-until-every-1-1-piece-ships.md)
 - [urzua owns decisions and records and whether a change honours them; garita owns which paths need a person; one harness enforces both](ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md)
 - [The decision-before-implementation gate refuses the merge, not the edit](ADR-110-the-decision-before-implementation-gate-refuses-the-merge-not-the-edit.md)
+- [Folder records, field formats and declared evidence categories are options any record type can declare](ADR-111-folder-records-field-formats-and-declared-evidence-categories-are-options-any-record-type-can-declare.md)
+- [A record type can take its ids from file or folder names](ADR-112-a-record-type-can-take-its-ids-from-file-or-folder-names.md)
 <!-- urzua:index:end -->

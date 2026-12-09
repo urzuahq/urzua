@@ -229,7 +229,9 @@ git add docs/adr/ADR-0001-use-postgres.md    # it never stages; then continue th
 ```
 
 It handles a pin in `Realized-by` and a pin in a Done-means item's `evidence:` clause alike. It keeps
-both branches' rows (the branch you merge in first, your own rows last within a date), takes the higher
+both branches' rows (in a merge, the branch you merge in where it has them, then your own; in a
+cherry-pick, a rebase or a stash pop, the checked-out `HEAD`'s where it has them, then the picked or replayed
+commit's), takes the higher
 `Version`, recomputes the pin from git's automatic merge of the pinned file and adds a row saying so,
 with no reason written by a person; `check --base` lists that pin so the pull request's reviewer can
 confirm it. It recomputes a pin only when the pinned file at each branch's commit matches that branch's

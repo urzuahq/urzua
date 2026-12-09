@@ -901,6 +901,13 @@ rules:
   embodiment.back-pointer-decision-accepted:
     level: error
     back_pointer_paths: ["rust", "scripts", "ts", "platform"]
+  # Advisory (MILE-378, decision 296): an accepted ADR or an accepted or shipped
+  # spec that no test cites, by `Realized-by` or by a `Verifies:` comment. RFCs
+  # are out: an accepted RFC defers to its ADR. No proof tier until proofs exist.
+  evidence.accepted-uncited:
+    level: info
+    types: ["adr", "spec"]
+    tiers: ["test"]
   # Source comments are realization evidence (MILE-128): `Implements: ADR-12`
   # is code tier, and `Verifies: ADR-12` in a file under `test_paths` is test
   # tier (MILE-146), so a record is computed Verified from the tests that cite

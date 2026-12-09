@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.85'
+Version: '0.88'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -448,12 +448,19 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   support covers the header evidence field only: an item clause continued onto a second line has the
   pins of that line left in the text, so if they conflict the record is refused as a content conflict. A row of the base missing from
   either side (removed or rewritten) is refused: a re-pin only adds rows.
-- **Row order.** Rows are de-duplicated (rows differing only in whitespace are one row). The side being
-  merged into this branch keeps its rows in its own order; each row only this branch has is placed after
-  the last row dated on or before it, so within a date the merged-in side's rows come first and this
-  branch's own rows last. In a merge or cherry-pick this branch is ours (stage 2) and the merged-in side
-  theirs; in a rebase this branch is the commit being replayed (stage 3, `REBASE_HEAD`) and the
-  merged-in side is ours, so a merge and a rebase of the same two branches give the same order. Because
+- **Row order.** Rows are de-duplicated (rows differing only in whitespace are one row). The side the
+  commit hook judges the resolved commit against keeps its rows in its own order and at their places;
+  each row only the other side has follows them, in that side's order, whatever its date. The resolved
+  record then differs from the judged side only by rows appended to its log, which is all a decided
+  record's log may take (`section.decided-body-changed`; `BUG-266`). In a merge the hook judges against
+  `MERGE_HEAD`, so the merged-in side (theirs, stage 3) keeps its rows in place and this branch's (ours,
+  stage 2) follow. In a cherry-pick and a rebase no `MERGE_HEAD` exists and the hook judges against
+  `HEAD`, so ours (stage 2, `HEAD`) keeps its rows in place and the picked or replayed commit's (theirs,
+  stage 3, `CHERRY_PICK_HEAD` or `REBASE_HEAD`) follow. A conflict git leaves with none of those heads
+  (a `git stash pop`, a `git revert`, a `git am -3`) is committed onto `HEAD` and judged against it, so
+  ours keeps its rows in place there too. A merge and a rebase of the same two branches
+  give the same order, the upstream's rows first; a cherry-pick of a commit into this branch gives this
+  branch's rows first. Because
   the base's rows need only be present on each side, not at the same positions, a later stop of a
   multi-commit rebase, whose `HEAD` holds the rows an earlier stop interleaved, resolves like the first
   *(decided by the builder on 2026-11-16, pending maintainer review)*.
@@ -928,3 +935,6 @@ asserted by test, not assumed by convention.
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 3055ec18fcc1 -> 5a1c9d7f63bb. Reason: fix.rs: one test fixture's RecordTypeConfig literal gains `field_formats: None` for MILE-381's per-type key; no fix behavior changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.85`. `--remove` takes the only locator of a waived item's first-line evidence clause together with the clause; any other sole locator is still removed by hand. **Why:** `BUG-261`: with no attested route, a waived item's evidence whose code was deleted could neither stay (`fix --rebaseline` fails) nor go by hand (`diff.pin-changed-unattested`). | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` c633d9a0cc56 -> b48b7f5f4b39. Reason: fix_rebaseline_integration.rs gains a test that fix --pin --remove takes a waived item's only locator with its clause and still refuses an unwaived one (BUG-261); the existing tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-08 | Bumped to `0.86`. Row order: the merged-in side's rows keep their places and this branch's rows follow them, instead of each going after the last row dated on or before it. **Why:** `BUG-266`: a branch row dated before a newer row of `MERGE_HEAD` was written among `MERGE_HEAD`'s rows, and the merge commit's `check --base MERGE_HEAD` blocked it with `section.decided-body-changed` for an Accepted ADR. | **substantive** |
+> | 2026-12-08 | Bumped to `0.87`. Row order: the side kept in place is the one the commit hook judges against, `MERGE_HEAD` in a merge and `HEAD` in a cherry-pick or a rebase; `0.86` kept the picked commit's rows in place in a cherry-pick. **Why:** `BUG-266`: a cherry-pick is judged with `check --base HEAD`, so `HEAD`'s rows pushed below the picked commit's tripped `section.decided-body-changed` whenever both sides added a row to a decided record. | **substantive** |
+> | 2026-12-08 | Bumped to `0.88`. Row order: a conflict git leaves with no `MERGE_HEAD`, `REBASE_HEAD` or `CHERRY_PICK_HEAD` (a `git stash pop`, a `git revert`, a `git am -3`) keeps `HEAD`'s rows in place, as a cherry-pick does; `0.87` kept the other side's rows in place there. **Why:** `BUG-266`: such a result is committed onto `HEAD` and judged with `check --base HEAD`, so a stash's row dated before `HEAD`'s newer row tripped `section.decided-body-changed` on an Accepted ADR. | **substantive** |

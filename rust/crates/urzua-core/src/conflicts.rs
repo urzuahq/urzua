@@ -19,10 +19,11 @@ pub struct Stages<'a> {
     pub base: &'a str,
     pub ours: &'a str,
     pub theirs: &'a str,
-    /// Theirs is the side being merged into this branch (a merge or a
-    /// cherry-pick); `false` in a rebase, where ours is the upstream being
-    /// replayed onto and theirs is this branch's own commit.
-    pub incoming_is_theirs: bool,
+    /// Theirs keeps its revision-log rows in place: only in a merge, whose
+    /// commit is judged against `MERGE_HEAD`. A cherry-pick, a rebase and a
+    /// conflict with no such head (a stash pop) are judged against `HEAD`
+    /// (ours), so ours keeps them.
+    pub rows_in_place_theirs: bool,
 }
 
 /// What the record's type declares that a resolution reads.
@@ -108,9 +109,9 @@ pub struct Prepared {
     pub pins: Vec<PinSides>,
     pub versions: (Option<String>, Option<String>),
     /// Every row after the log's first, in the order written back: the
-    /// incoming side's rows as it has them, then each row only this branch
-    /// has after the last row dated on or before it. A merge and a rebase of
-    /// the same two branches give the same order.
+    /// judged side's rows as it has them (theirs in a merge, ours otherwise,
+    /// see `Stages::rows_in_place_theirs`), then each row only the other side
+    /// has, in that side's order.
     pub rows: Vec<String>,
     /// How many of `rows` the base lacks: the rows the two sides added.
     pub rows_added: usize,
@@ -186,12 +187,12 @@ pub fn prepare(stages: &Stages<'_>, shape: &Shape<'_>) -> Result<Prepared, Strin
         only(&ours.rows, &theirs.rows),
         only(&theirs.rows, &ours.rows),
     );
-    let (incoming, this) = if stages.incoming_is_theirs {
+    let (in_place, appended) = if stages.rows_in_place_theirs {
         (&theirs.rows, &ours.rows)
     } else {
         (&ours.rows, &theirs.rows)
     };
-    let rows = ordered_rows(incoming, this);
+    let rows = ordered_rows(in_place, appended);
     let added_rows: Vec<String> = rows
         .iter()
         .filter(|r| !base.rows.iter().any(|b| row_key(&b.raw) == row_key(&r.raw)))
@@ -366,25 +367,16 @@ fn pair_moved_locators(pins: &mut [PinSides]) -> Option<String> {
     conflict
 }
 
-/// The incoming side's rows, then each row only this branch has, placed after
-/// the last row dated on or before it, so within a date this branch's rows
-/// come last.
-fn ordered_rows<'r>(incoming: &'r [LogRow], this: &'r [LogRow]) -> Vec<&'r LogRow> {
+/// The rows of the side the commit is judged against, in its own order, then
+/// each row only the other side has: the result differs from that side only by
+/// rows appended to its log, which is what a decided record's log may take
+/// (`section.decided-body-changed`).
+fn ordered_rows<'r>(in_place: &'r [LogRow], appended: &'r [LogRow]) -> Vec<&'r LogRow> {
     let mut out: Vec<&LogRow> = Vec::new();
-    for row in incoming {
+    for row in in_place.iter().chain(appended) {
         if !out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
             out.push(row);
         }
-    }
-    for row in this {
-        if out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
-            continue;
-        }
-        let at = out
-            .iter()
-            .rposition(|o| o.date <= row.date)
-            .map_or(0, |i| i + 1);
-        out.insert(at, row);
     }
     out
 }
@@ -407,7 +399,6 @@ fn item_difference(ours: &[ItemLines], theirs: &[ItemLines]) -> Option<String> {
 }
 
 struct LogRow {
-    date: String,
     raw: String,
     class: String,
 }
@@ -594,7 +585,6 @@ fn normalise(content: &str, shape: &Shape<'_>) -> Result<Normalised, String> {
     let mut rows = Vec::new();
     for entry in log.entries.iter().skip(1).rev() {
         rows.push(LogRow {
-            date: entry.date.clone(),
             raw: doc.line(entry.line).unwrap_or_default().to_string(),
             class: crate::config::strip_emphasis(&entry.change_class).to_string(),
         });
@@ -1147,31 +1137,22 @@ mod tests {
         assert!(!states_version("> | d | Fixed 2 typos. | x |", "2"));
     }
 
-    fn row(date: &str, raw: &str) -> LogRow {
+    fn row(raw: &str) -> LogRow {
         LogRow {
-            date: date.into(),
             raw: raw.into(),
             class: String::new(),
         }
     }
 
     #[test]
-    fn within_a_date_the_incoming_rows_come_first_and_this_branch_last() {
-        let incoming = [
-            row("2026-01-01", "b0"),
-            row("2026-03-01", "m1"),
-            row("2026-03-01", "m2"),
-        ];
-        let this = [
-            row("2026-01-01", "b0"),
-            row("2026-03-01", "y1"),
-            row("2026-02-01", "y0"),
-        ];
-        let order: Vec<&str> = ordered_rows(&incoming, &this)
+    fn the_judged_sides_rows_keep_their_places_and_the_others_follow() {
+        let in_place = [row("b0"), row("m1"), row("m2")];
+        let appended = [row("b0"), row("y1"), row("y0")];
+        let order: Vec<&str> = ordered_rows(&in_place, &appended)
             .iter()
             .map(|r| r.raw.as_str())
             .collect();
-        assert_eq!(order, ["b0", "y0", "m1", "m2", "y1"]);
+        assert_eq!(order, ["b0", "m1", "m2", "y1", "y0"]);
     }
 
     #[test]
