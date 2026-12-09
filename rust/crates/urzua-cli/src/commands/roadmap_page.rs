@@ -162,22 +162,26 @@ fn ordered_sections(f: &Facts<'_>, out: &mut String) {
         r.ready.len()
     );
     if let Some(repositories) = &r.repositories {
-        let read: Vec<String> = repositories
-            .iter()
-            .map(|p| {
-                format!(
-                    "<code>{}</code> ({} records read, {} open)",
-                    esc(&p.name),
-                    p.records_examined,
-                    p.open_work
-                )
-            })
-            .collect();
-        let _ = writeln!(
-            out,
-            "<p class=\"note\">Repositories: {}.</p>",
-            read.join(", ")
-        );
+        out.push_str("<p class=\"note\">Repositories:</p>\n<ul class=\"repos\">\n");
+        for p in repositories {
+            let prefix = format!("{}: ", p.name);
+            let _ = write!(
+                out,
+                "<li class=\"repo\"><code>{}</code> ({} records read, {} open)",
+                esc(&p.name),
+                p.records_examined,
+                p.open_work
+            );
+            for n in r.notes.iter().filter(|n| n.message.starts_with(&prefix)) {
+                let _ = write!(
+                    out,
+                    "<br><span class=\"rmn\">{}</span>",
+                    esc(&n.message[prefix.len()..])
+                );
+            }
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
     }
     out.push_str("<section class=\"rmsec\"><h2>Waves</h2>\n");
     if r.waves.is_empty() {
