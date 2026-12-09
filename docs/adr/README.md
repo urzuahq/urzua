@@ -118,4 +118,5 @@ This directory holds urzua's ADRs, one `ADR-N-slug.md` file each. This index is 
 - [Folder records, field formats and declared evidence categories are options any record type can declare](ADR-111-folder-records-field-formats-and-declared-evidence-categories-are-options-any-record-type-can-declare.md)
 - [A record type can take its ids from file or folder names](ADR-112-a-record-type-can-take-its-ids-from-file-or-folder-names.md)
 - [A fixed bug's test is its cited evidence, and the bug coverage gate is urzua rules](ADR-113-a-fixed-bug-s-test-is-its-cited-evidence-and-the-bug-coverage-gate-is-urzua-rules.md)
+- [Guardrails are sized by risk: a hook that cannot run urzua reports, and the edit-time refusal narrows](ADR-114-guardrails-are-sized-by-risk-a-hook-that-cannot-run-urzua-reports-and-the-edit-time-refusal-narrows.md)
 <!-- urzua:index:end -->
