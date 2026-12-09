@@ -111,6 +111,7 @@ pub fn run(config_path: Option<PathBuf>, args: BoardArgs) -> ExitCode {
         super::board_server::serve(
             super::board_server::Page::Board,
             config_path,
+            Vec::new(),
             args.port,
             args.allowed_hosts,
         )
@@ -219,7 +220,15 @@ fn file_line(shown: &str, path: &Path) -> String {
 /// configuration. It opens no record, runs no rule and builds no export, so
 /// it costs two `git` calls and a directory listing.
 pub(super) fn stamp(config_path: &Option<PathBuf>) -> Result<Stamp, Failure> {
-    let ws = Workspace::open(&[], config_path.clone())?;
+    stamp_in(&[], config_path)
+}
+
+/// `stamp` of the repository `root_hint` locates.
+pub(super) fn stamp_in(
+    root_hint: &[PathBuf],
+    config_path: &Option<PathBuf>,
+) -> Result<Stamp, Failure> {
+    let ws = Workspace::open(root_hint, config_path.clone())?;
     let (commit, branch) = export::git_identity(&ws.repo_root);
     let mut dirs: Vec<(&str, bool)> = ws
         .config
