@@ -432,6 +432,7 @@ impl Ctx<'_> {
             ("conditions", Value::from(conditions)),
             ("gates", Value::from(self.summary_gates(name))),
             ("field_values", json!(t.field_values)),
+            ("schedule", json!(t.schedule)),
             ("revision_log_classes", revision_log_classes),
             ("checklist", checklist),
         ])

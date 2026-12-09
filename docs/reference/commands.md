@@ -412,6 +412,9 @@ record blocks and a grouping. It reads the sequencing pairs declared under `road
 config and stores nothing. A repository that declares none gets a note (`no-sequencing-pair`), not an
 empty roadmap. Output: `status` and `roadmap` with `schema`, `pairs`, `waves`, `ready`,
 `critical_path`, `records`, `groups`, `needs_replan`, `cycles` and `notes`.
+A type that declares `schedule` (see [config](config.md)) has its records ordered within each wave and the
+ready set by priority, then target date, then id, and each record carries the `target`, `estimate` and
+`priority` the type names.
 
 ## board
 
