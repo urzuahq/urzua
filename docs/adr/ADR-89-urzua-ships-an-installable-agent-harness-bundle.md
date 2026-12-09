@@ -1177,6 +1177,22 @@ Neither is closed by urzua. The mitigations are outside this repository's engine
 Apply commit, or approves for the maintainer, is to show a person was present, and `garita` is to report a merge that bypassed a
 failing check. Until both exist, this entry stays an accepted risk.
 
+## Amendment (2026-12-09): `on_unjudged` and the edit-time refusal are sized by risk (`ADR-114`)
+
+Status of this amendment: accepted by the maintainer on 2026-12-09, through `ADR-114` (status page task
+2348). `ADR-114` decides accepted `RFC-56` and changes two things here:
+
+- **`on_unjudged`.** `protected-paths` changes to `on_unjudged: allow`, with a report of the unjudged
+  edit. `acceptance` stays `on_unjudged: deny`, because a gated status move decides something on a
+  person's behalf.
+- **Section 4's edit-time refusal narrows** to the paths that disable the means of noticing: the gate's
+  own workflows and configuration (`.github`, `.urzua/config.yaml`), the override log, and the harness
+  lock and cache. The post-command check and `check` report an edit to any other protected path after
+  it happens, and `diff.decider-required` still requires the maintainer before it merges.
+
+The protected-path list itself, `authority`, and the accepted-risk list are otherwise unchanged until
+the configuration and documentation changes `ADR-114` names are made.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1243,3 +1259,4 @@ failing check. Until both exist, this entry stays an accepted risk.
 > | 2026-11-17 | Rewrote the amendment on approvals given at the agent host's prompt for the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-12-09 | Amendment added: item 4, an agent acting as the maintainer, tied to two exposures (a merge past the gate; Accept and Apply commits under the maintainer's git identity). The Decision is unchanged. **Why:** a security report relayed by central on 2026-12-09 asked that the entry name both exposures so their mitigation is recorded in one place: "Tie that entry to two concrete exposures, so the mitigation lives in one place". | **substantive** |
+> | 2026-12-09 | Amendment added: `on_unjudged` for `protected-paths` becomes allow and section 4's edit-time refusal narrows, per `ADR-114`. Decision text unchanged. **Why:** `ADR-114`, accepted by the maintainer on 2026-12-09 (status page task 2348, ff03e31), amends this record. | **substantive** |
