@@ -62,7 +62,7 @@ const REC: &str = "docs/adr/ADR-1-a.md";
 
 fn record(hash: &str, version: &str, body: &str) -> String {
     format!(
-        "---\nVersion: '{version}'\nEmbodiment: Implemented\nRealized-by: 'spec:docs/s.md, code:src/a.rs@sha256:{hash}, test:t.rs'\n---\n# ADR-1: T\n\n{body}\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+        "---\nVersion: '{version}'\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: 'spec:docs/s.md, code:src/a.rs@sha256:{hash}, test:t.rs'\n---\n# ADR-1: T\n\n{body}\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
     )
 }
 
@@ -156,7 +156,10 @@ fn assert_resolved(dir: &Path) {
     let y = text.find("Re-baselined by y").expect("y's row kept");
     let x = text.find("Re-baselined by x").expect("x's row kept");
     let m = text.find("Pin recomputed on merge").expect("the merge row");
-    assert!(y < x && x < m, "rows in date order, merge row last: {text}");
+    assert!(
+        x < y && y < m,
+        "main's rows, then this branch's, merge row last: {text}"
+    );
     assert!(text.contains("No person wrote a reason"), "{text}");
     assert!(text.contains("tester"), "{text}");
 }
@@ -205,8 +208,137 @@ fn a_record_both_merged_sides_re_pinned_is_resolved_on_merge_observed_failing() 
     assert_clean_after_commit(&dir, &["commit", "-q", "--no-edit"]);
 }
 
+/// BUG-266: this branch's row is dated before main's newer one; the merge
+/// commit's hook judges the record against `MERGE_HEAD`, so this branch's row
+/// placed before main's reads as a row inserted into a decided record's log.
 #[test]
-fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_in_date_order() {
+fn a_decided_records_merge_keeps_the_merged_in_rows_and_appends_this_branchs() {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = fixture_with("decided", &config, ("2", "3", "structural"), (None, None));
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let x = text.find("Re-baselined by x").expect("main's row kept");
+    let y = text
+        .find("Re-baselined by y")
+        .expect("this branch's row kept");
+    assert!(x < y, "main's row stays where main has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "MERGE_HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
+/// BUG-266: a cherry-pick's and a rebase's commit is judged against `HEAD`
+/// (no `MERGE_HEAD`), so `HEAD`'s rows stay in place and the picked or
+/// replayed commit's rows follow them.
+fn decided_rows_stay_in_place_for_head(name: &str, start: &[&str]) {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = fixture_with(name, &config, ("2", "3", "structural"), (None, None));
+    assert!(!git(&dir, start), "git {start:?} conflicts");
+    let head_text = String::from_utf8(
+        Command::new("git")
+            .args(["show", &format!("HEAD:{REC}")])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (head_row, other_row) = if head_text.contains("Re-baselined by y") {
+        ("Re-baselined by y", "Re-baselined by x")
+    } else {
+        ("Re-baselined by x", "Re-baselined by y")
+    };
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let kept = text.find(head_row).expect("HEAD's row kept");
+    let moved = text.find(other_row).expect("the other side's row kept");
+    assert!(kept < moved, "HEAD's row stays where HEAD has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
+#[test]
+fn a_decided_records_cherry_pick_keeps_heads_rows_and_appends_the_picked_ones() {
+    decided_rows_stay_in_place_for_head("decided-pick", &["cherry-pick", "x"]);
+}
+
+#[test]
+fn a_decided_records_rebase_keeps_heads_rows_and_appends_the_replayed_ones() {
+    decided_rows_stay_in_place_for_head("decided-rebase", &["rebase", "-q", "main"]);
+}
+
+/// BUG-266: a conflicting `git stash pop` leaves no `MERGE_HEAD`,
+/// `REBASE_HEAD` or `CHERRY_PICK_HEAD`; its result is committed onto, and
+/// judged against, `HEAD`, so `HEAD`'s row stays in place even when the
+/// stash's row is dated before it.
+#[test]
+fn a_decided_records_stash_pop_keeps_heads_rows_and_appends_the_stashed_ones() {
+    let config = CONFIG.replacen(
+        "rules: {embodiment.consistency: error}",
+        "rules:\n  embodiment.consistency: error\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}",
+        1,
+    );
+    let dir = common::TempDir::new("urzua-conflicts-decided-stash");
+    for d in ["docs/adr", "src", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    ok(&dir, &["init", "-q", "-b", "main"]);
+    ok(&dir, &["config", "user.email", "test@example.com"]);
+    ok(&dir, &["config", "user.name", "test"]);
+    std::fs::write(dir.join(".urzua/config.yaml"), config).unwrap();
+    std::fs::write(dir.join("docs/s.md"), "s\n").unwrap();
+    std::fs::write(dir.join("t.rs"), "t\n").unwrap();
+    std::fs::write(dir.join("src/a.rs"), A_RS).unwrap();
+    let base = record(&sha256(A_RS), "1", "Body.");
+    std::fs::write(dir.join(REC), &base).unwrap();
+    commit_all(&dir, "base");
+    let row =
+        |date: &str, who: &str| format!("{base}> | {date} | Noted by {who}. | **structural** |\n");
+    std::fs::write(dir.join(REC), row("2026-03-15", "stash")).unwrap();
+    ok(&dir, &["stash", "-q"]);
+    std::fs::write(dir.join(REC), row("2026-04-01", "main")).unwrap();
+    commit_all(&dir, "main");
+    assert!(
+        !git(&dir, &["stash", "pop", "-q"]),
+        "the stash pop conflicts"
+    );
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let kept = text.find("Noted by main").expect("HEAD's row kept");
+    let moved = text.find("Noted by stash").expect("the stash's row kept");
+    assert!(kept < moved, "HEAD's row stays where HEAD has it: {text}");
+    ok(&dir, &["add", REC]);
+    let (code, v) = urzua(&dir, &["check", "--base", "HEAD"]);
+    assert_eq!(code, Some(0), "{v}");
+}
+
+#[test]
+fn a_record_both_rebased_sides_re_pinned_keeps_both_rows_main_first() {
     let dir = fixture("rebase", None, None);
     assert!(
         !git(&dir, &["rebase", "-q", "main"]),
