@@ -665,15 +665,32 @@ pub fn commit_trailers_since(
     if merge_base.starts_with('-') {
         return Ok(Vec::new());
     }
-    let out = run_git(
-        repo_root,
-        &[
-            "log",
-            "--no-color",
-            "--format=%x00%h%x01%(trailers:only,unfold)",
-            &format!("{merge_base}..HEAD"),
-        ],
-    )?;
+    read_commit_trailers(repo_root, &format!("{merge_base}..HEAD"), &[])
+}
+
+/// The trailers of the one commit `rev` names, read as
+/// [`commit_trailers_since`] reads each commit of a range.
+pub fn commit_trailers_of(
+    repo_root: &Path,
+    rev: &str,
+) -> Result<CommitTrailerList, DiscoveryError> {
+    read_commit_trailers(repo_root, rev, &["-1", "--end-of-options"])
+        .map(|mut commits| commits.pop().unwrap_or_default())
+}
+
+fn read_commit_trailers(
+    repo_root: &Path,
+    range: &str,
+    before: &[&str],
+) -> Result<Vec<CommitTrailerList>, DiscoveryError> {
+    let mut args = vec![
+        "log",
+        "--no-color",
+        "--format=%x00%h%x01%(trailers:only,unfold)",
+    ];
+    args.extend_from_slice(before);
+    args.push(range);
+    let out = run_git(repo_root, &args)?;
     Ok(out
         .split('\0')
         .filter_map(|entry| {
@@ -685,6 +702,33 @@ pub fn commit_trailers_since(
                 .collect();
             Some((commit.to_string(), trailers))
         })
+        .collect())
+}
+
+/// The files commit `rev` added, copied, modified or renamed to, against its
+/// first parent (a root commit against nothing), as repo-relative paths. A
+/// deleted file is not listed: nothing is left to cite.
+pub fn commit_changed_files(repo_root: &Path, rev: &str) -> Result<Vec<PathBuf>, DiscoveryError> {
+    let out = run_git(
+        repo_root,
+        &[
+            "diff-tree",
+            "--no-commit-id",
+            "--name-only",
+            "-r",
+            "-z",
+            "--diff-filter=ACMR",
+            // `-m --first-parent` still lists a merge against every parent.
+            "--diff-merges=first-parent",
+            "--root",
+            "--end-of-options",
+            rev,
+        ],
+    )?;
+    Ok(out
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
         .collect())
 }
 
