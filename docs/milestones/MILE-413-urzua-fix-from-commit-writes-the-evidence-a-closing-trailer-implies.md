@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M9E2T769JY2RNZHWQZ0Y4HP7
-Status: InProgress
+Status: Done
 Phase: '1'
 Track: status
 Implements: —
@@ -32,3 +32,4 @@ The maintainer asked why milestone statuses go stale when the engine is configur
 > | 2026-12-09 | This pull request builds `urzua fix --from-commit <rev>`: the dry run, `--apply` through the `fix --pin` row, the untouched other records, the unresolved trailer in `failed`, the unchanged `Status`. All items delivered. **Why:** the milestone's Done means, read against `fix_from_commit_integration.rs`. | **structural** |
 > | 2026-12-09 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 6 locators pinned, 2 file-level, 4 scoped. Evidence: rust/crates/urzua-cli/src/commands/fix_from_commit.rs@sha256:fdd8a2562dad, rust/crates/urzua-core/src/fix/evidence_add.rs@sha256:98006c436fd3, rust/crates/urzua-cli/tests/fix_from_commit_integration.rs#the_dry_run_lists_the_code_and_test_locators_per_record_and_writes_nothing@sha256:afb605ff71c6, rust/crates/urzua-cli/tests/fix_from_commit_integration.rs#apply_adds_and_pins_through_the_pin_row_and_touches_no_other_record@sha256:487b2cb9a43f, rust/crates/urzua-cli/tests/fix_from_commit_integration.rs#a_trailer_naming_no_record_is_a_failure_that_names_the_reference@sha256:0c53090d22ef, rust/crates/urzua-cli/tests/fix_from_commit_integration.rs#status_is_unchanged_until_fix_apply_computes_it_from_the_evidence@sha256:635d9d92da2f Reason: fix_from_commit.rs and evidence_add.rs are the code of fix --from-commit, and fix_from_commit_integration.rs holds the tests that show each Done means item. **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
 > | 2026-12-09 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (3 of 3 items resolved) computes to Verified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
+> | 2026-12-09 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (3 of 3 items resolved) computes to Verified` -- stated `InProgress` disagreed with the computed value `Done`. | **structural** |
