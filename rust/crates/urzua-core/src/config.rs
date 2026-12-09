@@ -934,6 +934,11 @@ pub struct RuleSetting {
     /// Only meaningful to `claim.status-agreement`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closing_verbs: Option<Vec<String>>,
+    /// The commit-message trailer keys read as a claim to close the records
+    /// they name, on a `--base` run. Only meaningful to
+    /// `claim.status-agreement`; none declared reads no commit message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trailers: Option<Vec<String>>,
     /// Whole values that are never a reviewer (`MILE-233`), added to the
     /// built-in ones, which cannot be removed. Only meaningful to
     /// `override.unreviewed`.
@@ -4947,13 +4952,14 @@ fn validate_extensions(config: &Config) -> Result<(), ConfigError> {
 /// so, and the switch for that is the rule's level (`SPEC-1`, no silent no-op).
 fn validate_vocabulary_options(config: &Config) -> Result<(), ConfigError> {
     for (name, setting) in &config.rules {
-        let lists: [(&'static str, Option<&Vec<String>>); 4] = [
+        let lists: [(&'static str, Option<&Vec<String>>); 5] = [
             ("comment_leaders", setting.comment_leaders.as_ref()),
             (
                 "trailing_comment_leaders",
                 setting.trailing_comment_leaders.as_ref(),
             ),
             ("closing_verbs", setting.closing_verbs.as_ref()),
+            ("trailers", setting.trailers.as_ref()),
             ("rejected_values", setting.rejected_values.as_ref()),
         ];
         let markers: [(&'static str, Option<&String>); 2] = [
@@ -5054,11 +5060,17 @@ fn vocabulary_list_problem(option: &str, list: &[String]) -> Option<String> {
                 "lists '{value}', which is not a word of letters or digits, so no prose word would ever match it"
             ));
         }
-        let duplicate = if option == "closing_verbs" || option == "rejected_values" {
-            list[..i].iter().any(|v| fold(v) == fold(value))
-        } else {
-            list[..i].contains(value)
-        };
+        if option == "trailers" && !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Some(format!(
+                "lists '{value}', which is not a git trailer key (letters, digits and hyphens), so no trailer would ever match it"
+            ));
+        }
+        let duplicate =
+            if option == "closing_verbs" || option == "rejected_values" || option == "trailers" {
+                list[..i].iter().any(|v| fold(v) == fold(value))
+            } else {
+                list[..i].contains(value)
+            };
         if duplicate {
             return Some(format!("lists '{value}' twice"));
         }
@@ -8484,6 +8496,7 @@ mod option_table_tests {
         "comment_leaders",
         "trailing_comment_leaders",
         "closing_verbs",
+        "trailers",
         "rejected_values",
     ];
 

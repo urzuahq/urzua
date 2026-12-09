@@ -102,6 +102,9 @@ pub struct RuleCtx<'a> {
     pub untracked_records: &'a UntrackedRecords,
     /// Claim files read from the declared `claim_paths`, as (path, text).
     pub claims: &'a [(String, String)],
+    /// The claims declared commit trailers make on a `--base` range, as
+    /// (commit label, record reference).
+    pub trailer_claims: &'a [(String, String)],
     pub published_files: &'a [PublishedFile],
     pub boundaries: &'a [ResolvedBoundary],
     pub ignore_marker: Option<&'a str>,

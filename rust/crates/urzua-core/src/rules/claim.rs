@@ -306,6 +306,44 @@ pub fn claim_status_agreement(
     config: &Config,
     index: &RecordIndex,
 ) -> (RuleExecution, Vec<Finding>) {
+    claim_status_agreement_with_trailers(claims, &[], opts, config, index)
+}
+
+/// One commit's trailers as `git` reads them: the key and value of each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitTrailers {
+    pub commit: String,
+    pub trailers: Vec<(String, String)>,
+}
+
+/// The claims the declared `trailers` keys make: one per record reference in
+/// the value of a trailer whose key is declared (compared without regard to
+/// case, as git does), as the commit's label and the reference.
+pub fn trailer_claims(commits: &[CommitTrailers], keys: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for c in commits {
+        for (key, value) in &c.trailers {
+            if !keys.iter().any(|k| k.eq_ignore_ascii_case(key)) {
+                continue;
+            }
+            for reference in scan_references(value) {
+                out.push((format!("commit {}", c.commit), reference));
+            }
+        }
+    }
+    out
+}
+
+/// [`claim_status_agreement`] with the claims commit trailers make
+/// ([`trailer_claims`]), judged as a closing-verb claim is: the record must be
+/// at a closing status, and the finding names the commit where a file would be.
+pub fn claim_status_agreement_with_trailers(
+    claims: &[(String, String)],
+    trailer_claims: &[(String, String)],
+    opts: &ClaimOpts,
+    config: &Config,
+    index: &RecordIndex,
+) -> (RuleExecution, Vec<Finding>) {
     let mut findings = Vec::new();
     let judge = ClaimJudge {
         config,
@@ -314,7 +352,11 @@ pub fn claim_status_agreement(
         statuses: statuses_by_type(config),
         closed_statuses: opts.closed_statuses.as_slice(),
     };
-    let occurrences = verb_occurrences(claims, opts);
+    let mut occurrences = verb_occurrences(claims, opts);
+    for (label, reference) in trailer_claims {
+        let normalized = crate::values::RecordId::new(reference).to_string();
+        occurrences.push((label, 1, reference.clone(), normalized));
+    }
     let (listed, non_fragments) = listed_claims(claims, opts, &mut findings);
 
     // A claimed reference resolving to no record is eligible and unexamined --
