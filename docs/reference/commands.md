@@ -400,6 +400,8 @@ forward and inverse fields of every declared `relation_pairs` entry (tagged `poi
 
 ```text
 urzua roadmap
+urzua roadmap --format html [--out <path>]
+urzua roadmap --format html --serve [--port <n>] [--allowed-host <name>]...
 ```
 
 The order of work, computed from the records: waves, the ready set, the critical path, what each
@@ -410,6 +412,17 @@ empty roadmap. Output: `status` and `roadmap` with `schema`, `pairs`, `waves`, `
 A type that declares `schedule` (see [config](config.md)) has its records ordered within each wave and the
 ready set by priority, then target date, then id, and each record carries the `target`, `estimate` and
 `priority` the type names.
+
+`--format html` (JSON is the default) draws the roadmap as one self-contained page: each wave in order
+with each record's id, title, status, priority, target and estimate, the ready set by `roadmap.group_by`,
+the critical path and the blocked records with what they wait on. A record whose declared target is
+before today while its status is not one its type declares `success` or `failure` is marked `past
+target`, by the same test as `schedule.past-target`. A repository with no pair gets a page that says so.
+Without `--serve` it writes `--out` (default `.urzua/cache/roadmap.html`) and prints `status`, `file`,
+`bytes`, `record_count` and `wave_count`. With `--serve` it listens on 127.0.0.1 as [`board --serve`](#board)
+does (same `--port`, `--allowed-host`, `Host` check and re-read on every request, and `GET /stamp`) and
+answers `GET /` with the page; `/check` and `/record/<id>` are 404. `--out` and `--serve` without
+`--format html` are usage errors.
 
 ## board
 

@@ -1,5 +1,6 @@
-//! `urzua board --serve`: a read-only, foreground, standard-library server on
-//! 127.0.0.1. It answers `GET /`, `GET /stamp` (a digest the page polls),
+//! `urzua board --serve` and `urzua roadmap --format html --serve`: a read-only,
+//! foreground, standard-library server on 127.0.0.1, serving one of two pages
+//! (`Page`). It answers `GET /`, `GET /stamp` (a digest the page polls),
 //! `GET /check` (the `urzua check` summary, which the page does not wait for)
 //! and each record's text at `GET /record/<id>`, and nothing else.
 //!
@@ -8,7 +9,10 @@
 //! the `/stamp` digest, so an unchanged repository answers from memory, and one
 //! `urzua check` run at a time serves every `/check` request that arrives
 //! while it runs and every one after it until the digest changes. Neither the
-//! page build nor a check run holds anything `/stamp` needs.
+//! page build nor a check run holds anything `/stamp` needs. The roadmap page
+//! answers `GET /` and `GET /stamp`; `/check` and `/record/<id>` are 404 there,
+//! and its cache is also keyed on the day, since its past-target marks move at
+//! midnight.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -36,10 +40,18 @@ const MAX_CONNECTIONS: usize = 32;
 
 const TEXT: &str = "text/plain; charset=utf-8";
 
+/// Which page a server serves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Page {
+    Board,
+    Roadmap,
+}
+
 struct Built {
     digest: String,
     page: String,
-    export: ExportReport,
+    /// The export behind a board page; `None` for the roadmap page.
+    export: Option<ExportReport>,
 }
 
 /// The one `urzua check` run in flight, and the last result.
@@ -50,6 +62,7 @@ struct CheckState {
 }
 
 struct Served {
+    kind: Page,
     config_path: Option<PathBuf>,
     allowed_hosts: Vec<String>,
     page: Mutex<Option<Built>>,
@@ -71,6 +84,7 @@ impl Drop for RunGuard<'_> {
 }
 
 pub(super) fn serve(
+    kind: Page,
     config_path: Option<PathBuf>,
     port: u16,
     allowed_hosts: Vec<String>,
@@ -97,6 +111,7 @@ pub(super) fn serve(
     drop(stdout);
 
     let served = Arc::new(Served {
+        kind,
         config_path,
         allowed_hosts: allowed_hosts.iter().map(|h| h.to_lowercase()).collect(),
         page: Mutex::new(None),
@@ -285,11 +300,28 @@ pub(super) fn test_delay(variable: &str) {
 /// configuration changed. Requests for the page wait for one build, not for one
 /// each.
 fn page_for(served: &Served, digest: &str) -> Result<String, Failure> {
+    let key = match served.kind {
+        Page::Board => digest.to_string(),
+        Page::Roadmap => format!(
+            "{digest} {}",
+            urzua_io::date_of_unix(urzua_io::now_unix()).unwrap_or_default()
+        ),
+    };
+    let digest = key.as_str();
     let mut cache = served.page.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(built) = cache.as_ref().filter(|b| b.digest == digest) {
         return Ok(built.page.clone());
     }
-    let (page, export) = build_page(&served.config_path, Some(digest))?;
+    let (page, export) = match served.kind {
+        Page::Board => {
+            let (page, export) = build_page(&served.config_path, Some(digest))?;
+            (page, Some(export))
+        }
+        Page::Roadmap => (
+            super::roadmap::build_page(&served.config_path, true)?.0,
+            None,
+        ),
+    };
     *cache = Some(Built {
         digest: digest.to_string(),
         page: page.clone(),
@@ -318,8 +350,8 @@ fn text_of(served: &Served, digest: &str, id: &str) -> Result<Option<String>, Fa
         if let Some(built) = cache.as_ref().filter(|b| b.digest == digest) {
             return Ok(built
                 .export
-                .records
                 .iter()
+                .flat_map(|e| e.records.iter())
                 .find(|r| r.id.as_deref() == Some(id))
                 .and_then(|r| r.raw_text.clone()));
         }
@@ -389,7 +421,11 @@ fn answer(mut stream: TcpStream, served: &Served) -> std::io::Result<()> {
     if !matches!(head.request, Request::Malformed) && !host_allowed(served, head.host.as_deref()) {
         return respond(&mut stream, "403 Forbidden", TEXT, "", "host not allowed\n");
     }
-    match head.request {
+    let request = match (served.kind, head.request) {
+        (Page::Roadmap, Request::Check | Request::RecordText(_)) => Request::NotFound,
+        (_, request) => request,
+    };
+    match request {
         Request::Stamp => match stamp(&served.config_path).map(|s| serde_json::to_string(&s)) {
             Ok(Ok(json)) => respond(
                 &mut stream,
