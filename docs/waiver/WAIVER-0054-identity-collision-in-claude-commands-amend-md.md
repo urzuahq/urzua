@@ -1,0 +1,31 @@
+---
+Stable-Id: 01M9E251GTEPW6PCGXQFPWHJKN
+Rule: identity.collision
+Scope: .claude/commands/amend.md
+Reason: 'The command is kept in both `.claude/commands/` (what this repository''s own sessions load) and `plugins/claude-code/commands/` (the published plugin), so its name id is claimed twice. The maintainer chose to keep both copies and waive the duplicate (decision 2162, org status page, 2026-12-09: "b: keep both; waive the 4 duplicates with that reason").'
+Expires: 2027-06-09
+Variant: identifier-collision
+---
+# WAIVER-0054 — identity.collision in .claude/commands/amend.md
+
+## What this covers
+
+`identity.collision` reports `COMMAND-amend` in `.claude/commands/amend.md`: the same command file is in both command directories. Both copies are kept on purpose (decision 2162), as `SPEC-27` describes. The waiver expires on 2027-06-09, when the pair is looked at again; `waiver.matches-nothing` reports it sooner if one copy is removed.
+
+## References
+
+- `SPEC-27`: the command record type and why the two directories exist.
+- `MILE-402`: declaring this repository's commands as records.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-09 | Drafted by `urzua waive --from-report` (run by beauwilliams) from 1 finding(s) of `identity.collision` in `.claude/commands/amend.md`; the Reason is pending. **Why:** an unwaived finding at the time of drafting; a person writes the Reason and the date. | **structural** |
+> | 2026-12-09 | Reason and `Expires` filled. **Why:** decision 2162 (org status page, 2026-12-09), the maintainer's answer: "b: keep both; waive the 4 duplicates with that reason". | **substantive** |
+
+## Findings
+
+```text
+.claude/commands/amend.md identifier COMMAND-amend is claimed by 2 records (.claude/commands/amend.md, plugins/claude-code/commands/amend.md) -- a reference to it resolves to only one of them
+```
