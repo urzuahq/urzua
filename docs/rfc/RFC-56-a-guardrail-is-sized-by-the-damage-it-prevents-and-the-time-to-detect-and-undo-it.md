@@ -1,9 +1,11 @@
 ---
 Stable-Id: 01M9DE16JMZ6E0W37YPDR3RYQ5
-Status: Draft
+Status: Accepted
 Date: 2026-12-09
+Accepted-on: 2026-12-09
 Author: beauwilliams
 Supersedes / Superseded-by:
+Deciders: beauwilliams
 ---
 # 56 — A guardrail is sized by the damage it prevents and the time to detect and undo it
 
