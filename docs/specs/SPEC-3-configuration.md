@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.182'
+Version: '0.183'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:b1bf087f4c9441348bc41807a3c14691d16cdba096b07aa8c53924059bb218f1, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -2851,8 +2851,15 @@ embodiment:
 ```
 
 - `evidence` is `test`, `code`, `spec` or `record`: a `Realized-by` locator of that kind, or a citing source
-  comment (`Verifies:` is `test`, `Implements:` is `code`). The category names are fixed by the engine, not
-  declared; `record` cites a tracked record's file by its path (`record:docs/adr/ADR-1-x.md`), and the path, in a Done-means
+  comment (`Verifies:` is `test`, `Implements:` is `code`). Those four category names are built into the
+  engine. Any other name declares a further category (`MILE-405`, `ADR-111` item 3): with
+  `- {state: Evaluated, evidence: result, claims_built: true}` a record of any type may cite
+  `result:results/eval.json`, pinned like any locator, and a resolving one lifts the record to `Evaluated`.
+  urzua reads a cited file and never runs it; editing a pinned one is drift, as for any pin. A declared name
+  is a lowercase letter followed by lowercase letters, digits, `-` or `_`, and anything else is refused at
+  load. A `Realized-by` or Done-means locator whose prefix neither a built-in nor a declared category names
+  is `embodiment.locator-exists`' `locator-category-unknown` finding, naming the prefix, and counts as no
+  evidence. `record` cites a tracked record's file by its path (`record:docs/adr/ADR-1-x.md`), and the path, in a Done-means
   item, must name a record of a declared type. No default tier uses it, so it counts only where a tier
   declares `evidence: record` (decided by the builder, accepted by the maintainer on 2026-11-17: "I'm happy with the decisions the builder made."). A `record:` locator in a `Realized-by` header must name a record of a declared type too, and `embodiment.locator-exists` reports one that does not (decided by the builder on 2026-11-17, accepted by the maintainer on 2026-11-17: "Record locator must name a real record. Yes.").
   A Done-means item whose clause is not entirely locators, or whose locator is a record identifier rather than
@@ -3211,3 +3218,4 @@ proves this configuration produces the three findings.
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 28a0b9aa93db -> b1bf087f4c94. Reason: config.rs: RecordTypeConfig gains the optional `field_formats` key and the load calls field_formats::validate (MILE-381); a test literal gains `field_formats: None`; existing keys unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.182`. `urzua new` reports a missing `extra_dirs` entry in its `notices` only, not on stderr. **Why:** `MILE-366`: a command printing a report writes nothing on stderr. | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` cd24797adbd9 -> f7be8de7725f. Reason: Read the diff of own_config_integration.rs: NOT_YET_RELEASED is emptied because the config declares evidence.accepted-uncited, and one test is added for that declaration (MILE-378); no existing assertion changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Bumped to `0.183`. A tier of the `embodiment` declaration may name an evidence category beyond `test`, `code`, `spec` and `record` (`evidence: result`), which every record type may then cite in `Realized-by` and Done-means items, pinned like any locator and never run; a locator whose prefix no built-in or declared category names is `embodiment.locator-exists`' `locator-category-unknown`. A configuration that declares no further category reads as before. **Why:** `MILE-405`, `ADR-111` item 3; decision 1206 (org status page, 2026-12-07): "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **substantive** |

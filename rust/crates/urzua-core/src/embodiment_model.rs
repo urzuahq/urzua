@@ -20,35 +20,67 @@
 //! ```
 //!
 //! `evidence` is the category of `Realized-by` locator (`test:`, `code:`,
-//! `spec:`) or citing source comment that lifts a record to the tier. A state a
+//! `spec:`) or citing source comment that lifts a record to the tier. Any other
+//! name (`evidence: result`) declares a further category, which every record
+//! type may then cite as `result:<path>` (`MILE-405`). A state a
 //! human sets that no evidence can compute (`Deprecated`) is not declared here;
 //! it is the `sticky_states` option of `embodiment.consistency` (MILE-148).
 
 use serde::{Deserialize, Serialize};
 
-/// The category of evidence that lifts a record to a tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+/// The category of evidence that lifts a record to a tier: one of the four
+/// built-in categories, or a further one a repository declares by naming it as
+/// a tier's `evidence` (`MILE-405`, `ADR-111`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Evidence {
     Test,
     Code,
     Spec,
     /// A tracked record's file, cited by its path.
     Record,
+    /// A category the `embodiment` declaration names, read like any locator
+    /// and never run.
+    Declared(String),
 }
 
 impl Evidence {
-    pub fn as_str(self) -> &'static str {
-        self.name()
-    }
-
-    fn name(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Evidence::Test => "test",
             Evidence::Code => "code",
             Evidence::Spec => "spec",
             Evidence::Record => "record",
+            Evidence::Declared(name) => name,
         }
+    }
+
+    /// The category a `Realized-by` prefix names, built-in or not.
+    pub fn from_name(name: &str) -> Evidence {
+        match name {
+            "test" => Evidence::Test,
+            "code" => Evidence::Code,
+            "spec" => Evidence::Spec,
+            "record" => Evidence::Record,
+            other => Evidence::Declared(other.to_string()),
+        }
+    }
+}
+
+impl Serialize for Evidence {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Evidence {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        if !crate::locator::is_category_name(&name) {
+            return Err(serde::de::Error::custom(format!(
+                "'{name}' is not an evidence category name: a lowercase letter, then lowercase letters, digits, '-' or '_'"
+            )));
+        }
+        Ok(Evidence::from_name(&name))
     }
 }
 
@@ -101,13 +133,13 @@ impl EmbodimentDecl {
 
     /// The state evidence computes to. `has` says whether any evidence of a
     /// category exists (locators and citing comments alike).
-    pub fn state_for(&self, drifted: bool, has: impl Fn(Evidence) -> bool) -> &str {
+    pub fn state_for(&self, drifted: bool, has: impl Fn(&Evidence) -> bool) -> &str {
         if drifted {
             return &self.drift;
         }
         self.tiers
             .iter()
-            .find(|t| has(t.evidence))
+            .find(|t| has(&t.evidence))
             .map_or(self.none.as_str(), |t| t.state.as_str())
     }
 
@@ -140,6 +172,21 @@ impl EmbodimentDecl {
         self.drift == state
     }
 
+    /// Whether a `Realized-by` prefix names evidence: a built-in category, or
+    /// one a tier declares.
+    pub fn knows_category(&self, name: &str) -> bool {
+        crate::locator::CATEGORIES.contains(&name)
+            || self.tiers.iter().any(|t| t.evidence.as_str() == name)
+    }
+
+    /// The categories this declaration adds to the built-in ones, in tier order.
+    pub fn declared_categories(&self) -> impl Iterator<Item = &str> {
+        self.tiers.iter().filter_map(|t| match &t.evidence {
+            Evidence::Declared(name) => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
     /// A half-reading would be a vocabulary that silently never matches
     /// (ADR-7), so a bad declaration fails the load.
     pub fn validate(&self) -> Result<(), String> {
@@ -168,15 +215,15 @@ impl EmbodimentDecl {
             }
             seen.push(state);
         }
-        let mut kinds: Vec<Evidence> = Vec::new();
+        let mut kinds: Vec<&Evidence> = Vec::new();
         for t in &self.tiers {
-            if kinds.contains(&t.evidence) {
+            if kinds.contains(&&t.evidence) {
                 return Err(format!(
                     "two tiers use `evidence: {}`; a category of evidence lifts a record to one tier",
-                    t.evidence.name()
+                    t.evidence.as_str()
                 ));
             }
-            kinds.push(t.evidence);
+            kinds.push(&t.evidence);
         }
         Ok(())
     }
@@ -189,13 +236,13 @@ mod tests {
     #[test]
     fn default_orders_test_over_code_over_spec() {
         let d = EmbodimentDecl::default();
-        let all = |_| true;
+        let all = |_: &Evidence| true;
         assert_eq!(d.state_for(false, all), "Verified");
         assert_eq!(
             d.state_for(false, |e| matches!(e, Evidence::Code | Evidence::Spec)),
             "Implemented"
         );
-        assert_eq!(d.state_for(false, |e| e == Evidence::Spec), "Specified");
+        assert_eq!(d.state_for(false, |e| *e == Evidence::Spec), "Specified");
         assert_eq!(d.state_for(false, |_| false), "Not started");
         assert_eq!(d.state_for(true, all), "Drift detected");
     }
@@ -207,6 +254,27 @@ mod tests {
         assert!(d.claims_built("Verified") && d.claims_built("Implemented"));
         assert!(!d.claims_built("Specified") && !d.claims_built("Drift detected"));
         assert!(d.is_default());
+    }
+
+    #[test]
+    fn a_tier_may_declare_a_category_beyond_the_built_in_ones() {
+        let d: EmbodimentDecl = yaml_serde::from_str(
+            "drift: D\nnone: N\ntiers:\n  - {state: Evaluated, evidence: result, claims_built: true}\n  - {state: Verified, evidence: test}\n",
+        )
+        .unwrap();
+        d.validate().unwrap();
+        assert_eq!(d.tiers[0].evidence, Evidence::Declared("result".into()));
+        assert_eq!(d.tiers[1].evidence, Evidence::Test);
+        assert!(d.knows_category("result") && d.knows_category("record"));
+        assert!(!d.knows_category("results"));
+        assert_eq!(d.declared_categories().collect::<Vec<_>>(), ["result"]);
+        for bad in ["Result", "re sult", "", "9x"] {
+            let yaml = format!("drift: D\nnone: N\ntiers:\n  - {{state: E, evidence: '{bad}'}}\n");
+            assert!(
+                yaml_serde::from_str::<EmbodimentDecl>(&yaml).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

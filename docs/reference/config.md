@@ -35,7 +35,7 @@ rules:
 | `record_types` | map | Required. Record types by name. See below. |
 | `rules` | map | Which rules run, and at what level. See below. Absent or empty means no rule runs. |
 | `fail_on` | `error` or `warning` | The lowest finding severity that makes `check` exit 1. Default `error`. The `--fail-on` flag overrides it for one run. |
-| `embodiment` | map | The vocabulary of evidence states. See [waivers and drift](waivers-and-drift.md). |
+| `embodiment` | map | The vocabulary of evidence states: `drift`, `none`, and `tiers` highest first, each a `state` lifted by one `evidence` category. `test`, `code`, `spec` and `record` are built in; any other `evidence` name (`result`) declares a category every record type may cite in `Realized-by`, pinned like any locator. See [waivers and drift](waivers-and-drift.md#declare-the-evidence-vocabulary). |
 | `locator_resolvers` | list | How a `path#Symbol` evidence pin finds the item it pins, per file type. A line-range pin (`#L10-L40`) needs none. |
 | `relation_pairs` | list | Pairs of fields declared as inverses of each other, optionally a sequencing relation. |
 | `roadmap` | map | `pairs` (the sequencing pairs `urzua roadmap` orders by), `group_by` (fields to group by) and `work_types` (types the roadmap orders). |

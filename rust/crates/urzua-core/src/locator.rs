@@ -267,8 +267,9 @@ pub struct LocatorEntry {
     pub parsed: Result<Locator, LocatorError>,
 }
 
-/// Every locator of a `Realized-by` value, in the order written. An
-/// unrecognised category is dropped, as everywhere else.
+/// Every locator of a `Realized-by` value, in the order written, whatever its
+/// category; `embodiment.locator-exists` reports a category the configuration
+/// does not know (`MILE-405`).
 pub fn realized_by_locators(value: &str) -> Vec<LocatorEntry> {
     realized_by_entries(value)
         .into_iter()
@@ -280,16 +281,28 @@ pub fn realized_by_locators(value: &str) -> Vec<LocatorEntry> {
         .collect()
 }
 
-/// The categories a `Realized-by` entry or an item's evidence clause can
-/// carry. The engine fixes these names; `embodiment.tiers` maps each to the
-/// tier a repository calls it. `record` names a tracked record's file.
+/// The built-in categories a `Realized-by` entry or an item's evidence clause
+/// can carry; `embodiment.tiers` maps each to the tier a repository calls it,
+/// and may name further ones (`MILE-405`). `record` names a tracked record's
+/// file.
 pub const CATEGORIES: [&str; 4] = ["spec", "code", "test", "record"];
 
-/// True when `rest` begins an entry: a category, then `:`.
+/// True for a name that can be a category: a lowercase ASCII letter, then
+/// lowercase letters, digits, `-` or `_`.
+pub fn is_category_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// True when `rest` begins an entry: a category name, then `:`. Any name
+/// starts one, so an undeclared category is an entry to report, not text
+/// glued onto the previous path.
 fn starts_entry(rest: &str) -> bool {
     rest.trim_start()
         .split_once(':')
-        .is_some_and(|(prefix, _)| CATEGORIES.contains(&prefix.trim()))
+        .is_some_and(|(prefix, _)| is_category_name(prefix.trim_end()))
 }
 
 /// Splits a `Realized-by` value into `(category, locator text)` entries, the
@@ -318,9 +331,9 @@ pub fn realized_by_entries(value: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// The non-blank text of a `Realized-by` value that belongs to no recognised
-/// entry: everything before the first `spec:`/`code:`/`test:`/`record:` prefix, or the
-/// whole value when it holds none (a bare path, `Code:`, `tests:`). The shared
+/// The non-blank text of a `Realized-by` value that belongs to no entry:
+/// everything before the first `category:` prefix, or the whole value when it
+/// holds none (a bare path, `Code:`). The shared
 /// splitter drops it; `embodiment.locator-exists` reports it.
 pub fn realized_by_unrecognised(value: &str) -> Option<&str> {
     let mut first = None;

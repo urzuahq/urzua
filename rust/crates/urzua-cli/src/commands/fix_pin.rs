@@ -411,7 +411,7 @@ fn pinned_entry(record: &Record, config: &Config, name: &str) -> Result<PinnedEn
     );
     let text = urzua_core::rules::evidence_text(record, field).unwrap_or_default();
     let (tier, name) = match name.split_once(':') {
-        Some((c, rest)) if urzua_core::locator::CATEGORIES.contains(&c) => (Some(c), rest),
+        Some((c, rest)) if config.embodiment.knows_category(c) => (Some(c), rest),
         _ => (None, name),
     };
     let found: Vec<PinnedEntry> = urzua_core::locator::realized_by_locators(&text)
@@ -433,7 +433,13 @@ fn pinned_entry(record: &Record, config: &Config, name: &str) -> Result<PinnedEn
         Some(e) if found.iter().all(|f| f == e) => Ok(e.clone()),
         Some(e) if found.iter().any(|f| f.category != e.category) => {
             let mut tiers: Vec<&str> = found.iter().map(|f| f.category.as_str()).collect();
-            tiers.sort_by_key(|t| urzua_core::locator::CATEGORIES.iter().position(|c| c == t));
+            tiers.sort_by_key(|t| {
+                urzua_core::locator::CATEGORIES
+                    .iter()
+                    .copied()
+                    .chain(config.embodiment.declared_categories())
+                    .position(|c| c == *t)
+            });
             tiers.dedup();
             let spellings: Vec<String> = tiers.iter().map(|t| format!("`{t}:{name}`")).collect();
             Err(format!(

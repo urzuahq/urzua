@@ -132,6 +132,21 @@ rules:
 `embodiment_state` and `embodiment_locator` are the roles of the `Embodiment` and `Realized-by`
 fields; if your fields are named differently, map them under `relation_fields`.
 
+`test`, `code`, `spec` and `record` are built in. Any other `evidence` name declares a further
+category that every record type may cite, such as an eval or benchmark result:
+
+```yaml
+embodiment:
+  tiers:
+    - {state: Evaluated, evidence: result, claims_built: true}
+    - {state: Verified,  evidence: test, claims_built: true}
+    # ...
+```
+
+A record citing `result:results/eval.json` (pinned like any locator) then computes to `Evaluated`.
+urzua reads the file and never runs it; editing a pinned one is drift. A category name is a
+lowercase letter followed by lowercase letters, digits, `-` or `_`.
+
 ### Claim it
 
 ```yaml
@@ -140,7 +155,9 @@ Realized-by: "code:src/lib.rs, test:tests/db.rs"
 ```
 
 A `Realized-by` value is a comma separated list of `category:path` locators. A comma separates two
-locators only when a category and a colon follow it, so a path may contain commas. The strongest
+locators only when a category and a colon follow it, so a path may contain commas. A locator whose
+category is neither built in nor declared is reported by `embodiment.locator-exists`
+(`locator-category-unknown`) and counts as no evidence. The strongest
 category present decides the computed state: here `test:` lifts the record to `Verified`.
 `embodiment.locator-exists` reports a locator whose path is not both tracked by git and present on disk.
 `embodiment.consistency` reports a record whose stated `Embodiment` is not the computed one:
