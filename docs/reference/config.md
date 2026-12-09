@@ -138,7 +138,23 @@ and a marker without its colon are load errors naming the key.
 | `comment_leaders` | `embodiment.back-pointer-resolution` | `<!--` `///` `//!` `//` `/*` `--` `#` `;` `*` | replaces |
 | `trailing_comment_leaders` | `embodiment.back-pointer-resolution` | `<!--` `//` `/*` `--` `#` | replaces |
 | `closing_verbs` | `claim.status-agreement` | `closes` `fixes` `resolves` | replaces |
+| `trailers` | `claim.status-agreement` | none (no commit message is read) | declares the trailer keys read as a claim |
 | `rejected_values` | `override.unreviewed` | none | adds to blank, dashes, the placeholder words and `pending` |
+
+`trailers` makes a commit-message trailer a claim, beside a changeset's `closes:`. It is read only
+under `urzua check --base <ref>`: each commit on `<merge base>..HEAD` whose declared trailer names a
+record that is not at a closing status is a finding, worded as a closing-verb claim and filed under
+`commit <hash>`. The engine names no key; with the option undeclared no commit message is read, and
+declared without `--base` a notice says none was. The rule's level is set as for any rule.
+
+```yaml
+rules:
+  claim.status-agreement:
+    level: error
+    claim_paths: [.changeset]
+    closed_statuses: [Done, Fixed]
+    trailers: [Closes, Implements]
+```
 
 The four back-pointer options are read by every rule and command that reads a back-pointer, so they
 are declared once, on `embodiment.back-pointer-resolution`:

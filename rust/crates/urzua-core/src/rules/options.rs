@@ -28,6 +28,9 @@ pub struct ClaimOpts {
     /// The verbs read as a claim (`MILE-233`); a declared list replaces
     /// [`DEFAULT_CLOSING_VERBS`].
     pub closing_verbs: Vec<String>,
+    /// The commit trailer keys read as a claim on a `--base` run; empty reads
+    /// no commit message.
+    pub trailers: Vec<String>,
 }
 
 /// The closing verbs read when `closing_verbs` is not declared.
@@ -46,6 +49,7 @@ impl Default for ClaimOpts {
             strict: false,
             verb_claims: true,
             closing_verbs: default_closing_verbs(),
+            trailers: Vec::new(),
         }
     }
 }
@@ -62,6 +66,7 @@ impl RuleOpts for ClaimOpts {
                 .closing_verbs
                 .clone()
                 .unwrap_or_else(default_closing_verbs),
+            trailers: s.trailers.clone().unwrap_or_default(),
         }
     }
 }

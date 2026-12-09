@@ -651,6 +651,43 @@ pub fn commits_changing_text(
         .collect())
 }
 
+/// One commit's abbreviated hash and its trailers as (key, value).
+pub type CommitTrailerList = (String, Vec<(String, String)>);
+
+/// The trailers of every commit on `merge_base..HEAD`, newest first, as git
+/// parses them (`%(trailers:only,unfold)`): the last paragraph of a message
+/// when it is made of `Key: value` lines. A commit without any is listed with
+/// none, so the caller can report how many commits it read.
+pub fn commit_trailers_since(
+    repo_root: &Path,
+    merge_base: &str,
+) -> Result<Vec<CommitTrailerList>, DiscoveryError> {
+    if merge_base.starts_with('-') {
+        return Ok(Vec::new());
+    }
+    let out = run_git(
+        repo_root,
+        &[
+            "log",
+            "--no-color",
+            "--format=%x00%h%x01%(trailers:only,unfold)",
+            &format!("{merge_base}..HEAD"),
+        ],
+    )?;
+    Ok(out
+        .split('\0')
+        .filter_map(|entry| {
+            let (commit, trailers) = entry.split_once('\u{1}')?;
+            let trailers: Vec<(String, String)> = trailers
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                .collect();
+            Some((commit.to_string(), trailers))
+        })
+        .collect())
+}
+
 /// The full ref name `rev` resolves to (`refs/remotes/origin/main`), or
 /// `None` when it names no ref (a commit id, an unknown name).
 pub fn symbolic_full_name(repo_root: &Path, rev: &str) -> Option<String> {
