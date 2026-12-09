@@ -330,6 +330,18 @@ record_types:
       - "Realized-by"
       - "Kind"
       - "Non-reference-ids"
+      - "Target"
+      - "Estimate"
+      - "Priority"
+    # When a milestone is due, how big it is and how urgent (MILE-410):
+    # `urzua roadmap` orders each wave and the ready set by Priority, then
+    # Target, and schedule.past-target reports a Target that has passed while
+    # the milestone is not Done or WontDo.
+    schedule:
+      target: "Target"
+      estimate: "Estimate"
+      priority: "Priority"
+      priority_order: ["P0", "P1", "P2", "P3"]
     statuses:
       values: ["Planned", "InProgress", "Done", "WontDo"]
       success: ["Done"]
