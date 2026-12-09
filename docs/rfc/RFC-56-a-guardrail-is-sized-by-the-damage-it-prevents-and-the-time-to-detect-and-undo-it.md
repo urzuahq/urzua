@@ -69,6 +69,19 @@ be built without evidence that report and revert has ever failed.
 4. **Evidence before more lockdown.** `MILE-277`, `MILE-216` and `MILE-389` wait on `COND-0009`, an
    observed case where an agent's misuse got past report and revert.
 
+## Amendment (2026-12-09): the three open questions are answered
+
+The maintainer answered each open question on the org status page on 2026-12-09:
+
+- A misused waiver is not an act that silences a gate: it is reported and reverted like other acts,
+  since CI lists every waived finding and the waiver shows in the pull request's diff. Decision 2128:
+  "b: no, report and revert it like other acts".
+- `harness status` should count how often each guard fired, so the sizing can be measured: filed as
+  `MILE-411`. Decision 2129: "a: yes, file a milestone".
+- Whether a report reaches the person fast enough with no pull request open is tracked as
+  `COND-0010` and decided when a real case happens. Decision 2130: "c: open it as a condition and
+  decide when it happens".
+
 ## Open questions
 - Is a misused waiver "an act that silences a gate"? A waiver record is ungated today (`ADR-89`).
 - Should `harness status` count how often each guard fired, so the sizing can be measured and not
@@ -89,3 +102,4 @@ be built without evidence that report and revert has ever failed.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Filed `Draft`. **Why:** the maintainer's input relayed by central on 2026-12-09, asking that guardrails follow realistic risk: "is it actually a risk?", not "can it be done?"; acceptance is the maintainer's. | **structural** |
+> | 2026-12-09 | Amendment added: the three open questions are answered (`MILE-411`, `COND-0010`). **Why:** the maintainer's decisions 2128, 2129 and 2130 (org status page, 2026-12-09), quoted in the amendment. | **structural** |
