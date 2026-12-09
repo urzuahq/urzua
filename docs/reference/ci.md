@@ -152,8 +152,9 @@ GitHub-hosted runners. This is the step this repository's own CI runs.
 `status.delivery-agreement` and `claim.status-agreement` find records whose stated status disagrees
 with their evidence or with a claim. Work that lands without anyone writing the evidence is caught
 only when something runs them, so a repository can run just those two rules on its default branch on
-a schedule. Each finding carries the record, its stated status, its computed (or claimed) status and
-the repair command as separate `detail` fields, and `rules_executed[].population.examined` says how
+a schedule. Each finding that compares a stated status with a computed or claimed one carries the
+record, its stated status, its computed (or claimed) status and, where a repair exists, the repair
+command as separate `detail` fields (a malformed or unresolved claim carries none), and `rules_executed[].population.examined` says how
 many records were judged, so a run with no finding still shows what it examined. The engine ships no
 schedule; this is an example to copy into your own `.github/workflows/`:
 
@@ -187,7 +188,7 @@ jobs:
           jq -e '.status == "ok"' drift.json > /dev/null
 ```
 
-The job fails when any record drifted, and its log is the report. Set `tag` to the release you use; [install.md](install.md) describes the installer.
+The job fails when any record drifted, and its log is the report. Set `tag` to the release you use: finding `detail` first ships in the release after `v0.4.20`, so with `v0.4.20` or older the `record`, `stated`, `computed` and `repair` columns print `null`; [install.md](install.md) describes the installer.
 
 ## Other things worth a step
 
