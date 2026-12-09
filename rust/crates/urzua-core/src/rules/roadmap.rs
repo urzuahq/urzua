@@ -85,6 +85,20 @@ pub struct Roadmap {
     /// 2026-11-05). Present only when `roadmap.work_types` is declared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<Vec<WaitingOn>>,
+    /// Present only in a merged roadmap (`MILE-410`): each repository read and
+    /// how many records it was read from, so a repository that contributed
+    /// nothing is visible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repositories: Option<Vec<RoadmapRepository>>,
+}
+
+/// One repository a merged roadmap was read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoadmapRepository {
+    pub name: String,
+    pub records_examined: usize,
+    /// The open work records of its own the roadmap orders.
+    pub open_work: usize,
 }
 
 /// A record of a type `roadmap.work_types` leaves out, still open or failed:
@@ -104,6 +118,9 @@ pub struct WaitingOn {
 pub struct RoadmapRecord {
     #[serde(rename = "type")]
     pub record_type: String,
+    /// The repository a merged roadmap read it from; absent for one repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
     /// The written value, `null` when the record states none.
     pub status: Option<String>,
     /// `null` for a record a `needs_replan` reason keeps out of the waves.
@@ -150,6 +167,7 @@ pub fn add_item_counts(
     records: &[Record],
     config: &Config,
     env: &LocatorEnv<'_>,
+    repository: Option<&str>,
 ) {
     let declared = statuses_by_type(config);
     let by_id: HashMap<String, &Record> = records
@@ -157,7 +175,14 @@ pub fn add_item_counts(
         .filter_map(|r| record_id(r).map(|id| (id, r)))
         .collect();
     for (id, entry) in roadmap.records.0.iter_mut() {
-        let Some(record) = by_id.get(id) else {
+        if entry.repository.as_deref() != repository {
+            continue;
+        }
+        let own = match repository {
+            Some(name) => id.strip_prefix(&format!("{name}:")).unwrap_or(id),
+            None => id.as_str(),
+        };
+        let Some(record) = by_id.get(own) else {
             continue;
         };
         let Some(delivery) = declared
@@ -264,6 +289,7 @@ fn empty_roadmap(pairs: &[String]) -> Roadmap {
         cycles: Vec::new(),
         notes: Vec::new(),
         waiting_on: None,
+        repositories: None,
     }
 }
 
@@ -293,10 +319,29 @@ fn present(value: Option<&str>) -> Option<&str> {
 type Reasons = BTreeMap<RecordId, (ReplanReason, Option<RecordId>)>;
 type Dependents<'a> = BTreeMap<&'a RecordId, Vec<&'a RecordId>>;
 
+/// What the ordering reads about one record, so the same stages order one
+/// repository's records or several repositories' merged (`MILE-410`).
+#[derive(Debug, Clone)]
+struct Subject {
+    record_type: String,
+    /// Whether its type is one `roadmap.work_types` orders (every type when it
+    /// is not declared).
+    work: bool,
+    target: Option<Option<String>>,
+    estimate: Option<Option<String>>,
+    priority: Option<Option<String>>,
+    /// The declared order: priority, then target date (a missing one last).
+    priority_key: crate::schedule::PriorityKey,
+    target_day: Option<i64>,
+    /// The repository a merged roadmap reads it from.
+    repository: Option<String>,
+}
+
+type Subjects = BTreeMap<RecordId, Subject>;
+
 /// The scoped, classified graph every later roadmap step reads.
-struct Order<'a> {
-    config: &'a Config,
-    index: &'a RecordIndex<'a>,
+struct Order {
+    subjects: Subjects,
     /// X -> {Y} reads "X depends on Y" over every declared pair.
     depends: SequenceGraph,
     scope: BTreeSet<RecordId>,
@@ -304,7 +349,40 @@ struct Order<'a> {
     written: BTreeMap<RecordId, Option<String>>,
     open: BTreeSet<RecordId>,
     open_work: BTreeSet<RecordId>,
-    work_types: Option<&'a Vec<String>>,
+    has_work_types: bool,
+}
+
+fn subject_of(config: &Config, record: &Record, repository: Option<&str>) -> Subject {
+    let schedule = config
+        .record_types
+        .get(&record.record_type)
+        .and_then(|t| t.schedule.as_ref());
+    let value = |pick: fn(&crate::schedule::Schedule) -> Option<&str>| -> Option<Option<String>> {
+        let field = pick(schedule?)?;
+        Some(present(record.header.get(field)).map(str::to_string))
+    };
+    let priority = value(|s| s.priority.as_deref());
+    let target = value(|s| s.target.as_deref());
+    Subject {
+        record_type: record.record_type.clone(),
+        work: config
+            .roadmap
+            .work_types
+            .as_ref()
+            .is_none_or(|types| types.contains(&record.record_type)),
+        priority_key: match schedule {
+            Some(s) => s.priority_key(priority.clone().flatten().as_deref()),
+            None => crate::schedule::PriorityKey::MISSING,
+        },
+        target_day: target
+            .clone()
+            .flatten()
+            .and_then(|v| super::date_unix(&v).ok()),
+        estimate: value(|s| s.estimate.as_deref()),
+        priority,
+        target,
+        repository: repository.map(str::to_string),
+    }
 }
 
 /// The note for a configuration that names no sequencing pair.
@@ -445,13 +523,13 @@ fn find_cycles(depends: &SequenceGraph) -> (Vec<Vec<RecordId>>, BTreeSet<RecordI
     (cycles, in_cycle)
 }
 
-impl<'a> Order<'a> {
+impl Order {
     fn new(
-        config: &'a Config,
-        index: &'a RecordIndex<'a>,
+        subjects: Subjects,
         depends: SequenceGraph,
         standing: BTreeMap<RecordId, Standing>,
         written: BTreeMap<RecordId, Option<String>>,
+        has_work_types: bool,
     ) -> Self {
         let scope: BTreeSet<RecordId> = standing.keys().cloned().collect();
         let open: BTreeSet<RecordId> = scope
@@ -460,15 +538,14 @@ impl<'a> Order<'a> {
             .cloned()
             .collect();
         let mut order = Order {
-            config,
-            index,
+            subjects,
             depends,
             scope,
             standing,
             written,
             open,
             open_work: BTreeSet::new(),
-            work_types: config.roadmap.work_types.as_ref(),
+            has_work_types,
         };
         // The records the roadmap orders (`ADR-82`, Amendment of 2026-11-05):
         // every type when `work_types` is absent. A non-work record stays in the
@@ -482,50 +559,23 @@ impl<'a> Order<'a> {
         order
     }
 
-    fn schedule_of(&self, id: &RecordId) -> Option<&crate::schedule::Schedule> {
-        self.config
-            .record_types
-            .get(&self.index.get(id)?.record_type)?
-            .schedule
-            .as_ref()
-    }
-
-    /// The value of the schedule field `pick` names for the record's type:
-    /// `None` when the type names none, `Some(None)` when the record states no
-    /// value for it.
-    fn scheduled(
-        &self,
-        id: &RecordId,
-        pick: impl Fn(&crate::schedule::Schedule) -> Option<&str>,
-    ) -> Option<Option<String>> {
-        let field = pick(self.schedule_of(id)?)?;
-        Some(present(self.index[id].header.get(field)).map(str::to_string))
-    }
-
     /// The declared order of two records (`MILE-410`): priority, then target
     /// date with a missing or unreadable one last, then identifier.
     fn schedule_cmp(&self, a: &str, b: &str) -> Ordering {
-        let (ia, ib) = (RecordId::new(a), RecordId::new(b));
-        let priority = |id: &RecordId| match self.schedule_of(id) {
-            Some(s) => s.priority_key(
-                self.scheduled(id, |s| s.priority.as_deref())
-                    .flatten()
-                    .as_deref(),
-            ),
-            None => crate::schedule::PriorityKey::MISSING,
-        };
-        let priority = priority(&ia).order(&priority(&ib));
-        let day = |id: &RecordId| {
-            let value = self.scheduled(id, |s| s.target.as_deref()).flatten()?;
-            super::date_unix(&value).ok()
-        };
-        let target = match (day(&ia), day(&ib)) {
+        let (sa, sb) = (
+            &self.subjects[&RecordId::new(a)],
+            &self.subjects[&RecordId::new(b)],
+        );
+        let target = match (sa.target_day, sb.target_day) {
             (Some(x), Some(y)) => x.cmp(&y),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,
         };
-        priority.then(target).then_with(|| natural_cmp(a, b))
+        sa.priority_key
+            .order(&sb.priority_key)
+            .then(target)
+            .then_with(|| natural_cmp(a, b))
     }
 
     fn state(&self, id: &RecordId) -> Standing {
@@ -533,8 +583,7 @@ impl<'a> Order<'a> {
     }
 
     fn is_work(&self, id: &RecordId) -> bool {
-        self.work_types
-            .is_none_or(|types| types.contains(&self.index[id].record_type))
+        self.subjects[id].work
     }
 
     fn deps_of(&self, id: &RecordId) -> &BTreeSet<RecordId> {
@@ -750,7 +799,8 @@ impl<'a> Order<'a> {
             entries.push((
                 id.as_str().to_string(),
                 RoadmapRecord {
-                    record_type: self.index[id].record_type.clone(),
+                    record_type: self.subjects[id].record_type.clone(),
+                    repository: self.subjects[id].repository.clone(),
                     status: self.written.get(id).cloned().flatten(),
                     wave: wave.get(id).copied(),
                     ready: is_ready,
@@ -758,9 +808,9 @@ impl<'a> Order<'a> {
                     blocked_by,
                     blocks: self.blocked_work(dependents, id),
                     items: None,
-                    target: self.scheduled(id, |s| s.target.as_deref()),
-                    estimate: self.scheduled(id, |s| s.estimate.as_deref()),
-                    priority: self.scheduled(id, |s| s.priority.as_deref()),
+                    target: self.subjects[id].target.clone(),
+                    estimate: self.subjects[id].estimate.clone(),
+                    priority: self.subjects[id].priority.clone(),
                 },
             ));
         }
@@ -833,46 +883,6 @@ impl<'a> Order<'a> {
         critical_path
     }
 
-    /// The `group_by` buckets of the open work, with a note for each field no
-    /// open record carries.
-    fn groups(&self, config: &Config, notes: &mut Vec<RoadmapNote>) -> Vec<RoadmapGroup> {
-        let fields = &config.roadmap.group_by;
-        let value_of = |id: &RecordId, field: &str| -> Option<String> {
-            let record = self.index[id];
-            present(record.header.get(field))
-                .or_else(|| {
-                    crate::view_model::ancestors(config, self.index, record)
-                        .into_iter()
-                        .find_map(|a| present(a.header.get(field)))
-                })
-                .map(str::to_string)
-        };
-        let all: Vec<&RecordId> = self.open_work.iter().collect();
-        let groups = if fields.is_empty() {
-            Vec::new()
-        } else {
-            group(&all, fields, &value_of)
-        };
-        for field in fields {
-            if !self
-                .open_work
-                .iter()
-                .any(|id| value_of(id, field).is_some())
-            {
-                notes.push(RoadmapNote {
-                    kind: NoteKind::GroupFieldUnset,
-                    record: None,
-                    pair: None,
-                    field: Some(field.clone()),
-                    message: format!(
-                        "no open record carries a value for group_by field '{field}', so every record is in its null bucket"
-                    ),
-                });
-            }
-        }
-        groups
-    }
-
     /// The open work records kept out of the waves, with why.
     fn needs_replan(&self, reason: &Reasons) -> Vec<NeedsReplan> {
         let mut needs_replan: Vec<NeedsReplan> = reason
@@ -890,7 +900,9 @@ impl<'a> Order<'a> {
 
     /// The waits the work is gated on. Absent unless `work_types` is declared.
     fn waiting_on(&self, dependents: &Dependents<'_>) -> Option<Vec<WaitingOn>> {
-        self.work_types?;
+        if !self.has_work_types {
+            return None;
+        }
         Some(
             sorted_naturally(
                 self.scope
@@ -900,7 +912,7 @@ impl<'a> Order<'a> {
             .into_iter()
             .map(|id| WaitingOn {
                 record: id.as_str().to_string(),
-                record_type: self.index[id].record_type.clone(),
+                record_type: self.subjects[id].record_type.clone(),
                 status: self.written.get(id).cloned().flatten(),
                 blocks: self.blocked_work(dependents, id),
             })
@@ -909,9 +921,51 @@ impl<'a> Order<'a> {
     }
 }
 
+/// The `group_by` buckets of the open work, with a note for each field no
+/// open record carries.
+fn open_work_groups(
+    open_work: &BTreeSet<RecordId>,
+    index: &RecordIndex<'_>,
+    config: &Config,
+    notes: &mut Vec<RoadmapNote>,
+) -> Vec<RoadmapGroup> {
+    let fields = &config.roadmap.group_by;
+    let value_of = |id: &RecordId, field: &str| -> Option<String> {
+        let record = index[id];
+        present(record.header.get(field))
+            .or_else(|| {
+                crate::view_model::ancestors(config, index, record)
+                    .into_iter()
+                    .find_map(|a| present(a.header.get(field)))
+            })
+            .map(str::to_string)
+    };
+    let all: Vec<&RecordId> = open_work.iter().collect();
+    let groups = if fields.is_empty() {
+        Vec::new()
+    } else {
+        group(&all, fields, &value_of)
+    };
+    for field in fields {
+        if !open_work.iter().any(|id| value_of(id, field).is_some()) {
+            notes.push(RoadmapNote {
+                kind: NoteKind::GroupFieldUnset,
+                record: None,
+                pair: None,
+                field: Some(field.clone()),
+                message: format!(
+                    "no open record carries a value for group_by field '{field}', so every record is in its null bucket"
+                ),
+            });
+        }
+    }
+    groups
+}
+
 /// Notes that read the open set, then every note sorted and de-duplicated.
 fn finish_notes(
-    order: &Order<'_>,
+    order: &Order,
+    index: &RecordIndex<'_>,
     config: &Config,
     slots: &[super::relation::PairSlot<'_>],
     notes: &mut Vec<RoadmapNote>,
@@ -927,7 +981,11 @@ fn finish_notes(
                     .to_string(),
         });
     }
-    unstructured_waits(&order.open_work, order.index, config, slots, notes);
+    unstructured_waits(&order.open_work, index, config, slots, notes);
+    sort_notes(notes);
+}
+
+fn sort_notes(notes: &mut Vec<RoadmapNote>) {
     notes.sort_by(|a, b| {
         a.kind
             .cmp(&b.kind)
@@ -939,13 +997,114 @@ fn finish_notes(
     notes.dedup();
 }
 
-/// Compute the roadmap (`ADR-82`) from the loaded records and configuration.
-pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
+/// A claim in a sequencing field that cites a record in another repository
+/// (`<repository>:<id>`, `RFC-50`), held until the repositories are merged.
+struct CrossClaim {
+    from: RecordId,
+    forward: bool,
+    repository: String,
+    target: RecordId,
+    entry: String,
+    pair: String,
+    field: String,
+    /// The pair's `types`, which the cited record's type must be among.
+    carried_by: Option<Vec<String>>,
+}
+
+/// A record of the corpus whether or not a pair brings it into the roadmap:
+/// what a citing repository needs to know about it.
+struct Known {
+    subject: Subject,
+    standing: Standing,
+    written: Option<String>,
+    readable: bool,
+}
+
+/// One repository read under its own configuration, before it is ordered.
+pub struct RoadmapPart {
+    pairs: Vec<String>,
+    order: Order,
+    groups: Vec<RoadmapGroup>,
+    notes: Vec<RoadmapNote>,
+    claims: Vec<CrossClaim>,
+    known: HashMap<RecordId, Known>,
+    examined: usize,
+}
+
+/// `<repository>:<id>` when `repository` is one of the `siblings`.
+fn sibling_reference<'t>(
+    token: &'t str,
+    siblings: &BTreeSet<String>,
+) -> Option<(&'t str, &'t str)> {
+    let token = token.trim_end_matches(['.', ',']);
+    let (repository, id) = token.split_once(':')?;
+    (siblings.contains(repository) && is_record_reference(id)).then_some((repository, id))
+}
+
+fn cross_claims(
+    slots: &[super::relation::PairSlot<'_>],
+    siblings: &BTreeSet<String>,
+) -> Vec<CrossClaim> {
+    let mut claims = Vec::new();
+    for slot in slots {
+        let Some(from) = record_id(slot.record).map(|id| RecordId::new(&id)) else {
+            continue;
+        };
+        let Some(value) = present(slot.record.header.get(slot.own_field())) else {
+            continue;
+        };
+        if slot.record.header.is_unreadable() {
+            continue;
+        }
+        for entry in value.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+            let token = entry.split_whitespace().next().unwrap_or(entry);
+            let Some((repository, id)) = sibling_reference(token, siblings) else {
+                continue;
+            };
+            claims.push(CrossClaim {
+                from: from.clone(),
+                forward: slot.forward,
+                repository: repository.to_string(),
+                target: RecordId::new(id),
+                entry: entry.to_string(),
+                pair: slot.pair.name.clone(),
+                field: slot.own_field().to_string(),
+                carried_by: slot.pair.types.clone(),
+            });
+        }
+    }
+    claims
+}
+
+/// Reads one repository's records for the roadmap. `siblings` names the other
+/// repositories being merged: a citation of one of them is held for the merge
+/// instead of being reported as naming no record.
+pub fn prepare_roadmap(
+    records: &[Record],
+    config: &Config,
+    repository: Option<&str>,
+    siblings: &BTreeSet<String>,
+) -> RoadmapPart {
     let pairs = config.roadmap.pairs.clone();
-    let mut roadmap = empty_roadmap(&pairs);
+    let has_work_types = config.roadmap.work_types.is_some();
+    let mut part = RoadmapPart {
+        pairs: pairs.clone(),
+        order: Order::new(
+            Subjects::new(),
+            SequenceGraph::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            has_work_types,
+        ),
+        groups: Vec::new(),
+        notes: Vec::new(),
+        claims: Vec::new(),
+        known: HashMap::new(),
+        examined: records.len(),
+    };
     if pairs.is_empty() {
-        roadmap.notes.push(no_pair_note(config));
-        return roadmap;
+        part.notes.push(no_pair_note(config));
+        return part;
     }
 
     let index = build_normalized_index(records);
@@ -956,9 +1115,46 @@ pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
 
     let (depends, scope) = scoped_graph(merged_graph(graphs.values()), &slots);
     let (standing, written) = read_standings(config, &index, &declared, &scope, &mut notes);
-    let order = Order::new(config, &index, depends, standing, written);
-    notes_about_claims(&slots, &index, &pairs, &mut notes);
+    let subjects: Subjects = standing
+        .keys()
+        .map(|id| (id.clone(), subject_of(config, index[id], repository)))
+        .collect();
+    notes_about_claims(&slots, &index, &pairs, siblings, &mut notes);
+    part.claims = cross_claims(&slots, siblings);
+    if repository.is_some() {
+        part.known = index
+            .iter()
+            .map(|(id, record)| {
+                let (written, standing, _) = standing_of(config, &index, &declared, id);
+                (
+                    id.clone(),
+                    Known {
+                        subject: subject_of(config, record, repository),
+                        standing,
+                        written,
+                        readable: !record.header.is_unreadable(),
+                    },
+                )
+            })
+            .collect();
+    }
 
+    let order = Order::new(subjects, depends, standing, written, has_work_types);
+    part.groups = open_work_groups(&order.open_work, &index, config, &mut notes);
+    finish_notes(&order, &index, config, &slots, &mut notes);
+    part.order = order;
+    part.notes = notes;
+    part
+}
+
+/// Waves, the ready set, the critical path and the rest, from a classified graph.
+fn assemble(
+    pairs: Vec<String>,
+    order: &Order,
+    groups: Vec<RoadmapGroup>,
+    notes: Vec<RoadmapNote>,
+) -> Roadmap {
+    let mut roadmap = empty_roadmap(&pairs);
     let (cycles, in_cycle) = find_cycles(&order.depends);
     let (reason, excluded) = order.exclusions(&in_cycle);
     let included: BTreeSet<RecordId> = order.open_work.difference(&excluded).cloned().collect();
@@ -977,8 +1173,6 @@ pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
     let (entries, mut ready) = order.record_entries(&included, &wave, &dependents);
     ready.sort_by(|a, b| order.schedule_cmp(a, b));
     let critical_path = order.critical_path(&included, &wave, &dependents);
-    let groups = order.groups(config, &mut notes);
-    finish_notes(&order, config, &slots, &mut notes);
 
     roadmap.waves = waves;
     roadmap.ready = ready;
@@ -993,6 +1187,207 @@ pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
     roadmap.notes = notes;
     roadmap.waiting_on = order.waiting_on(&dependents);
     roadmap
+}
+
+/// Compute the roadmap (`ADR-82`) from the loaded records and configuration.
+pub fn compute_roadmap(records: &[Record], config: &Config) -> Roadmap {
+    let part = prepare_roadmap(records, config, None, &BTreeSet::new());
+    if part.pairs.is_empty() {
+        let mut roadmap = empty_roadmap(&part.pairs);
+        roadmap.notes = part.notes;
+        return roadmap;
+    }
+    assemble(part.pairs.clone(), &part.order, part.groups, part.notes)
+}
+
+/// The qualified id a record has in a merged roadmap (`RFC-50`).
+fn qualified(repository: &str, id: &str) -> RecordId {
+    RecordId::new(&format!("{repository}:{id}"))
+}
+
+/// Merges several repositories' roadmaps (`MILE-410`, `RFC-50`). Each part was
+/// read under its own configuration; here their graphs join into one, every id
+/// qualified by its repository, and a claim that cites `<repository>:<id>` in a
+/// loaded sibling becomes an edge. One ordering then runs over the whole.
+pub fn merge_roadmaps(parts: Vec<(String, RoadmapPart)>) -> Roadmap {
+    let mut pairs: Vec<String> = Vec::new();
+    let mut subjects = Subjects::new();
+    let mut depends = SequenceGraph::new();
+    let mut standing: BTreeMap<RecordId, Standing> = BTreeMap::new();
+    let mut written: BTreeMap<RecordId, Option<String>> = BTreeMap::new();
+    let mut notes: Vec<RoadmapNote> = Vec::new();
+    let mut groups: Vec<RoadmapGroup> = Vec::new();
+    let mut repositories: Vec<RoadmapRepository> = Vec::new();
+    let mut has_work_types = false;
+
+    for (name, part) in &parts {
+        for pair in &part.pairs {
+            if !pairs.contains(pair) {
+                pairs.push(pair.clone());
+            }
+        }
+        has_work_types |= part.order.has_work_types;
+        let q = |id: &RecordId| qualified(name, id.as_str());
+        for (id, subject) in &part.order.subjects {
+            subjects.insert(q(id), subject.clone());
+        }
+        for (id, deps) in &part.order.depends {
+            depends.insert(q(id), deps.iter().map(&q).collect());
+        }
+        for (id, state) in &part.order.standing {
+            standing.insert(q(id), *state);
+        }
+        for (id, status) in &part.order.written {
+            written.insert(q(id), status.clone());
+        }
+        notes.extend(
+            part.notes
+                .iter()
+                .filter(|n| n.kind != NoteKind::NothingOpen)
+                .map(|n| RoadmapNote {
+                    kind: n.kind,
+                    record: n
+                        .record
+                        .as_ref()
+                        .map(|r| qualified(name, r).as_str().to_string()),
+                    pair: n.pair.clone(),
+                    field: n.field.clone(),
+                    message: format!("{name}: {}", n.message),
+                }),
+        );
+        merge_groups(&mut groups, qualify_groups(&part.groups, name));
+        repositories.push(RoadmapRepository {
+            name: name.clone(),
+            records_examined: part.examined,
+            open_work: part.order.open_work.len(),
+        });
+    }
+
+    let by_name: BTreeMap<&str, &RoadmapPart> =
+        parts.iter().map(|(n, p)| (n.as_str(), p)).collect();
+    for (name, part) in &parts {
+        for claim in &part.claims {
+            let own = qualified(name, claim.from.as_str());
+            let target = by_name[claim.repository.as_str()].known.get(&claim.target);
+            let why = match target {
+                None => Some((
+                    NoteKind::UnresolvedClaim,
+                    format!(
+                        "names no record in repository '{}', so it orders nothing",
+                        claim.repository
+                    ),
+                )),
+                Some(k) if !k.readable => Some((
+                    NoteKind::UnreadableRecord,
+                    format!(
+                        "names a record in '{}' whose header cannot be read, so the edge is left out",
+                        claim.repository
+                    ),
+                )),
+                Some(k)
+                    if claim
+                        .carried_by
+                        .as_ref()
+                        .is_some_and(|types| !types.contains(&k.subject.record_type)) =>
+                {
+                    Some((
+                        NoteKind::UnresolvedClaim,
+                        format!(
+                            "names a {} record, which pair '{}' does not carry, so it orders nothing",
+                            k.subject.record_type, claim.pair
+                        ),
+                    ))
+                }
+                Some(_) => None,
+            };
+            if let Some((kind, message)) = why {
+                notes.push(RoadmapNote {
+                    kind,
+                    record: Some(own.as_str().to_string()),
+                    pair: Some(claim.pair.clone()),
+                    field: Some(claim.field.clone()),
+                    message: format!("{name}: {own}: {} '{}' {message}", claim.field, claim.entry),
+                });
+                continue;
+            }
+            let known = target.expect("resolved above");
+            let other = qualified(&claim.repository, claim.target.as_str());
+            if !standing.contains_key(&other) {
+                subjects.insert(other.clone(), known.subject.clone());
+                standing.insert(other.clone(), known.standing);
+                written.insert(other.clone(), known.written.clone());
+                depends.entry(other.clone()).or_default();
+            }
+            let (from, to) = if claim.forward {
+                (own, other)
+            } else {
+                (other, own)
+            };
+            depends.entry(from).or_default().insert(to);
+        }
+    }
+
+    let order = Order::new(subjects, depends, standing, written, has_work_types);
+    if order.open_work.is_empty() {
+        notes.push(RoadmapNote {
+            kind: NoteKind::NothingOpen,
+            record: None,
+            pair: None,
+            field: None,
+            message:
+                "every record in scope is finished (or none is in scope): there is nothing to order"
+                    .to_string(),
+        });
+    }
+    sort_notes(&mut notes);
+    let mut roadmap = assemble(pairs, &order, groups, notes);
+    roadmap.repositories = Some(repositories);
+    roadmap
+}
+
+fn qualify_groups(groups: &[RoadmapGroup], repository: &str) -> Vec<RoadmapGroup> {
+    groups
+        .iter()
+        .map(|g| RoadmapGroup {
+            field: g.field.clone(),
+            value: g.value.clone(),
+            groups: g.groups.as_ref().map(|c| qualify_groups(c, repository)),
+            records: g.records.as_ref().map(|r| {
+                r.iter()
+                    .map(|id| qualified(repository, id).as_str().to_string())
+                    .collect()
+            }),
+        })
+        .collect()
+}
+
+/// Folds `from`'s buckets into `into`: a bucket of the same field and value
+/// takes the other's records, and the values stay in natural order, the null
+/// bucket last.
+fn merge_groups(into: &mut Vec<RoadmapGroup>, from: Vec<RoadmapGroup>) {
+    for group in from {
+        match into
+            .iter_mut()
+            .find(|g| g.field == group.field && g.value == group.value)
+        {
+            Some(existing) => {
+                if let (Some(a), Some(b)) = (existing.groups.as_mut(), group.groups) {
+                    merge_groups(a, b);
+                }
+                if let (Some(a), Some(b)) = (existing.records.as_mut(), group.records) {
+                    a.extend(b);
+                    a.sort_by(|x, y| natural_cmp(x, y));
+                }
+            }
+            None => into.push(group),
+        }
+    }
+    into.sort_by(|a, b| match (&a.value, &b.value) {
+        (Some(x), Some(y)) => natural_cmp(x, y),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    });
 }
 
 /// For every record the sequencing pairs `roadmap.pairs` name can say
@@ -1092,6 +1487,7 @@ fn notes_about_claims(
     slots: &[super::relation::PairSlot<'_>],
     index: &RecordIndex,
     pairs: &[String],
+    siblings: &BTreeSet<String>,
     notes: &mut Vec<RoadmapNote>,
 ) {
     let mut valued: BTreeSet<&str> = BTreeSet::new();
@@ -1122,6 +1518,9 @@ fn notes_about_claims(
         valued.insert(slot.pair.name.as_str());
         for entry in value.split(',').map(str::trim).filter(|e| !e.is_empty()) {
             let token = entry.split_whitespace().next().unwrap_or(entry);
+            if sibling_reference(token, siblings).is_some() {
+                continue;
+            }
             let message = match index.get(&RecordId::new(token)) {
                 None => Some((
                     NoteKind::UnresolvedClaim,

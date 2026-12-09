@@ -160,6 +160,24 @@ pub(super) fn render(f: &Facts<'_>) -> String {
             r.waves.len(),
             r.ready.len()
         );
+        if let Some(repositories) = &r.repositories {
+            let read: Vec<String> = repositories
+                .iter()
+                .map(|p| {
+                    format!(
+                        "<code>{}</code> ({} records read, {} open)",
+                        esc(&p.name),
+                        p.records_examined,
+                        p.open_work
+                    )
+                })
+                .collect();
+            let _ = writeln!(
+                out,
+                "<p class=\"note\">Repositories: {}.</p>",
+                read.join(", ")
+            );
+        }
         out.push_str("<section class=\"rmsec\"><h2>Waves</h2>\n");
         if r.waves.is_empty() {
             out.push_str("<p class=\"rmn\">No open work to order.</p>\n");
