@@ -558,6 +558,20 @@ record_types:
   # status vocabulary with success and failure sets, transitions, and
   # statuses.require. The engine knows no type called condition; MILE-187's test
   # declares the same shape under another name and gets the same findings.
+  # This repository's agent commands (MILE-402): one record per file, named by the file.
+  command:
+    dir: ".claude/commands"
+    extra_dirs: ["plugins/claude-code/commands"]
+    prefix: "COMMAND"
+    spec: "SPEC-27"
+    identity: {from: name}
+    required_fields:
+      - "description"
+    header_shape: "yaml-frontmatter"
+    known_fields:
+      - "argument-hint"
+    pointer_fields: []
+    narrative_fields: []
   condition:
     dir: "docs/conditions"
     prefix: "COND"
@@ -805,7 +819,8 @@ rules:
   field.leading-reserved-indicator: warn
   header.field-case-mismatch: error
   header.case-variant-key: warn
-  filename.title-consistency: error
+  # A command (SPEC-27) has no title field to compare with its name.
+  filename.title-consistency: {level: error, types: [adr, rfc, spec, milestone, bug, waiver, condition]}
   filename.identity-pattern: warn
   relation.supersession-reciprocity: error
   relation.pair-reciprocity: error
