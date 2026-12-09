@@ -1,0 +1,16 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  schedule.past-target: warn
+record_types:
+  milestone:
+    dir: "docs/milestones"
+    prefix: MILE
+    required_fields: [Status]
+    known_fields: [Target]
+    pointer_fields: []
+    narrative_fields: []
+    schedule: {target: Target}
+    statuses:
+      values: [Planned, Done]
+      success: [Done]
