@@ -18,7 +18,7 @@ Several rules scan for `](` by hand, each its own way: `folder.attachment-missin
 
 ## Done means
 
-- One function returns the link destinations and reference definitions of a text, and the rules named in Why call it instead of their own scans; a grep of `rust/crates` for `"]("` outside that function finds none.
+- One function returns the link destinations and reference definitions of a text, and the rules named in Why call it instead of their own scans; a grep of `rust/crates` non-test code for `"]("` outside that function finds none.
 - The six link shapes from pull request 769's reviews, plus code spans, fenced code, angle-bracket destinations and link titles, are read as CommonMark reads them, shown by one table-driven test of the shared function.
 - This repository's own `urzua check docs/` reports the same findings before and after.
 
