@@ -7,7 +7,10 @@ name: re-run ci on review
 # own event, so a review can never post a green `ci` that skipped a gate (BUG-223).
 # Every job is re-run, not only failed ones, so a review that withdraws an approval
 # (changes requested, or a dismissal) turns a green gate red again. Comment-only
-# reviews change no evidence (actors.sh ignores them) and re-run nothing.
+# reviews change no evidence (actors.sh ignores them) and re-run nothing, and so
+# does an approval whose reviewer already approved this head, or one that arrives
+# after the head's ci run passed: re-running then only restarts a green run, and
+# an approval posted on every retry kept ci from ever finishing.
 # It runs the pull request's own copy of this file, so a pull request can delete
 # it; that only costs the re-run, never a gate.
 on:
@@ -37,8 +40,23 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          STATE: ${{ github.event.review.state }}
+          REVIEWER: ${{ github.event.review.user.login }}
+          REVIEW_ID: ${{ github.event.review.id }}
         run: |
           set -euo pipefail
+          approval=false
+          if [ "$ACTION" = submitted ] && [ "$STATE" = approved ]; then
+            approval=true
+            prior="$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" --jq '.[]
+              | select(.user.login == $ENV.REVIEWER and .commit_id == $ENV.HEAD_SHA
+                and .id < ($ENV.REVIEW_ID | tonumber) and .state != "COMMENTED") | .state' | tail -n 1)"
+            if [ "$prior" = APPROVED ]; then
+              echo "$REVIEWER already approved $HEAD_SHA; the evidence is unchanged"
+              exit 0
+            fi
+          fi
           id="$(gh run list -R "$REPO" --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
             --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           if [ -z "$id" ]; then
@@ -48,10 +66,15 @@ jobs:
           # A run still in progress may already have read the reviews; wait for it,
           # polling once a minute to spare the token's request quota.
           gh run watch -R "$REPO" "$id" --interval 60 >/dev/null || true
-          status="$(gh run view -R "$REPO" "$id" --json status --jq .status)"
+          read -r status conclusion < <(gh run view -R "$REPO" "$id" --json status,conclusion \
+            --jq '"\(.status) \(.conclusion)"')
           if [ "$status" != "completed" ]; then
             echo "::error::ci run $id is still $status; it was not re-run"
             exit 1
+          fi
+          if [ "$approval" = true ] && [ "$conclusion" = success ]; then
+            echo "ci run $id already passed; an approval cannot change its verdict"
+            exit 0
           fi
           # A re-run keeps its original event, and a `synchronize` run cancels what is
           # running in the pull request's ci group, so re-running a superseded head's
