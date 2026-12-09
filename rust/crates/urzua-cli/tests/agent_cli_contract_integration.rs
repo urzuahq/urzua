@@ -1274,6 +1274,21 @@ fn a_dependency_writing_to_stderr_does_not_reach_urzuas_stderr() {
     assert!(noisy.is_empty(), "{}", noisy.join("\n"));
 }
 
+/// `stdout` with the wall-clock `read.time` of an export replaced by a fixed
+/// token, so two runs a second apart still compare byte for byte elsewhere.
+fn without_read_instant(stdout: Vec<u8>) -> Vec<u8> {
+    let time = serde_json::from_slice::<Value>(&stdout)
+        .ok()
+        .and_then(|v| v["read"]["time"].as_str().map(str::to_owned));
+    match time {
+        Some(time) => String::from_utf8(stdout)
+            .unwrap()
+            .replace(&format!("\"{time}\""), "\"<NOW>\"")
+            .into_bytes(),
+        None => stdout,
+    }
+}
+
 /// MILE-366: no command prints colour, a pager or a progress display. Every safe
 /// command prints the same bytes on stdout with a terminal-like environment
 /// (`TERM` set, `NO_COLOR` unset, `CLICOLOR_FORCE` set) as without one.
@@ -1306,7 +1321,8 @@ fn stdout_is_the_same_bytes_with_and_without_a_terminal_like_environment() {
             }
             cmd.output().unwrap().stdout
         };
-        if run(true) != run(false) {
+        let with_terminal = run(true);
+        if without_read_instant(with_terminal) != without_read_instant(run(false)) {
             differ.push(format!("{argv:?}"));
         }
         ran += 1;
