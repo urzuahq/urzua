@@ -43,6 +43,24 @@ pub(crate) struct Profile {
     /// A type whose records carry a `Version` moved by a revision log.
     versioned: bool,
     template: &'static str,
+    /// Records are folders read from this entry file (`layout: folder`).
+    folder_entry: Option<&'static str>,
+    /// The id is the record's name, not a number (`identity: {from: name}`).
+    name_ids: bool,
+    /// The header's `name` field must equal that id (`identity.field`).
+    name_field: bool,
+    /// Header fields beyond the required ones; `new` always writes `Stable-Id`.
+    known_fields: &'static [&'static str],
+    /// `field_formats` entries: field, then `pattern`, `forbid_pattern`, `max_length`.
+    formats: &'static [FieldFormat],
+}
+
+/// The shape an open-valued field must have (`field_formats`).
+pub(crate) struct FieldFormat {
+    field: &'static str,
+    pattern: Option<&'static str>,
+    forbid_pattern: Option<&'static str>,
+    max_length: Option<u64>,
 }
 
 pub(crate) const PROFILES: &[Profile] = &[
@@ -60,6 +78,11 @@ pub(crate) const PROFILES: &[Profile] = &[
         title_field: None,
         versioned: false,
         template: ADR_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &[],
+        formats: &[],
     },
     Profile {
         name: "rfc",
@@ -76,6 +99,11 @@ pub(crate) const PROFILES: &[Profile] = &[
         title_field: None,
         versioned: false,
         template: RFC_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &[],
+        formats: &[],
     },
     Profile {
         name: "spec",
@@ -88,6 +116,11 @@ pub(crate) const PROFILES: &[Profile] = &[
         title_field: Some("Subject"),
         versioned: true,
         template: SPEC_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &[],
+        formats: &[],
     },
     // Provisional: RFC-1 leaves open whether a PRD fits the core+profile model.
     Profile {
@@ -105,6 +138,60 @@ pub(crate) const PROFILES: &[Profile] = &[
         title_field: None,
         versioned: false,
         template: PRD_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &[],
+        formats: &[],
+    },
+    // `RFC-52`: a folder record read from `SKILL.md`, named by its folder.
+    Profile {
+        name: "skill",
+        required_fields: &["name", "description"],
+        values: &[],
+        success: &[],
+        failure: &[],
+        implementable: &[],
+        transitions: &[],
+        title_field: None,
+        versioned: false,
+        template: SKILL_TEMPLATE,
+        folder_entry: Some("SKILL.md"),
+        name_ids: true,
+        name_field: true,
+        known_fields: &["Stable-Id"],
+        formats: &[
+            FieldFormat {
+                field: "name",
+                pattern: Some("^[a-z0-9]+(-[a-z0-9]+)*$"),
+                forbid_pattern: None,
+                max_length: Some(64),
+            },
+            FieldFormat {
+                field: "description",
+                pattern: None,
+                forbid_pattern: Some("<[A-Za-z/]"),
+                max_length: Some(1024),
+            },
+        ],
+    },
+    // `RFC-52`: one markdown file per command, named by its file.
+    Profile {
+        name: "command",
+        required_fields: &["description"],
+        values: &[],
+        success: &[],
+        failure: &[],
+        implementable: &[],
+        transitions: &[],
+        title_field: None,
+        versioned: false,
+        template: COMMAND_TEMPLATE,
+        folder_entry: None,
+        name_ids: true,
+        name_field: true,
+        known_fields: &["name", "Stable-Id"],
+        formats: &[],
     },
 ];
 
@@ -231,6 +318,25 @@ What is still unresolved.
     revision_log!()
 );
 
+const SKILL_TEMPLATE: &str = "---
+name: kebab-case-name, the folder's name
+description: what the skill does and when to use it
+---
+# Title
+
+What the skill does, step by step. Link each file kept beside this one, such as
+`scripts/run.py`, so it is a referenced attachment.
+";
+
+const COMMAND_TEMPLATE: &str = "---
+name: kebab-case-name, the file's name
+description: what the command does
+---
+# Title
+
+What the command does, step by step.
+";
+
 fn profile(name: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.name == name)
 }
@@ -335,21 +441,55 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
     entry.insert("prefix".into(), p.name.to_ascii_uppercase().into());
     let status = urzua_core::config::RelationRole::Status.default_field_name();
     let required: Vec<&str> = std::iter::once(status)
+        .filter(|_| !p.values.is_empty())
         .chain(p.required_fields.iter().copied())
         .collect();
     entry.insert("required_fields".into(), strings(&required));
+    if let Some(file) = p.folder_entry {
+        entry.insert("layout".into(), "folder".into());
+        entry.insert("entry".into(), file.into());
+        // The `.gitkeep` that keeps the empty directory in a clone is no record.
+        entry.insert("exclude_files".into(), strings(&[".gitkeep"]));
+    }
+    if p.name_ids {
+        let mut identity = Mapping::new();
+        identity.insert("from".into(), "name".into());
+        if p.name_field {
+            identity.insert("field".into(), "name".into());
+        }
+        entry.insert("identity".into(), Value::Mapping(identity));
+    }
     entry.insert("header_shape".into(), "yaml-frontmatter".into());
     // Declared, even empty, so a field a record adds beyond the required ones is
     // a finding and not an unchecked default (`config.known-fields-declaration-missing`).
-    entry.insert("known_fields".into(), Value::Sequence(Vec::new()));
-    let mut relation = Mapping::new();
-    relation.insert("date".into(), "Date".into());
-    relation.insert("author".into(), "Author".into());
-    if let Some(title) = p.title_field {
-        relation.insert("title".into(), title.into());
+    entry.insert("known_fields".into(), strings(p.known_fields));
+    if !p.values.is_empty() {
+        let mut relation = Mapping::new();
+        relation.insert("date".into(), "Date".into());
+        relation.insert("author".into(), "Author".into());
+        if let Some(title) = p.title_field {
+            relation.insert("title".into(), title.into());
+        }
+        entry.insert("relation_fields".into(), Value::Mapping(relation));
+        entry.insert("statuses".into(), Value::Mapping(statuses_mapping(p)));
     }
-    entry.insert("relation_fields".into(), Value::Mapping(relation));
-    entry.insert("statuses".into(), Value::Mapping(statuses_mapping(p)));
+    if !p.formats.is_empty() {
+        let mut formats = Mapping::new();
+        for f in p.formats {
+            let mut one = Mapping::new();
+            if let Some(pattern) = f.pattern {
+                one.insert("pattern".into(), pattern.into());
+            }
+            if let Some(forbid) = f.forbid_pattern {
+                one.insert("forbid_pattern".into(), forbid.into());
+            }
+            if let Some(max) = f.max_length {
+                one.insert("max_length".into(), Value::from(max));
+            }
+            formats.insert(f.field.into(), Value::Mapping(one));
+        }
+        entry.insert("field_formats".into(), Value::Mapping(formats));
+    }
     if p.versioned {
         entry.insert(
             "revision_log".into(),
@@ -395,9 +535,14 @@ pub(crate) fn declared(profiles: &[&Profile]) -> Vec<urzua_core::rules::Declarat
         Declaration::RequiredFields,
         Declaration::KnownFields,
         Declaration::DeclaredFields,
-        Declaration::StatusValues,
-        Declaration::StatusTransitions,
     ];
+    if profiles.iter().any(|p| !p.values.is_empty()) {
+        declared.push(Declaration::StatusValues);
+        declared.push(Declaration::StatusTransitions);
+    }
+    if profiles.iter().any(|p| !p.formats.is_empty()) {
+        declared.push(Declaration::FieldFormats);
+    }
     if profiles.iter().any(|p| p.versioned) {
         declared.push(Declaration::RevisionLog);
         declared.push(Declaration::VersionBump);
@@ -682,8 +827,12 @@ mod tests {
         let config = urzua_core::config::parse(&render(&profiles, &layouts, &proposed)).unwrap();
         for p in PROFILES {
             let ty = config.record_types.get(p.name).unwrap();
+            let Some(first) = p.values.first() else {
+                assert!(ty.status_decl().is_none(), "{}", p.name);
+                continue;
+            };
             let decl = ty.status_decl().unwrap();
-            assert_eq!(decl.values.first().map(String::as_str), Some(p.values[0]));
+            assert_eq!(decl.values.first().map(String::as_str), Some(*first));
             assert!(p.required_fields.contains(&"Stable-Id"), "{}", p.name);
         }
     }
