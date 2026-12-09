@@ -1151,6 +1151,31 @@ writes nothing. Nothing is stored and no hook is added. Approving writes the fil
 
 The reason's wording and its 80-character title cap, the receipt row's exact text, the sanitising list and refusing the git directory to edit tools were decided by the builder and the orchestrator on 2026-11-17, pending maintainer review.
 
+## Amendment (2026-12-09): an agent acting as the maintainer, the two exposures it leaves
+
+Item 4 of the accepted risks, "an agent acting as the maintainer", is the one entry for both exposures below; a
+mitigation for either is recorded here. The Decision is unchanged.
+
+Agents in this repository no longer author as the maintainer: they author as the `urzuahq-agents` App, so a gated change
+they open fails `diff.decider-required` until a login in the decider group approves at the head (decision 1244,
+2026-12-07, recorded at `diff.decider-required` in `.urzua/config.yaml`; pull requests 751 and 754 fail it on
+2026-12-09 with "the pull request author is 'urzuahq-agents[bot]'"). What remains is an agent that holds the
+maintainer's own credentials, not one that merely runs beside them:
+
+1. **A merge past the gate.** `diff.decider-required` runs in the `ci` check, and `SPEC-20` records that no ruleset
+   yet makes `ci` required on `main`; once one does, a host admin can still merge a pull request whose checks fail.
+   An agent holding the maintainer's admin credentials can merge a pull request in the guarded or protected class
+   with no approval at its head. urzua reads the diff and cannot see how a pull request was merged, so nothing in this
+   repository reports it.
+2. **Accept and Apply commits under the maintainer's git identity.** A record is accepted, and a change to a protected
+   path is applied, by a commit made under the maintainer's name and email: `a0d3d1d` ("Accept ADR-111", 2026-12-08) is
+   authored and committed as the maintainer and unsigned. Any agent with the same credentials can write the same commit,
+   and neither `diff.decider-required` nor the commit hook can tell it from the maintainer's. A pull request approval
+   given with those credentials is likewise indistinguishable from the maintainer's.
+
+Neither is closed by urzua. The mitigations are outside this repository's engine: the tool that writes an Accept or
+Apply commit, or approves for the maintainer, is to show a person was present, and `garita` is to report a merge that bypassed a
+failing check. Until both exist, this entry stays an accepted risk.
 ## Amendment (2026-12-08): without the binary, an edit in a governed session is refused with the `not-run` report
 
 `ADR-107`, which the maintainer accepted on 2026-11-28 ("Accept ADR-107 (a hook that cannot run urzua blocks)":
@@ -1244,4 +1269,5 @@ when the configuration read with certainty as open. `MILE-368` delivers it:
 > | 2026-11-17 | In the amendment on approvals given at the agent host's prompt: a gated move with no approval is judged as without the mode, so a person's own edit is not blocked at commit; a pending or invalid approval stays an error. **Why:** the orchestrator withdrew the instruction that made a move with no approval an error, because it blocked a maintainer committing an acceptance he made himself, the pain this work exists to remove. | **substantive** |
 > | 2026-11-17 | Rewrote the amendment on approvals given at the agent host's prompt for the mode with nothing stored. **Why:** Removing the stored approval, with the shape stated here (nothing stored; no second hook, no approvals folder, no forgery report; approving writes the file with a revision-log note worded as recorded and not verified; declining writes nothing and leaves nothing behind; hand edits and the commit check as before, except that under a local `require_evidence` the note is honoured at commit as unverified), was accepted by the maintainer on 2026-11-17: "I accept." | **substantive** |
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
+> | 2026-12-09 | Amendment added: item 4, an agent acting as the maintainer, tied to two exposures (a merge past the gate; Accept and Apply commits under the maintainer's git identity). The Decision is unchanged. **Why:** a security report relayed by central on 2026-12-09 asked that the entry name both exposures so their mitigation is recorded in one place: "Tie that entry to two concrete exposures, so the mitigation lives in one place". | **substantive** |
 > | 2026-12-08 | Amendment added: without the binary, an edit in a governed session (a configuration at or above the session's directory, the project directory or an absolute path the payload names) is refused with the `not-run` report alone, an ungoverned session stays silent, and the post-command check states what it cannot judge as the `not-run` report; the notice for a configuration read as open is gone. Pending the maintainer's acceptance, which is the merge of the pull request that adds it. **Why:** `ADR-107` items 3 and 6, delivered by `MILE-368`. | **substantive** |

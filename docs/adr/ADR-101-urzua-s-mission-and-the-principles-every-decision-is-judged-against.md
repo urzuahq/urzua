@@ -103,6 +103,19 @@ the tool's own messages use it for a check (a hook reports that urzua "judged" a
 of what urzua does; the maintainer: "what does judge? That's literally what it does. It judges based on the rules you give."
 `RFC-27`'s amendment of 2026-11-23 changed the one-line description in `urzua --help` and the README the same way.
 
+## Amendment (2026-12-09): structured prose that agents run on is a governed record
+
+Decision 451 (org status page, 2026-12-01), the maintainer's answer: "B: amendment", that when `RFC-52` is accepted this record
+gets a dated amendment and its Decision text stays as it was. The maintainer accepted `RFC-52` on the org status page (task 1494,
+2026-12-08). The Decision is unchanged; this names one more kind of record that "Records are data, not prose" covers.
+
+Structured prose that agents run on (an agent skill, a slash command: frontmatter Markdown that an agent loads as instructions) is
+a record like any other. Its type is declared in configuration with the options any record type can declare (`RFC-52`: folder
+records with attachments, field formats, declared evidence categories; `RFC-54`: ids taken from a name), and the engine validates
+it against that declaration. Nothing in the engine names a skill or a command; they are `urzua init` profiles written out as
+ordinary configuration (`SPEC-5`). The content-scope ceiling holds for them as for every record: a skill whose header and sections
+pass every check can still misdescribe what it does (`SPEC-1`).
+
 ## Reversibility
 
 Easy to walk back, because it adds no code and no rule: it records a standard and cites the records that carry the behaviour. A
@@ -133,3 +146,4 @@ holding a proposal to a principle that has since moved, which the amendment requ
 > | 2026-11-14 | Status changed from Proposed to Accepted. **Why:** Accepted by the maintainer on 2026-11-14. | **substantive** |
 > | 2026-11-15 | Amendment added: "Configuration owns behaviour" is a standing principle. **Why:** Accepted by the maintainer on 2026-11-15; hard-coded values and vocabularies had no principle a review could cite. | **substantive** |
 > | 2026-11-23 | Amendment added: the mission says what urzua checks, not that it never judges. **Why:** the maintainer, 2026-11-23, "Amend it yeah", after `RFC-27`'s one-line description dropped "never judges the change"; the Decision is unchanged. | **substantive** |
+> | 2026-12-09 | Amendment added: structured prose that agents run on is a governed record. **Why:** decision 451 (org status page, 2026-12-01), the maintainer's answer: "B: amendment", due on `RFC-52`'s acceptance (task 1494, 2026-12-08); the Decision is unchanged. | **substantive** |
