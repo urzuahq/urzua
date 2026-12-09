@@ -19,8 +19,8 @@ The maintainer asked why milestone statuses go stale when the engine is configur
 ## Done means
 
 - `urzua check --rules status.delivery-agreement,claim.status-agreement` run on the default branch gives each finding the record, its stated status, its computed status and the command that repairs it as separate JSON fields, not only inside the message, and reports the number of records examined when there is no finding; an integration test in `rust/crates/urzua-cli/tests/status_drift_report_integration.rs` reads those fields from a fixture corpus with one drifted milestone.
-- `docs/reference` shows a scheduled workflow that runs it, as an example a repository may copy; the engine ships no schedule of its own.
-- This repository runs the check on a schedule, which is a change to a protected path made by the maintainer.
+- `docs/reference/ci.md` shows a scheduled workflow running that command, as an example a repository may copy; the engine ships no schedule of its own.
+- This repository runs it on a schedule from a file under `.github/workflows/`, and a scheduled run on `main` logs the report with its examined count. That workflow is a protected path, so the maintainer adds it.
 
 > **Revision log**
 >

@@ -20,8 +20,8 @@ The maintainer asked why milestone statuses go stale when the engine is configur
 ## Done means
 
 - `urzua fix --from-commit <rev>` without `--apply` lists, per record a closing trailer names, the `code:` and `test:` locators it would add (the files the commit changed that the type's evidence field accepts); with `--apply` it adds them and pins them through the same attributed revision row `urzua fix --pin` writes, so no second pinning path exists. `rust/crates/urzua-cli/tests/fix_from_commit_integration.rs` shows both on a fixture commit.
-- A record that no closing trailer names is not touched, and a trailer naming a record that does not resolve is reported, not skipped.
-- The status is still written only by `urzua fix --apply` from the evidence; `--from-commit` writes evidence and no status, shown by a test.
+- In `rust/crates/urzua-cli/tests/fix_from_commit_integration.rs`, a fixture commit whose trailer names one record leaves every other record's file byte-identical, and a trailer naming a record that does not resolve appears in the report's `failed` list with the reference it could not resolve.
+- In `rust/crates/urzua-cli/tests/fix_from_commit_integration.rs`, a record's `Status` line is unchanged after `urzua fix --from-commit <rev> --apply`, and changes only when `urzua fix --apply` runs next and computes it from the evidence.
 
 > **Revision log**
 >
