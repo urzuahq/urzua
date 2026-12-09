@@ -366,6 +366,13 @@ enum Command {
     /// written to `--out` (default `.urzua/cache/roadmap.html`), or answered at
     /// 127.0.0.1 with `--serve`, as `urzua board` does. Stdout stays JSON.
     Roadmap {
+        /// Another repository to merge in, read under its own configuration;
+        /// repeatable. Each is named by its directory, every record id is
+        /// qualified `<name>:<id>`, and a dependency written `<name>:<id>`
+        /// resolves to that repository's record (`RFC-50`). The current
+        /// repository is always read.
+        #[arg(long = "repo", value_name = "PATH")]
+        repos: Vec<PathBuf>,
         /// The output format. JSON, the default, prints the roadmap; `html`
         /// writes or serves the page.
         #[arg(long, value_enum)]
@@ -1021,6 +1028,7 @@ fn dispatch_export(config: Option<PathBuf>, export: Command) -> ExitCode {
 
 fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
     let Command::Roadmap {
+        repos,
         format,
         out,
         serve,
@@ -1033,6 +1041,7 @@ fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
     commands::roadmap::run(
         config,
         commands::roadmap::RoadmapArgs {
+            repos,
             html: matches!(format, Some(RoadmapFormat::Html)),
             out,
             serve,

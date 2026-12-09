@@ -4,6 +4,11 @@
 //! serves it with `--serve` through `board_server`. Read-only; nothing is
 //! stored. Stdout stays JSON either way.
 //!
+//! With `--repo` (repeatable) it reads each repository under its own
+//! configuration and merges them into one roadmap, every id qualified by the
+//! repository's directory name, a citation `<repository>:<id>` resolving to a
+//! record in a repository that is read (`RFC-50`).
+//!
 //! Implements: MILE-182, MILE-410
 
 use std::collections::{HashMap, HashSet};
@@ -23,6 +28,7 @@ use crate::session::{emit_or_not_run, Session, Workspace};
 const DEFAULT_FILE: &str = ".urzua/cache/roadmap.html";
 
 pub struct RoadmapArgs {
+    pub repos: Vec<PathBuf>,
     pub html: bool,
     pub out: Option<PathBuf>,
     pub serve: bool,
@@ -58,17 +64,18 @@ pub fn run(config_path: Option<PathBuf>, args: RoadmapArgs) -> ExitCode {
         super::board_server::serve(
             super::board_server::Page::Roadmap,
             config_path,
+            args.repos,
             args.port,
             args.allowed_hosts,
         )
     } else if args.html {
-        write_file(config_path, args.out)
+        write_file(config_path, &args.repos, args.out)
     } else {
-        run_inner(config_path)
+        run_inner(config_path, &args.repos)
     })
 }
 
-fn compute(session: &Session) -> Roadmap {
+fn add_items(roadmap: &mut Roadmap, session: &Session, repository: Option<&str>) {
     let Session {
         repo_root,
         config,
@@ -76,19 +83,119 @@ fn compute(session: &Session) -> Roadmap {
         records,
         ..
     } = session;
-    let mut roadmap = urzua_core::rules::compute_roadmap(records, config);
     // A type that declares `delivery.items` reports its item counts (`ADR-96`).
     if records.iter().any(|r| r.items.is_some()) {
         crate::file_texts::with_locator_env(repo_root, config, &discovered.paths, records, |env| {
-            urzua_core::rules::add_item_counts(&mut roadmap, records, config, env);
+            urzua_core::rules::add_item_counts(roadmap, records, config, env, repository);
         });
     }
+}
+
+/// One repository read for the roadmap, or the several `--repo` names.
+struct Read {
+    name: Option<String>,
+    session: Session,
+}
+
+/// The repositories a run reads: the current one first, then each `--repo`.
+/// Without `--repo` the one repository stays unqualified. A repository is
+/// named by its directory; two with one name, or one named twice, would make
+/// ids collide, so the run stops instead of merging them.
+fn open_all(config_path: &Option<PathBuf>, repos: &[PathBuf]) -> Result<Vec<Read>, Failure> {
+    let primary = Session::open(config_path.clone())?;
+    if repos.is_empty() {
+        return Ok(vec![Read {
+            name: None,
+            session: primary,
+        }]);
+    }
+    let mut sessions = vec![primary];
+    for path in repos {
+        sessions.push(
+            Session::open_with(std::slice::from_ref(path), None, |_, _, _| Ok(()))?
+                .refusing_escaping_records()?,
+        );
+    }
+    let mut reads: Vec<Read> = Vec::new();
+    for session in sessions {
+        let name = session
+            .repo_root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty() && !n.contains(':'))
+            .ok_or_else(|| {
+                Failure::usage(format!(
+                    "{} has no directory name to qualify its records with",
+                    session.repo_root.display()
+                ))
+            })?;
+        if let Some(earlier) = reads
+            .iter()
+            .find(|r| r.name.as_deref() == Some(name.as_str()))
+        {
+            return Err(Failure::usage(
+                if earlier.session.repo_root == session.repo_root {
+                    format!("{} is named more than once", session.repo_root.display())
+                } else {
+                    format!(
+                        "{} and {} are both named '{name}', so their record ids would collide",
+                        earlier.session.repo_root.display(),
+                        session.repo_root.display()
+                    )
+                },
+            ));
+        }
+        reads.push(Read {
+            name: Some(name),
+            session,
+        });
+    }
+    Ok(reads)
+}
+
+/// Fails before a server listens when the repositories cannot be read.
+pub(super) fn check_repos(config_path: &Option<PathBuf>, repos: &[PathBuf]) -> Result<(), Failure> {
+    open_all(config_path, repos).map(|_| ())
+}
+
+fn compute(reads: &[Read]) -> Roadmap {
+    let [Read {
+        name: None,
+        session,
+    }] = reads
+    else {
+        let siblings: std::collections::BTreeSet<String> =
+            reads.iter().filter_map(|r| r.name.clone()).collect();
+        let parts = reads
+            .iter()
+            .map(|r| {
+                let name = r.name.clone().unwrap_or_default();
+                let part = urzua_core::rules::with_name_id_prefixes(&r.session.config, || {
+                    let others = siblings.iter().filter(|s| **s != name).cloned().collect();
+                    urzua_core::rules::prepare_roadmap(
+                        &r.session.records,
+                        &r.session.config,
+                        Some(&name),
+                        &others,
+                    )
+                });
+                (name, part)
+            })
+            .collect();
+        let mut roadmap = urzua_core::rules::merge_roadmaps(parts);
+        for r in reads {
+            add_items(&mut roadmap, &r.session, r.name.as_deref());
+        }
+        return roadmap;
+    };
+    let mut roadmap = urzua_core::rules::compute_roadmap(&session.records, &session.config);
+    add_items(&mut roadmap, session, None);
     roadmap
 }
 
-fn run_inner(config_path: Option<PathBuf>) -> Result<ExitCode, Failure> {
-    let session = Session::open(config_path)?;
-    let roadmap = compute(&session);
+fn run_inner(config_path: Option<PathBuf>, repos: &[PathBuf]) -> Result<ExitCode, Failure> {
+    let reads = open_all(&config_path, repos)?;
+    let roadmap = compute(&reads);
     Ok(emit(&RoadmapReport {
         status: ReportStatus::Ok,
         roadmap,
@@ -101,36 +208,47 @@ fn run_inner(config_path: Option<PathBuf>) -> Result<ExitCode, Failure> {
 /// what is late and what is done.
 pub(super) fn build_page(
     config_path: &Option<PathBuf>,
+    repos: &[PathBuf],
     served: bool,
 ) -> Result<(String, Roadmap), Failure> {
-    let session = Session::open(config_path.clone())?;
-    let roadmap = compute(&session);
+    let reads = open_all(config_path, repos)?;
+    let roadmap = compute(&reads);
     let now = if served {
         urzua_io::evaluation_unix_at_call()
     } else {
         urzua_io::now_unix()
     };
-    let ids: HashMap<&std::path::Path, String> = session
-        .records
-        .iter()
-        .filter_map(|r| urzua_core::rules::record_id(r).map(|id| (r.path.as_path(), id)))
-        .collect();
-    let (_, findings) =
-        urzua_core::rules::schedule_past_target(&session.records, &session.config, now);
-    let past_target: HashSet<String> = findings
-        .iter()
-        .filter(|f| f.action_source.variant == "past-target")
-        .filter_map(|f| ids.get(f.file.as_path()).cloned())
-        .collect();
-    let titles: HashMap<String, String> = session
-        .records
-        .iter()
-        .filter_map(|r| {
+    let qualify = |read: &Read, id: String| match &read.name {
+        Some(name) => format!("{name}:{id}"),
+        None => id,
+    };
+    let mut past_target: HashSet<String> = HashSet::new();
+    let mut titles: HashMap<String, String> = HashMap::new();
+    for read in &reads {
+        let session = &read.session;
+        let ids: HashMap<&std::path::Path, String> = session
+            .records
+            .iter()
+            .filter_map(|r| urzua_core::rules::record_id(r).map(|id| (r.path.as_path(), id)))
+            .collect();
+        let (_, findings) =
+            urzua_core::rules::schedule_past_target(&session.records, &session.config, now);
+        past_target.extend(
+            findings
+                .iter()
+                .filter(|f| f.action_source.variant == "past-target")
+                .filter_map(|f| ids.get(f.file.as_path()).cloned())
+                .map(|id| qualify(read, id)),
+        );
+        titles.extend(session.records.iter().filter_map(|r| {
             let id = urzua_core::rules::record_id(r)?;
             let text = session.full_text.get(&r.path)?;
-            Some((id, urzua_core::rules::title_in_text(r, text)?))
-        })
-        .collect();
+            Some((
+                qualify(read, id),
+                urzua_core::rules::title_in_text(r, text)?,
+            ))
+        }));
+    }
     let today = urzua_io::date_of_unix(now).unwrap_or_default();
     let page = render(&Facts {
         roadmap: &roadmap,
@@ -143,14 +261,18 @@ pub(super) fn build_page(
     Ok((page, roadmap))
 }
 
-fn write_file(config_path: Option<PathBuf>, out: Option<PathBuf>) -> Result<ExitCode, Failure> {
+fn write_file(
+    config_path: Option<PathBuf>,
+    repos: &[PathBuf],
+    out: Option<PathBuf>,
+) -> Result<ExitCode, Failure> {
     let target = match out {
         Some(path) => path,
         None => Workspace::open(&[], config_path.clone())?
             .repo_root
             .join(DEFAULT_FILE),
     };
-    let (page, roadmap) = build_page(&config_path, false)?;
+    let (page, roadmap) = build_page(&config_path, repos, false)?;
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))
