@@ -1,0 +1,27 @@
+id: folder-record-links-are-read-as-commonmark-reads-them
+corpus: corpus-as
+invocation: [check]
+bugs: [BUG-269]
+# folder.attachment-missing reads a link as CommonMark does: a line opening
+# with an inline link is not a reference definition, an escaped `(` in a
+# destination is a plain `(`, and a `](` whose destination is unbalanced or
+# followed by text other than a title is no link, so scanning goes on past it.
+commits:
+  - write:
+      skills/web/SKILL.md: "---\nname: web\n---\n# Web\n\n[Docs](docs.md) and [see]: stray\n\n[a](a\\(b.md)\n\n[a](un(bal.md) then [b](ok.md)\n"
+      skills/web/a(b.md: "# a(b\n"
+expect_exit: 1
+expect_findings:
+  - rule: folder.attachment-missing
+    file: skills/web/SKILL.md
+    severity: error
+    message_contains: "references the attachment `docs.md`"
+  - rule: folder.attachment-missing
+    file: skills/web/SKILL.md
+    severity: error
+    message_contains: "references the attachment `ok.md`"
+expect_no_findings:
+  - {rule: folder.attachment-missing, file: skills/web/SKILL.md, message_contains: "`stray`"}
+  - {rule: folder.attachment-missing, file: skills/web/SKILL.md, message_contains: "b.md`"}
+  - {rule: folder.attachment-missing, file: skills/web/SKILL.md, message_contains: "un(bal"}
+  - {rule: folder.attachment-unreferenced, file: skills/web/SKILL.md}
