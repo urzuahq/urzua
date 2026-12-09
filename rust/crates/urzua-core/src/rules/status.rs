@@ -509,16 +509,41 @@ fn delivery_finding(
             unresolved_items_report(record, config, decl, judged, unresolved, reopen_to)
         }
     };
-    Some(
-        Finding::new(
-            RULE_STATUS_DELIVERY_AGREEMENT,
-            FindingSeverity::Error,
-            record.path.clone(),
-            source,
-            message,
-        )
-        .at_opt(line),
+    let computed = match judged.disagreement.as_ref()? {
+        DeliveryDisagreement::DeliveredButNotDone { set_status } => Some(set_status.as_str()),
+        DeliveryDisagreement::PartialButNotStarted {
+            partial_status,
+            blocked: false,
+        } => Some(partial_status.as_str()),
+        DeliveryDisagreement::DoneWithUnresolvedItems { reopen_to, .. } => Some(reopen_to.as_str()),
+        DeliveryDisagreement::SuccessWithoutEvidence
+        | DeliveryDisagreement::PartialButNotStarted { blocked: true, .. } => None,
+    };
+    let repair = source
+        .target
+        .argv
+        .as_deref()
+        .map(crate::report::shell_command);
+    let mut finding = Finding::new(
+        RULE_STATUS_DELIVERY_AGREEMENT,
+        FindingSeverity::Error,
+        record.path.clone(),
+        source,
+        message,
     )
+    .at_opt(line)
+    .with_detail(
+        "record",
+        record_id(record).unwrap_or_else(|| record.path.display().to_string()),
+    )
+    .with_detail("stated_status", judged.status.clone());
+    if let Some(computed) = computed {
+        finding = finding.with_detail("computed_status", computed);
+    }
+    if let Some(repair) = repair {
+        finding = finding.with_detail("repair_command", repair);
+    }
+    Some(finding)
 }
 
 /// The message and action for a `success` status with unresolved Done means

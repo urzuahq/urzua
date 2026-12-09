@@ -248,6 +248,7 @@ mod tests {
             waived: None,
             declared_severity: None,
             suggested_action: None,
+            detail: None,
             action_source: ActionSource::default(),
         }
     }
