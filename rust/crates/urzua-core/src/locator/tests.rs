@@ -211,14 +211,16 @@ fn a_scope_displays_as_written() {
 
 #[test]
 fn realized_by_locators_keeps_category_order_and_skips_text_before_the_first_category() {
-    // Text before the first category prefix belongs to no entry. After one, a
-    // comma followed by anything but a category stays in the path (`BUG-129`).
-    let v = format!("doc:x.md, spec:s.md, code:a.rs#Foo@sha256:{SHA}, test:t.rs#L1-L2");
+    // Text before the first category prefix belongs to no entry. Any
+    // category name starts one, declared or not (`MILE-405`); a comma followed
+    // by anything else stays in the path (`BUG-129`).
+    let v = format!("see x.md, doc:x.md, spec:s.md, code:a.rs#Foo@sha256:{SHA}, test:t.rs#L1-L2");
     let got = realized_by_locators(&v);
     let cats: Vec<&str> = got.iter().map(|e| e.category.as_str()).collect();
-    assert_eq!(cats, ["spec", "code", "test"]);
-    assert_eq!(got[1].parsed.as_ref().unwrap().scope, Some(sym(&["Foo"])));
-    assert_eq!(got[2].raw, "t.rs#L1-L2");
+    assert_eq!(cats, ["doc", "spec", "code", "test"]);
+    assert_eq!(got[2].parsed.as_ref().unwrap().scope, Some(sym(&["Foo"])));
+    assert_eq!(got[3].raw, "t.rs#L1-L2");
+    assert_eq!(realized_by_unrecognised(&v), Some("see x.md"));
 }
 
 // ---- resolvers --------------------------------------------------------------

@@ -102,7 +102,7 @@ pub fn review_locators(
         return out;
     };
     let mut seen: Vec<(String, String, Option<Anchor>)> = Vec::new();
-    for entry in locator::realized_by_locators(&value) {
+    for entry in locator::realized_by_evidence(&value, &config.embodiment) {
         let locator = match entry.parsed {
             Ok(l) => l,
             Err(e) => {

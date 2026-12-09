@@ -538,8 +538,9 @@ enum Command {
         #[arg(long)]
         reason: Option<String>,
         /// Pin evidence with an attributed row: without --replace or --remove,
-        /// give every unpinned `code:` and `test:` locator of the --ids records
-        /// its first pin. Without --apply it lists what it would pin.
+        /// give every unpinned `code:` and `test:` locator of the --ids records,
+        /// and one of each category `embodiment.tiers` declares, its first pin.
+        /// Without --apply it lists what it would pin.
         #[arg(long)]
         pin: bool,
         /// With --pin: move a pin to another locator, `OLD=NEW` (a new scope, a

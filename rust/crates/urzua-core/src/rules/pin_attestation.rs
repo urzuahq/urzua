@@ -17,8 +17,8 @@ struct Pin {
     hash: Option<String>,
 }
 
-fn pins_of(text: &str, in_item: bool, out: &mut Vec<Pin>) {
-    for entry in crate::locator::realized_by_locators(text) {
+fn pins_of(config: &Config, text: &str, in_item: bool, out: &mut Vec<Pin>) {
+    for entry in crate::locator::realized_by_evidence(text, &config.embodiment) {
         let pin = match entry.parsed {
             Ok(l) => Pin {
                 in_item,
@@ -49,14 +49,14 @@ fn citations(config: &Config, record: &Record) -> Vec<Pin> {
     );
     let mut out = Vec::new();
     if let Some(v) = record.header.get(field) {
-        pins_of(v, false, &mut out);
+        pins_of(config, v, false, &mut out);
     }
     if let Some(text) = record
         .items
         .as_ref()
         .and_then(crate::done_items::DoneItems::locator_text)
     {
-        pins_of(&text, true, &mut out);
+        pins_of(config, &text, true, &mut out);
     }
     out
 }
