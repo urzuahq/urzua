@@ -166,6 +166,10 @@ fn a_repository_with_no_roadmap_pairs_gets_a_page_that_says_so() {
         html.contains("No roadmap") && html.contains("roadmap.pairs"),
         "{html}"
     );
+    assert!(
+        html.contains("<h2>Notes</h2>") && html.contains("so there is no roadmap"),
+        "the note saying why the page is empty is shown: {html}"
+    );
     assert!(!html.contains("<h3>Wave"));
 }
 
