@@ -124,6 +124,8 @@ pub enum Declaration {
     FieldValues,
     /// `field_formats`, read by `field.value-format`.
     FieldFormats,
+    /// `schedule.target`, read by `schedule.past-target`.
+    ScheduleTarget,
     /// `statuses.require`, read by `status.required-field-missing`.
     StatusRequire,
     /// `statuses.forbid`, read by `status.forbidden-field-present`.
@@ -163,6 +165,7 @@ impl Declaration {
             Declaration::StatusValues => "statuses.values",
             Declaration::FieldValues => "field_values",
             Declaration::FieldFormats => "field_formats",
+            Declaration::ScheduleTarget => "schedule.target",
             Declaration::StatusRequire => "statuses.require",
             Declaration::StatusForbid => "statuses.forbid",
             Declaration::StatusTransitions => "statuses.transitions",
@@ -319,6 +322,13 @@ fn declares_field_formats(config: &crate::config::Config) -> bool {
         .any(|t| t.field_formats.is_some())
 }
 
+fn declares_schedule_target(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_target().is_some())
+}
+
 fn declares_status_require(config: &crate::config::Config) -> bool {
     config.declared_status_entries.require
 }
@@ -350,6 +360,13 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Error,
         under_selection: false,
         applies: Some(declares_field_formats),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PAST_TARGET,
+        level: crate::config::RuleLevel::Info,
+        under_selection: false,
+        applies: Some(declares_schedule_target),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -2140,6 +2157,31 @@ pub const RULE_TABLE: &[RuleDef] = &[
         },
     },
     RuleDef {
+        id: RULE_SCHEDULE_PAST_TARGET,
+        description: "A record whose target date has passed while it is not done (`MILE-410`). The target is the field its type names as `schedule.target`; the date is compared with today in UTC, or with `--as-of`, and the record is done when its status is one its type declares `success` or `failure`, so the engine names no status. A date earlier than today on a record that is not done is a finding (`past-target`); a target that is not a real `YYYY-MM-DD` date is a finding too (`target-invalid`), never skipped. A missing, blank, placeholder or pending target is eligible and unexamined, as `field.quality` and `field.pending` own those states. A type declaring no `schedule.target` is not examined, and the population counts the targets read, so a run over none is distinguishable from a clean one. On by default at `info` wherever a type declares `schedule.target`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::OneRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleTarget),
+        header_none: HeaderNone::OutOfScope,
+        options: &[],
+        population: PopulationUnit::Field,
+        actions: &[
+            VariantAction::new("past-target", ActionDecl::Exempt("the remedy is a decision, not an edit: finish the work, move the date or drop the record")),
+            VariantAction::new("target-invalid", ActionDecl::FIELD_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_past_target(c.records, c.config, c.now_unix)
+        },
+    },
+    RuleDef {
         id: RULE_DATE_FIELD_ORDER,
         description: "Within one record, a date field that is later than the field `date_order` says must not be later is an error: `Date <= Accepted-on` reports a record accepted before it was written (`MILE-157`). Equal dates pass. A value that is blank, a placeholder, pending or not a real `YYYY-MM-DD` date is not compared and is left to `date.field-valid`, `field.quality` and `status.required-field-missing`, which own those states. Applies to every record type that declares both fields of an entry. Needs `date_order`. The population counts one slot per record and entry; a record missing either date is eligible and unexamined.",
         scope: Scope::Records,
@@ -2907,6 +2949,7 @@ mod tests {
                 (RULE_STATUS_DONE_ITEMS_SHAPE, Declaration::DeliveryItems),
                 (RULE_STATUS_WAIVED_ITEM_STALE, Declaration::DeliveryItems),
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
+                (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
                 (RULE_SECTION_SHAPE, Declaration::SectionsRequired),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),
