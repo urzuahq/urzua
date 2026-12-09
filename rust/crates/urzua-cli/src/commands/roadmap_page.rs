@@ -128,8 +128,7 @@ fn blocked(f: &Facts<'_>) -> String {
     out
 }
 
-pub(super) fn render(f: &Facts<'_>) -> String {
-    let r = f.roadmap;
+fn page_head(f: &Facts<'_>) -> String {
     let style = format!("{STYLE}{EXTRA_STYLE}");
     let mut out = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -149,81 +148,97 @@ pub(super) fn render(f: &Facts<'_>) -> String {
         mark(),
         esc(f.today)
     );
+    out
+}
+
+fn ordered_sections(f: &Facts<'_>, out: &mut String) {
+    let r = f.roadmap;
+    let _ = writeln!(
+        out,
+        "<p class=\"note\">Sequencing pairs: {}. {} records, {} waves, {} ready.</p>",
+        esc(&r.pairs.join(", ")),
+        r.records.0.len(),
+        r.waves.len(),
+        r.ready.len()
+    );
+    if let Some(repositories) = &r.repositories {
+        let read: Vec<String> = repositories
+            .iter()
+            .map(|p| {
+                format!(
+                    "<code>{}</code> ({} records read, {} open)",
+                    esc(&p.name),
+                    p.records_examined,
+                    p.open_work
+                )
+            })
+            .collect();
+        let _ = writeln!(
+            out,
+            "<p class=\"note\">Repositories: {}.</p>",
+            read.join(", ")
+        );
+    }
+    out.push_str("<section class=\"rmsec\"><h2>Waves</h2>\n");
+    if r.waves.is_empty() {
+        out.push_str("<p class=\"rmn\">No open work to order.</p>\n");
+    }
+    for (n, wave) in r.waves.iter().enumerate() {
+        let _ = writeln!(out, "<h3>Wave {n}</h3>");
+        out.push_str(&table(f, wave));
+    }
+    out.push_str("</section>\n<section class=\"rmsec\"><h2>Ready</h2>\n");
+    if r.groups.is_empty() {
+        out.push_str(&table(f, &r.ready));
+    }
+    for g in &r.groups {
+        out.push_str(&group(f, g, 0));
+    }
+    if r.ready.is_empty() {
+        out.push_str("<p class=\"rmn\">Nothing is ready.</p>\n");
+    }
+    out.push_str("</section>\n<section class=\"rmsec\"><h2>Critical path</h2>\n");
+    if r.critical_path.is_empty() {
+        out.push_str("<p class=\"rmn\">No critical path.</p>\n");
+    } else {
+        out.push_str(&table(f, &r.critical_path));
+    }
+    out.push_str("</section>\n<section class=\"rmsec\"><h2>Blocked</h2>\n");
+    out.push_str(&blocked(f));
+    out.push_str("</section>\n");
+    needs_replan_section(f, out);
+}
+
+fn needs_replan_section(f: &Facts<'_>, out: &mut String) {
+    let r = f.roadmap;
+    if !r.needs_replan.is_empty() {
+        out.push_str("<section class=\"rmsec\"><h2>Kept out of the order</h2>\n<ul>\n");
+        for n in &r.needs_replan {
+            let via = n
+                .via
+                .as_deref()
+                .map_or(String::new(), |v| format!(" via {}", esc(v)));
+            let _ = writeln!(
+                out,
+                "<li><code>{}</code>: {}{via}</li>",
+                esc(&n.record),
+                esc(&serde_json::to_value(n.reason)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default())
+            );
+        }
+        out.push_str("</ul></section>\n");
+    }
+}
+
+pub(super) fn render(f: &Facts<'_>) -> String {
+    let r = f.roadmap;
+    let mut out = page_head(f);
     if r.pairs.is_empty() {
         out.push_str("<section class=\"rmsec\"><h2>No roadmap</h2>\n<p>This repository declares no <code>roadmap.pairs</code>, so there is no order of work to show.</p>\n</section>\n");
     } else {
-        let _ = writeln!(
-            out,
-            "<p class=\"note\">Sequencing pairs: {}. {} records, {} waves, {} ready.</p>",
-            esc(&r.pairs.join(", ")),
-            r.records.0.len(),
-            r.waves.len(),
-            r.ready.len()
-        );
-        if let Some(repositories) = &r.repositories {
-            let read: Vec<String> = repositories
-                .iter()
-                .map(|p| {
-                    format!(
-                        "<code>{}</code> ({} records read, {} open)",
-                        esc(&p.name),
-                        p.records_examined,
-                        p.open_work
-                    )
-                })
-                .collect();
-            let _ = writeln!(
-                out,
-                "<p class=\"note\">Repositories: {}.</p>",
-                read.join(", ")
-            );
-        }
-        out.push_str("<section class=\"rmsec\"><h2>Waves</h2>\n");
-        if r.waves.is_empty() {
-            out.push_str("<p class=\"rmn\">No open work to order.</p>\n");
-        }
-        for (n, wave) in r.waves.iter().enumerate() {
-            let _ = writeln!(out, "<h3>Wave {n}</h3>");
-            out.push_str(&table(f, wave));
-        }
-        out.push_str("</section>\n<section class=\"rmsec\"><h2>Ready</h2>\n");
-        if r.groups.is_empty() {
-            out.push_str(&table(f, &r.ready));
-        }
-        for g in &r.groups {
-            out.push_str(&group(f, g, 0));
-        }
-        if r.ready.is_empty() {
-            out.push_str("<p class=\"rmn\">Nothing is ready.</p>\n");
-        }
-        out.push_str("</section>\n<section class=\"rmsec\"><h2>Critical path</h2>\n");
-        if r.critical_path.is_empty() {
-            out.push_str("<p class=\"rmn\">No critical path.</p>\n");
-        } else {
-            out.push_str(&table(f, &r.critical_path));
-        }
-        out.push_str("</section>\n<section class=\"rmsec\"><h2>Blocked</h2>\n");
-        out.push_str(&blocked(f));
-        out.push_str("</section>\n");
-        if !r.needs_replan.is_empty() {
-            out.push_str("<section class=\"rmsec\"><h2>Kept out of the order</h2>\n<ul>\n");
-            for n in &r.needs_replan {
-                let via = n
-                    .via
-                    .as_deref()
-                    .map_or(String::new(), |v| format!(" via {}", esc(v)));
-                let _ = writeln!(
-                    out,
-                    "<li><code>{}</code>: {}{via}</li>",
-                    esc(&n.record),
-                    esc(&serde_json::to_value(n.reason)
-                        .ok()
-                        .and_then(|v| v.as_str().map(str::to_string))
-                        .unwrap_or_default())
-                );
-            }
-            out.push_str("</ul></section>\n");
-        }
+        ordered_sections(f, &mut out);
     }
     if !r.notes.is_empty() {
         out.push_str("<section class=\"rmsec\"><h2>Notes</h2>\n<ul>\n");

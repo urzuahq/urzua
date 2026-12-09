@@ -1076,6 +1076,31 @@ fn cross_claims(
     claims
 }
 
+/// Every record a repository holds, with the subject and standing a sibling's
+/// citation of it is judged by.
+fn known_records(
+    config: &Config,
+    index: &RecordIndex<'_>,
+    declared: &HashMap<String, StatusDecl>,
+    repository: Option<&str>,
+) -> HashMap<RecordId, Known> {
+    index
+        .iter()
+        .map(|(id, record)| {
+            let (written, standing, _) = standing_of(config, index, declared, id);
+            (
+                id.clone(),
+                Known {
+                    subject: subject_of(config, record, repository),
+                    standing,
+                    written,
+                    readable: !record.header.is_unreadable(),
+                },
+            )
+        })
+        .collect()
+}
+
 /// Reads one repository's records for the roadmap. `siblings` names the other
 /// repositories being merged: a citation of one of them is held for the merge
 /// instead of being reported as naming no record.
@@ -1102,13 +1127,17 @@ pub fn prepare_roadmap(
         known: HashMap::new(),
         examined: records.len(),
     };
+    let index = build_normalized_index(records);
+    let declared = statuses_by_type(config);
+    // A sibling with no roadmap pairs still answers which of its records exist.
+    if repository.is_some() {
+        part.known = known_records(config, &index, &declared, repository);
+    }
     if pairs.is_empty() {
         part.notes.push(no_pair_note(config));
         return part;
     }
 
-    let index = build_normalized_index(records);
-    let declared = statuses_by_type(config);
     let slots = pair_slots(records, config, |p| pairs.contains(&p.name));
     let SequenceGraphs { graphs, .. } = sequence_graphs(&slots, &index);
     let mut notes: Vec<RoadmapNote> = Vec::new();
@@ -1121,23 +1150,6 @@ pub fn prepare_roadmap(
         .collect();
     notes_about_claims(&slots, &index, &pairs, siblings, &mut notes);
     part.claims = cross_claims(&slots, siblings);
-    if repository.is_some() {
-        part.known = index
-            .iter()
-            .map(|(id, record)| {
-                let (written, standing, _) = standing_of(config, &index, &declared, id);
-                (
-                    id.clone(),
-                    Known {
-                        subject: subject_of(config, record, repository),
-                        standing,
-                        written,
-                        readable: !record.header.is_unreadable(),
-                    },
-                )
-            })
-            .collect();
-    }
 
     let order = Order::new(subjects, depends, standing, written, has_work_types);
     part.groups = open_work_groups(&order.open_work, &index, config, &mut notes);
@@ -1210,37 +1222,49 @@ fn qualified(repository: &str, id: &str) -> RecordId {
 /// qualified by its repository, and a claim that cites `<repository>:<id>` in a
 /// loaded sibling becomes an edge. One ordering then runs over the whole.
 pub fn merge_roadmaps(parts: Vec<(String, RoadmapPart)>) -> Roadmap {
-    let mut pairs: Vec<String> = Vec::new();
-    let mut subjects = Subjects::new();
-    let mut depends = SequenceGraph::new();
-    let mut standing: BTreeMap<RecordId, Standing> = BTreeMap::new();
-    let mut written: BTreeMap<RecordId, Option<String>> = BTreeMap::new();
-    let mut notes: Vec<RoadmapNote> = Vec::new();
-    let mut groups: Vec<RoadmapGroup> = Vec::new();
-    let mut repositories: Vec<RoadmapRepository> = Vec::new();
-    let mut has_work_types = false;
-
+    let mut merged = Merged::default();
     for (name, part) in &parts {
+        merged.absorb(name, part);
+    }
+    merged.join_claims(&parts);
+    merged.finish()
+}
+
+#[derive(Default)]
+struct Merged {
+    pairs: Vec<String>,
+    subjects: Subjects,
+    depends: SequenceGraph,
+    standing: BTreeMap<RecordId, Standing>,
+    written: BTreeMap<RecordId, Option<String>>,
+    notes: Vec<RoadmapNote>,
+    groups: Vec<RoadmapGroup>,
+    repositories: Vec<RoadmapRepository>,
+    has_work_types: bool,
+}
+
+impl Merged {
+    fn absorb(&mut self, name: &str, part: &RoadmapPart) {
         for pair in &part.pairs {
-            if !pairs.contains(pair) {
-                pairs.push(pair.clone());
+            if !self.pairs.contains(pair) {
+                self.pairs.push(pair.clone());
             }
         }
-        has_work_types |= part.order.has_work_types;
+        self.has_work_types |= part.order.has_work_types;
         let q = |id: &RecordId| qualified(name, id.as_str());
         for (id, subject) in &part.order.subjects {
-            subjects.insert(q(id), subject.clone());
+            self.subjects.insert(q(id), subject.clone());
         }
         for (id, deps) in &part.order.depends {
-            depends.insert(q(id), deps.iter().map(&q).collect());
+            self.depends.insert(q(id), deps.iter().map(&q).collect());
         }
         for (id, state) in &part.order.standing {
-            standing.insert(q(id), *state);
+            self.standing.insert(q(id), *state);
         }
         for (id, status) in &part.order.written {
-            written.insert(q(id), status.clone());
+            self.written.insert(q(id), status.clone());
         }
-        notes.extend(
+        self.notes.extend(
             part.notes
                 .iter()
                 .filter(|n| n.kind != NoteKind::NothingOpen)
@@ -1255,94 +1279,115 @@ pub fn merge_roadmaps(parts: Vec<(String, RoadmapPart)>) -> Roadmap {
                     message: format!("{name}: {}", n.message),
                 }),
         );
-        merge_groups(&mut groups, qualify_groups(&part.groups, name));
-        repositories.push(RoadmapRepository {
-            name: name.clone(),
+        merge_groups(&mut self.groups, qualify_groups(&part.groups, name));
+        self.repositories.push(RoadmapRepository {
+            name: name.to_string(),
             records_examined: part.examined,
             open_work: part.order.open_work.len(),
         });
     }
 
-    let by_name: BTreeMap<&str, &RoadmapPart> =
-        parts.iter().map(|(n, p)| (n.as_str(), p)).collect();
-    for (name, part) in &parts {
-        for claim in &part.claims {
-            let own = qualified(name, claim.from.as_str());
-            let target = by_name[claim.repository.as_str()].known.get(&claim.target);
-            let why = match target {
-                None => Some((
-                    NoteKind::UnresolvedClaim,
-                    format!(
-                        "names no record in repository '{}', so it orders nothing",
-                        claim.repository
-                    ),
-                )),
-                Some(k) if !k.readable => Some((
-                    NoteKind::UnreadableRecord,
-                    format!(
-                        "names a record in '{}' whose header cannot be read, so the edge is left out",
-                        claim.repository
-                    ),
-                )),
-                Some(k)
-                    if claim
-                        .carried_by
-                        .as_ref()
-                        .is_some_and(|types| !types.contains(&k.subject.record_type)) =>
-                {
-                    Some((
-                        NoteKind::UnresolvedClaim,
-                        format!(
-                            "names a {} record, which pair '{}' does not carry, so it orders nothing",
-                            k.subject.record_type, claim.pair
+    fn join_claims(&mut self, parts: &[(String, RoadmapPart)]) {
+        let by_name: BTreeMap<&str, &RoadmapPart> =
+            parts.iter().map(|(n, p)| (n.as_str(), p)).collect();
+        for (name, part) in parts {
+            for claim in &part.claims {
+                let own = qualified(name, claim.from.as_str());
+                let target = by_name[claim.repository.as_str()].known.get(&claim.target);
+                if let Some((kind, message)) = claim_problem(claim, target) {
+                    self.notes.push(RoadmapNote {
+                        kind,
+                        record: Some(own.as_str().to_string()),
+                        pair: Some(claim.pair.clone()),
+                        field: Some(claim.field.clone()),
+                        message: format!(
+                            "{name}: {own}: {} '{}' {message}",
+                            claim.field, claim.entry
                         ),
-                    ))
+                    });
+                    continue;
                 }
-                Some(_) => None,
-            };
-            if let Some((kind, message)) = why {
-                notes.push(RoadmapNote {
-                    kind,
-                    record: Some(own.as_str().to_string()),
-                    pair: Some(claim.pair.clone()),
-                    field: Some(claim.field.clone()),
-                    message: format!("{name}: {own}: {} '{}' {message}", claim.field, claim.entry),
-                });
-                continue;
+                let known = target.expect("resolved above");
+                self.add_edge(claim, own, known);
             }
-            let known = target.expect("resolved above");
-            let other = qualified(&claim.repository, claim.target.as_str());
-            if !standing.contains_key(&other) {
-                subjects.insert(other.clone(), known.subject.clone());
-                standing.insert(other.clone(), known.standing);
-                written.insert(other.clone(), known.written.clone());
-                depends.entry(other.clone()).or_default();
-            }
-            let (from, to) = if claim.forward {
-                (own, other)
-            } else {
-                (other, own)
-            };
-            depends.entry(from).or_default().insert(to);
         }
     }
 
-    let order = Order::new(subjects, depends, standing, written, has_work_types);
-    if order.open_work.is_empty() {
-        notes.push(RoadmapNote {
-            kind: NoteKind::NothingOpen,
-            record: None,
-            pair: None,
-            field: None,
-            message:
-                "every record in scope is finished (or none is in scope): there is nothing to order"
-                    .to_string(),
-        });
+    fn add_edge(&mut self, claim: &CrossClaim, own: RecordId, known: &Known) {
+        let other = qualified(&claim.repository, claim.target.as_str());
+        if !self.standing.contains_key(&other) {
+            self.subjects.insert(other.clone(), known.subject.clone());
+            self.standing.insert(other.clone(), known.standing);
+            self.written.insert(other.clone(), known.written.clone());
+            self.depends.entry(other.clone()).or_default();
+        }
+        let (from, to) = if claim.forward {
+            (own, other)
+        } else {
+            (other, own)
+        };
+        self.depends.entry(from).or_default().insert(to);
     }
-    sort_notes(&mut notes);
-    let mut roadmap = assemble(pairs, &order, groups, notes);
-    roadmap.repositories = Some(repositories);
-    roadmap
+
+    fn finish(self) -> Roadmap {
+        let mut notes = self.notes;
+        let order = Order::new(
+            self.subjects,
+            self.depends,
+            self.standing,
+            self.written,
+            self.has_work_types,
+        );
+        if order.open_work.is_empty() {
+            notes.push(RoadmapNote {
+                kind: NoteKind::NothingOpen,
+                record: None,
+                pair: None,
+                field: None,
+                message:
+                    "every record in scope is finished (or none is in scope): there is nothing to order"
+                        .to_string(),
+            });
+        }
+        sort_notes(&mut notes);
+        let mut roadmap = assemble(self.pairs, &order, self.groups, notes);
+        roadmap.repositories = Some(self.repositories);
+        roadmap
+    }
+}
+
+fn claim_problem(claim: &CrossClaim, target: Option<&Known>) -> Option<(NoteKind, String)> {
+    match target {
+        None => Some((
+            NoteKind::UnresolvedClaim,
+            format!(
+                "names no record in repository '{}', so it orders nothing",
+                claim.repository
+            ),
+        )),
+        Some(k) if !k.readable => Some((
+            NoteKind::UnreadableRecord,
+            format!(
+                "names a record in '{}' whose header cannot be read, so the edge is left out",
+                claim.repository
+            ),
+        )),
+        Some(k)
+            if claim
+                .carried_by
+                .as_ref()
+                .is_some_and(|types| !types.contains(&k.subject.record_type)) =>
+        {
+            Some((
+                NoteKind::UnresolvedClaim,
+                format!(
+                    "names a {} record, which pair '{}' does not carry, so it orders nothing",
+                    k.subject.record_type, claim.pair
+                ),
+            ))
+        }
+        Some(_) => None,
+    }
 }
 
 fn qualify_groups(groups: &[RoadmapGroup], repository: &str) -> Vec<RoadmapGroup> {

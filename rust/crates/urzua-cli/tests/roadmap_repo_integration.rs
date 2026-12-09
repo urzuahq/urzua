@@ -274,6 +274,30 @@ fn a_citation_of_a_record_the_loaded_repository_lacks_is_a_note_not_an_edge() {
 }
 
 #[test]
+fn a_cited_repository_that_declares_no_roadmap_still_resolves_its_records_observed_failing() {
+    let f = fixture("no-pairs");
+    let config = BETA_CONFIG.replace("pairs: [sequencing]", "pairs: []");
+    std::fs::write(f.beta().join(".urzua/config.yaml"), config).unwrap();
+    common::git(&f.beta(), &["add", "-A"]);
+    let roadmap = merged(&f);
+    assert!(
+        !roadmap["notes"].as_array().unwrap().iter().any(|n| {
+            n["record"] == "alpha:MILE-1"
+                && n["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("names no record in repository 'beta'")
+        }),
+        "beta:TASK-1 exists, so the citation resolves: {roadmap}"
+    );
+    assert_eq!(
+        roadmap["records"]["alpha:MILE-1"]["blocked_by"],
+        serde_json::json!(["beta:TASK-1"]),
+        "{roadmap}"
+    );
+}
+
+#[test]
 fn a_cycle_through_both_repositories_is_reported_and_keeps_its_members_out_of_the_order() {
     let f = fixture("cycle");
     task(&f, 1, "Status: Open\nDepends-on: alpha:MILE-2\n");
