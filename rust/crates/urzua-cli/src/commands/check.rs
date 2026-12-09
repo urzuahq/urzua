@@ -717,7 +717,27 @@ pub(crate) fn execute_on(session: Session) -> Result<CheckReport, Failure> {
     run_opened(opened, CheckArgs::default())
 }
 
-fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+fn run_opened(opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+    let prefixes = opened.session.config.name_id_prefixes();
+    rules::with_name_id_prefix_list(prefixes, || run_opened_in_scope(opened, args))
+}
+
+/// The in-scope records whose id was read from their name (`ADR-112` point 7),
+/// `None` when no type declares name ids.
+fn name_id_count(session: &Session, scope: &ReportScope) -> Option<usize> {
+    if session.config.name_id_prefixes().is_empty() {
+        return None;
+    }
+    let count = session
+        .records
+        .iter()
+        .filter(|r| scope.in_scope.contains(&r.path))
+        .filter(|r| r.identity.as_ref().is_some_and(|d| d.name.is_some()))
+        .count();
+    Some(count)
+}
+
+fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let CheckArgs {
         base,
         fail_on,
@@ -802,6 +822,7 @@ fn run_opened(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failur
         files_examined,
         examined: urzua_core::report::Examined {
             files: files_examined,
+            name_ids: name_id_count(session, &scope),
         },
         records_read_by_any_rule,
         rules_executed: executions,

@@ -222,6 +222,7 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
 
     Ok(ExplainReport {
         status: ReportStatus::Ok,
+        record_id: name_id_config_record_id(&config, &records, &parsed),
         path: parsed.path.clone(),
         governing_records,
         scope,
@@ -230,6 +231,22 @@ pub(crate) fn build(config_path: Option<PathBuf>, path: String) -> Result<Explai
         population,
         notices,
     })
+}
+
+/// The id of the record at `parsed`, reported only where a type declares name
+/// ids (`ADR-112`), so a configuration that does not explains as it did.
+fn name_id_config_record_id(
+    config: &urzua_core::config::Config,
+    records: &[urzua_core::record::Record],
+    parsed: &locator::Locator,
+) -> Option<String> {
+    if parsed.scope.is_some() || config.name_id_prefixes().is_empty() {
+        return None;
+    }
+    records
+        .iter()
+        .find(|r| r.path == std::path::Path::new(&parsed.path))
+        .and_then(urzua_core::rules::record_id)
 }
 
 /// The record at `path`'s citing evidence; `None` when `path` is no record. An

@@ -146,6 +146,22 @@ pub fn graph<'a>(
     pointer_fields_by_type: &HashMap<String, Vec<String>>,
     narrative_fields_by_type: &HashMap<String, Vec<String>>,
 ) -> (Vec<GraphEdge>, Vec<IdentifierCollision<'a>>) {
+    crate::rules::with_name_id_prefixes(config, || {
+        graph_in_scope(
+            records,
+            config,
+            pointer_fields_by_type,
+            narrative_fields_by_type,
+        )
+    })
+}
+
+fn graph_in_scope<'a>(
+    records: &'a [Record],
+    config: &Config,
+    pointer_fields_by_type: &HashMap<String, Vec<String>>,
+    narrative_fields_by_type: &HashMap<String, Vec<String>>,
+) -> (Vec<GraphEdge>, Vec<IdentifierCollision<'a>>) {
     let (index, collisions) = build_index_reporting_collisions(records);
 
     let mut edges = Vec::new();

@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.44'
+Version: '0.45'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:8cd906c23e2ab0d01193979ed9543e77c198737ef6eaed62a78b1d1371f263a4, code:rust/crates/urzua-core/src/new_record.rs@sha256:7f1278fc462c827efd4c94b3a1c2d244c417fa97bb0a9f1bc8d877d25d813527, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
+Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:050d28e49d39b5e68325b8a8bd4b2c315b98c7ec0e4ea5292902f1a133f970b8, code:rust/crates/urzua-core/src/new_record.rs@sha256:2a04e62b33abf8d1f5fba1b8c84a5633b2ade36ac03c423e58c39c783efe95a4, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
 Author: beauwilliams
 Subject: '`urzua new` -- generating a record''s initial content with a real stable ID assigned.'
 Implements: ADR-27
@@ -194,6 +194,17 @@ relative to the working directory): a folder the type owns, which is one of its 
 a recursive type, a folder beneath one. Any other folder is a usage error (exit 2) naming the type's
 directories, reported before numbering and before anything is written; a missing folder is created.
 
+**A type whose id is its name (`identity: {from: name}`, `ADR-112`).** `urzua new <type> <title>
+--name <name>` writes `<name>.md` and assigns no number: `display_number` is `null`, and `name`
+reports `{id, source}`, `source` `given`. Without `--name` the name is derived from the title as a
+file name slug is (lowercased, every run of other characters one hyphen, none leading or trailing),
+and `source` is `derived`. A name outside the grammar (lowercase letters, digits and hyphens, not all
+digits), given or derived, is a usage error (exit 2). A name the type already holds in any of its
+directories is refused (exit 2) naming the record that holds it, with a `next_action` of the same
+command with `--name <name>` to fill; a name is never suffixed to make it unique. A `Stable-Id` is
+still assigned, the H1 is the title alone, and a declared `identity.field` is written with the name.
+`--name` on a numbered type is a usage error. Agents always pass `--name`.
+
 Filenames emitted going forward carry the type's prefix (`ADR-38-slug.md`, ADR-36); legacy
 `NNNN-slug.md` filenames are never renamed and resolve identically forever.
 
@@ -345,3 +356,5 @@ steps and in seconds, for each record type.
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 2dffc5923c66 -> 3e7ecf2fa336. Reason: Read the diff of each pinned file. new.rs: numbering reads every entry name again (entry_names), whatever its kind, so in a type without `recursive` a folder or link named like a record reserves its number as before #720; for a recursive type it also reads the names in real folders beneath. This corrects this PR's earlier re-pin reason 'Non-recursive numbering is unchanged', which was false: that version read only regular files. `--in` is refused when any component of the folder is a symbolic link. run() was split (type_and_folder, resolve_author) to stay within the function-length bound; behaviour unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.44`. `new` writes its notices to the report only: the copies it printed on stderr (a type directory or `extra_dirs` entry that does not exist, a failed pull-ref fetch) are removed. **Why:** `MILE-366`, the published agent CLI contract 1.1 (RFC-4 section 2): a command printing a report writes nothing on stderr. | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 3e7ecf2fa336 -> 8cd906c23e2a. Reason: new.rs: the three eprintln! copies of notices (a missing type directory or extra_dirs entry, a failed pull-ref fetch) are removed; each notice is still pushed to the report's notices, and numbering is unchanged (MILE-366) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Bumped to `0.45`. `--name` and a title-derived name for a type declaring `identity: {from: name}`: no number, the name and whether it was given or derived in the report, a taken name refused with a `--name` next action and never suffixed. **Why:** `MILE-380`, `ADR-112` point 6. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 8cd906c23e2a -> 050d28e49d39, `rust/crates/urzua-core/src/new_record.rs` 7f1278fc462c -> 2a04e62b33ab. Reason: Read the diff of each pinned file. new.rs: run dispatches to run_numbered (the former body, unchanged apart from borrowing) or run_named for a type declaring identity {from: name}, which takes --name or a title-derived name, assigns no number and refuses a taken name; --name on a numbered type is refused; display_number is reported as before; new_record.rs: NewRecordParams gains h1_name_id, false in every existing case and set only for a name-id type, whose H1 is the title alone; tests set the field; numbered rendering is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

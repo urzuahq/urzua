@@ -123,7 +123,7 @@ in [`check` and its JSON output](check.md).
 ## new
 
 ```text
-urzua new <record-type> [<title>] [--by <name>] [--in <folder>]
+urzua new <record-type> [<title>] [--by <name>] [--in <folder>] [--name <name>]
 ```
 
 Creates a record of a type declared in the config, with a stable id assigned. It never asks you to
@@ -136,6 +136,11 @@ fetches pull request head refs so numbers taken by open pull requests are skippe
 The record is written into the type's `dir`, or into `--in <folder>`: one of the type's directories,
 or, for a type declared `recursive`, a folder beneath one (created if missing). Any other folder is
 refused with exit 2 before anything is written. Numbering reads every folder of a recursive type.
+
+For a type that declares `identity: {from: name}`, no number is assigned: the record is written as
+`<name>.md`, the name taken from `--name` or derived from the title, and the JSON's `name` says which
+(`source: given` or `derived`). A name the type already holds is refused, never suffixed; pass
+another with `--name`. Agents should always pass `--name`.
 
 The header is built from the type's `required_fields`, with the `Stable-Id`, the date, the author
 (from `--by`, `gh`, or `git config user.name`) and the type's declared initial status (or its first status when it declares none) filled in; every other

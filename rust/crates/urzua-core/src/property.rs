@@ -474,7 +474,11 @@ mod tests {
             ),
             (
                 "filename.title-consistency",
-                rules::filename_title_consistency(&records, &full_text),
+                rules::filename_title_consistency(
+                    &records,
+                    &full_text,
+                    &crate::config::Config::default(),
+                ),
             ),
             (
                 "revision-log.change-class-required",

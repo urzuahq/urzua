@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.183'
+Version: '0.184'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:b1bf087f4c9441348bc41807a3c14691d16cdba096b07aa8c53924059bb218f1, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:353d85d30380f2fe2bda66b2b704981cec01bf311b2d6b6de16ddb5a03b4c8f6, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -330,6 +330,23 @@ Two details carry weight:
     `PREFIX-N`. A declaring type that breaks its own title form is a `filename.title-consistency`
     finding. The H1's id is read the way the file name's is (`BUG-32`): the declared `prefix`, a hyphen and an ASCII number, padded or not; any other leading token carries no id and is never reduced to digits. A type with no pattern keeps a strict read, a leading `PREFIX-N` or a bare `N`. `urzua new` reads the declaration too: it numbers by the pattern, fits the file name's
     zero-padding to it and opens the H1 with `PREFIX-N` (`SPEC-12`, `MILE-151`).
+  - **`identity: {from: name}`** (`ADR-112`, `MILE-380`). The id is the file name without its
+    extension, with no number: `cmds/done.md` of a type whose `prefix` is `CMD` is `CMD-done`. A name
+    holds lowercase ASCII letters, digits and hyphens and is not all digits, so `CMD-done` never reads
+    as `CMD-12`; a file name outside that grammar has no identifier, and `filename.identity-pattern`
+    reports it with the name it would take. The declaration takes no `pattern`, and `from: filename`
+    takes no `field`; either is a load-time error naming the type. `dir` and every `extra_dirs` entry
+    are one namespace, so one name in two of them is an `identity.collision` naming both paths. A
+    token is a reference to a name-id record (in a pointer or narrative field, or in prose) only
+    where the configuration declares name ids for that prefix; a configuration declaring none reads
+    exactly the references it did before. Pointer and narrative fields resolve a name id, and `urzua
+    graph` shows the edge. A name id is compared exactly, never by numeric value. `field: <Field>`
+    names a header field that must equal the name; `filename.title-consistency` reports a value that
+    differs, naming the field, the value and the id, and examines no H1 for such a type (a name-id
+    type with no `field` is out of that rule's scope). `check` reports `examined.name_ids`, the
+    in-scope records whose id was read from a name, whenever a type declares name ids, so a
+    declaration that matched nothing reads `0`. `urzua new` assigns no number for such a type
+    (`SPEC-12`).
   - **`fields.from`.** Decides how header fields are read, overriding `header_shape`: `yaml-frontmatter`
     and `none` are the existing shapes (`blockquote` and `bold-list` were removed and fail the load,
     `MILE-85`), and `prefix-lines` reads bare
@@ -3219,3 +3236,5 @@ proves this configuration produces the three findings.
 > | 2026-12-08 | Bumped to `0.182`. `urzua new` reports a missing `extra_dirs` entry in its `notices` only, not on stderr. **Why:** `MILE-366`: a command printing a report writes nothing on stderr. | **substantive** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` cd24797adbd9 -> f7be8de7725f. Reason: Read the diff of own_config_integration.rs: NOT_YET_RELEASED is emptied because the config declares evidence.accepted-uncited, and one test is added for that declaration (MILE-378); no existing assertion changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.183`. A tier of the `embodiment` declaration may name an evidence category beyond `test`, `code`, `spec` and `record` (`evidence: result`), which every record type may then cite in `Realized-by` and Done-means items, pinned like any locator and never run; a locator whose prefix no built-in or declared category names is `embodiment.locator-exists`' `locator-category-unknown`. A configuration that declares no further category reads as before. **Why:** `MILE-405`, `ADR-111` item 3; decision 1206 (org status page, 2026-12-07): "C: make evidence categories declarable under embodiment.tiers now, so any type can declare a result category". | **substantive** |
+> | 2026-12-09 | Bumped to `0.184`. `identity: {from: name}` takes a record's id from its file name, with no number, in `ADR-112`'s grammar; one name across `dir` and `extra_dirs` is an `identity.collision`; `field` names a header field that must equal the id, reported by `filename.title-consistency`; a name id is a reference only where a type declares name ids; `check` reports `examined.name_ids`. A configuration that declares no name ids reads as before. **Why:** `MILE-380`'s name-id items for the file layout, built to `ADR-112`. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> 353d85d30380. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains declares_name_ids and id_prefix and Config gains name_id_prefixes, read-only helpers; no parsing or validation changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

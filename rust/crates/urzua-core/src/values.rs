@@ -120,13 +120,19 @@ impl std::borrow::Borrow<str> for RecordId {
 /// every prefix hyphen, not just the first one -- splitting on the first
 /// hyphen left `DOC-ADR-02` and `DOC-ADR-2` normalizing to two different,
 /// unequal strings instead of the same id.
+///
+/// Only a prefix of upper-case segments is a numbered id's: a name id
+/// (`CMD-v-02`, `ADR-112`) is compared exactly, so `v-02` and `v-2` stay two
+/// names.
 fn normalize(id: &str) -> String {
     match id.rsplit_once('-') {
-        Some((prefix, number)) => match number.parse::<u64>() {
-            Ok(n) => format!("{prefix}-{n}"),
-            Err(_) => id.to_string(),
-        },
-        None => id.to_string(),
+        Some((prefix, number)) if prefix.split('-').all(crate::new_record::is_prefix_segment) => {
+            match number.parse::<u64>() {
+                Ok(n) => format!("{prefix}-{n}"),
+                Err(_) => id.to_string(),
+            }
+        }
+        _ => id.to_string(),
     }
 }
 
@@ -174,5 +180,11 @@ mod tests {
     #[test]
     fn record_id_compares_by_numeric_value_with_a_hyphenated_prefix_observed_failing() {
         assert_eq!(RecordId::new("DOC-ADR-02"), RecordId::new("DOC-ADR-2"));
+    }
+
+    #[test]
+    fn a_name_id_ending_in_digits_is_compared_exactly() {
+        assert_ne!(RecordId::new("CMD-v-02"), RecordId::new("CMD-v-2"));
+        assert_eq!(RecordId::new("CMD-v-02").as_str(), "CMD-v-02");
     }
 }

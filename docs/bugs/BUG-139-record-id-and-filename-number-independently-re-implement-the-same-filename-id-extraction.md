@@ -2,7 +2,7 @@
 Stable-Id: 01M373DY8GRKTBHPMVVDJAFGSE
 Status: Fixed
 Found-in: "MILE-112's duplication sweep"
-Realized-by: test:rust/crates/urzua-core/src/rules/filename.rs#filename_title_consistency_reads_the_number_past_a_hyphenated_prefix@sha256:ab7f01795a5e9c58b97c17250d0df01b032be00acad0439251f2a68c37585434
+Realized-by: test:rust/crates/urzua-core/src/rules/filename.rs#filename_title_consistency_reads_the_number_past_a_hyphenated_prefix@sha256:0a16f380e24bc68b3ab61083e8ddde4428ca99eddb42c07bbe5657f6eb6069cc
 ---
 # 139 — record_id and filename_number independently re-implement the same filename-id extraction
 
@@ -44,3 +44,4 @@ new regression test locks in the hyphenated-prefix case explicitly, since nothin
 > |---|---|---|
 > | 2026-09-23 | Filed and fixed in one pass, found by MILE-112's duplication sweep. **Why:** two independently hand-written copies of the same filename-id extraction, one level over the exact pattern `BUG-133` already fixed. No live divergence yet, but past `SPEC-22`'s second-occurrence threshold. | **substantive** |
 > | 2026-11-05 | `Regression-test` moved into `Realized-by` as 1 `test:` locator and the field retired (ADR-84). **Why:** ADR-84 makes `Realized-by` the one evidence field for every record type, so `status.delivery-agreement` can hold this record's `Status` to it. | **structural** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/rules/filename.rs#filename_title_consistency_reads_the_number_past_a_hyphenated_prefix` (lines 577-597) ab7f01795a5e -> 0a16f380e24b. Reason: Read the diff of each pinned file. filename.rs: filename_title_consistency takes the Config and, for a name-id record only, compares the declared identity.field with the name instead of an H1; identity_findings_for_type names the name-id grammar for a name-id type; tests pass Config::default() and numbered checks are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
