@@ -190,14 +190,14 @@ With the [pre-commit framework](https://pre-commit.com), add this under `repos:`
     hooks:
       - id: urzua-pre-commit
         name: urzua (pre-commit)
-        entry: 'sh -c ''b="${URZUA_BIN:-urzua}"; if command -v "$b" >/dev/null 2>&1; then exec "$b" hooks run pre-commit; fi; echo "pre-commit: urzua did not run (not installed), so the records were NOT checked; install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md -- CI will check them" >&2; exit 0'''
+        entry: 'sh -c ''b="${URZUA_BIN:-urzua}"; if command -v "$b" >/dev/null 2>&1; then c=0; "$b" hooks run pre-commit || c=$?; case "$c" in 0) exit 0 ;; 1|3) exit 1 ;; esac; printf "%s\n" "{\"error\":\"pre-commit: urzua exited $c without a verdict (it died, or is older than 0.4.6 and has no hooks run), so the records were NOT checked and the action goes ahead; CI will check them\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_argv\":null,\"next_action_inputs\":[],\"next_action_reason\":null,\"schema_version\":1,\"status\":\"not-run\"}" >&2; exit 0; fi; printf "%s\n" "{\"error\":\"pre-commit: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked and the action goes ahead; CI will check them. Install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_argv\":null,\"next_action_inputs\":[],\"next_action_reason\":null,\"schema_version\":1,\"status\":\"not-run\"}" >&2; exit 0'''
         language: system
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
       - id: urzua-pre-push
         name: urzua (pre-push)
-        entry: 'sh -c ''b="${URZUA_BIN:-urzua}"; if command -v "$b" >/dev/null 2>&1; then exec "$b" hooks run pre-push; fi; echo "pre-push: urzua did not run (not installed), so the records were NOT checked; install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md -- CI will check them" >&2; exit 0'''
+        entry: 'sh -c ''b="${URZUA_BIN:-urzua}"; if command -v "$b" >/dev/null 2>&1; then c=0; "$b" hooks run pre-push || c=$?; case "$c" in 0) exit 0 ;; 1|3) exit 1 ;; esac; printf "%s\n" "{\"error\":\"pre-push: urzua exited $c without a verdict (it died, or is older than 0.4.6 and has no hooks run), so the records were NOT checked and the action goes ahead; CI will check them\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_argv\":null,\"next_action_inputs\":[],\"next_action_reason\":null,\"schema_version\":1,\"status\":\"not-run\"}" >&2; exit 0; fi; printf "%s\n" "{\"error\":\"pre-push: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked and the action goes ahead; CI will check them. Install it: https://github.com/urzuahq/urzua/blob/main/docs/reference/install.md\",\"error_kinds\":[\"environment\"],\"next_action\":null,\"next_action_argv\":null,\"next_action_inputs\":[],\"next_action_reason\":null,\"schema_version\":1,\"status\":\"not-run\"}" >&2; exit 0'''
         language: system
         pass_filenames: false
         always_run: true
@@ -209,12 +209,14 @@ when it is missing, not the framework's "executable not found". A test runs this
 framework whenever `pre-commit` is installed, and checks it is the stanza `install` writes.
 
 A hook that finds blocking findings prints their count and each one's rule, file and message, and the
-command for the full report, and stops the commit. When urzua is not installed (neither `URZUA_BIN` nor
-`PATH` finds it), is a release without `hooks run`, or the check cannot run, the hook prints one line saying
-urzua did not run, the records were NOT checked, how to install or upgrade it and that CI will check them,
-and lets the commit through: one person's install can be committed with the hooks, and a contributor who
-never installed urzua must still be able to commit. Set `hooks.on_not_run: block` to stop the commit
-instead (the message then names `git commit --no-verify`).
+command for the full report, and stops the commit. That is the only thing a git hook refuses. A hook that
+cannot get a verdict from urzua (neither `URZUA_BIN` nor `PATH` finds it, it cannot start, it is a release
+without `hooks run`, it dies without a report, or the check answers `not-run`) prints the agent CLI
+contract's `not-run` report, one JSON object on stderr saying the records were NOT checked and CI will check
+them, and lets the commit or push through (`ADR-114` item 1): one person's install can be committed with the
+hooks, and a contributor who never installed urzua must still be able to commit. CI's merge gate still fails
+closed, so nothing reaches the default branch unjudged. `hooks.on_not_run: block` still stops the commit
+instead (the message then names `git commit --no-verify`) until `MILE-368` removes that key.
 
 `urzua doctor`, `urzua hooks status` and the harness session-start check report each hook in any of these
 layouts, and name the command that wires one that is missing. CI remains the guarantee: a hook can be

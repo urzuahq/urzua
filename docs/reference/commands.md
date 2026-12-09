@@ -650,8 +650,8 @@ config (default `check --base HEAD` and `check`; only `check` or `audit` may be 
 stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
 prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
-cannot run, the hook prints one line saying the records were NOT checked, how to install or upgrade urzua
-and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
+cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to
+install or upgrade urzua and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
 [CI](ci.md#local-hooks).
 
 Output: `status` (`ok`, `drift` from `status` when a hook is `missing`, `not-wired`, `not-executable`,

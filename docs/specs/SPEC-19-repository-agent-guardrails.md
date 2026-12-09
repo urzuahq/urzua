@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.40'
+Version: '0.41'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -148,9 +148,9 @@ the engine and an adapter per agent that only translates. The contract is `SPEC-
   `harness install` and `update` write into it, and runs the bytes it checked (a mismatch takes the path of a
   missing translator), and the translator takes the project directory from the request's `cwd` and from where
   it is installed, so the command no longer becomes `python3 -I "/scripts/hooks/..."` and exits 2, which
-  blocks every edit with no reason. When `python3` or the translator is missing, the editor hook's command
-  reads `.urzua/config.yaml` as text and refuses the edit where `acceptance` or `protected-paths` is enabled
-  and not set to `on_unjudged: allow`; otherwise it states that the edit was not judged.
+  blocks every edit with no reason. When urzua cannot run (missing, too old, or dying without an answer), the editor hook's
+  command lets the edit through in a governed session and prints the agent CLI contract's `not-run` report
+  as the host's message, without reading the configuration (`ADR-114` item 1); CI's merge gate judges the change.
 - **Vendor neutrality.** The engine source names no agent vendor. A test scans every `src/` directory for
   vendor names; the bundle directory, where an adapter names its vendor by design, is outside `src/`.
 - **Commands (`MILE-199`).** The install generates `.claude/commands/<type>.md` for every record type the
@@ -188,7 +188,10 @@ and this section claims only what each place does.
 - **Locally, the edit tools are refused.** With `harness.guardrails.acceptance` and `protected-paths`
   enabled, `urzua harness run edit` denies an agent's Write, Edit, MultiEdit or NotebookEdit, or file-writing MCP tool call, that moves an ADR or RFC to
   `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`), or that writes `.claude`, `.git-hooks`, `.github/workflows`,
-  `.urzua/config.yaml` or `.urzua/templates` (the templates shape every new record). Paths match case-insensitively with Unicode case folding (`Straße` and `STRASSE` are one name; names are not Unicode-normalised), always, on every
+  `.urzua/config.yaml` or `.urzua/templates` (the templates shape every new record). With `protected-paths.refuse_at_edit` declared (`SPEC-3`,
+  `ADR-114` item 3) only the protected paths it names are refused at edit time, and an edit to any other
+  protected path is allowed and reported after it by the post-command check and by `diff.decider-required`
+  before merge; the files the harness keeps are refused whatever it says. Paths match case-insensitively with Unicode case folding (`Straße` and `STRASSE` are one name; names are not Unicode-normalised), always, on every
   filesystem, so `.Claude/settings.json` is the protected file on a case-insensitive one; an edit through a symlink is judged as
   the file it resolves to (a link whose target does not exist yet is the target it would create), and on Unix an edit through a hard link is judged as the protected path or gated record it shares an inode with (elsewhere by its own name); and an edit is judged against the session's own repository and every governed repository (a real git working tree with `.urzua/config.yaml`) that holds the file, inner or outer, a deny from any winning and a repository the session did not start in able only to add restrictions, so an edit made from a `cwd` outside it, or from a nested repository with no configuration, is
   still judged, and an outer `.git` and configuration an agent writes above the project gate nothing; with `harness.outside_writes: shared` the file of a linked worktree of the session's repository (one that shares its `git-common-dir`) is also judged by its path in that worktree against the session's gates, and with `deny` an agent's write outside the session's repository is refused except under `harness.allow_paths` (`SPEC-3`) The edit tools are also refused for the files the harness keeps (`.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`). The deny cannot be overridden: the override of `ADR-78` is a name in an environment
@@ -228,9 +231,11 @@ and this section claims only what each place does.
   agent's user-level and local settings files are neither protected nor read (a hook or `disableAllHooks`
   set only there is not seen), a link swapped between the judgement and the write is not seen, and an MCP tool that applies a patch or runs a shell command is not judged and not reported; (6) a Bash
   command can write what the edit tools cannot: `.urzua/cache`, the lock, the override log, `.git/hooks`,
-  `.git/config` and `.git/urzua`, and that is not reported; (7) without `urzua` on `PATH` (or with a release too old for `urzua harness hook`), the editor hook's
-  command reads the configuration as text and refuses every edit unless it reads with certainty that no
-  guardrail refuses an unjudged edit, so an empty `.urzua/config.yaml` lets every edit through with a message; (8) a repository the session
+  `.git/config` and `.git/urzua`, and that is not reported; (7) without `urzua` on `PATH` (or with a release too old for `urzua harness hook`, or one that dies
+  without an answer), the editor hook's command lets every edit through with the `not-run` report, and a git
+  hook lets the commit or push through with it (`ADR-114` item 1), so only CI judges that change; with
+  `protected-paths.refuse_at_edit` declared, an edit to a protected path it does not name is allowed and
+  reported, not refused; (8) a repository the session
   did not start in can add restrictions and never remove them; (9) the `AGENTS.md` instructions block is not a
   protected path; (10) a waiver record is not gated; a commit is seen only on the checked-out branch. The required status check, branch
   protection and `CODEOWNERS` are the host's: `urzua doctor` says so and does not verify them. A distinct
@@ -319,3 +324,4 @@ and this section claims only what each place does.
 > | 2026-12-07 | Bumped to `0.38`. Correction to the `0.37` row above: `AGENTS.md` says only that a bug follows the fixed-in-PR convention; that the maintainer's merge is the decision for a bug is stated here, in this claim, not in `AGENTS.md`, which is unchanged. **Why:** the independent review of pull request #728. | **structural** |
 > | 2026-12-07 | Bumped to `0.39`. `AGENTS.md`'s list of protected paths follows `authority.gates` in `.urzua/config.yaml`, which now names the same paths as garita's `protected` list and `.github/CODEOWNERS`: `.github` whole, the files the harness keeps (`.urzua/override-log.md`, `.urzua/harness.lock`), the release files, installers, toolchain and supply-chain settings, secret files, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and TLA+ and Quint specs. The review loop's merge step says an agent merges its own PR once checks, garita and a fresh independent review pass, and that the maintainer merges a protected path, a decided `Status` and a release. **Why:** the maintainer's decision 1064 of 2026-12-02 ("A": auto-merge guarded; protected stays mine), relayed by central with their words "Let's relax garita policy to allow you to ship without my approval, auto merge"; part 1, garita's `protected` class, merged in #730. | **structural** |
 > | 2026-12-08 | Bumped to `0.40`. `/repin` and `/reverify` put their lines for the pull request body in the `pull_request_lines` of the one JSON report `urzua harness record` prints, not on stderr, and `AGENTS.md`'s instruction to list every re-pin and its reason is to name those lines once the maintainer applies that protected-path patch (the edit to `AGENTS.md` and the regenerated `.claude/commands/`); until then it does not. **Why:** `MILE-366` items 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |
+> | 2026-12-09 | Bumped to `0.41`. Which acts are refused and which are reported: with `protected-paths.refuse_at_edit` only the protected paths it names are refused at edit time and the rest are reported after the edit, and the editor hook's fallback when urzua cannot run lets the edit through with the `not-run` report instead of refusing. `AGENTS.md`'s accepted-risk list changes with the maintainer's patch. **Why:** `ADR-114` items 1 and 3, built by `MILE-417`. | **substantive** |
