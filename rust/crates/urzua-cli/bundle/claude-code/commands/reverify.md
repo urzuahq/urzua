@@ -18,12 +18,15 @@ first, with its own reason; if it refuses a drifted locator that has no pin, pin
 
 ## Steps
 
-1. Run it with `RECORD` and `REASON`. It lists the review first, applies the renewal only with a
-   non-empty reason, and prints a `Re-verified:` line (and a `Pinned:` line when it wrote a first pin).
+1. Run it with `RECORD` and `REASON`. It prints one JSON report: the review is the first of its
+   `reports` (its `review` says so), the renewal is applied only with a non-empty reason, and the
+   `Re-verified:` line (and a `Pinned:` line when it wrote a first pin) is in its `pull_request_lines`.
+   A refusal is `not-run`, exit 2, with an `error`.
 
    ```bash step
    urzua harness record reverify "$RECORD" "$REASON"
    ```
 
-2. Put every `Pinned:` and `Re-verified:` line this command printed in the pull request body, so a
+2. Put every `Pinned:` and `Re-verified:` line of the report's `pull_request_lines` in the pull
+   request body, so a
    reviewer can check that each reason matches what was read. Run `urzua check` and report its result.

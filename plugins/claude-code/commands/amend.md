@@ -18,7 +18,9 @@ the record's revision log saying an amendment was added and why. Do not change a
 1. Read the record and the section that states its decision. Add the amendment section after it and the
    revision-log row at the end of the log, using the row format the log already uses. Change nothing else.
 2. Finish. This refuses any change that is not an added line, an added amendment section or an added
-   revision-log row, stages the record, and runs `urzua check` on it with its examined count.
+   revision-log row, stages the record, and runs `urzua check` on it. It prints one JSON report: the
+   `check` report in `reports` and the examined count in its `message`; a refusal is `not-run`, exit 2,
+   with an `error`.
 
    ```bash step
    urzua harness record amend-finish "$RECORD"

@@ -14,7 +14,11 @@ Record what the conversation actually supplies. You may draft a record; you may 
 
 ## Steps
 
-1. Scaffold. Run this and keep the printed `path`; every later step names it as `RECORD`.
+Each step prints one JSON report and nothing else: its `status` (`not-run`, exit 2, with an `error`, when
+it refuses), the reports of the urzua commands it ran in `reports`, and the record in `record`.
+
+1. Scaffold. Run this and keep the report's `record`; every later step names it as `RECORD`. The
+   `urzua new` report is the first of its `reports`.
 
    ```bash step
    urzua harness record new condition "$TITLE"
@@ -31,7 +35,8 @@ Record what the conversation actually supplies. You may draft a record; you may 
    act. Step 4 refuses a record that does either.
 4. Finish. This refuses a changed scaffold value, stages the record so `check` governs it, regenerates
    the declared indexes with `urzua index --apply` and stages them, then runs `urzua check` on the
-   record and prints how many records it examined.
+   record; its report's `message` says how many records it examined, and a refusal lists what it
+   refused in `problems`.
 
    ```bash step
    urzua harness record finish "$RECORD"
