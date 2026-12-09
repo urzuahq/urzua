@@ -117,4 +117,5 @@ This directory holds urzua's ADRs, one `ADR-N-slug.md` file each. This index is 
 - [The decision-before-implementation gate refuses the merge, not the edit](ADR-110-the-decision-before-implementation-gate-refuses-the-merge-not-the-edit.md)
 - [Folder records, field formats and declared evidence categories are options any record type can declare](ADR-111-folder-records-field-formats-and-declared-evidence-categories-are-options-any-record-type-can-declare.md)
 - [A record type can take its ids from file or folder names](ADR-112-a-record-type-can-take-its-ids-from-file-or-folder-names.md)
+- [A fixed bug's test is its cited evidence, and the bug coverage gate is urzua rules](ADR-113-a-fixed-bug-s-test-is-its-cited-evidence-and-the-bug-coverage-gate-is-urzua-rules.md)
 <!-- urzua:index:end -->
