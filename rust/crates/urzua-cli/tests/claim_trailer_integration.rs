@@ -109,6 +109,16 @@ fn a_trailer_key_the_config_does_not_declare_is_not_read() {
 }
 
 #[test]
+fn the_notice_counts_the_commits_read_not_only_the_claims_found_observed_failing() {
+    let dir = repo("counted", "    trailers: [Implements]\n", false);
+    let report = check_base(&dir);
+    assert!(claim_findings(&report).is_empty(), "{report}");
+    let text = report.to_string();
+    assert!(text.contains("read 1 commit(s) since"), "{report}");
+    assert!(text.contains("0 commit trailer claim(s)"), "{report}");
+}
+
+#[test]
 fn a_config_without_the_option_reads_no_trailer_observed_failing() {
     let dir = repo("undeclared", "", false);
     let report = check_base(&dir);

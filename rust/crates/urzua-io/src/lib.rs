@@ -656,7 +656,8 @@ pub type CommitTrailerList = (String, Vec<(String, String)>);
 
 /// The trailers of every commit on `merge_base..HEAD`, newest first, as git
 /// parses them (`%(trailers:only,unfold)`): the last paragraph of a message
-/// when it is made of `Key: value` lines. A commit without any is omitted.
+/// when it is made of `Key: value` lines. A commit without any is listed with
+/// none, so the caller can report how many commits it read.
 pub fn commit_trailers_since(
     repo_root: &Path,
     merge_base: &str,
@@ -682,7 +683,7 @@ pub fn commit_trailers_since(
                 .filter_map(|l| l.split_once(':'))
                 .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
                 .collect();
-            (!trailers.is_empty()).then(|| (commit.to_string(), trailers))
+            Some((commit.to_string(), trailers))
         })
         .collect())
 }

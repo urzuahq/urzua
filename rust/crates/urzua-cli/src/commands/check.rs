@@ -1809,9 +1809,10 @@ fn read_trailer_claims(
             notices.push(notice(
                 NoticeSeverity::Info,
                 format!(
-                    "read {} commit trailer claim(s) from the commits since {}",
-                    claims.len(),
-                    changes.merge_base
+                    "read {} commit(s) since {}: {} commit trailer claim(s)",
+                    commits.len(),
+                    changes.merge_base,
+                    claims.len()
                 ),
             ));
             claims
