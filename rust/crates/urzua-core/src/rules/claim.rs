@@ -161,6 +161,10 @@ fn claim_candidates<'a>(
     candidates
 }
 
+/// What a claim says of a record it lists or names, whichever terminal
+/// status the record's own type calls it.
+const CLAIMED_STATUS: &str = "closed";
+
 /// What the claim readings judge a claimed record against.
 struct ClaimJudge<'a> {
     config: &'a Config,
@@ -207,7 +211,13 @@ impl ClaimJudge<'_> {
                         "claims to close {reference}, but {reference} has {status_field} {status}"
                     ),
                 )
-                .at(line),
+                .at(line)
+                .with_detail(
+                    "record",
+                    record_id(target).unwrap_or_else(|| reference.to_string()),
+                )
+                .with_detail("stated_status", status)
+                .with_detail("claimed_status", CLAIMED_STATUS),
             );
         }
     }
@@ -249,6 +259,15 @@ impl ClaimJudge<'_> {
             finding.action_source = ActionSource::new("claim-closes-open")
                 .file(target.path.clone())
                 .field(status_field);
+            finding = finding
+                .with_detail(
+                    "record",
+                    record_id(target).unwrap_or_else(|| id.to_string()),
+                )
+                .with_detail("claimed_status", CLAIMED_STATUS);
+            if let Ok(stated) = status {
+                finding = finding.with_detail("stated_status", stated);
+            }
             findings.push(finding);
         }
     }

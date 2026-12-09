@@ -162,6 +162,7 @@ change that did not touch it.
 | `line` | The line, or `null`. |
 | `message` | What is wrong, in a sentence. |
 | `waived` | Present only on a finding a [waiver](waivers-and-drift.md) covers: the waiver record's path. A waived finding stays in the report and does not block. |
+| `detail` | Present on a finding whose rule computed values worth reading apart from `message`. `status.delivery-agreement` and `claim.status-agreement` carry `record`, `stated_status`, `computed_status` (or `claimed_status`) and, where the finding offers one, `repair_command`. |
 | `suggested_action` | Present when the fix is mechanical enough to name: a `kind` (`edit-field`, `edit-config`, `edit-section`, `run-command`, ...), an `op` (`set`, `add`, ...) and a `target` saying which file, field, section or config key. A program can act on it without reading `message`. |
 
 ## Reading a report in a script

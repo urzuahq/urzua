@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4S1K3KKMGNV0RC498S
 Status: Superseded
 Embodiment: Deprecated
-Realized-by: code:rust/crates/urzua-core/src/report.rs@sha256:9f030cf35b4d6c0ff83cab447a70cab3def163af3cdffcbf0f2c772ae2b852fd, spec:docs/specs/SPEC-2-urzua-check.md
+Realized-by: code:rust/crates/urzua-core/src/report.rs@sha256:ac85255ec09c8d00401d1d15b81074f90d94f24467ed06585e3a022f03d0fb46, spec:docs/specs/SPEC-2-urzua-check.md
 Date: 2026-09-04
 Accepted-on: 2026-09-05
 Author: beauwilliams
@@ -123,3 +123,4 @@ Cheap to revise before v0 ships to any external user.
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 7065f62f7580 -> 58875aa7a9d9. Reason: urzua-core/src/report.rs: ScopeInfo gains an optional at field, omitted from the JSON when absent, and its two test reports set it to None (MILE-399); every existing field and its serialization are unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 58875aa7a9d9 -> c9bb2a91080e. Reason: Read the diff of each pinned file. report.rs: Examined gains optional name_ids, ExplainReport optional record_id and NewReport an optional name, each absent unless a type declares name ids; display_number becomes an Option that is always set for a numbered type; tests set name_ids None **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` c9bb2a91080e -> 9f030cf35b4d. Reason: report.rs: Folder and Attachment population units and an optional examined.attachments count **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 9f030cf35b4d -> ac85255ec09c. Reason: report.rs: Finding gains an optional detail map and a with_detail builder, and two test literals set detail to None; no other behavior changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

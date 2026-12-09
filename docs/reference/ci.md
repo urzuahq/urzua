@@ -147,6 +147,48 @@ This step needs a build that has `fix --rebaseline`: release `v0.4.2` or later.
 be on `PATH` (with the gate's `binary` input, call it by its path), and `jq` is preinstalled on
 GitHub-hosted runners. This is the step this repository's own CI runs.
 
+## A scheduled status-drift report
+
+`status.delivery-agreement` and `claim.status-agreement` find records whose stated status disagrees
+with their evidence or with a claim. Work that lands without anyone writing the evidence is caught
+only when something runs them, so a repository can run just those two rules on its default branch on
+a schedule. Each finding carries the record, its stated status, its computed (or claimed) status and
+the repair command as separate `detail` fields, and `rules_executed[].population.examined` says how
+many records were judged, so a run with no finding still shows what it examined. The engine ships no
+schedule; this is an example to copy into your own `.github/workflows/`:
+
+```yaml
+name: status drift
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  status-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: install urzua
+        run: |
+          tag=v0.4.20
+          curl -fsSL --proto '=https' --tlsv1.2 -o urzua-install.sh "https://raw.githubusercontent.com/urzuahq/urzua/$tag/scripts/install.sh"
+          sh urzua-install.sh --version "$tag"
+      - name: report status drift
+        shell: bash -eo pipefail {0}
+        run: |
+          urzua check --rules status.delivery-agreement,claim.status-agreement > drift.json || true
+          jq '{status, examined: [.rules_executed[] | {rule, examined: .population.examined}],
+               drifted: [.findings[] | {rule, record: .detail.record, stated: .detail.stated_status,
+                 computed: (.detail.computed_status // .detail.claimed_status), repair: .detail.repair_command}]}' drift.json
+          jq -e '.status == "ok"' drift.json > /dev/null
+```
+
+The job fails when any record drifted, and its log is the report. Set `tag` to the release you use; [install.md](install.md) describes the installer.
+
 ## Other things worth a step
 
 - `urzua doctor` fails (exit 1) on a configuration error, including an unrecognized key. It also
