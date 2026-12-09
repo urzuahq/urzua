@@ -281,6 +281,20 @@ pub fn realized_by_locators(value: &str) -> Vec<LocatorEntry> {
         .collect()
 }
 
+/// The locators of a `Realized-by` value that are evidence: those whose
+/// category is built in or declared under `embodiment.tiers`. Every reader of
+/// evidence (drift, pins, graph, renewal) reads these, so a locator of an
+/// unknown category is `locator-category-unknown` and nothing else.
+pub fn realized_by_evidence(
+    value: &str,
+    embodiment: &crate::embodiment_model::EmbodimentDecl,
+) -> Vec<LocatorEntry> {
+    realized_by_locators(value)
+        .into_iter()
+        .filter(|e| embodiment.knows_category(&e.category))
+        .collect()
+}
+
 /// The built-in categories a `Realized-by` entry or an item's evidence clause
 /// can carry; `embodiment.tiers` maps each to the tier a repository calls it,
 /// and may name further ones (`MILE-405`). `record` names a tracked record's

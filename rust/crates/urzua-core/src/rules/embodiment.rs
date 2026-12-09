@@ -76,18 +76,23 @@ pub(crate) fn parse_realized_by(value: &str) -> RealizedBy {
     result
 }
 
-/// Every locator path across every category, flattened -- what a
+/// Every locator path of a category `embodiment` knows, flattened -- what a
 /// caller needs to walk each one's git history for drift detection
 /// (ADR-0032). Order isn't meaningful; only membership is.
-pub fn realized_by_locator_paths(value: &str) -> Vec<String> {
+pub fn realized_by_locator_paths(value: &str, embodiment: &EmbodimentDecl) -> Vec<String> {
     let parsed = parse_realized_by(value);
+    let declared = parsed
+        .other
+        .into_iter()
+        .filter(|(category, _)| embodiment.knows_category(category))
+        .flat_map(|(_, paths)| paths);
     parsed
         .spec
         .into_iter()
         .chain(parsed.code)
         .chain(parsed.test)
         .chain(parsed.record)
-        .chain(parsed.other.into_values().flatten())
+        .chain(declared)
         .collect()
 }
 
@@ -1331,7 +1336,10 @@ mod tests {
         let h = "a".repeat(64);
         let value = format!("code:./src/a.rs#Foo@sha256:{h}, test:t.rs, spec:s.md@sha256:ABC");
         assert_eq!(parse_realized_by(&value).code, vec!["src/a.rs".to_string()]);
-        assert!(realized_by_locator_paths(&value).contains(&"src/a.rs".to_string()));
+        assert!(
+            realized_by_locator_paths(&value, &EmbodimentDecl::default())
+                .contains(&"src/a.rs".to_string())
+        );
         // A malformed pin is neither a pin nor a path; the existence rule
         // reports it, and every other reader still has a path to name.
         assert_eq!(
@@ -1998,8 +2006,10 @@ end: brace_balanced
 
     #[test]
     fn realized_by_locator_paths_flattens_all_three_categories() {
-        let paths =
-            realized_by_locator_paths("spec:docs/rfc/0001-x.md, code:src/lib.rs, test:tests/it.rs");
+        let paths = realized_by_locator_paths(
+            "spec:docs/rfc/0001-x.md, code:src/lib.rs, test:tests/it.rs",
+            &EmbodimentDecl::default(),
+        );
         assert_eq!(
             paths,
             vec!["docs/rfc/0001-x.md", "src/lib.rs", "tests/it.rs"]

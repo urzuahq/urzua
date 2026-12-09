@@ -640,7 +640,7 @@ pub(super) fn current_locator_pins(
     );
     delivery_items::evidence_text(record, locator_field)
         .map(|value| {
-            crate::locator::realized_by_locators(&value)
+            crate::locator::realized_by_evidence(&value, &config.embodiment)
                 .into_iter()
                 .map(|e| match e.parsed {
                     Ok(l) => {

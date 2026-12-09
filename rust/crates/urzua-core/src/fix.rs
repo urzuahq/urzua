@@ -806,7 +806,7 @@ pub fn detect_rebaselines(
         let Some(value) = evidence_text(record, locator_field) else {
             return Outcome::Absent;
         };
-        let pins = stale_pins(record, &value, read, &mut failed);
+        let pins = stale_pins(record, &value, &config.embodiment, read, &mut failed);
         if !pins.is_empty() {
             let item_lines = stale_item_lines(record, &pins);
             found.push(Rebaseline {
@@ -829,11 +829,12 @@ pub fn detect_rebaselines(
 fn stale_pins(
     record: &Record,
     value: &str,
+    embodiment: &crate::embodiment_model::EmbodimentDecl,
     read: &dyn Fn(&crate::locator::Locator) -> PinRead,
     failed: &mut Vec<FailedPin>,
 ) -> Vec<PinDrift> {
     let mut pins: Vec<PinDrift> = Vec::new();
-    for entry in crate::locator::realized_by_locators(value) {
+    for entry in crate::locator::realized_by_evidence(value, embodiment) {
         let Ok(locator) = entry.parsed else { continue };
         let Some(crate::locator::Anchor::Pin(recorded)) = locator.anchor.clone() else {
             continue;
@@ -1226,7 +1227,7 @@ mod tests {
         let tracked: Vec<PathBuf> = records
             .iter()
             .filter_map(|r| r.header.get("Realized-by"))
-            .flat_map(crate::rules::realized_by_locator_paths)
+            .flat_map(|v| crate::rules::realized_by_locator_paths(v, &config.embodiment))
             .map(PathBuf::from)
             .collect();
         let present = |_: &str| true;

@@ -199,3 +199,31 @@ fn fix_pin_gives_a_declared_category_locator_its_first_pin() {
         "{text}"
     );
 }
+
+#[test]
+fn a_locator_of_an_unknown_category_governs_nothing_and_never_drifts() {
+    let dir = fixture("unknown-no-evidence", TIERS, "tests");
+    let explained = run(&dir, &["explain", RESULT]);
+    let governing: Vec<&str> = explained["governing_records"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{explained}"))
+        .iter()
+        .map(|g| g["record"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        governing,
+        [ADR],
+        "only the declared result: locator governs: {explained}"
+    );
+    std::fs::write(dir.join(RESULT), V2).unwrap();
+    commit_all(&dir, 0);
+    let report = run(&dir, &["check"]);
+    let stale: Vec<&str> = findings(&report, "embodiment.pin-stale")
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(stale, [ADR], "{report}");
+    let unknown = findings(&report, "embodiment.locator-exists");
+    assert_eq!(unknown.len(), 1, "{report}");
+    assert_eq!(unknown[0]["file"], BUG, "{report}");
+}
