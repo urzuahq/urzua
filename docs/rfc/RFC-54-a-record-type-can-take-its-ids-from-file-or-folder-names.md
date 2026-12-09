@@ -1,9 +1,11 @@
 ---
 Stable-Id: 01M98D7R1VFEDJ42VZNF9YR2GB
-Status: Draft
+Status: Accepted
 Date: 2026-12-07
+Accepted-on: 2026-12-08
 Author: beauwilliams
 Supersedes / Superseded-by:
+Deciders: beauwilliams
 ---
 # 54 — A record type can take its ids from file or folder names
 

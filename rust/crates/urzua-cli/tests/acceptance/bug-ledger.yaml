@@ -118,3 +118,5 @@
   reason: "a second wall-clock read in the scope cache's source; a property of the source text, which no urzua command run over a corpus reads, so the_wall_clock_is_read_in_one_place is the evidence"
 - bug: BUG-260
   reason: "the milestone and bug templates lacking an Implements line; template content that the acceptance corpus runs never scaffold from, so scaffold_implements_integration is the evidence"
+- bug: BUG-265
+  reason: "the records gate judging diff.decider-required with the pull request's own build; a property of which build ci.yml runs the rule with, which no urzua command over a corpus can show, so base-authority-gate.test.sh is the evidence"

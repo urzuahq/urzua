@@ -7,3 +7,16 @@ page:
     date: Accepted-on
     # An adr is accepted from Proposed; an rfc from Draft or Discussion.
     from: [Proposed, Draft, Discussion]
+gates:
+  # Decision 1582 (a): protected and guarded changes always wait for the review;
+  # standard code changes take it when it is available; record-only changes never.
+  coderabbit-strict:
+    trigger: {mode: auto, comment: "@coderabbitai review", as: user}
+    result: {review_by: "coderabbitai[bot]", unavailable_text: ["Rate limit exceeded"]}
+    when: {classes: [protected, guarded]}
+    unavailable: block
+  coderabbit:
+    trigger: {mode: auto, comment: "@coderabbitai review", as: user}
+    result: {review_by: "coderabbitai[bot]", unavailable_text: ["Rate limit exceeded"]}
+    when: {classes: [engine, records], code_only: true}
+    unavailable: proceed

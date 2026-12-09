@@ -202,8 +202,9 @@ findings print this command, `urzua fix --apply --ids <B>`.
 - `--conflicts` looks at the records a merge or rebase left unmerged and lists each by `kind`. Kind
   `pin` is a record whose two sides differ only in pin hashes (in the evidence field or in a Done-means
   item's evidence clause), the version field and rows added to the revision log. With `--apply` (and
-  `--ids` or `--force`, and an identity) it keeps both sides' rows (by date, and within a date the
-  merged-in side's first and this branch's last, in a merge and a rebase alike), takes the higher
+  `--ids` or `--force`, and an identity) it keeps both sides' rows (the rows of the side the commit
+  hook judges against where that side has them, then the other side's: `MERGE_HEAD`'s first in a
+  merge, `HEAD`'s first in a cherry-pick, a rebase or a stash pop), takes the higher
   version, recomputes each pin both sides moved from the merged file and appends a row saying the pin
   was recomputed on merge. Any other conflict is `refused` with its reason and left untouched; a record
   whose pinned file is itself still unmerged lists that file under `waits_on`, and `next_action` says to

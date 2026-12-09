@@ -184,6 +184,27 @@ base outside it, and, for a range or when both sides pinned a scope, the scope r
 must keep the lines before it that the side has (and, when both sides pinned a scope, the lines after
 it); otherwise the record is refused. A symbol narrowed from a whole file needs neither. `SPEC-8` ("A scoped pin is confined") states it.
 
+## Amendment (2026-12-08): `fix --conflicts` appends one side's revision-log rows after the other's
+
+The Decision above and the amendment of 2026-11-16 are unchanged. That amendment says `--apply` keeps
+both sides' appended rows "de-duplicated, in date order". The maintainer was asked on 2026-12-08
+whether to keep that order or to keep the rows of the side the pre-commit hook judges against in place
+and append the other side's after them; the answer (decision 1850): "a: append the branch's rows after
+main's; amend ADR-67".
+
+So the rows are de-duplicated as before, and the side the commit hook judges the resolved commit
+against keeps its rows in its own order and at their places; each row only the other side has follows
+them, in that side's order, whatever its date. In a merge the hook judges against `MERGE_HEAD`, so the
+merged-in side (theirs) keeps its rows in place and this branch's follow. In a cherry-pick and a rebase
+it judges against `HEAD`, so `HEAD`'s rows (ours) stay in place and the picked or replayed commit's
+follow.
+
+Why: date order could place a branch's older row among the judged side's newer rows. For a decided
+record that reads as a row inserted into the log, and `section.decided-body-changed` blocks the commit.
+It did, on `ADR-47` and `ADR-45` on 2026-12-08 (`BUG-266`). Appended after the judged side's last row,
+the resolved record differs from that side only by rows added at the end of its log. `SPEC-8` ("Row
+order") states the rule.
+
 ## References
 
 - `ADR-32` -- the git-history drift this refines.
@@ -206,3 +227,4 @@ it); otherwise the record is refused. A symbol narrowed from a whole file needs 
 > | 2026-11-20 | The amendment of 2026-11-20 gains the confinement of a recomputed scoped pin (a side's file equal to the base outside its scope, a range keeping the lines before it); the Decision text is unchanged. **Why:** `BUG-210`, `BUG-211`: a merge could pin a span over another side's unattested edit or over shifted lines. | **substantive** |
 > | 2026-11-20 | The confinement paragraph of the amendment now also requires the scope resolved in the merged file to keep the side's lines around it. The Decision text is unchanged. **Why:** `BUG-211`: a merged span could take in a line neither side pinned. | **substantive** |
 > | 2026-11-20 | The confinement paragraph of the amendment no longer asks a symbol narrowed from a whole file to keep the lines above it. The Decision text is unchanged. **Why:** `BUG-212`: the whole-file re-pin attests every line and the symbol resolves by name. | **substantive** |
+> | 2026-12-08 | Amendment added: `fix --conflicts` keeps the judged side's revision-log rows in place (`MERGE_HEAD` in a merge, `HEAD` in a cherry-pick or rebase) and appends the other side's after them, replacing the date order of the amendment of 2026-11-16, whose text is unchanged. The Decision text is unchanged. **Why:** `BUG-266`; maintainer decision 1850 of 2026-12-08, quoted in the amendment. | **substantive** |
