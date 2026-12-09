@@ -737,6 +737,17 @@ fn name_id_count(session: &Session, scope: &ReportScope) -> Option<usize> {
     Some(count)
 }
 
+fn attachment_count(session: &Session, scope: &ReportScope) -> Option<usize> {
+    if !session.config.declares_folder_records() {
+        return None;
+    }
+    Some(urzua_core::rules::attachments_examined(
+        &session.records,
+        &session.discovered.paths,
+        |p| scope.in_scope.contains(p),
+    ))
+}
+
 fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let CheckArgs {
         base,
@@ -823,6 +834,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         examined: urzua_core::report::Examined {
             files: files_examined,
             name_ids: name_id_count(session, &scope),
+            attachments: attachment_count(session, &scope),
         },
         records_read_by_any_rule,
         rules_executed: executions,
@@ -2748,7 +2760,10 @@ fn load_renamed_paths(
                     .into_iter()
                     .find(|t| {
                         let c = &session.config.record_types[*t];
-                        c.owns_dir(path.parent()) && !c.excludes(file_name)
+                        match c.folder_entry() {
+                            Some(_) => c.governs_path(path),
+                            None => c.owns_dir(path.parent()) && !c.excludes(file_name),
+                        }
                     })
                     .map_or("", String::as_str);
                 let record =
@@ -3262,7 +3277,7 @@ fn corpus_has_no_record_yet(session: &Session) -> bool {
             .discovered
             .paths
             .iter()
-            .any(|p| !hidden(p) && types.values().any(|rt| rt.owns_dir(p.parent())))
+            .any(|p| !hidden(p) && types.values().any(|rt| rt.holds_path(p)))
 }
 
 fn empty_corpus_notice(untracked: bool) -> Notice {

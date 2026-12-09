@@ -497,7 +497,7 @@ urzua migrate schema --report --field <name>
   `unrewritten` (a citation in a tracked file that is not markdown, which it reports and does not edit),
   `stale_pins` (evidence pins whose file the rewrite changed; `fix --rebaseline` re-pins them),
   `skipped` (a file it leaves alone, with a `reason` such as `no-number`, `pattern-rejects`,
-  `target-exists` or `number-collision`) and `notices`. Run `migrate ids --apply` first: without a
+  `target-exists`, `number-collision` or `folder-record`) and `notices`. Run `migrate ids --apply` first: without a
   `Stable-Id` a diff cannot pair a rename with the old file, and the command says so in a
   `stable-id-missing` notice. It uses the filesystem, not `git mv`, so nothing is staged; a second
   applied run finds nothing to rename.

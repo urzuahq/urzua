@@ -79,20 +79,14 @@ pub(crate) fn load_config(path: &PathBuf) -> Result<Config, Failure> {
     Ok(config)
 }
 
-/// Whether a record type governs the file at `rel_path`: the file sits directly
-/// in one of the type's directories, has a governed record filename and is not
-/// excluded. The one predicate `load_records` and the post-command check share.
+/// Whether a record type governs the file at `rel_path`
+/// ([`urzua_core::config::RecordTypeConfig::governs_path`]). The one predicate
+/// `load_records` and the post-command check share.
 pub(crate) fn type_governs(
     type_config: &urzua_core::config::RecordTypeConfig,
     rel_path: &Path,
 ) -> bool {
-    if !type_config.owns_dir(rel_path.parent()) {
-        return false;
-    }
-    let Some(file_name) = rel_path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    urzua_core::record::is_governed_record_filename(file_name) && !type_config.excludes(file_name)
+    type_config.governs_path(rel_path)
 }
 
 /// Whether any record type of `config` governs the file at `rel_path`.
@@ -197,16 +191,7 @@ pub(crate) fn resolved_model(
     type_name: &str,
     type_config: &urzua_core::config::RecordTypeConfig,
 ) -> Result<urzua_core::document_model::RecordModel, String> {
-    Ok(
-        urzua_core::document_model::declared_model(type_name, type_config)
-            .map_err(|e| e.to_string())?
-            .map(|m| {
-                m.resolve()
-                    .map_err(|e| format!("record type '{type_name}': {e}"))
-            })
-            .transpose()?
-            .unwrap_or_default(),
-    )
+    urzua_core::document_model::record_model(type_name, type_config)
 }
 
 /// The tracked record files that are not a regular file at their own path:
@@ -363,7 +348,7 @@ pub(crate) fn untracked_records(
     let mut on_disk: Vec<PathBuf> = Vec::new();
     for type_config in config.record_types.values() {
         for dir in type_config.all_dirs() {
-            let Ok(files) = files_in_record_dir(repo_root, dir, type_config.recursive) else {
+            let Ok(files) = files_in_record_dir(repo_root, dir, type_config.walks_beneath()) else {
                 continue;
             };
             on_disk.extend(
@@ -401,13 +386,9 @@ pub(crate) fn parse_prospective_record(
     rel_path: &Path,
     content: &str,
 ) -> Result<Record, String> {
-    let file_name = rel_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     for type_name in config.sorted_type_names() {
         let type_config = &config.record_types[type_name];
-        if !type_config.owns_dir(rel_path.parent())
-            || !urzua_core::record::is_governed_record_filename(file_name)
-            || type_config.excludes(file_name)
-        {
+        if !type_config.governs_path(rel_path) {
             continue;
         }
         let model = resolved_model(type_name, type_config)?;
@@ -427,7 +408,7 @@ pub(crate) fn parse_prospective_record(
         return Ok(record);
     }
     Err(format!(
-        "no record type governs {} (a record type governs the .md files directly in its `dir`, or beneath it when declared `recursive`, other than excluded and underscore-prefixed names)",
+        "no record type governs {} (a record type governs the .md files directly in its `dir`, or beneath it when declared `recursive`, other than excluded and underscore-prefixed names; under `layout: folder`, the `entry` file of each folder in its `dir`)",
         rel_path.display()
     ))
 }
@@ -2300,7 +2281,7 @@ pub(crate) fn read_pull_ref_claims(
     let mut dirs: Vec<(String, bool)> = config
         .record_types
         .values()
-        .flat_map(|t| t.all_dirs().map(|d| (d.to_string(), t.recursive)))
+        .flat_map(|t| t.all_dirs().map(|d| (d.to_string(), t.walks_beneath())))
         .collect();
     dirs.sort();
     dirs.dedup();

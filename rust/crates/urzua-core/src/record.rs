@@ -47,6 +47,9 @@ pub struct Record {
     /// file, so it cannot read the section itself). `None` otherwise: an
     /// undeclared type behaves exactly as before.
     pub items: Option<crate::done_items::DoneItems>,
+    /// The folder a `layout: folder` record is (`ADR-111`), whose entry file
+    /// is `path`; `None` for a record that is one file.
+    pub folder: Option<PathBuf>,
 }
 
 impl Record {
@@ -78,11 +81,13 @@ impl Record {
         type_config: &crate::config::RecordTypeConfig,
         content: &str,
     ) -> Self {
-        let model = crate::document_model::declared_model(record_type, type_config)
-            .ok()
-            .flatten()
-            .and_then(|m| m.resolve().ok())
-            .unwrap_or_default();
+        let model =
+            crate::document_model::record_model(record_type, type_config).unwrap_or_else(|_| {
+                RecordModel {
+                    folder: type_config.folder_entry().is_some(),
+                    ..RecordModel::default()
+                }
+            });
         let prefix = type_config
             .prefix
             .clone()
@@ -130,6 +135,7 @@ impl Record {
             header: header::parse_with_shape(content, shape),
             identity: None,
             items: None,
+            folder: None,
         }
     }
 
@@ -155,12 +161,12 @@ impl Record {
             ),
             None => header::parse_with_shape(content, shape),
         };
+        let folder = model
+            .folder
+            .then(|| path.parent().map(PathBuf::from))
+            .flatten();
         let identity = model.identity.as_ref().map(|pattern| {
-            pattern.identify(
-                path.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default(),
-            )
+            pattern.identify(identity_name(&path, folder.as_deref()).unwrap_or_default())
         });
         Record {
             path,
@@ -169,8 +175,37 @@ impl Record {
             header,
             identity,
             items: None,
+            folder,
         }
     }
+
+    /// The name a record's identity is read from: its folder's name for a
+    /// folder record, else its file name.
+    pub fn identity_name(&self) -> Option<&str> {
+        identity_name(&self.path, self.folder.as_deref())
+    }
+
+    /// [`Record::identity_name`] without a markdown extension: the stem an id
+    /// is read from.
+    pub fn identity_stem(&self) -> Option<&str> {
+        let name = self.identity_name()?;
+        Some(match self.folder {
+            Some(_) => name,
+            None => strip_md_extension(name).unwrap_or_else(|| {
+                self.path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(name)
+            }),
+        })
+    }
+}
+
+fn identity_name<'p>(
+    path: &'p std::path::Path,
+    folder: Option<&'p std::path::Path>,
+) -> Option<&'p str> {
+    folder.unwrap_or(path).file_name()?.to_str()
 }
 
 #[cfg(test)]
@@ -229,6 +264,7 @@ mod tests {
                 .unwrap()
             }),
             fields,
+            folder: false,
         }
     }
 

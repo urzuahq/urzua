@@ -142,8 +142,9 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
         today: &urzua_io::today(),
     });
 
-    let (file_path, gate) = (dir.join(&filename), config.authority.as_ref());
-    if let Err(why) = write_new_record(gate, repo_root, dir, &file_path, &content) {
+    let (write_dir, file_path) = record_file_path(type_config, dir, &filename);
+    let gate = config.authority.as_ref();
+    if let Err(why) = write_new_record(gate, repo_root, &write_dir, &file_path, &content) {
         return fail(Failure::environment(why));
     }
 
@@ -162,6 +163,25 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
         status_from: urzua_core::new_record::status_from(type_config),
         notices,
     })
+}
+
+/// The folder the record is written into and its file: `<dir>/<filename>`,
+/// or under `layout: folder` `<dir>/<filename without .md>/<entry>`
+/// (`ADR-111`).
+fn record_file_path(
+    type_config: &urzua_core::config::RecordTypeConfig,
+    dir: &Path,
+    filename: &str,
+) -> (PathBuf, PathBuf) {
+    match type_config.folder_entry() {
+        Some(entry) => {
+            let stem = urzua_core::record::strip_md_extension(filename).unwrap_or(filename);
+            let folder = dir.join(stem);
+            let file = folder.join(entry);
+            (folder, file)
+        }
+        None => (dir.to_path_buf(), dir.join(filename)),
+    }
 }
 
 /// The type's name identity and the `--name` given, when the type declares
@@ -236,11 +256,11 @@ fn run_named(
     };
     let (content, to_fill) =
         urzua_core::new_record::scaffold_record_reporting(&spec, template.as_deref());
-    let file_path = dir.join(&filename);
+    let (write_dir, file_path) = record_file_path(type_config, dir, &filename);
     if let Err(why) = write_new_record(
         config.authority.as_ref(),
         repo_root,
-        dir,
+        &write_dir,
         &file_path,
         &content,
     ) {
@@ -327,13 +347,29 @@ fn named_record_path(
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if type_config.recursive && entry.file_type().is_ok_and(|t| t.is_dir()) {
-                    pending.push(path);
-                    continue;
-                }
+                let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
                 let Some(file_name) = entry.file_name().into_string().ok() else {
                     continue;
                 };
+                if let Some(entry_file) = type_config.folder_entry() {
+                    if !is_dir {
+                        continue;
+                    }
+                    let record = path.join(entry_file);
+                    if record.is_file()
+                        && compiled.identify(&file_name).name.as_deref() == Some(name)
+                    {
+                        return Ok(Some(repo_relative(repo_root, &record)));
+                    }
+                    if type_config.recursive {
+                        pending.push(path);
+                    }
+                    continue;
+                }
+                if type_config.recursive && is_dir {
+                    pending.push(path);
+                    continue;
+                }
                 if !urzua_core::record::is_governed_record_filename(&file_name)
                     || type_config.excludes(&file_name)
                 {
@@ -707,7 +743,12 @@ fn read_type_filenames(
     let mut filenames: Vec<String> = Vec::new();
     for (index, declared_dir) in type_config.all_dirs().enumerate() {
         let dir = repo_root.join(declared_dir);
-        match entry_names(repo_root, declared_dir, type_config.recursive) {
+        match entry_names(
+            repo_root,
+            declared_dir,
+            type_config.recursive,
+            type_config.folder_entry().is_some(),
+        ) {
             Ok(names) => filenames.extend(names),
             Err(e) if index > 0 && e.kind() == std::io::ErrorKind::NotFound => {
                 let message = format!(
@@ -731,9 +772,16 @@ fn read_type_filenames(
 
 /// Every entry name in the record directory `dir`, whatever its kind (a
 /// folder or a link named like a record reserves its number), and with
-/// `recursive` the names in every real folder beneath it (`MILE-254`). An
-/// error only when `dir` itself cannot be read.
-fn entry_names(root: &Path, dir: &str, recursive: bool) -> std::io::Result<Vec<String>> {
+/// `recursive` the names in every real folder beneath it (`MILE-254`). With
+/// `folders` (`layout: folder`) a folder's name is also listed as `<name>.md`,
+/// the file name its id is read as. An error only when `dir` itself cannot be
+/// read.
+fn entry_names(
+    root: &Path,
+    dir: &str,
+    recursive: bool,
+    folders: bool,
+) -> std::io::Result<Vec<String>> {
     let mut names = Vec::new();
     let mut pending = vec![root.join(dir)];
     let mut first = true;
@@ -745,10 +793,14 @@ fn entry_names(root: &Path, dir: &str, recursive: bool) -> std::io::Result<Vec<S
         };
         first = false;
         for entry in entries.flatten() {
-            if recursive && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            if recursive && is_dir {
                 pending.push(entry.path());
             }
             if let Ok(name) = entry.file_name().into_string() {
+                if folders && is_dir {
+                    names.push(format!("{name}.md"));
+                }
                 names.push(name);
             }
         }
@@ -907,7 +959,7 @@ fn assign_display_number(
     }
     let dirs: Vec<&str> = type_config.all_dirs().collect();
     let recursive = type_config.recursive;
-    let mut claims = match other_ref_claims(repo_root, &dirs, recursive, &prefixes) {
+    let mut claims = match other_ref_claims(repo_root, &dirs, type_config, &prefixes) {
         Ok(c) => c,
         Err(reason) => {
             notices.push(Notice {
@@ -941,7 +993,12 @@ fn assign_display_number(
                     }
                     let mut names = Vec::new();
                     for dir in &dirs {
-                        if let Ok(found) = entry_names(&path, dir, recursive) {
+                        if let Ok(found) = entry_names(
+                            &path,
+                            dir,
+                            recursive,
+                            type_config.folder_entry().is_some(),
+                        ) {
                             names.extend(found);
                         }
                     }
@@ -1033,9 +1090,11 @@ fn skipped_reasons(skipped: &[(u32, Vec<String>)]) -> Vec<SkippedReason> {
 fn other_ref_claims(
     repo_root: &std::path::Path,
     dirs: &[&str],
-    recursive: bool,
+    type_config: &urzua_core::config::RecordTypeConfig,
     prefixes: &[&str],
 ) -> Result<Vec<(String, Vec<String>)>, String> {
+    let recursive = type_config.walks_beneath();
+    let entry = type_config.folder_entry();
     let mut args = vec!["for-each-ref", "--format=%(objectname) %(refname)"];
     args.extend_from_slice(prefixes);
     let refs = urzua_io::git::stdout_in(repo_root, &args)?;
@@ -1067,7 +1126,14 @@ fn other_ref_claims(
             .map(|paths| {
                 paths
                     .iter()
-                    .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+                    .map(|p| {
+                        let mut parts = p.rsplit('/');
+                        let name = parts.next().unwrap_or(p);
+                        match (entry, parts.next()) {
+                            (Some(entry), Some(folder)) if name == entry => format!("{folder}.md"),
+                            _ => name.to_string(),
+                        }
+                    })
                     .collect()
             })
             .unwrap_or_default();

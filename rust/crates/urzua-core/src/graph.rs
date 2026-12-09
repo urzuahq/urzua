@@ -299,6 +299,8 @@ mod tests {
                     dir: "docs/x".to_string(),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,

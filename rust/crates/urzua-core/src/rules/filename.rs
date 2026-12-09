@@ -139,8 +139,9 @@ fn id_field_outcome(
                 record.path.clone(),
                 ActionSource::new("title-mismatch"),
                 format!(
-                    "field '{field}' is '{}', but the record's id is its file name '{name}'; the two must be equal",
-                    value.trim()
+                    "field '{field}' is '{}', but the record's id is its {} name '{name}'; the two must be equal",
+                    value.trim(),
+                    if record.folder.is_some() { "folder" } else { "file" }
                 ),
             )
             .at_opt(
@@ -392,19 +393,8 @@ fn identity_findings_for_type(
         .and_then(|t| t.identity.as_ref())
         .and_then(|v| v.get("pattern"))
         .and_then(|v| v.as_str());
-    let convention = match pattern {
-        _ if identity.as_ref().is_some_and(|i| i.is_name()) => {
-            "the name-id grammar (lowercase letters, digits and hyphens, not all digits)"
-                .to_string()
-        }
-        Some(p) => format!("the declared identity pattern '{p}'"),
-        None => "the 'TYPE-NNNN-slug.md' convention".to_string(),
-    };
-    let guidance = |record: &Record| -> String {
-        let name = file_name_of(record);
-        let expected = expected_name(&record.type_prefix, &name, identity.as_ref());
-        format!("{name} -> {expected}")
-    };
+    let convention = convention_named(pattern, identity.as_ref());
+    let guidance = |record: &Record| rename_guidance(record, identity.as_ref());
     // A file with no number of its own is more often an index page than a
     // record, and renaming it would invent a record.
     let unnumbered: Vec<String> = off
@@ -456,8 +446,13 @@ fn identity_findings_for_type(
                 record.path.clone(),
                 ActionSource::new("identity-pattern-mismatch"),
                 format!(
-                    "file name does not match {convention} for record type '{type_name}', \
+                    "{} name does not match {convention} for record type '{type_name}', \
                      so it has no identity and identity-reading rules skip it; rename: {}{}",
+                    if record.folder.is_some() {
+                        "folder"
+                    } else {
+                        "file"
+                    },
                     guidance(record),
                     {
                         let name = file_name_of(record);
@@ -473,6 +468,38 @@ fn identity_findings_for_type(
     }
 }
 
+/// The naming convention an off-pattern file fails, as a finding names it.
+fn convention_named(
+    pattern: Option<&str>,
+    identity: Option<&crate::document_model::CompiledIdentity>,
+) -> String {
+    match pattern {
+        _ if identity.is_some_and(|i| i.is_name()) => {
+            "the name-id grammar (lowercase letters, digits and hyphens, not all digits)"
+                .to_string()
+        }
+        Some(p) => format!("the declared identity pattern '{p}'"),
+        None => "the 'TYPE-NNNN-slug.md' convention".to_string(),
+    }
+}
+
+/// `name -> expected` for one off-pattern record, a folder named without `.md`.
+fn rename_guidance(
+    record: &Record,
+    identity: Option<&crate::document_model::CompiledIdentity>,
+) -> String {
+    let name = file_name_of(record);
+    let expected = expected_name(&record.type_prefix, &name, identity);
+    let expected = match record.folder {
+        Some(_) => expected
+            .strip_suffix(".md")
+            .unwrap_or(&expected)
+            .to_string(),
+        None => expected,
+    };
+    format!("{name} -> {expected}")
+}
+
 /// The alternative to renaming a file that is not a record.
 fn exclude_files_hint(type_name: &str, names: &[String]) -> String {
     if names.is_empty() {
@@ -486,11 +513,7 @@ fn exclude_files_hint(type_name: &str, names: &[String]) -> String {
 }
 
 fn file_name_of(record: &Record) -> String {
-    record
-        .path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    record.identity_name().unwrap_or_default().to_string()
 }
 
 /// The name a file should have. A leading run of digits is the number the
@@ -840,6 +863,7 @@ mod tests {
                 .unwrap(),
             ),
             fields: None,
+            folder: false,
         };
         let r = Record::parse_with_model(
             std::path::PathBuf::from(path),

@@ -313,7 +313,10 @@ pub fn record_id(record: &Record) -> Option<String> {
             .as_ref()
             .map(|n| format!("{}-{n}", record.type_prefix));
     }
-    let stem = record.path.file_stem()?.to_str()?;
+    let stem = match record.folder {
+        Some(_) => record.identity_stem()?,
+        None => record.path.file_stem()?.to_str()?,
+    };
     let type_prefix = record.type_prefix.clone();
 
     let rest = stem.strip_prefix(&format!("{type_prefix}-"))?;

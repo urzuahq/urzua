@@ -427,6 +427,9 @@ pub fn citation_path_exists(
         line: usize,
         raw: String,
         path: String,
+        /// For a folder record, the path read relative to its folder
+        /// (`ADR-111`), which satisfies the citation too.
+        in_folder: Option<String>,
         /// The reference section it was read from, where the edit lands.
         section: String,
     }
@@ -451,11 +454,16 @@ pub fn citation_path_exists(
                 }
                 for span in code_spans(content) {
                     if let Some(path) = cited_path(&span, &record.path) {
+                        let in_folder = record
+                            .folder
+                            .as_ref()
+                            .and_then(|_| cited_path(&format!("./{span}"), &record.path));
                         candidates.push(Cited {
                             record,
                             line,
                             raw: span,
                             path,
+                            in_folder,
                             section: section.heading.clone(),
                         });
                     }
@@ -470,7 +478,7 @@ pub fn citation_path_exists(
         candidates,
         |c| c.record.path.clone(),
         |c| {
-            if !present(&c.path) {
+            if !present(&c.path) && !c.in_folder.as_deref().is_some_and(present) {
                 findings.push(
                     Finding::new(
                         RULE_ID,
