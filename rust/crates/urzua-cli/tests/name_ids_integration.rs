@@ -310,3 +310,29 @@ fn a_name_declaration_refuses_a_pattern_and_a_numbered_one_refuses_a_field() {
         );
     }
 }
+
+#[test]
+fn name_ids_of_digits_and_hyphens_are_distinct_records_not_one_number() {
+    let dir = fixture_repo(
+        "digit-names",
+        &config(NAME_IDS, ""),
+        &[
+            ("cmds/2024-01.md", &command("January")),
+            ("cmds/2024-1.md", &command("Also January")),
+            (
+                "docs/adr/ADR-1-january.md",
+                "---\nStatus: Draft\nImplements: CMD-2024-01\n---\n# ADR-1 — January\n",
+            ),
+        ],
+    );
+    let (code, check) = run(&dir, &["check"]);
+    assert_eq!(code, Some(0), "{check}");
+    assert!(
+        findings_of(&check, "identity.collision").is_empty(),
+        "{check}"
+    );
+    let (_, explain) = run(&dir, &["explain", "CMD-2024-01"]);
+    assert_eq!(explain["path"], "cmds/2024-01.md", "{explain}");
+    let (_, explain) = run(&dir, &["explain", "CMD-2024-1"]);
+    assert_eq!(explain["path"], "cmds/2024-1.md", "{explain}");
+}

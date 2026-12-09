@@ -121,18 +121,19 @@ impl std::borrow::Borrow<str> for RecordId {
 /// hyphen left `DOC-ADR-02` and `DOC-ADR-2` normalizing to two different,
 /// unequal strings instead of the same id.
 ///
-/// Only a prefix of upper-case segments is a numbered id's: a name id
-/// (`CMD-v-02`, `ADR-112`) is compared exactly, so `v-02` and `v-2` stay two
+/// A name id (`ADR-112`) of a prefix the running configuration declares name
+/// ids for is compared exactly, so `CMD-2024-01` and `CMD-2024-1` stay two
 /// names.
 fn normalize(id: &str) -> String {
+    if crate::rules::is_declared_name_id(id) {
+        return id.to_string();
+    }
     match id.rsplit_once('-') {
-        Some((prefix, number)) if prefix.split('-').all(crate::new_record::is_prefix_segment) => {
-            match number.parse::<u64>() {
-                Ok(n) => format!("{prefix}-{n}"),
-                Err(_) => id.to_string(),
-            }
-        }
-        _ => id.to_string(),
+        Some((prefix, number)) => match number.parse::<u64>() {
+            Ok(n) => format!("{prefix}-{n}"),
+            Err(_) => id.to_string(),
+        },
+        None => id.to_string(),
     }
 }
 
@@ -184,7 +185,16 @@ mod tests {
 
     #[test]
     fn a_name_id_ending_in_digits_is_compared_exactly() {
-        assert_ne!(RecordId::new("CMD-v-02"), RecordId::new("CMD-v-2"));
-        assert_eq!(RecordId::new("CMD-v-02").as_str(), "CMD-v-02");
+        let config: crate::config::Config = yaml_serde::from_str(
+            "schema_version: 2\nrecord_types:\n  command:\n    dir: cmds\n    prefix: CMD\n    identity: {from: name}\n",
+        )
+        .unwrap();
+        crate::rules::with_name_id_prefixes(&config, || {
+            assert_ne!(RecordId::new("CMD-v-02"), RecordId::new("CMD-v-2"));
+            assert_ne!(RecordId::new("CMD-1-02"), RecordId::new("CMD-1-2"));
+            assert_ne!(RecordId::new("CMD-2024-01"), RecordId::new("CMD-2024-1"));
+            assert_eq!(RecordId::new("CMD-1-02").as_str(), "CMD-1-02");
+            assert_eq!(RecordId::new("ADR-02"), RecordId::new("ADR-2"));
+        });
     }
 }

@@ -378,6 +378,12 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Whether `id` is a name id (`PREFIX-name`) of a prefix the running
+/// configuration declares name ids for.
+pub fn is_declared_name_id(id: &str) -> bool {
+    is_name_reference(id)
+}
+
 fn is_name_reference(token: &str) -> bool {
     NAME_ID_PREFIXES.with(|p| {
         p.borrow().iter().any(|prefix| {
@@ -395,6 +401,14 @@ fn is_name_reference(token: &str) -> bool {
 /// exactly the references it always did. Restores the previous set after.
 pub fn with_name_id_prefixes<R>(config: &Config, f: impl FnOnce() -> R) -> R {
     with_name_id_prefix_list(config.name_id_prefixes(), f)
+}
+
+/// Reads `config`'s name-id prefixes for the rest of this thread's work: the
+/// CLI loads one configuration per command, and every index and reference it
+/// builds afterwards reads them, inside a rule run or not.
+pub fn set_name_id_prefixes(config: &Config) {
+    let prefixes = config.name_id_prefixes();
+    NAME_ID_PREFIXES.with(|p| *p.borrow_mut() = prefixes);
 }
 
 /// [`with_name_id_prefixes`] over prefixes already read from a configuration.
