@@ -931,22 +931,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         Command::Explain { full: true, .. } => commands::explain_types::refuse_full_alone(),
         Command::Explain { path, rule, .. } => commands::explain::run(config, path, rule),
         Command::Graph => commands::graph::run(config),
-        Command::Roadmap {
-            format,
-            out,
-            serve,
-            port,
-            allowed_hosts,
-        } => commands::roadmap::run(
-            config,
-            commands::roadmap::RoadmapArgs {
-                html: matches!(format, Some(RoadmapFormat::Html)),
-                out,
-                serve,
-                port,
-                allowed_hosts,
-            },
-        ),
+        roadmap @ Command::Roadmap { .. } => dispatch_roadmap(config, roadmap),
         board @ Command::Board { .. } => dispatch_board(config, board),
         Command::Mcp { root } => commands::mcp::run(config, root),
         Command::New {
@@ -1026,6 +1011,29 @@ fn dispatch_export(config: Option<PathBuf>, export: Command) -> ExitCode {
         ),
         ExportFormat::Agdr => not_implemented("export"),
     }
+}
+
+fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
+    let Command::Roadmap {
+        format,
+        out,
+        serve,
+        port,
+        allowed_hosts,
+    } = roadmap
+    else {
+        unreachable!("dispatch_roadmap is called only for the Roadmap command")
+    };
+    commands::roadmap::run(
+        config,
+        commands::roadmap::RoadmapArgs {
+            html: matches!(format, Some(RoadmapFormat::Html)),
+            out,
+            serve,
+            port,
+            allowed_hosts,
+        },
+    )
 }
 
 fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
