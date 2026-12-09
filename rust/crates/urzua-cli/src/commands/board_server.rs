@@ -304,7 +304,7 @@ fn page_for(served: &Served, digest: &str) -> Result<String, Failure> {
         Page::Board => digest.to_string(),
         Page::Roadmap => format!(
             "{digest} {}",
-            urzua_io::date_of_unix(urzua_io::now_unix()).unwrap_or_default()
+            urzua_io::date_of_unix(urzua_io::evaluation_unix_at_call()).unwrap_or_default()
         ),
     };
     let digest = key.as_str();

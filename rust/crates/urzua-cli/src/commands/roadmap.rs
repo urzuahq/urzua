@@ -105,7 +105,11 @@ pub(super) fn build_page(
 ) -> Result<(String, Roadmap), Failure> {
     let session = Session::open(config_path.clone())?;
     let roadmap = compute(&session);
-    let now = urzua_io::now_unix();
+    let now = if served {
+        urzua_io::evaluation_unix_at_call()
+    } else {
+        urzua_io::now_unix()
+    };
     let ids: HashMap<&std::path::Path, String> = session
         .records
         .iter()
