@@ -591,6 +591,15 @@ enum Command {
         /// branch is restored, not replaced (default origin/HEAD).
         #[arg(long, value_name = "REF")]
         base: Option<String>,
+        /// Add and pin the evidence a commit's closing trailers imply: for each
+        /// record a declared trailer (`claim.status-agreement`'s `trailers`)
+        /// names, the files the commit changed that
+        /// `embodiment.back-pointer-resolution` classes as code or test become
+        /// `code:` and `test:` locators on its evidence field, pinned with the
+        /// `--pin` row. Without --apply it lists them; with it, --reason is
+        /// required. Never changes a `Status`.
+        #[arg(long, value_name = "REV")]
+        from_commit: Option<String>,
     },
 
     /// Renew an expired claim (`ADR-97`): re-resolve and re-hash every
@@ -1082,6 +1091,7 @@ fn dispatch_fix(config: Option<PathBuf>, fix: Command) -> ExitCode {
         replace,
         remove,
         base,
+        from_commit,
     } = fix
     else {
         unreachable!("dispatch_fix is called only for the Fix command")
@@ -1104,6 +1114,7 @@ fn dispatch_fix(config: Option<PathBuf>, fix: Command) -> ExitCode {
             replace,
             remove,
             base,
+            from_commit,
         },
     )
 }
