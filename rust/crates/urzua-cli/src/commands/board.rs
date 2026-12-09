@@ -225,7 +225,7 @@ pub(super) fn stamp(config_path: &Option<PathBuf>) -> Result<Stamp, Failure> {
         .config
         .record_types
         .values()
-        .flat_map(|t| t.all_dirs().map(|d| (d, t.recursive)))
+        .flat_map(|t| t.all_dirs().map(|d| (d, t.walks_beneath())))
         .collect();
     dirs.sort_unstable();
     dirs.dedup();

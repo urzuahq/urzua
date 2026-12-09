@@ -100,12 +100,26 @@ fn snapshots(root: &Path) -> PathBuf {
     root.join(".urzua/cache/draft")
 }
 
+/// Keyed by the repository-relative path: folder records share one entry file name.
 fn scaffold_of(root: &Path, path: &str) -> PathBuf {
-    let name = Path::new(path)
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy();
-    snapshots(root).join(format!("{name}.scaffold"))
+    let given = Path::new(path);
+    let absolute = match std::env::current_dir() {
+        Ok(cwd) if given.is_relative() => cwd.join(given),
+        _ => given.to_path_buf(),
+    };
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let relative = absolute
+        .strip_prefix(root)
+        .or_else(|_| absolute.strip_prefix(&canonical_root))
+        .unwrap_or(given);
+    let mut key: PathBuf = relative
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .collect();
+    let name = key.file_name().unwrap_or_default().to_string_lossy();
+    let name = format!("{name}.scaffold");
+    key.set_file_name(name);
+    snapshots(root).join(key)
 }
 
 fn identity() -> Option<String> {
@@ -150,8 +164,9 @@ fn new(root: &Path, ty: &str, title: &str) -> ExitCode {
     if !Path::new(&path).is_file() {
         return fail(1, "urzua new reported no record path");
     }
-    let copied = std::fs::create_dir_all(snapshots(root))
-        .and_then(|()| std::fs::copy(&path, scaffold_of(root, &path)));
+    let scaffold = scaffold_of(root, &path);
+    let copied = std::fs::create_dir_all(scaffold.parent().unwrap_or(&snapshots(root)))
+        .and_then(|()| std::fs::copy(&path, &scaffold));
     match copied {
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => fail(

@@ -211,6 +211,9 @@ impl CompiledIdentity {
 pub struct RecordModel {
     pub identity: Option<CompiledIdentity>,
     pub fields: Option<FieldsSource>,
+    /// The type declares `layout: folder` (`ADR-111`): a record's path is its
+    /// folder's entry file, and its identity is read from the folder name.
+    pub folder: bool,
 }
 
 impl DocumentModel {
@@ -222,8 +225,24 @@ impl DocumentModel {
                 .map(CompiledIdentity::compile)
                 .transpose()?,
             fields: self.fields.as_ref().map(|f| f.from),
+            folder: false,
         })
     }
+}
+
+/// The resolved model a record type loads its records with: its declared
+/// document model, or none, and its `layout`.
+pub fn record_model(record_type: &str, config: &RecordTypeConfig) -> Result<RecordModel, String> {
+    let mut model = declared_model(record_type, config)
+        .map_err(|e| e.to_string())?
+        .map(|m| {
+            m.resolve()
+                .map_err(|e| format!("record type '{record_type}': {e}"))
+        })
+        .transpose()?
+        .unwrap_or_default();
+    model.folder = config.folder_entry().is_some();
+    Ok(model)
 }
 
 /// The validated declaration of one record type, if it declares any part.

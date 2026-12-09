@@ -127,6 +127,8 @@ mod tests {
                     dir: format!("docs/{record_type}"),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,
