@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.185'
+Version: '0.187'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:36251c4ce480e2a7bfccb1bd7d4d6410292372247f0ea8edea3a41dc186a211e, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:d21359e50de4376635c6670fa16d92cba2f1d78e24a898fa42424c82a12bec72, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -296,6 +296,53 @@ Two details carry weight:
   otherwise claim one record. A folder beneath a recursive directory reached through a symbolic link
   is not entered. Omitted or `false`, a type owns its directories alone, as before. A glob in `dir`
   is not supported.
+- **A record may be a folder: `layout: folder` with `entry`** (`ADR-111`, `MILE-380`). With
+
+  ```yaml
+  record_types:
+    skill:
+      dir: skills
+      layout: folder
+      entry: SKILL.md   # skills/pdf/SKILL.md is the record; skills/pdf/scripts/run.py an attachment
+  ```
+
+  each folder directly in `dir` (or, with `recursive`, at any depth beneath it) that holds the entry
+  file is one record, read from that file, and every other file in the folder is an attachment of the
+  record; a folder record inside another record's folder is its own record, and its files are not the
+  outer record's attachments. The record's path is its entry file; its id is read from the folder name
+  as a file record's is from its file name: under the default convention or a declared `identity`
+  pattern (`skills/SK-7-pdf/SKILL.md` is `SK-7`), or under `identity: {from: name}` as the folder name
+  itself (`SK-pdf`, `ADR-112` point 1), with `identity.field` judged against it. Pointer and narrative
+  fields, `urzua graph`, `urzua explain`, the editor hook (`check --stdin-path`), `urzua export` and
+  the duplicate-id check read a folder record as any other. `urzua new` writes `<dir>/<name>/<entry>`
+  (numbered past every folder of the type, on every ref and in sibling worktrees), `migrate
+  filenames` leaves a folder record alone (`folder-record`), and `citation.path-exists` accepts a
+  cited path that resolves relative to the record's folder. Three rules, on by default once any type
+  declares `layout: folder` and `not-enabled` otherwise:
+
+  - `folder.entry-missing` (error): a folder in the type's directory holding a tracked file but not
+    the entry file, named. Under `recursive`, a folder holding only folders groups records and is not
+    examined; a folder inside a record folder belongs to that record. A path directly in the
+    directory, outside every record folder (a stray entry file, or a symlinked folder, which git
+    tracks as one path and discovery never enters), is reported on the directory, naming the path,
+    unless `exclude_files` names it. Its population counts folders, the directory included.
+  - `folder.attachment-missing` (error): a markdown link in the entry file or a markdown attachment
+    that resolves, relative to the file holding it, to a path inside the folder with no tracked file
+    there, naming the link target and, when not the entry file, the file holding it. A link with a
+    scheme, an absolute path, a `$` path template or only a fragment, or inside fenced code or an
+    inline code span, is not read. Inline links and reference definitions (`[r]: scripts/run.py`)
+    are read; a destination is percent-decoded and its parentheses balance, as in CommonMark.
+  - `folder.attachment-unreferenced` (warning): an attachment that no markdown link and no path
+    written in prose or code (`scripts/run.py`, `` `examples/` ``) in the entry file or another
+    markdown attachment names; naming a folder names every file beneath it.
+
+  The attachment rules count attachments, and `check` reports `examined.attachments`, present only
+  when a type declares `layout: folder`, so a declaration that matched nothing reads as zero. `entry`
+  must be a bare markdown file name; `layout: folder` without `entry`, or `entry` without `layout:
+  folder`, is a load error, as is a `layout: folder` directory containing another declared directory.
+  Omitted, `layout` is `file` and discovery is unchanged. `check --stdin-path` judges a governed
+  record's entry file, not an attachment (it reports `not-run` for one), so a broken link added in a
+  markdown attachment is found by a full `check`, not by the editor hook.
 - **A record type may declare its document model: `identity`, `fields` and `sections`**
   (`RFC-33` layer 1, `MILE-98`). Three optional keys under a record type, each a mapping with a
   required `from`:
@@ -3271,3 +3318,8 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.184`. `identity: {from: name}` takes a record's id from its file name, with no number, in `ADR-112`'s grammar; one name across `dir` and `extra_dirs` is an `identity.collision`; `field` names a header field that must equal the id, reported by `filename.title-consistency`; a name id is a reference only where a type declares name ids; `check` reports `examined.name_ids`. A configuration that declares no name ids reads as before. **Why:** `MILE-380`'s name-id items for the file layout, built to `ADR-112`. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` b1bf087f4c94 -> 353d85d30380. Reason: Read the diff of each pinned file. config.rs: RecordTypeConfig gains declares_name_ids and id_prefix and Config gains name_id_prefixes, read-only helpers; no parsing or validation changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 353d85d30380 and d959c29008d6 -> 36251c4ce480; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.185 by this merge, the next number above the higher side's 0.184, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.184, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-09 | Bumped to `0.185`. `layout: folder` with `entry` makes each record a folder read from its entry file, every other file an attachment; its id is read from the folder name, numbered or under `identity: {from: name}`; `folder.entry-missing`, `folder.attachment-missing` and `folder.attachment-unreferenced`, on by default once a type declares the layout; `examined.attachments`; `urzua new` writes `<dir>/<name>/<entry>`; `citation.path-exists` accepts a path relative to the folder. A configuration that declares no folder layout reads as before. **Why:** `MILE-380`'s folder-layout and attachment items, built to `ADR-111` point 1 and `ADR-112` point 1. | **substantive** |
+> | 2026-12-09 | Bumped to `0.186`. `folder.entry-missing` also reports a path directly in a `layout: folder` directory, outside every record folder (a stray entry file, a symlinked folder), unless `exclude_files` names it; `folder.attachment-missing` reads reference definitions and percent-decodes a destination with its parentheses balanced; `check --stdin-path` reports `not-run` for an attachment, so a full `check` finds a broken link added in one. **Why:** review of #769: each was skipped in silence or misread. | **substantive** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 353d85d30380 -> 36934c3fc2ae. Reason: config.rs: RecordTypeConfig gains layout and entry with validation, and path predicates (governs_path, holds_path, walks_beneath) for folder records **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 36934c3fc2ae -> 39e3265819a9. Reason: config.rs: ConfigError::NestedDir carries one by_folder flag in place of two strings, keeping the error small; message text unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 36251c4ce480 and 39e3265819a9 -> d21359e50de4; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.187 by this merge, the next number above the higher side's 0.186, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.186 and 0.185, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |

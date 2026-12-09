@@ -1,0 +1,12 @@
+schema_version: 2
+record_types:
+  skill:
+    dir: skills
+    prefix: SK
+    layout: folder
+    entry: SKILL.md
+    identity: {from: name, field: name}
+    required_fields: [name]
+    known_fields: [name]
+    pointer_fields: []
+    narrative_fields: []

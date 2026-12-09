@@ -472,6 +472,12 @@ pub enum PopulationUnit {
     ConfigFile,
     /// One entry of a committed log a rule reads (`override.unreviewed`).
     Entry,
+    /// One folder holding a tracked file in a `layout: folder` type's
+    /// directory: a record folder, or one lacking the entry file (`ADR-111`).
+    Folder,
+    /// One attachment of a folder record: a tracked file in its folder other
+    /// than the entry file (`ADR-111`).
+    Attachment,
 }
 
 /// What a rule decided about one candidate it was handed.
@@ -969,6 +975,11 @@ pub struct Examined {
     /// declaration that matched nothing reads as zero, not as absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_ids: Option<usize>,
+    /// The attachments of the examined folder records (`ADR-111`), present
+    /// only when a record type declares `layout: folder`, so a folder type
+    /// with no attachment reads as zero, not as absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<usize>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -2512,6 +2523,7 @@ mod tests {
             examined: Examined {
                 files: 1,
                 name_ids: None,
+                attachments: None,
             },
             records_read_by_any_rule: 0,
             rules_executed: vec![],
@@ -2545,6 +2557,7 @@ mod tests {
             examined: Examined {
                 files: 1,
                 name_ids: None,
+                attachments: None,
             },
             records_read_by_any_rule: 1,
             rules_executed: vec![],

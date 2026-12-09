@@ -1592,6 +1592,8 @@ mod tests {
                     dir: "docs/adr".to_string(),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,

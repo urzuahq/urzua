@@ -322,6 +322,10 @@ fn declares_field_formats(config: &crate::config::Config) -> bool {
         .any(|t| t.field_formats.is_some())
 }
 
+fn declares_folder_records(config: &crate::config::Config) -> bool {
+    config.declares_folder_records()
+}
+
 fn declares_schedule_target(config: &crate::config::Config) -> bool {
     config
         .record_types
@@ -426,6 +430,27 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Warn,
         under_selection: false,
         applies: Some(declares_delivery_items),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ENTRY_MISSING,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_folder_records),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ATTACHMENT_MISSING,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_folder_records),
+        counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_FOLDER_ATTACHMENT_UNREFERENCED,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_folder_records),
         counts_when_applied: true,
     },
     DefaultOn {
@@ -1900,6 +1925,72 @@ pub const RULE_TABLE: &[RuleDef] = &[
         run: |c| {
             filename_identity_pattern(c.records, c.config)
         },
+    },
+    RuleDef {
+        id: RULE_FOLDER_ENTRY_MISSING,
+        description: "A folder in the directory of a type declaring `layout: folder` (`ADR-111`) that holds a tracked file but not the type's `entry` file is reported, naming the folder: no record is read from it, so none of its files is judged. So is a path directly in the directory, outside every record folder (a stray entry file, or a symlinked folder, never entered), reported on the directory and naming the path, unless `exclude_files` names it. Under `recursive`, a folder holding only folders groups records and is not examined, and a folder inside a record folder belongs to that record. The population counts each folder examined, record folders and the directory included. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Files,
+        anchor: Anchor::Directory,
+        judges: Judges::NotRecordLevel,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("judges which files a folder holds, not a header"),
+        options: &[],
+        population: PopulationUnit::Folder,
+        actions: &[
+            VariantAction::new("folder-entry-missing", ActionDecl::Exempt("the fix is to add the entry file or move the folder, a file operation and not a field edit")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_entry_missing(c.config, c.live_paths),
+    },
+    RuleDef {
+        id: RULE_FOLDER_ATTACHMENT_MISSING,
+        description: "A markdown link in a folder record's entry file, or in a markdown attachment, whose target resolves inside the record's folder to no tracked file is reported on the record, naming the target and the file linking it (`ADR-111`). Inline links and reference definitions are read, a destination percent-decoded with its parentheses balanced as in CommonMark. A link resolves relative to the file holding it; one with a scheme, an absolute path, a `$` path template or only a fragment, one inside fenced code or an inline code span, and one resolving outside the folder are not read. The population counts the folder records' attachments. On by default at `error` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        options: &[],
+        population: PopulationUnit::Attachment,
+        actions: &[
+            VariantAction::new("folder-attachment-missing", ActionDecl::Exempt("the fix is to add the file or correct the link, which no field edit expresses")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_attachment_missing(c.records, c.full_text, c.live_paths, c.read_text),
+    },
+    RuleDef {
+        id: RULE_FOLDER_ATTACHMENT_UNREFERENCED,
+        description: "An attachment of a folder record (a tracked file in its folder other than the entry file, outside any nested record folder) that nothing in the entry file or in another markdown attachment references is reported on the record, naming the attachment (`ADR-111`). A markdown link references it, and so does its path written outside a link, in prose or code (`scripts/run.py`, `` `examples/` ``), resolved relative to the file naming it; a reference to a folder references every file beneath it. The population counts the attachments examined. On by default at `warn` wherever a type declares `layout: folder`; a configuration declaring none lists it `not-enabled`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        options: &[],
+        population: PopulationUnit::Attachment,
+        actions: &[
+            VariantAction::new("folder-attachment-unreferenced", ActionDecl::Exempt("the fix is to link the attachment or remove it, which no field edit expresses")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| folder_attachment_unreferenced(c.records, c.full_text, c.live_paths, c.read_text),
     },
     RuleDef {
         id: RULE_STATUS_UNDECLARED_VALUE,

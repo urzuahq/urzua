@@ -1,0 +1,24 @@
+id: folder-records-report-a-missing-entry-and-attachment-findings
+corpus: corpus-as
+# A `layout: folder` type (ADR-111, MILE-380): each folder under `dir` holding
+# SKILL.md is a record, every other file in it an attachment. A folder without
+# the entry file, a link to an attachment that is not there, and an attachment
+# nothing links are each reported. No `rules:` entry turns them on: declaring
+# `layout: folder` does.
+invocation: [check]
+expect_exit: 1
+expect_findings:
+  - rule: folder.entry-missing
+    file: skills/stray
+    severity: error
+    message_contains: "without the entry file `SKILL.md`"
+  - rule: folder.attachment-missing
+    file: skills/pdf/SKILL.md
+    severity: error
+    message_contains: "references the attachment `scripts/gone.py`"
+  - rule: folder.attachment-unreferenced
+    file: skills/pdf/SKILL.md
+    severity: warning
+    message_contains: "has the attachment `orphan.txt`"
+expect_json:
+  - {at: /examined/attachments, equals: 2}

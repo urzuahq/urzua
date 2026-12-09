@@ -13,14 +13,7 @@ use std::path::Path;
 /// configured type's `dir`. The narrowest reading of "a record changed" -- a
 /// file in a subdirectory no type claims is not one (`type.record-outside-declared-dir`).
 fn is_governed_record(path: &Path, config: &Config) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    crate::record::is_governed_record_filename(name)
-        && config
-            .record_types
-            .values()
-            .any(|t| t.owns_dir(path.parent()) && !t.excludes(name))
+    config.governs_path(path)
 }
 
 /// Whether `path` is covered by any entry: a prefix, or a glob (`MILE-158`).

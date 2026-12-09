@@ -235,6 +235,8 @@ mod tests {
                         dir: "docs/notes".to_string(),
                         extra_dirs: Vec::new(),
                         recursive: false,
+                        layout: Default::default(),
+                        entry: None,
                         identity: None,
                         fields: None,
                         sections: None,
@@ -273,6 +275,7 @@ mod tests {
                 header: crate::header::parse(&body),
                 identity: None,
                 items: None,
+                folder: None,
             };
 
             // The parser must recover the key before the rule can be held to
@@ -341,6 +344,7 @@ mod tests {
             header: crate::header::parse(body),
             identity: None,
             items: None,
+            folder: None,
         };
         let records = [record];
         let record_index = rules::build_normalized_index(&records);
@@ -396,6 +400,8 @@ mod tests {
                     dir: "docs/notes".to_string(),
                     extra_dirs: Vec::new(),
                     recursive: false,
+                    layout: Default::default(),
+                    entry: None,
                     identity: None,
                     fields: None,
                     sections: None,
@@ -681,6 +687,8 @@ mod tests {
                         dir: dir.clone(),
                         extra_dirs: Vec::new(),
                         recursive: false,
+                        layout: Default::default(),
+                        entry: None,
                         identity: None,
                         fields: None,
                         sections: None,
