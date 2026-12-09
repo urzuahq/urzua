@@ -1100,7 +1100,10 @@ impl<'a> DriftJudge<'a> {
             if reference_commit.bytes().all(|b| b == b'0') {
                 continue;
             }
-            for entry in urzua_core::locator::realized_by_locators(realized_by_value) {
+            for entry in urzua_core::locator::realized_by_evidence(
+                realized_by_value,
+                &self.config.embodiment,
+            ) {
                 // A locator that does not parse is `embodiment.locator-exists`' finding.
                 let Ok(parsed) = entry.parsed else { continue };
                 // A commit anchor is reserved for MILE-84 and is reported by

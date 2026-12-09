@@ -32,7 +32,12 @@ pub fn evidenced_by(
     config: &Config,
     back_pointed: &BackPointerEvidence,
 ) -> Vec<EvidenceEntry> {
-    let declared: Vec<Evidence> = config.embodiment.tiers.iter().map(|t| t.evidence).collect();
+    let declared: Vec<&Evidence> = config
+        .embodiment
+        .tiers
+        .iter()
+        .map(|t| &t.evidence)
+        .collect();
     let field = relation_field_name(
         config,
         &record.record_type,
@@ -45,7 +50,11 @@ pub fn evidenced_by(
         .map(crate::locator::realized_by_entries)
         .unwrap_or_default()
     {
-        let Some(tier) = declared.iter().copied().find(|t| t.as_str() == prefix) else {
+        let Some(tier) = declared
+            .iter()
+            .find(|t| t.as_str() == prefix)
+            .map(|t| (*t).clone())
+        else {
             continue;
         };
         let (path, line) = match crate::locator::parse_locator(raw) {

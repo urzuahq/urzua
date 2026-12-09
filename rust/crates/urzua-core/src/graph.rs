@@ -92,7 +92,7 @@ pub fn explain(records: &[Record], path: &str, config: &Config) -> Vec<Governing
         let Some(realized_by_value) = crate::rules::evidence_text(record, locator_field) else {
             continue;
         };
-        for entry in crate::locator::realized_by_locators(&realized_by_value) {
+        for entry in crate::locator::realized_by_evidence(&realized_by_value, &config.embodiment) {
             let Ok(locator) = entry.parsed else { continue };
             if locator.path != path {
                 continue;

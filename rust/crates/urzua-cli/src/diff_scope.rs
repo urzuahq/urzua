@@ -35,7 +35,7 @@ fn cited_locators(config: &Config, record: &Record) -> Vec<String> {
         rules::relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
     // `Realized-by` plus the Done-means item clauses (`ADR-96`).
     rules::evidence_text(record, field)
-        .map(|value| rules::realized_by_locator_paths(&value))
+        .map(|value| rules::realized_by_locator_paths(&value, &config.embodiment))
         .unwrap_or_default()
 }
 

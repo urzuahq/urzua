@@ -259,7 +259,7 @@ fn obj(pairs: Vec<(&str, Value)>) -> Value {
 }
 
 /// An evidence category and the first tier that declares it, with that tier's position.
-type EvidenceRow<'a> = (&'static str, Option<(usize, &'a str)>);
+type EvidenceRow<'a> = (&'a str, Option<(usize, &'a str)>);
 
 /// A declared value without its position; a marked default keeps its marker.
 fn bare(v: Value) -> Value {
@@ -830,18 +830,42 @@ impl Ctx<'_> {
     fn evidence_tiers(&self) -> (Vec<EvidenceRow<'_>>, bool) {
         let declared = raw_get(self.raw, &["embodiment", "tiers"]).is_some();
         let tiers = &self.config.embodiment.tiers;
-        let rows = CATEGORIES
-            .iter()
+        let rows = self
+            .categories()
+            .into_iter()
             .map(|c| {
                 let tier = tiers
                     .iter()
                     .enumerate()
-                    .find(|(_, t)| t.evidence.as_str() == *c)
+                    .find(|(_, t)| t.evidence.as_str() == c)
                     .map(|(i, t)| (i, t.state.as_str()));
-                (*c, tier)
+                (c, tier)
             })
             .collect();
         (rows, declared)
+    }
+
+    /// The engine's categories, then those `embodiment.tiers` declares (`MILE-405`).
+    fn categories(&self) -> Vec<&str> {
+        CATEGORIES
+            .iter()
+            .copied()
+            .chain(self.config.embodiment.declared_categories())
+            .collect()
+    }
+
+    fn categories_source(&self) -> &'static str {
+        if self
+            .config
+            .embodiment
+            .declared_categories()
+            .next()
+            .is_some()
+        {
+            "engine_locator_categories_and_embodiment_tiers"
+        } else {
+            "engine_locator_categories"
+        }
     }
 
     /// The tiers at which an item's own locators resolve it, as declared under
@@ -901,7 +925,7 @@ impl Ctx<'_> {
             ),
             (
                 "evidence_categories",
-                json!({"value": CATEGORIES, "source": "engine_locator_categories"}),
+                json!({"value": self.categories(), "source": self.categories_source()}),
             ),
             ("evidence_tiers", Value::from(rows)),
             ("resolving_tiers", resolving),
@@ -928,7 +952,7 @@ impl Ctx<'_> {
         };
         obj(vec![
             ("section", json!(items.section)),
-            ("categories", json!(CATEGORIES)),
+            ("categories", json!(self.categories())),
             ("tiers", tiers),
             (
                 "resolving_tiers",

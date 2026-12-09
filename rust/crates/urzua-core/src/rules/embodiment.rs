@@ -3,14 +3,32 @@ use crate::embodiment_model::{EmbodimentDecl, Evidence};
 
 /// A record's `Realized-by` field, categorized (ADR-0018's MVP scope --
 /// flat lists, not RFC-0005's full claim graph). `spec:`/`code:`/
-/// `test:`/`record:` prefixes; an unrecognized prefix is dropped rather than reported,
-/// since this field's closure isn't this rule's concern.
+/// `test:`/`record:` prefixes, and every other prefix under `other` by name: a
+/// category `embodiment.tiers` declares is evidence (`MILE-405`), any other is
+/// `embodiment.locator-exists`' finding and lifts no tier.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RealizedBy {
     pub(crate) spec: Vec<String>,
     pub(crate) code: Vec<String>,
     pub(crate) test: Vec<String>,
     pub(crate) record: Vec<String>,
+    pub(crate) other: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+impl RealizedBy {
+    fn push(&mut self, category: &str, locator: String) {
+        match category {
+            "spec" => self.spec.push(locator),
+            "code" => self.code.push(locator),
+            "test" => self.test.push(locator),
+            "record" => self.record.push(locator),
+            other => self
+                .other
+                .entry(other.to_string())
+                .or_default()
+                .push(locator),
+        }
+    }
 }
 
 /// Lexical normalization of a locator path: drops `.` segments and empty
@@ -53,28 +71,28 @@ pub(crate) fn parse_realized_by(value: &str) -> RealizedBy {
             Ok(l) => l.path,
             Err(_) => normalize_locator(locator),
         };
-        match prefix {
-            "spec" => result.spec.push(locator),
-            "code" => result.code.push(locator),
-            "test" => result.test.push(locator),
-            "record" => result.record.push(locator),
-            _ => {}
-        }
+        result.push(prefix, locator);
     }
     result
 }
 
-/// Every locator path across every category, flattened -- what a
+/// Every locator path of a category `embodiment` knows, flattened -- what a
 /// caller needs to walk each one's git history for drift detection
 /// (ADR-0032). Order isn't meaningful; only membership is.
-pub fn realized_by_locator_paths(value: &str) -> Vec<String> {
+pub fn realized_by_locator_paths(value: &str, embodiment: &EmbodimentDecl) -> Vec<String> {
     let parsed = parse_realized_by(value);
+    let declared = parsed
+        .other
+        .into_iter()
+        .filter(|(category, _)| embodiment.knows_category(category))
+        .flat_map(|(_, paths)| paths);
     parsed
         .spec
         .into_iter()
         .chain(parsed.code)
         .chain(parsed.test)
         .chain(parsed.record)
+        .chain(declared)
         .collect()
 }
 
@@ -102,6 +120,7 @@ pub(crate) fn compute_embodiment<'a>(
         Evidence::Code => !realized_by.code.is_empty() || back_pointed,
         Evidence::Spec => !realized_by.spec.is_empty(),
         Evidence::Record => !realized_by.record.is_empty(),
+        Evidence::Declared(name) => realized_by.other.get(name).is_some_and(|l| !l.is_empty()),
     })
 }
 
@@ -126,13 +145,7 @@ pub(crate) fn resolving_realized_by(
             unresolved.push(path);
             continue;
         }
-        match entry.category.as_str() {
-            "spec" => result.spec.push(path),
-            "code" => result.code.push(path),
-            "test" => result.test.push(path),
-            "record" => result.record.push(path),
-            _ => {}
-        }
+        result.push(&entry.category, path);
     }
     (result, unresolved)
 }
@@ -476,7 +489,38 @@ pub(crate) fn locator_defect(
     field: &str,
     env: &LocatorEnv<'_>,
 ) -> Option<LocatorDefect> {
-    file_locator_defect(entry, field, env).or_else(|| record_locator_defect(entry, field, env))
+    category_defect(entry, field, env)
+        .or_else(|| file_locator_defect(entry, field, env))
+        .or_else(|| record_locator_defect(entry, field, env))
+}
+
+/// A locator whose prefix neither a built-in category nor a tier of the
+/// `embodiment` declaration names: it counts as no evidence, and is said so
+/// rather than dropped (`MILE-405`, `SPEC-1`).
+fn category_defect(
+    entry: &crate::locator::LocatorEntry,
+    field: &str,
+    env: &LocatorEnv<'_>,
+) -> Option<LocatorDefect> {
+    let embodiment = &env.config.embodiment;
+    if embodiment.knows_category(&entry.category) {
+        return None;
+    }
+    let known: Vec<&str> = crate::locator::CATEGORIES
+        .iter()
+        .copied()
+        .chain(embodiment.declared_categories())
+        .collect();
+    Some((
+        "locator-category-unknown",
+        format!(
+            "{field} cites '{}:{}', but no category is named '{}' (known: {}); it counts as no evidence: correct the prefix, or declare the category as a tier's `evidence` under `embodiment.tiers`",
+            entry.category,
+            entry.raw,
+            entry.category,
+            known.join(", ")
+        ),
+    ))
 }
 
 /// A `record:` locator names a record of a declared type, in a Done-means item
@@ -1292,7 +1336,10 @@ mod tests {
         let h = "a".repeat(64);
         let value = format!("code:./src/a.rs#Foo@sha256:{h}, test:t.rs, spec:s.md@sha256:ABC");
         assert_eq!(parse_realized_by(&value).code, vec!["src/a.rs".to_string()]);
-        assert!(realized_by_locator_paths(&value).contains(&"src/a.rs".to_string()));
+        assert!(
+            realized_by_locator_paths(&value, &EmbodimentDecl::default())
+                .contains(&"src/a.rs".to_string())
+        );
         // A malformed pin is neither a pin nor a path; the existence rule
         // reports it, and every other reader still has a path to name.
         assert_eq!(
@@ -1435,11 +1482,12 @@ end: brace_balanced
     }
 
     #[test]
-    fn a_comma_followed_by_an_unknown_prefix_stays_in_the_path() {
-        // The unknown prefix is no category, so the text is not an entry of its
-        // own; the path names nothing and `embodiment.locator-exists` reports it.
-        let r = parse_realized_by("code:a.rs, docs:b.md");
-        assert_eq!(r.code, vec!["a.rs, docs:b.md".to_string()]);
+    fn a_comma_followed_by_an_unknown_prefix_starts_its_own_entry() {
+        // `docs` names no category, but it is an entry of its own, so
+        // `embodiment.locator-exists` can name it (`MILE-405`).
+        let r = parse_realized_by("code:a.rs, docs:b.md, weird,name.rs");
+        assert_eq!(r.code, vec!["a.rs".to_string()]);
+        assert_eq!(r.other["docs"], vec!["b.md, weird,name.rs".to_string()]);
     }
 
     #[test]
@@ -1598,14 +1646,87 @@ end: brace_balanced
         assert!(gone.message.contains("not in the working tree"));
     }
 
+    fn with_result_tier(mut config: Config) -> Config {
+        config.embodiment.tiers.insert(
+            0,
+            crate::embodiment_model::TierDecl {
+                state: "Evaluated".to_string(),
+                evidence: Evidence::from_name("result"),
+                claims_built: true,
+            },
+        );
+        config
+    }
+
+    fn locator_findings(config: &Config, value: &str) -> Vec<Finding> {
+        let r = record(
+            "docs/adr/ADR-1-x.md",
+            "adr",
+            &format!("---\nRealized-by: {value}\n---\n"),
+        );
+        embodiment_locator_exists(
+            std::slice::from_ref(&r),
+            config,
+            &[],
+            &|p: &str| p == "src/real.rs" || p == "out/run.json",
+            &crate::locator::no_file_text,
+            &|_| false,
+        )
+        .1
+    }
+
+    #[test]
+    fn a_locator_whose_prefix_no_category_names_is_reported_observed_failing() {
+        let findings = locator_findings(
+            &embodiment_config(),
+            "code:src/real.rs, tests:src/real.rs, result:out/run.json",
+        );
+        let variants: Vec<&str> = findings.iter().map(|f| f.action_source.variant).collect();
+        assert_eq!(
+            variants,
+            ["locator-category-unknown", "locator-category-unknown"],
+            "{findings:?}"
+        );
+        assert!(
+            findings[0].message.contains("'tests'"),
+            "{}",
+            findings[0].message
+        );
+        assert!(findings[1].message.contains("'result'"));
+        assert_eq!(findings[0].file, PathBuf::from("docs/adr/ADR-1-x.md"));
+    }
+
+    #[test]
+    fn a_category_a_tier_declares_is_evidence_at_that_tier() {
+        let config = with_result_tier(embodiment_config());
+        config.embodiment.validate().unwrap();
+        assert!(locator_findings(&config, "code:src/real.rs, result:out/run.json").is_empty());
+        let parsed = parse_realized_by("code:src/real.rs, result:out/run.json");
+        assert_eq!(
+            compute_embodiment(&config.embodiment, &parsed, false, false, false),
+            "Evaluated"
+        );
+        let code_only = parse_realized_by("code:src/real.rs");
+        assert_eq!(
+            compute_embodiment(&config.embodiment, &code_only, false, false, false),
+            "Implemented"
+        );
+        assert_eq!(
+            compute_embodiment(
+                &embodiment_config().embodiment,
+                &parsed,
+                false,
+                false,
+                false
+            ),
+            "Implemented",
+            "an undeclared category lifts no tier"
+        );
+    }
+
     #[test]
     fn realized_by_text_outside_a_recognised_entry_is_reported_observed_failing() {
-        for value in [
-            "src/a.rs",
-            "Code:src/a.rs",
-            "tests:src/a.rs",
-            "src/a.rs, code:src/real.rs",
-        ] {
+        for value in ["src/a.rs", "Code:src/a.rs", "src/a.rs, code:src/real.rs"] {
             let r = record(
                 "docs/adr/ADR-1-x.md",
                 "adr",
@@ -1885,8 +2006,10 @@ end: brace_balanced
 
     #[test]
     fn realized_by_locator_paths_flattens_all_three_categories() {
-        let paths =
-            realized_by_locator_paths("spec:docs/rfc/0001-x.md, code:src/lib.rs, test:tests/it.rs");
+        let paths = realized_by_locator_paths(
+            "spec:docs/rfc/0001-x.md, code:src/lib.rs, test:tests/it.rs",
+            &EmbodimentDecl::default(),
+        );
         assert_eq!(
             paths,
             vec!["docs/rfc/0001-x.md", "src/lib.rs", "tests/it.rs"]
