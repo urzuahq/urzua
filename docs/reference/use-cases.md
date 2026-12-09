@@ -724,7 +724,8 @@ declares no `bug` type has no `/bug`. `/amend`, `/done`, `/repin` and `/reverify
 **Show it.**
 
 1. Prompt, after a design discussion: "/rfc Use a queue for retries." The command runs `urzua harness record new rfc
-   "<title>"`, which scaffolds through `urzua new` and prints `path`, `to_fill` and the starting status.
+   "<title>"`, which scaffolds through `urzua new` and prints one report: the record's path in `record`, and
+   `urzua new`'s report (`to_fill` and the starting status) in `reports`.
 2. The agent fills the empty header fields and sections from the conversation only, then the command finishes:
    stages the record, regenerates declared indexes, runs `urzua check` on it and prints how many records it
    examined.

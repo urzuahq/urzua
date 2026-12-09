@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.211'
+Version: '0.212'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:39c9bfc140436abc3206a7e40a4d52215b029f7cc9ef6841ea90fb61f2c5343c, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:0bdf91e97a3483c7c6b4d9fd93332167241e4c0d3548ad6a5a2bfcc10d90d502, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -945,9 +945,7 @@ Scope: a command that prints a report carries the keys; a command whose output i
 These print none, so their output has neither key: `urzua describe`, whose answer is the published agent
 CLI contract's `describe` object (RFC-4 section 6 of that contract, at `v1.1.0-rc.4`: "`describe` does
 not list itself. Its answer is not a report, so it fits no profile."); `urzua harness hook`, which prints
-an adapter's own hook output; `urzua harness record`, which prints no report of its own, only the reports of the
-commands its steps run (`urzua new`, `urzua fix`, `urzua check`, `urzua reverify`), relayed on stdout
-with the keys those reports carry; `urzua hooks run`, which prints nothing on stdout when it runs and
+an adapter's own hook output; `urzua hooks run`, which prints nothing on stdout when it runs and
 reports on stderr, except that an unknown hook name prints a `not-run` report on stdout, through the
 same emitter as every report, with both keys `null`; and `urzua mcp`,
 a JSON-RPC stream whose tool results are reports and carry the keys, as above. The maintainer decided
@@ -963,6 +961,23 @@ it keeps `next_action`, always null. My earlier question had wrongly said it pri
 keep it that way and merge #647?", they answered "No" (this too in the agent session, not recorded in
 the repository or the pull request). Until `MILE-372` removes them, the verdict of `urzua harness
 run` still prints both keys, always `null`.
+
+`urzua harness record` prints one report of its own (`MILE-366`), so it carries both keys, always
+`null`, and `schema_version`. Its `status` is `ok` when the step ran to the end, the `status` of the
+last command it ran when that command exited non-zero (its exit code is passed on), and `not-run`, exit 2,
+with `error` and `error_kinds`, when the step refuses (an empty reason, a changed scaffold value, an
+amendment that removes a line, nothing re-pinned, renewed or computed, a `check` that examined no record)
+or cannot run. The reports of the commands the step ran (`urzua new`, `urzua index`, `urzua fix`,
+`urzua check`, `urzua reverify`) are in `reports`, in the order they ran, each as `command` (its
+arguments), `exit_code`, `report` (its stdout, parsed) and `stderr` only when that command wrote to it.
+urzua's own keys beside them: `step`; `record`, the record's path (for `new`, the one `urzua new`
+wrote); `review`, which names the report to read before going on (`repin`, `reverify`);
+`pull_request_lines`, the `Re-pin:`, `Pinned:` and `Re-verified:` lines for the pull request body;
+`message`, the examined count of a `check` or what to do with the lines; and `problems`, what a refused
+`finish` found in the header. It writes nothing on stderr. No one of these keys is a base key of the
+agent CLI contract's report, a constraint of urzua's own that a test holds, not a rule of the contract.
+The maintainer decided this on the org status page, 2026-12-08 (decision 1529): "a: One wrapper report:
+status, the child reports in a list, schema_version; refusal is status not-run, exit 2".
 
 - `check` and `audit` (the same report). Over the unwaived findings of severity `error` or `warning`
   (a waived finding and an `info` finding never count), the tool is the first of the following that
@@ -1858,3 +1873,7 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-09 | Bumped to `0.210`. Three rules for a `layout: folder` record type (`ADR-111`), on by default once a type declares the layout: `folder.entry-missing` (a folder in the type's directory without the entry file), `folder.attachment-missing` (a markdown link to a file in the record's folder that is not there) and `folder.attachment-unreferenced` (an attachment nothing in the folder links or names); `examined.attachments` counts the attachments of the examined folder records, present only when a type declares the layout. **Why:** `MILE-380`'s folder-layout and attachment items. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 6285f2c9ef59 -> d254f22c2cf3, `rust/crates/urzua-core/src/rules.rs` 1725525deb86 -> 58042dcde578. Reason: check.rs: counts attachments examined and finds a deleted folder record's type; rules.rs: declares and re-exports the folder rules module **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 2feed1596882 and d254f22c2cf3 -> 39c9bfc14043, `rust/crates/urzua-core/src/rules.rs` (Realized-by) 204c778bbb05 and 58042dcde578 -> 23051f56d419; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.211 by this merge, the next number above the higher side's 0.210, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.210, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-08 | Bumped to `0.209`. `urzua harness record` prints one report of its own instead of relaying the reports of the commands it runs: `status`, `schema_version`, both `next_action` keys (always `null`), the child reports in `reports`, and urzua's own keys `step`, `record`, `review`, `pull_request_lines`, `message` and `problems`; a refusal is `not-run`, exit 2 (it was exit 1 or 2 with text on stderr), and it writes nothing on stderr. This replaces the call of the 2026-11-24 row that it prints no report of its own. **Why:** `MILE-366` items 3, 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |
+> | 2026-12-09 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.210 by this merge, the next number above the higher side's 0.209, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.209, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-09 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.211 by this merge, the next number above the higher side's 0.210, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.210, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-09 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.212 by this merge, the next number above the higher side's 0.211, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.211, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

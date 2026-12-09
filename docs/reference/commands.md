@@ -601,7 +601,7 @@ urzua harness hook <adapter> <edit | post-command | session-start>
 urzua harness record <new | finish | amend-finish | repin | reverify | done> ...
 ```
 
-Installs and runs the agent harness. `hook` is what the agent's hook command calls: it reads the agent's hook event on stdin and prints the agent's hook output. `record` holds the steps the generated drafting and lifecycle commands run. See [the agent harness](agent-harness.md) for what each does.
+Installs and runs the agent harness. `hook` is what the agent's hook command calls: it reads the agent's hook event on stdin and prints the agent's hook output. `record` holds the steps the generated drafting and lifecycle commands run; each step prints one JSON report and nothing on stderr: `status` (`not-run`, exit 2, when it refuses), the reports of the commands it ran in `reports`, and the lines for the pull request body in `pull_request_lines` (`SPEC-2`). See [the agent harness](agent-harness.md) for what each does.
 
 ## hooks
 

@@ -15,14 +15,15 @@ that an agent ran it, and it refuses an empty reason.
 
 ## Steps
 
-1. Run it with `RECORD` and `REASON`. It lists the stale pins first, applies the re-pin only with a
-   non-empty reason, and prints a `Re-pin:` line.
+1. Run it with `RECORD` and `REASON`. It prints one JSON report: the listing of the stale pins is the
+   first of its `reports` (its `review` says so), the re-pin is applied only with a non-empty reason, and
+   the `Re-pin:` line is in its `pull_request_lines`. A refusal is `not-run`, exit 2, with an `error`.
 
    ```bash step
    urzua harness record repin "$RECORD" "$REASON"
    ```
 
-2. Put every `Re-pin:` line this command printed in the pull request body, so a reviewer can check that
+2. Put every line of the report's `pull_request_lines` in the pull request body, so a reviewer can check that
    each reason matches the code change. Run `urzua check` and report its result.
 
 If a merge or rebase conflicts in a record's pin, `Version` and re-pin rows, do not re-pin again by hand.

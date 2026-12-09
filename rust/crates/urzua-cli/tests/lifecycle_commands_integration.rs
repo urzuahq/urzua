@@ -79,6 +79,24 @@ fn helper(dir: &Path, args: &[&str]) -> Output {
         .expect("urzua should run")
 }
 
+/// The one report `harness record` prints, with nothing on stderr (MILE-366).
+fn record_report(out: &Output) -> serde_json::Value {
+    assert!(
+        out.stderr.is_empty(),
+        "harness record wrote to stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    json(out)
+}
+
+/// The text of a refused step: its error and the problems it found.
+fn refusal(out: &Output) -> String {
+    let report = record_report(out);
+    assert_eq!(out.status.code(), Some(2), "{report}");
+    assert_eq!(report["status"], "not-run", "{report}");
+    format!("{} {}", report["error"], report["problems"])
+}
+
 fn read(dir: &Path, rel: &str) -> String {
     std::fs::read_to_string(dir.join(rel)).unwrap()
 }
@@ -204,10 +222,13 @@ fn done_sets_the_status_only_through_the_engines_computation() {
     assert_ne!(before, after);
     assert!(after.contains("Status: Done"), "{after}");
     assert!(after.contains("actor: agent"), "{after}");
+    let report = record_report(&out);
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("examined 1 record"),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+        report["message"]
+            .as_str()
+            .unwrap()
+            .contains("examined 1 record"),
+        "{report}"
     );
 }
 
@@ -227,12 +248,8 @@ fn done_refuses_when_the_engine_computes_no_status() {
         .current_dir(&dir)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("computed no"),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let error = refusal(&out);
+    assert!(error.contains("computed no"), "{error}");
     assert_eq!(read(&dir, path), text);
 }
 
@@ -260,7 +277,7 @@ fn a_status_an_authority_gate_names_is_never_written_by_fix_or_done() {
         .current_dir(&dir)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(1));
+    assert!(refusal(&out).contains("computed no"));
     assert_eq!(read(&dir, path), before);
 }
 
@@ -301,8 +318,7 @@ fn repin_refuses_an_empty_reason_and_changes_nothing() {
     let before = read(&dir, "docs/milestones/MILE-1-x.md");
     for reason in ["", "   "] {
         let out = repin(&dir, reason);
-        assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("reason"));
+        assert!(refusal(&out).contains("reason"));
     }
     assert_eq!(read(&dir, "docs/milestones/MILE-1-x.md"), before);
 }
@@ -324,11 +340,22 @@ fn repin_passes_actor_agent_and_prints_the_line_for_the_pr_body() {
     assert!(!text.contains(&"0".repeat(64)), "{text}");
     assert!(text.contains("actor: agent"), "{text}");
     assert!(text.contains("the helper gained a return value"), "{text}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let report = record_report(&out);
+    assert_eq!(report["status"], "ok", "{report}");
+    assert_eq!(
+        report["pull_request_lines"],
+        serde_json::json!([
+            "Re-pin: docs/milestones/MILE-1-x.md -- the helper gained a return value; the claim still holds"
+        ]),
+        "{report}"
+    );
+    assert_eq!(
+        report["reports"][0]["command"][1], "--rebaseline",
+        "{report}"
+    );
     assert!(
-        stderr.contains("Re-pin: docs/milestones/MILE-1-x.md")
-            && stderr.contains("the helper gained"),
-        "{stderr}"
+        report["review"].as_str().unwrap().contains("diff"),
+        "{report}"
     );
 }
 
@@ -370,8 +397,7 @@ fn reverify_refuses_an_empty_reason_and_changes_nothing() {
     let before = read(&dir, "docs/milestones/MILE-1-x.md");
     for reason in ["", "   "] {
         let out = reverify(&dir, reason);
-        assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("reason"));
+        assert!(refusal(&out).contains("reason"));
     }
     assert_eq!(read(&dir, "docs/milestones/MILE-1-x.md"), before);
 }
@@ -390,13 +416,30 @@ fn reverify_lists_the_review_passes_actor_agent_and_prints_the_lines_for_the_pr_
     assert!(text.contains("Last-audited: "), "{text}");
     assert!(text.contains("@sha256:"), "{text}");
     assert!(text.matches("actor: agent").count() == 2, "{text}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    // MILE-366: nothing on stderr; the review and the lines for the pull
+    // request body are in the one report.
+    let report = record_report(&out);
+    assert_eq!(report["status"], "ok", "{report}");
     assert!(
-        stderr.contains("will-pin")
-            && stderr.contains("Pinned: docs/milestones/MILE-1-x.md")
-            && stderr.contains("Re-verified: docs/milestones/MILE-1-x.md")
-            && stderr.contains("read a.rs against the item"),
-        "{stderr}"
+        report["reports"][0]["report"]
+            .to_string()
+            .contains("will-pin"),
+        "{report}"
+    );
+    assert!(
+        report["review"]
+            .as_str()
+            .unwrap()
+            .contains("read every locator"),
+        "{report}"
+    );
+    assert_eq!(
+        report["pull_request_lines"],
+        serde_json::json!([
+            "Pinned: docs/milestones/MILE-1-x.md -- read a.rs against the item; the claim holds",
+            "Re-verified: docs/milestones/MILE-1-x.md -- read a.rs against the item; the claim holds"
+        ]),
+        "{report}"
     );
 }
 
@@ -411,8 +454,7 @@ fn reverify_refuses_changed_evidence_and_says_nothing_was_renewed() {
     std::fs::write(dir.join(path), &text).unwrap();
     git(&dir, &["commit", "-qam", "stale pin"]);
     let out = reverify(&dir, "looked at it");
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing was renewed"));
+    assert!(refusal(&out).contains("nothing was renewed"));
     assert_eq!(read(&dir, path), text);
 }
 
@@ -447,20 +489,22 @@ fn amend_accepts_an_added_dated_section_and_a_row_and_refuses_a_changed_decision
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("examined 1 record"));
+    assert!(record_report(&out)["message"]
+        .as_str()
+        .unwrap()
+        .contains("examined 1 record"));
 
     let dir = note_repo("amend-refused");
     let bad = good.replace("We do it this way.", "We do it another way.");
     std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), bad).unwrap();
     let out = amend_finish(&dir);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("refusing"));
+    assert!(refusal(&out).contains("refusing"));
 
     let dir = note_repo("amend-none");
     let no_section = DECIDED.to_string() + "> | 2026-11-06 | Row only. | **substantive** |\n";
     std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), no_section).unwrap();
     let out = amend_finish(&dir);
-    assert_eq!(out.status.code(), Some(1));
+    refusal(&out);
 }
 
 #[test]
@@ -484,11 +528,10 @@ fn amend_refuses_a_removed_list_item_blank_line_or_rule_in_the_decision() {
             + "> | 2026-11-06 | Amendment added: a correction. | **substantive** |\n";
         std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), edited).unwrap();
         let out = amend_finish(&dir);
-        assert_eq!(out.status.code(), Some(1), "{case} was accepted");
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let error = refusal(&out);
         assert!(
-            stderr.contains("refusing") && stderr.contains("changed or removed"),
-            "{case}: {stderr}"
+            error.contains("refusing") && error.contains("changed or removed"),
+            "{case}: {error}"
         );
     }
 }
