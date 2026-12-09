@@ -102,9 +102,18 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
           # No Intel Mac build: Intel Macs build from source with cargo install.
+          # Built in Debian bullseye, not on the runner: a gnu binary needs the
+          # glibc it was linked against or newer, and ubuntu-latest's is 2.39
+          # (BUG-259). Bullseye's 2.31 sets the floor at Ubuntu 20.04, Debian
+          # 11 and RHEL 9. The image's Rust is rust/rust-toolchain.toml's
+          # channel; pinned by digest, bumped together with that channel.
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+            container: rust:1.87.0-bullseye@sha256:af1a29a166198e1295ca667007e95d2e70c866e3928ba9b25f3907035581c39e
+            glibc-max: "2.31"
     runs-on: ${{ matrix.os }}
+    # Empty for macOS, which runs on the runner itself.
+    container: ${{ matrix.container }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -134,6 +143,30 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: ${{ contains(matrix.target, 'apple-darwin') && '11.0' || '' }}
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked --target "$TARGET" -p urzua-cli
+      # The regression test for BUG-259: the newest GLIBC_x.y symbol version
+      # the binary references is the oldest glibc it starts on. Fails if a
+      # dependency or an image change raises it past the stated floor, and
+      # fails if it finds no GLIBC versions at all rather than passing on
+      # nothing.
+      - name: check the oldest glibc the binary runs on
+        if: matrix.glibc-max != ''
+        env:
+          TARGET: ${{ matrix.target }}
+          GLIBC_MAX: ${{ matrix.glibc-max }}
+        run: |
+          set -eu
+          bin="target/$TARGET/release/urzua"
+          needed=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
+          if [ -z "$needed" ]; then
+            echo "::error::found no GLIBC symbol versions in $bin"
+            exit 1
+          fi
+          echo "$bin needs glibc $needed (floor $GLIBC_MAX)"
+          if [ "$(printf '%s\n%s\n' "$needed" "$GLIBC_MAX" | sort -V | tail -n 1)" != "$GLIBC_MAX" ]; then
+            echo "::error::$bin needs glibc $needed, newer than the supported $GLIBC_MAX (BUG-259)"
+            exit 1
+          fi
+          "$bin" --version
       - name: package
         env:
           TARGET: ${{ matrix.target }}

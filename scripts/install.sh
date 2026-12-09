@@ -105,10 +105,10 @@ case "$os/$arch" in
   *) fail "no published urzua build for $os/$arch (published: x86_64-unknown-linux-gnu, aarch64-apple-darwin); build from source: $install_doc#build-from-source" ;;
 esac
 
-# The published Linux build links glibc; on a musl system it would download
-# and then fail to run with a misleading message.
+# The published Linux build links glibc 2.31 or newer; on a musl system it
+# would download and then fail to run with a misleading message.
 if [ "$os" = Linux ] && [ -z "${URZUA_SKIP_LIBC_CHECK:-}" ] && ls /lib/ld-musl-* >/dev/null 2>&1; then
-  fail "this is a musl system (Alpine or similar) and the published Linux build needs glibc; build from source: $install_doc#build-from-source"
+  fail "this is a musl system (Alpine or similar) and the published Linux build needs glibc 2.31 or newer; build from source: $install_doc#build-from-source"
 fi
 
 if command -v curl >/dev/null 2>&1; then
@@ -241,7 +241,7 @@ cp "$bin" "$staged" && chmod 0755 "$staged" || fail "could not write to $dir; pa
 want="urzua ${version#v}"
 reported="$("$staged" --version 2>&1 || true)"
 if [ "$reported" != "$want" ]; then
-  fail "the binary reports '$reported', expected exactly '$want'; nothing installed (the published Linux build needs glibc, so a binary that does not run may mean a musl system)"
+  fail "the binary reports '$reported', expected exactly '$want'; nothing installed (the published Linux build needs glibc 2.31 or newer, so a binary that does not run may mean a musl system or an older glibc)"
 fi
 
 mv -f "$staged" "$dir/urzua"
