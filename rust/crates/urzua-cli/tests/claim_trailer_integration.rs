@@ -1,8 +1,6 @@
-//! `MILE-412`: a repository declares commit trailers as a claim source for
+//! A repository declares commit trailers as a claim source for
 //! `claim.status-agreement`, read over the `--base` range. Each case runs the
 //! real binary over a scratch repository with two commits.
-//!
-//! Verifies: MILE-412
 
 mod common;
 
