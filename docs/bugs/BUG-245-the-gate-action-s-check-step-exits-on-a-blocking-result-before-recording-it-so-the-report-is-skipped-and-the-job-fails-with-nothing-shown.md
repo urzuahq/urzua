@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M8RD0R69H5T5SMA8TX5EJT7T
-Status: Open
+Status: Fixed
 Found-in: "urzua-gate on release 0.4.17, a consuming repository's pull request whose check had a blocking finding, 2026-12-01; reported through the org orchestrator and checked against action.yml the same day"
-Realized-by:
+Realized-by: test:.github/actions/urzua-gate/test.sh@sha256:9c840c120c726b9d35d1ab2beafeac28de6d2a6ed14130500a3cc57e404ed97d
 ---
 # 245 — The gate action's check step exits on a blocking result before recording it, so the report is skipped and the job fails with nothing shown
 
@@ -31,3 +31,5 @@ Exit 2 ends the step the same way, and so do the step's own `|| exit 2` lines fo
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Open`. **Why:** reported through the org orchestrator from a reproduction on a consuming repository; confirmed against `action.yml` the same day. | **structural** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: .github/actions/urzua-gate/test.sh@sha256:9c840c120c72 Reason: test.sh runs the gate's check step under bash -e -o pipefail with a urzua that exits 1, and checks check_code, base_code, dir and a failing comment; the fix ships in run-check.sh (set +e) and action.yml (report if: always()) **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
