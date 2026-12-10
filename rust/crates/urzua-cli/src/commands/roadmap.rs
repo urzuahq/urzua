@@ -16,10 +16,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use urzua_core::report::{
-    FailingAs, Failure, FailureKind, Notice, Report, ReportStatus, RoadmapReport,
+    FailingAs, Failure, FailureKind, Notice, ReadAt, Report, ReportStatus, RoadmapReport,
 };
 use urzua_core::rules::Roadmap;
 
+use super::at_ref::{self, AtRef};
 use super::roadmap_page::{render, Facts};
 use crate::emit;
 use crate::session::{emit_or_not_run, Session, Workspace};
@@ -29,6 +30,7 @@ const DEFAULT_FILE: &str = ".urzua/cache/roadmap.html";
 
 pub struct RoadmapArgs {
     pub repos: Vec<PathBuf>,
+    pub at: Option<String>,
     pub html: bool,
     pub out: Option<PathBuf>,
     pub serve: bool,
@@ -44,6 +46,8 @@ struct RoadmapFileReport {
     bytes: usize,
     record_count: usize,
     wave_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_at: Option<ReadAt>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notices: Vec<Notice>,
 }
@@ -65,13 +69,14 @@ pub fn run(config_path: Option<PathBuf>, args: RoadmapArgs) -> ExitCode {
             super::board_server::Page::Roadmap,
             config_path,
             args.repos,
+            args.at,
             args.port,
             args.allowed_hosts,
         )
     } else if args.html {
-        write_file(config_path, &args.repos, args.out)
+        write_file(config_path, &args.repos, args.at.as_deref(), args.out)
     } else {
-        run_inner(config_path, &args.repos)
+        run_inner(config_path, &args.repos, args.at.as_deref())
     })
 }
 
@@ -95,29 +100,36 @@ fn add_items(roadmap: &mut Roadmap, session: &Session, repository: Option<&str>)
 struct Read {
     name: Option<String>,
     session: Session,
+    at: Option<AtRef>,
 }
 
 /// The repositories a run reads: the current one first, then each `--repo`.
 /// Without `--repo` the one repository stays unqualified. A repository is
 /// named by its directory; two with one name, or one named twice, would make
 /// ids collide, so the run stops instead of merging them.
-fn open_all(config_path: &Option<PathBuf>, repos: &[PathBuf]) -> Result<Vec<Read>, Failure> {
-    let primary = Session::open(config_path.clone())?;
+fn open_all(
+    config_path: &Option<PathBuf>,
+    repos: &[PathBuf],
+    rev: Option<&str>,
+) -> Result<Vec<Read>, Failure> {
+    let (primary, at) = at_ref::open_session(rev, config_path)?;
     if repos.is_empty() {
         return Ok(vec![Read {
             name: None,
             session: primary,
+            at,
         }]);
     }
-    let mut sessions = vec![primary];
+    let mut sessions = vec![(primary, at)];
     for path in repos {
-        sessions.push(
+        sessions.push((
             Session::open_with(std::slice::from_ref(path), None, |_, _, _| Ok(()))?
                 .refusing_escaping_records()?,
-        );
+            None,
+        ));
     }
     let mut reads: Vec<Read> = Vec::new();
-    for session in sessions {
+    for (session, at) in sessions {
         let name = session
             .repo_root
             .file_name()
@@ -148,20 +160,26 @@ fn open_all(config_path: &Option<PathBuf>, repos: &[PathBuf]) -> Result<Vec<Read
         reads.push(Read {
             name: Some(name),
             session,
+            at,
         });
     }
     Ok(reads)
 }
 
 /// Fails before a server listens when the repositories cannot be read.
-pub(super) fn check_repos(config_path: &Option<PathBuf>, repos: &[PathBuf]) -> Result<(), Failure> {
-    open_all(config_path, repos).map(|_| ())
+pub(super) fn check_repos(
+    config_path: &Option<PathBuf>,
+    repos: &[PathBuf],
+    rev: Option<&str>,
+) -> Result<(), Failure> {
+    open_all(config_path, repos, rev).map(|_| ())
 }
 
 fn compute(reads: &[Read]) -> Roadmap {
     let [Read {
         name: None,
         session,
+        ..
     }] = reads
     else {
         let siblings: std::collections::BTreeSet<String> =
@@ -193,14 +211,26 @@ fn compute(reads: &[Read]) -> Roadmap {
     roadmap
 }
 
-fn run_inner(config_path: Option<PathBuf>, repos: &[PathBuf]) -> Result<ExitCode, Failure> {
-    let reads = open_all(&config_path, repos)?;
+fn run_inner(
+    config_path: Option<PathBuf>,
+    repos: &[PathBuf],
+    rev: Option<&str>,
+) -> Result<ExitCode, Failure> {
+    let reads = open_all(&config_path, repos, rev)?;
     let roadmap = compute(&reads);
     Ok(emit(&RoadmapReport {
         status: ReportStatus::Ok,
         roadmap,
+        read_at: read_at_of(&reads),
         notices: Vec::new(),
     }))
+}
+
+fn read_at_of(reads: &[Read]) -> Option<ReadAt> {
+    reads
+        .first()
+        .and_then(|r| r.at.as_ref())
+        .map(|a| a.read_at.clone())
 }
 
 /// The page, and the roadmap it was drawn from. A record is marked past its
@@ -209,9 +239,10 @@ fn run_inner(config_path: Option<PathBuf>, repos: &[PathBuf]) -> Result<ExitCode
 pub(super) fn build_page(
     config_path: &Option<PathBuf>,
     repos: &[PathBuf],
+    rev: Option<&str>,
     served: bool,
-) -> Result<(String, Roadmap), Failure> {
-    let reads = open_all(config_path, repos)?;
+) -> Result<(String, Roadmap, Option<ReadAt>), Failure> {
+    let reads = open_all(config_path, repos, rev)?;
     let roadmap = compute(&reads);
     let now = if served {
         urzua_io::evaluation_unix_at_call()
@@ -258,12 +289,13 @@ pub(super) fn build_page(
         generated: &urzua_io::read_instant(),
         served,
     });
-    Ok((page, roadmap))
+    Ok((page, roadmap, read_at_of(&reads)))
 }
 
 fn write_file(
     config_path: Option<PathBuf>,
     repos: &[PathBuf],
+    rev: Option<&str>,
     out: Option<PathBuf>,
 ) -> Result<ExitCode, Failure> {
     let target = match out {
@@ -272,7 +304,7 @@ fn write_file(
             .repo_root
             .join(DEFAULT_FILE),
     };
-    let (page, roadmap) = build_page(&config_path, repos, false)?;
+    let (page, roadmap, read_at) = build_page(&config_path, repos, rev, false)?;
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))
@@ -287,6 +319,7 @@ fn write_file(
         bytes: page.len(),
         record_count: roadmap.records.0.len(),
         wave_count: roadmap.waves.len(),
+        read_at,
         notices: Vec::new(),
     }))
 }
