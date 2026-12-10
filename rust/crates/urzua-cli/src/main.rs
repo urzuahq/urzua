@@ -551,7 +551,8 @@ enum Command {
         /// combined with PATHS or any apply flag.
         #[arg(long, value_name = "PATH")]
         stdin_path: Option<PathBuf>,
-        /// The drift tier to compute; only tier 1 (Embodiment) exists.
+        /// The drift tier to compute; only 1 is accepted. The one built tier-2
+        /// repair, the missing inverse of a relation, runs in every run.
         #[arg(long, default_value_t = 1)]
         tier: u8,
         /// Write the computed values back. Requires --ids or --force, and
@@ -575,8 +576,8 @@ enum Command {
         /// default.
         #[arg(long)]
         force: bool,
-        /// Re-pin stale `@sha256:` evidence pins instead of repairing
-        /// Embodiment (`MILE-181`). Without --apply it lists each stale pin
+        /// Re-pin stale `@sha256:` evidence pins instead of the repairs
+        /// above (`MILE-181`). Without --apply it lists each stale pin
         /// with its recorded and current hash; with --apply and --ids (or
         /// --force), --by and --reason it rewrites those records' pins and
         /// appends an attributed revision row.

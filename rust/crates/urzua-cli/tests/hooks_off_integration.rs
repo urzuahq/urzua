@@ -207,5 +207,5 @@ fn a_word_other_than_off_is_rejected_naming_it() {
     let dir = fixture("word", "hooks:\n  pre-push: on\n");
     let (code, report) = urzua(&dir, &["hooks", "status"]);
     assert_eq!(code, 2, "{report}");
-    assert!(report.to_string().contains("`off`"), "{report}");
+    assert!(report.to_string().contains("not `on`"), "{report}");
 }

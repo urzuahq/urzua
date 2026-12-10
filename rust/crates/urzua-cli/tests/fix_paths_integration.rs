@@ -252,15 +252,31 @@ fn without_a_path_gate_an_agent_fix_applies_as_before() {
 fn fix_help_names_every_repair_and_mode_it_applies() {
     let out = common::urzua().args(["fix", "--help"]).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
+    let about = text.split("Usage:").next().unwrap();
     for needed in [
-        "Status",
-        "inverse",
-        "--rebaseline",
-        "--pin",
-        "--conflicts",
-        "--from-commit",
+        "the `Status` the delivery evidence implies",
+        "missing inverse",
+        "`--rebaseline`",
+        "`--pin`",
+        "`--conflicts`",
+        "`--from-commit`",
+        "closing trailers",
     ] {
-        assert!(text.contains(needed), "fix --help omits {needed}: {text}");
+        assert!(about.contains(needed), "fix --help omits {needed}: {about}");
     }
     assert!(!text.contains("only drift tier implemented"), "{text}");
+    assert!(!text.contains("only tier 1 (Embodiment) exists"), "{text}");
+}
+
+#[test]
+fn a_reason_without_a_mode_that_takes_one_names_every_mode_that_does() {
+    let out = common::urzua()
+        .args(["fix", "--reason", "x"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stdout);
+    for mode in ["--rebaseline", "--pin", "--from-commit"] {
+        assert!(err.contains(mode), "refusal omits {mode}: {err}");
+    }
 }
