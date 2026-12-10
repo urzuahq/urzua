@@ -15,7 +15,8 @@ name: ci
 # nightly run, and its aggregate job is `full`, never `ci`.
 # A pull request runs the fast lane; the merge queue and main run everything,
 # and macOS tests run in `full.yml` only (RFC-1 R2, R13).
-# Concurrency is per job: no workflow-level group, so one run never holds the
+# Concurrency is per job, each group naming its job by hand (`github.job` is
+# empty in a job-level group): no workflow-level group, so one run never holds the
 # `ci` job behind another, and a push to main or a queue entry gets its own run.
 on:
   pull_request:
@@ -82,7 +83,7 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-changeset-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-release-invariants-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       # Full history and tags: the guard compares the manifest version against
@@ -127,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-gate-action-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,7 +143,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-install-script-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,7 +164,7 @@ jobs:
       contents: read
       attestations: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-gate-released-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,7 +201,7 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-authority-base-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,7 +275,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      group: ${{ github.workflow }}-workflow-lint-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
