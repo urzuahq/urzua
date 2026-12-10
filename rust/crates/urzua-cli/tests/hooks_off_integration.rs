@@ -156,6 +156,80 @@ fn the_framework_stanza_leaves_out_a_hook_declared_off() {
     assert!(!text.contains("urzua-pre-push"), "{text}");
 }
 
+fn write_exec(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const FRAMEWORK: &str = "repos:\n  - repo: https://example.com/hooks\n    rev: v1\n    hooks:\n      - id: trailing-whitespace\n";
+
+fn hand_written_entry(hooks: &[&str]) -> String {
+    let mut text = FRAMEWORK.to_string();
+    for hook in hooks {
+        text.push_str(&format!(
+            "      - id: urzua-{hook}\n        entry: urzua hooks run {hook}\n"
+        ));
+    }
+    text
+}
+
+#[test]
+fn the_framework_layout_does_not_ask_for_a_hook_declared_off() {
+    let dir = fixture("framework-wiring", "hooks:\n  pre-push: off\n");
+    std::fs::write(dir.join(".pre-commit-config.yaml"), FRAMEWORK).unwrap();
+    let (code, report) = urzua(&dir, &["hooks", "install", "--write-config"]);
+    assert_eq!(code, 0, "{report}");
+    write_exec(
+        &dir.join(".git/hooks/pre-commit"),
+        "#!/bin/sh\n# framework script\n",
+    );
+    let check = hook_check(&dir, "pre-push");
+    assert_eq!(check["status"], "ok", "{check}");
+    assert_eq!(check["state"], "off", "{check}");
+    assert_eq!(hook_check(&dir, "pre-commit")["status"], "ok");
+}
+
+#[test]
+fn an_unpointed_hooks_path_does_not_ask_for_a_hook_declared_off() {
+    let dir = fixture("pointer", "hooks:\n  path: tools/hooks\n  pre-push: off\n");
+    let push = hook_check(&dir, "pre-push");
+    assert_eq!(push["status"], "ok", "{push}");
+    assert_eq!(push["state"], "off", "{push}");
+    let commit = hook_check(&dir, "pre-commit");
+    assert_eq!(commit["status"], "warn", "{commit}");
+    assert_eq!(commit["state"], "not-pointed", "{commit}");
+}
+
+#[test]
+fn a_hand_written_framework_entry_is_wired_without_the_hook_declared_off() {
+    let dir = fixture("framework-declared", "hooks:\n  pre-push: off\n");
+    std::fs::write(
+        dir.join(".pre-commit-config.yaml"),
+        hand_written_entry(&["pre-commit"]),
+    )
+    .unwrap();
+    let (code, report) = urzua(&dir, &["hooks", "install", "--write-config"]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(states(&report), ["pre-commit-framework=wired"]);
+}
+
+#[test]
+fn the_framework_install_command_leaves_out_a_hook_declared_off() {
+    let dir = fixture("framework-install", "hooks:\n  pre-push: off\n");
+    std::fs::write(
+        dir.join(".pre-commit-config.yaml"),
+        hand_written_entry(&["pre-commit"]),
+    )
+    .unwrap();
+    let (_, report) = urzua(&dir, &["hooks", "install", "--write-config"]);
+    let next = report["next_action"].as_str().unwrap_or_default();
+    assert!(
+        next.contains("--hook-type pre-commit") && !next.contains("pre-push"),
+        "{report}"
+    );
+}
+
 #[test]
 fn verify_does_not_run_a_hook_declared_off_and_does_not_fail_for_it() {
     let dir = fixture(
