@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.216'
+Version: '0.217'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:d4bc055d7511ebd146b2657e4ff31da6d39adee8f8911afc3ae3c93b2863101a, code:rust/crates/urzua-core/src/rules.rs@sha256:7ce842226a84a76c530c4bb50435b2c913724e1e98b608f1196fd1e065751e09, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:480bc0913c26a685cf549d6bf3e3bd8ea7e1271593ff397a583ee209eda1348a, code:rust/crates/urzua-core/src/rules.rs@sha256:7ce842226a84a76c530c4bb50435b2c913724e1e98b608f1196fd1e065751e09, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -856,8 +856,10 @@ the additive `out_of_types` counter, present only when non-zero, and the rule's 
 are not reported; the rule still reads every record as context. `config.scope-matches-nothing` does not
 read those candidates as a configuration that reaches nothing. An unknown type name or an empty list is a
 load error, and a rule whose `scope` is `config`, `files`, `diff` or `run`, or whose findings sit on a
-type's directory, refuses the key. A listed type the rule can never judge is named in one
-`rule-types-never-judged` warning notice. A configuration that declares no `types:` reports exactly what
+type's directory, refuses the key. A listed type the rule's own answer to which types it judges
+(`urzua explain --type` prints it) does not include is named in one `rule-types-never-judged` warning
+notice, one entry per rule and type, each with the same reason: none of the declarations the rule reads is
+on that type. The notice does not say which declaration is missing (`MILE-418`). A configuration that declares no `types:` reports exactly what
 it did before.
 
 A rule that declares `scope: changed` (`SPEC-3`, "Judging only the changed records"; `ADR-90`) judges only
@@ -1900,3 +1902,6 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.216`. The `field.value-format` description says a field declaring `whole_value: true` has its value judged as one string, not per element. **Why:** `MILE-401`. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> d4bc055d7511, `rust/crates/urzua-core/src/rules.rs` 23051f56d419 -> 7ce842226a84. Reason: explain_types.rs and its test: explain --type adds rules_judging, read from each rule's judged_types; explain --types and --full are unchanged, and the two new tests cover the listing and the base-only mark; check.rs and rules.rs: load_stale_pins keeps the records pin reading examined and rules.rs registers the judged module, nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.217`. The `rule-types-never-judged` notice is raised for any `types:` entry naming a type the rule never judges, read from the rule's own answer to which types it judges, and gives one generic reason for every entry (none of the declarations the rule reads is on that type) instead of a cause per rule. **Why:** `MILE-341`: the notice and `explain --type` read one answer; a cause per entry is `MILE-418`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` d4bc055d7511 -> 480bc0913c26. Reason: check.rs: load_stale_pins applies the pin-stale rule's types: to its scan, so the population and examined records it reports match the records the rule reports on; no other stage changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Correction to the re-pin row of this date that gives the reason for `check.rs` and `rules.rs` (aa5586af9a2b -> d4bc055d7511, 23051f56d419 -> 7ce842226a84): that row's reason was written for other files. The reason for this pin is: `check.rs`: `load_stale_pins` keeps the records the pin reading examined and passes them on in `StalePinScan`; `rules.rs`: registers and re-exports the `judged` module; nothing else changed in either. The pin and its hash are unchanged. | **structural** |

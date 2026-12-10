@@ -372,6 +372,8 @@ mod tests {
                 "{level: warn, not_in: [\"Done\"], fields: [Parent]}",
             ),
             ("field.quality", "{level: warn, types: [req]}"),
+            ("header.required-fields", "{level: warn, types: [narr]}"),
+            ("embodiment.pin-stale", "{level: warn, types: [req]}"),
             (
                 "embodiment.locator-promotion-candidate",
                 "{level: warn, scope: changed}",
@@ -399,6 +401,22 @@ mod tests {
         assert_eq!(
             names("field.quality", false),
             BTreeSet::from(["req".to_string()])
+        );
+        for (rule, only) in [
+            ("header.required-fields", "narr"),
+            ("embodiment.pin-stale", "req"),
+        ] {
+            let allowed = BTreeSet::from([only.to_string()]);
+            assert!(names(rule, false).is_subset(&allowed), "{rule}");
+            assert!(
+                plain[rule].is_subset(&names(rule, false)),
+                "{rule}: {:?}",
+                plain[rule]
+            );
+        }
+        assert_eq!(
+            names("header.required-fields", false),
+            plain["header.required-fields"]
         );
         let case = "embodiment.locator-promotion-candidate";
         assert!(names(case, false).is_empty() && plain[case].is_empty());

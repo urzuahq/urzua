@@ -281,3 +281,28 @@ fn selecting_only_the_rule_is_a_run_that_looked() {
     assert_eq!(stale(&report).len(), 2, "{report}");
     assert_ne!(report["status"], "not-run", "{report}");
 }
+
+#[test]
+fn types_narrows_what_the_rule_reports_and_what_it_says_it_examined() {
+    let dir = fixture("types");
+    let config = CONFIG.replacen(
+        "record_types:",
+        &format!("rules:\n  {RULE}:\n    level: warn\n    types: [bug]\nrecord_types:"),
+        1,
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), config).unwrap();
+    std::fs::write(dir.join("src/a.rs"), V2).unwrap();
+    commit_all(&dir, 0);
+    let report = check(&dir, &[]);
+    let found = stale(&report);
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["file"], BUG, "{found:?}");
+    let exec = report["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["rule"] == RULE)
+        .unwrap_or_else(|| panic!("{RULE} missing: {report}"));
+    assert_eq!(exec["population"]["examined"], 1, "{exec}");
+    assert_eq!(exec["population"]["out_of_types"], 1, "{exec}");
+}

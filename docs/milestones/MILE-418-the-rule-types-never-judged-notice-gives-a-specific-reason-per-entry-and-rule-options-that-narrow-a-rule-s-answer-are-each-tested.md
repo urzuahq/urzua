@@ -25,3 +25,4 @@ The `rule-types-never-judged` notice names, for each listed type, the specific r
 >
 > | Date | Change | Class |
 > |---|---|---|
+> | 2026-12-10 | Review of PR 816: `types:` on `embodiment.pin-stale` and `header.required-fields` is now covered by `a_rule_option_that_narrows_a_rule_narrows_its_answer_to_what_it_examines`, and `pin_stale_integration.rs` varies `types:` with stale pins in two types. A rule that reads records before it runs, as `pin-stale` does, had its population and examined records ignore `types:` until `load_stale_pins` applied it; the other options in the second item are still untested. | **structural** |
