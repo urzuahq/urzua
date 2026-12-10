@@ -13,6 +13,7 @@ pub mod check;
 pub(crate) mod config_lines;
 pub mod describe;
 pub mod doctor;
+mod doctor_pr_identity;
 pub(crate) mod evidence_log;
 pub mod explain;
 pub mod explain_types;
