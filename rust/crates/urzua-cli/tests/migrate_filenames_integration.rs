@@ -436,3 +436,38 @@ fn a_rename_under_a_path_gate_writes_nothing() {
         "{v}"
     );
 }
+
+#[test]
+fn a_file_over_the_declared_scan_size_is_not_read_for_citations() {
+    let dir = fixture("scan-size", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 10\n"),
+    )
+    .unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    let unrewritten = report["unrewritten"].as_array().unwrap();
+    assert!(
+        !unrewritten.iter().any(|u| u["file"] == "notes.txt"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_zero_scan_size_is_refused_at_load() {
+    let dir = fixture("scan-size-zero", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 0\n"),
+    )
+    .unwrap();
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(2), "{report}");
+    assert!(report.to_string().contains("max_scanned_bytes"), "{report}");
+}

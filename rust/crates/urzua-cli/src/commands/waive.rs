@@ -31,10 +31,6 @@ const RULE_FIELD: &str = "Rule";
 const SCOPE_FIELD: &str = "Scope";
 /// Notice subject for a waiver type that lists neither `Variant` nor `Key-path`.
 const NOTICE_NARROWING: &str = "waive.narrowing";
-/// A draft's title is cut here so a long path cannot make an over-long file name.
-const MAX_TITLE_CHARS: usize = 100;
-/// How many times a run takes a number again because another file claimed it.
-const MAX_RETAKES: usize = 5;
 
 /// The `urzua waive` command line.
 #[derive(clap::Args)]
@@ -439,7 +435,7 @@ fn build(ctx: &Ctx, numbering: &Numbered, groups: &[Group]) -> Result<Vec<Built>
         let title: String = group
             .title(siblings)
             .chars()
-            .take(MAX_TITLE_CHARS)
+            .take(ctx.session.config.waive.title_max_chars)
             .collect();
         let (_, filename) = build_filename(
             &ctx.type_name,
@@ -486,6 +482,7 @@ fn write_all(
     let gate = ctx.session.config.authority.as_ref();
     write_drafts(
         built,
+        ctx.session.config.waive.retakes,
         &mut |b| write_new_record(gate, root, &dir, &root.join(&b.path), &b.content),
         &mut |from| {
             *numbering = number(ctx, false, &mut Vec::new())
@@ -501,6 +498,7 @@ fn write_all(
 /// afresh.
 fn write_drafts(
     built: &mut Vec<Built>,
+    max_retakes: usize,
     write: &mut dyn FnMut(&Built) -> Result<(), String>,
     rebuild: &mut dyn FnMut(usize) -> Result<Vec<Built>, String>,
 ) -> Result<(), String> {
@@ -513,7 +511,7 @@ fn write_drafts(
                 built[i].draft.stable_id = Some(built[i].stable_id.clone());
                 i += 1;
             }
-            Err(e) if e.contains("already exists") && retakes < MAX_RETAKES => {
+            Err(e) if e.contains("already exists") && retakes < max_retakes => {
                 retakes += 1;
                 let rest = rebuild(i)?;
                 built.truncate(i);
@@ -546,7 +544,7 @@ fn scaffold(
     if ctx.owner {
         fields.push((ctx.st.owner_field(), &ctx.author));
     }
-    let body = findings_body(group);
+    let body = findings_body(group, &ctx.session.config.waive.findings_heading);
     let note = format!(
         "Drafted by `urzua waive --from-report` (run by {}) from {} finding(s) of `{}` in `{}`; the {} is pending. **Why:** an unwaived finding at the time of drafting; a person writes the {} and the date.",
         ctx.author,
@@ -613,7 +611,7 @@ fn omitted_fields(ctx: &Ctx) -> Vec<String> {
 /// block is not read as prose, so a message naming a dangling id, a missing path
 /// or a bad link is quoted without becoming a finding of the waiver itself. The
 /// fence is longer than any backtick run in the quoted text.
-fn findings_body(group: &Group) -> String {
+fn findings_body(group: &Group, heading: &str) -> String {
     let lines = group.lines();
     let longest = lines
         .iter()
@@ -622,7 +620,7 @@ fn findings_body(group: &Group) -> String {
         .unwrap_or(0);
     let fence = "`".repeat((longest + 1).max(3));
     format!(
-        "## Findings\n\n{fence}text\n{}\n{fence}\n",
+        "## {heading}\n\n{fence}text\n{}\n{fence}\n",
         lines.join("\n")
     )
 }
@@ -720,6 +718,7 @@ mod tests {
         let mut calls = 0;
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| {
                 calls += 1;
                 if calls == 2 {
@@ -745,6 +744,7 @@ mod tests {
         let mut drafts = vec![built("a")];
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| Err("outside the repository".to_string()),
             &mut |_| Ok(Vec::new()),
         )
@@ -762,6 +762,7 @@ mod tests {
         let mut rebuilt_from = None;
         write_drafts(
             &mut drafts,
+            5,
             &mut |b| {
                 if b.path == Path::new("b") && taken {
                     taken = false;
@@ -794,6 +795,7 @@ mod tests {
         let mut rebuilds = 0;
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| Err("already exists".to_string()),
             &mut |_| {
                 rebuilds += 1;
@@ -802,7 +804,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("already exists"));
-        assert_eq!(rebuilds, MAX_RETAKES);
+        assert_eq!(rebuilds, 5);
     }
 
     /// A type with a closed field set drafts with the fields it lists and no others.

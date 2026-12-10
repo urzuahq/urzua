@@ -425,3 +425,67 @@ fn drafts_into_a_directory_under_a_path_gate_are_refused() {
         0
     );
 }
+
+fn declare(dir: &Path, block: &str) {
+    let path = dir.join(".urzua/config.yaml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{config}\n{block}")).unwrap();
+}
+
+fn first_draft(dir: &Path) -> String {
+    let (code, report) = apply(
+        dir,
+        &[
+            "--rule",
+            "header.required-fields",
+            "--path",
+            "docs/adr/ADR-1-a.md",
+        ],
+    );
+    assert_eq!(code, 0, "{report}");
+    std::fs::read_to_string(dir.join(&written_paths(&report)[0])).unwrap()
+}
+
+fn title_of(text: &str) -> &str {
+    let line = text.lines().find(|l| l.starts_with("# ")).unwrap();
+    line.split_once(" — ").map_or(line, |(_, t)| t)
+}
+
+#[test]
+fn a_config_declaring_no_waive_value_writes_the_findings_heading_and_the_full_title() {
+    let dir = fixture("authoring-default", two_noisy());
+    let text = first_draft(&dir);
+    assert!(text.contains("\n## Findings\n"), "{text}");
+    assert!(title_of(&text).chars().count() > 12, "{text}");
+}
+
+#[test]
+fn the_declared_findings_heading_and_title_cut_are_used() {
+    let dir = fixture("authoring-declared", two_noisy());
+    declare(
+        &dir,
+        "waive:\n  findings_heading: Evidence\n  title_max_chars: 12\n",
+    );
+    let text = first_draft(&dir);
+    assert!(text.contains("\n## Evidence\n"), "{text}");
+    assert!(!text.contains("## Findings"), "{text}");
+    assert_eq!(title_of(&text).chars().count(), 12, "{text}");
+}
+
+#[test]
+fn an_invalid_waive_value_is_refused_at_load() {
+    for (block, needle) in [
+        ("waive:\n  findings_heading: \"\"\n", "findings_heading"),
+        ("waive:\n  title_max_chars: 0\n", "title_max_chars"),
+        ("waive:\n  nope: 1\n", "nope"),
+    ] {
+        let dir = fixture("authoring-invalid", two_noisy());
+        declare(&dir, block);
+        let (code, stdout, stderr) = run(&dir, &["waive", "--from-report", "--by", "tester"]);
+        assert_eq!(code, 2, "{block}: {stdout}{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").contains(needle),
+            "{block}: {stdout}{stderr}"
+        );
+    }
+}

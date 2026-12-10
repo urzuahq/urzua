@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:918d45fd8d06fd2bf197700bb81d0c65464ccc7f873b734a382c192eecccdec7, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:5dca4eb6a2a6ff3db1b6ebe8585f96d0e9c3b16fcbe3a8f67cf29b8b96aff7f2, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1373,6 +1373,9 @@ text. Configuring one would let two copies of urzua disagree about where a file 
 | the override log's seven columns (`Date`, `Name`, `Record`, `Field`, `Rule`, `Reason`, `Reviewed-by`) | `rules/override_log.rs` | the editor hook writes the row and `override.unreviewed` reads it by position; a configured layout would let the hook of one version write rows another cannot read |
 | the managed-block markers `<!-- urzua-harness:begin -->` and `<!-- urzua-harness:end -->` | `harness/block.rs` | `install`, `update` and `uninstall` find the block they own by them in files the user also edits; another marker would orphan an installed block |
 | the waiver fields `Rule`, `Scope`, `Expires`, `Variant`, `Key-path` | `waiver.rs`, `commands/waive.rs` | the matching grammar reads them by name (`SPEC-10`): which finding a waiver covers and until when; a renamed field would make existing waivers cover nothing, or cover forever. `Reason` and `Owner` are configurable as `waiver_fields` |
+| the date format `YYYY-MM-DD` | `urzua-io` `date.rs`, `new_record.rs` | every record's `Date`, `Expires` and revision-log date is written by one run and compared by another, and the staleness, expiry and grace rules do arithmetic on it; two formats would make two copies of urzua disagree about whether a waiver has expired |
+| the claim ref namespace `refs/urzua/pr` | `commands/new_refs.rs`, `discovery.rs` | `new` writes the fetched pull-request heads under it and `identity.open-pr-collision` reads them back by it; a configured namespace would let the writer and the reader of one repository disagree, and a path outside it could overwrite a ref the user owns |
+| the wording `reverify` writes and parses back: the row openings `Re-verified (attested by ` and `Pinned (attested by `, the labels `Evidence:`, `Drift acknowledged:` and `Reason:`, and the suffixes of a named locator | `reverify.rs` | a later run reads the row to know a claim was renewed, over which evidence and what drift was acknowledged (`embodiment.claim-renewal-unattested`); a row a person typed by hand is deliberately not read as one, so the text is the contract and another wording would orphan every existing row |
 
 **Security floors** bound how much of an untrusted input urzua reads. Configuration may raise one but
 never lower it: the built-in value is both the default and the minimum, and a lower value is a load
@@ -1655,6 +1658,7 @@ new:
   remote: origin                           # the default
   fetch_timeout_seconds: 30                # the default
   lock_timeout_seconds: 10                 # the default
+  stale_lock_seconds: 5                    # the default
 ```
 
 - **`check_open_prs: true`** is the first network step outside `refs refresh`, so it is opt-in: absent or
@@ -1664,12 +1668,34 @@ new:
   `*`, which stands for the pull request number. A repository on another host names its own (GitLab's is
   `refs/merge-requests/*/head`). Each pattern is fetched into its own namespace, `refs/urzua/pr/<segment>/*`.
 - **`remote`** is a remote's name; a value that is empty, holds whitespace or starts with `-` is refused.
-- **`fetch_timeout_seconds`** and **`lock_timeout_seconds`** are whole seconds, at least 1.
+- **`fetch_timeout_seconds`**, **`lock_timeout_seconds`** and **`stale_lock_seconds`** are whole seconds, at least 1.
+  `stale_lock_seconds` is how long a lock file that holds no process id, and a reaper guard left beside it, may
+  sit before a waiting `new` (or `waive --from-report`) takes it as left behind.
 - **Load errors** (exit 2), never a silent default: an unknown key under `new`, a `check_open_prs` that is not a
   boolean, an empty `pull_ref_patterns` or an entry that is not a pattern as above, a `remote` as above, and a
   timeout of 0.
 - **`identity.open-pr-collision`** (`SPEC-2`) is the opt-in `check` rule that reads the refs this fetches; it
   takes no option of its own and is a warning at its default level.
+
+## Authoring values: `waive` and `migrate`
+
+`MILE-234` moves the values `urzua waive --from-report` and `urzua migrate filenames` carried in code into
+configuration; each default is the value they had, so a configuration that declares none behaves as before (tested).
+
+```yaml
+waive:
+  title_max_chars: 100        # the default: a draft's title is cut here before its file name is built
+  retakes: 5                  # the default: how often a run takes a number again after another file claimed it
+  findings_heading: Findings  # the default: the heading over the findings in a draft's body
+migrate:
+  max_scanned_bytes: 2097152  # the default (2 MiB): a larger file is not read for citations of a renamed record
+```
+
+- **`title_max_chars`** and **`max_scanned_bytes`** are whole numbers, at least 1; **`retakes`** is a whole number
+  (0 takes no number again, so a lost race stops the run).
+- **`findings_heading`** is one non-empty line; the draft writes it as a second-level heading.
+- **Load errors** (exit 2), never a silent default: an unknown key under `waive` or `migrate`, a value that is not a
+  whole number, a `title_max_chars` or `max_scanned_bytes` of 0, and a `findings_heading` that is empty or holds a line break.
 
 ## Attestation identity: `attestation`
 
@@ -3352,3 +3378,5 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. Documents `new.stale_lock_seconds` (5), the top-level `waive` (`title_max_chars` 100, `retakes` 5, `findings_heading` `Findings`) and `migrate` (`max_scanned_bytes` 2097152), each defaulting to the value the command carried before and each with its load errors. Adds the date format, the claim ref namespace and the wording `reverify` writes and parses back to the format invariants, with their reasons. **Why:** `MILE-234`, `ADR-101` amendment of 2026-11-15 (configuration owns behaviour). | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 5dca4eb6a2a6. Reason: MILE-234 read the diff of each pinned file: config.rs: gained the WaiveDecl and MigrateDecl keys, new.stale_lock_seconds, their load checks and tests; no existing key changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

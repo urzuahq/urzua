@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M7FVWMDBGYQCMR35VG4QEDFT
-Status: Planned
+Status: InProgress
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
@@ -17,8 +17,8 @@ Move the hard-coded values of `new`, `waive`, `reverify` and `migrate` into conf
 
 ## Done means
 
-- Each value has a config key whose default is today's value; a configuration that declares none behaves as before, shown by a test.
-- `SPEC-3` lists the authoring values that stay fixed as format invariants (the date format, the claim ref namespace, the wording `reverify` writes and parses back) with their reasons.
+- Each value has a config key whose default is today's value; a configuration that declares none behaves as before, shown by a test. — evidence: code:rust/crates/urzua-core/src/config.rs#WaiveDecl@sha256:d31e6e06a76c37ba809a9f4d0566694c0e2c677786789b75b4bbe691deac2252, code:rust/crates/urzua-core/src/config.rs#MigrateDecl@sha256:1a518fa0e24f433856ce457e99f90a199c5b3c6fe2d668d593896e36829faa0a, code:rust/crates/urzua-core/src/config.rs#NewDecl@sha256:d78575c5fba52ce126c7decb59e4298d1ececa4e3f9ef5d848fcbe35153f5745, test:rust/crates/urzua-core/src/config.rs#a_config_declaring_no_authoring_value_reads_todays_values@sha256:791916556b224c0605e18b75566dda002ed9782fd1dd983c38aa71a458b25c96, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs#a_config_declaring_no_waive_value_writes_the_findings_heading_and_the_full_title@sha256:8506b5231a03131bc3804abb8600e8c4dc169c73e76470c4a4741ae91af5874c, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs#the_declared_findings_heading_and_title_cut_are_used@sha256:798f44097ddcb2ddc50a758e08c9b396ce238af40e1c6fe718b76123453caf3f, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs#a_file_over_the_declared_scan_size_is_not_read_for_citations@sha256:a7166990bec7c99da01078e55a710f21ea498ca6d22704e56c56b6ad43dbdd6e, test:rust/crates/urzua-cli/tests/new_open_pr_integration.rs#an_empty_lock_older_than_the_declared_stale_age_is_taken_as_left_behind@sha256:389f8a43dcf7b4317654acf29a2455b999d0d80a2f0356fa9e50c2a4ae7522a2
+- `SPEC-3` lists the authoring values that stay fixed as format invariants (the date format, the claim ref namespace, the wording `reverify` writes and parses back) with their reasons. — evidence: spec:docs/specs/SPEC-3-configuration.md
 - The capability is exercised in urzua's own `.urzua/config.yaml` and corpus, and `urzua check` reports 0 unwaived findings.
 
 > **Revision log**
@@ -26,3 +26,6 @@ Move the hard-coded values of `new`, `waive`, `reverify` and `migrate` into conf
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-15 | Initial record, `Status: Planned`. **Why:** Filed from the audits of 2026-11-15; the maintainer committed to the work in conversation that day. | **structural** |
+> | 2026-12-10 | Partly delivered. The keys `waive.title_max_chars`, `waive.retakes`, `waive.findings_heading`, `migrate.max_scanned_bytes` and `new.stale_lock_seconds` exist with today's values as defaults, tested, and `SPEC-3` lists the date format, the `refs/urzua/pr` namespace and the wording `reverify` writes and parses back as format invariants. **Remains:** the third item, declaring the keys in urzua's own `.urzua/config.yaml` and checking the corpus with 0 unwaived findings, which is a protected path that can land only after a release reads the keys; and the audit's other values in the authoring commands that this record's text does not name. **Why:** `ADR-101` amendment of 2026-11-15; the work was built to the five values the record names. | **structural** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 8 locators pinned, 0 file-level, 8 scoped. Evidence: code:rust/crates/urzua-core/src/config.rs#WaiveDecl@sha256:d31e6e06a76c, code:rust/crates/urzua-core/src/config.rs#MigrateDecl@sha256:1a518fa0e24f, code:rust/crates/urzua-core/src/config.rs#NewDecl@sha256:d78575c5fba5, test:rust/crates/urzua-core/src/config.rs#a_config_declaring_no_authoring_value_reads_todays_values@sha256:791916556b22, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs#a_config_declaring_no_waive_value_writes_the_findings_heading_and_the_full_title@sha256:8506b5231a03, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs#the_declared_findings_heading_and_title_cut_are_used@sha256:798f44097ddc, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs#a_file_over_the_declared_scan_size_is_not_read_for_citations@sha256:a7166990bec7, test:rust/crates/urzua-cli/tests/new_open_pr_integration.rs#an_empty_lock_older_than_the_declared_stale_age_is_taken_as_left_behind@sha256:389f8a43dcf7 Reason: Pinned the config types, their tests and SPEC-3 as evidence for the first two Done means items. **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 3 items resolved) computes to Specified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |

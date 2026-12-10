@@ -19,9 +19,6 @@ use urzua_core::report::{
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
 
-/// Files larger than this are not read for citations.
-const MAX_SCANNED_BYTES: u64 = 2 * 1024 * 1024;
-
 #[derive(serde::Serialize)]
 struct FilenamesReport {
     status: FilenamesStatus,
@@ -154,8 +151,9 @@ fn scanned_texts(session: &Session) -> (HashMap<PathBuf, String>, HashMap<PathBu
             continue;
         }
         let full = session.repo_root.join(path);
-        let small = std::fs::symlink_metadata(&full)
-            .is_ok_and(|m| m.file_type().is_file() && m.len() <= MAX_SCANNED_BYTES);
+        let small = std::fs::symlink_metadata(&full).is_ok_and(|m| {
+            m.file_type().is_file() && m.len() <= session.config.migrate.max_scanned_bytes
+        });
         let Some(text) = small
             .then(|| urzua_io::read_to_string(&full).ok())
             .flatten()
