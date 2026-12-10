@@ -38,6 +38,17 @@ struct FlowSeq {
 }
 
 impl FlowSeq {
+    fn new(path: String) -> Self {
+        FlowSeq {
+            path,
+            depth: 0,
+            next: 0,
+            in_item: false,
+            quote: None,
+            escaped: false,
+        }
+    }
+
     /// Reads `text` (from `line`), recording each top-level item's line;
     /// returns whether the sequence is still open.
     fn feed(&mut self, text: &str, line: usize, lines: &mut HashMap<String, usize>) -> bool {
@@ -172,14 +183,7 @@ impl ConfigLines {
                 out.flow_keys(&path, value, line_no);
             }
             if value.starts_with('[') {
-                let mut seq = FlowSeq {
-                    path: path.clone(),
-                    depth: 0,
-                    next: 0,
-                    in_item: false,
-                    quote: None,
-                    escaped: false,
-                };
+                let mut seq = FlowSeq::new(path.clone());
                 if seq.feed(value, line_no, &mut out.lines) {
                     flow = Some(seq);
                 }
