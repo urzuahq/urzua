@@ -94,7 +94,7 @@ are not an acceptance case at all; those say so.
 |---|---|
 | Blank-field misdetection | `corpus-d/blank-field-is-not-absent` |
 | Provisional-status misclassification | `corpus-d/pending-field-is-not-blank` and `corpus-d/accepted-requires-its-declared-fields` (the nearest cases) |
-| Reciprocity-checker data loss | `corpus-d/one-sided-supersession-is-reported`; `corpus-b/audit-reports-one-sided-supersession` holds the bare-number variant, which `audit` answers with rename guidance |
+| Reciprocity-checker data loss | `corpus-d/one-sided-supersession-is-reported`; `corpus-b/check-reports-one-sided-supersession` holds the bare-number variant, which `check` answers with rename guidance |
 | Decoy-corpus silent no-op | `corpus-d/mistyped-dir-beside-a-working-type-is-reported`, `record-in-a-subdirectory-is-not-silently-ungoverned`, `all-rules-run-over-a-real-population` |
 | Regex invalidated by realistic corpus variance | `corpus-d/wrapped-field-value-is-read-whole`, `lower-case-key-is-a-case-mismatch`, `untrimmed-value-is-reported` |
 | Filename/title mismatch | `corpus-d/filename-and-title-number-must-agree` |
@@ -434,7 +434,7 @@ is a flaky test by this repository's own definition. Each such case therefore st
 with the global `--as-of 2026-11-09`, a date inside the validity window of every claim and one past which no
 record is dated that `check` would read as an error. The same date is `OWN_CORPUS_AS_OF` in
 `tests/common/mod.rs` for the integration tests that judge the repository root, and
-`every_own_corpus_acceptance_case_pins_the_evaluation_date` in `audit_fold_integration.rs` fails when an
+`every_own_corpus_acceptance_case_pins_the_evaluation_date` in `check_rules_selection_integration.rs` fails when an
 own-corpus case lacks the flag. A case over a fixture corpus needs none.
 
 ## Success criteria

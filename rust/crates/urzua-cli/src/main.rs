@@ -1,6 +1,6 @@
 //! The `urzua` binary.
 //!
-//! Command surface per SPEC-0001. `check`, `explain`, `graph`, `new`, `audit`,
+//! Command surface per SPEC-0001. `check`, `explain`, `graph`, `new`,
 //! `init` (adopt mode), `doctor`, `fix` (detect and apply), `migrate ids`,
 //! `migrate schema --report`, and `export --format json` are implemented;
 //! `migrate schema --assist-waivers`/`--apply`, `export --format agdr`, and
@@ -167,7 +167,7 @@ struct Cli {
     /// Evaluate every date comparison (waiver expiry, claim age, status
     /// expiry) as of this UTC date, `YYYY-MM-DD`, instead of today. Echoed in
     /// the report's `as_of`. Accepted by the read-only modes of `check`, `fix`,
-    /// `reverify` and `waive` (and `audit`); refused with `--apply`, where it would
+    /// `reverify` and `waive`; refused with `--apply`, where it would
     /// write a revision row with a false date, and by commands that compare
     /// no dates.
     #[arg(long, global = true, value_name = "YYYY-MM-DD")]
@@ -408,14 +408,6 @@ enum Command {
         #[arg(long = "allowed-host", value_name = "NAME", requires = "serve")]
         allowed_hosts: Vec<String>,
     },
-
-    /// Deprecated alias of `check`: runs every rule the configuration
-    /// declares and prints `check`'s report, plus a deprecation notice that
-    /// never changes the exit code. Use `check` instead, or `check --rules
-    /// <id>[,<id>...]` for a narrower run. Removed in the next release.
-    ///
-    /// Reports only. Never writes.
-    Audit,
 
     /// Migrate the corpus itself: identifiers, or field-schema rollout.
     Migrate {
@@ -973,7 +965,6 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             name,
         } => commands::new::run(config, record_type, title, by, folder, name),
         Command::Waive(args) => commands::waive::run(config, args),
-        Command::Audit => commands::audit::run(config),
         Command::Migrate { target } => dispatch_migrate(config, target),
         export @ Command::Export { .. } => dispatch_export(config, export),
         Command::Import { .. } => not_implemented("import"),
@@ -1243,13 +1234,12 @@ fn fix_evaluation_date(cli: &Cli) -> Result<(), String> {
     };
     let (name, writes) = match &cli.command {
         Command::Check { .. } => ("check", false),
-        Command::Audit => ("audit", false),
         Command::Fix { apply, .. } => ("fix", *apply),
         Command::Reverify { apply, .. } => ("reverify", *apply),
         Command::Waive(args) => ("waive", args.apply),
         other => {
             return Err(format!(
-                "--as-of is not accepted by `urzua {}`: it compares no dates against an evaluation date (it applies to check, audit, fix, reverify and waive)",
+                "--as-of is not accepted by `urzua {}`: it compares no dates against an evaluation date (it applies to check, fix, reverify and waive)",
                 command_name(other)
             ))
         }
@@ -1272,7 +1262,6 @@ fn command_name(command: &Command) -> &'static str {
         Command::Roadmap { .. } => "roadmap",
         Command::Board { .. } => "board",
         Command::Mcp { .. } => "mcp",
-        Command::Audit => "audit",
         Command::Migrate { .. } => "migrate",
         Command::Export { .. } => "export",
         Command::Import { .. } => "import",
@@ -1328,10 +1317,13 @@ fn usage_message(e: &clap::Error) -> String {
     match e.kind() {
         ErrorKind::UnknownArgument => format!("unexpected argument {}", quoted(arg)),
         ErrorKind::InvalidSubcommand => {
-            format!(
-                "unrecognized subcommand {}",
-                quoted(ctx(ContextKind::InvalidSubcommand))
-            )
+            let name = ctx(ContextKind::InvalidSubcommand);
+            let hint = if name.as_deref() == Some("audit") {
+                "; `audit` was removed, run `urzua check`"
+            } else {
+                ""
+            };
+            format!("unrecognized subcommand {}{hint}", quoted(name))
         }
         ErrorKind::InvalidValue | ErrorKind::ValueValidation
             if value.as_deref().is_none_or(str::is_empty) =>

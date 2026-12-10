@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5AJB7EBVDWVSMCSYZQ
-Version: '0.64'
+Version: '0.65'
 Date: 2026-07-29
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:3a8567df0a7d4cf0fee1537a046105d8e05184d9b1b44351b707616355235e5d, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
+Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:c186fe25ce15f0052828d190ebf54adf3c55ae3be8bb55f3ae8a4656418fa3ac, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
 Author: beauwilliams
 Subject: 'The `urzua` CLI: its command surface, output contract, and the cross-cutting rules every command obeys -- the parent of the per-command and per-type specs split out from it.'
 Implements: ADR-1, ADR-2, ADR-3
@@ -41,7 +41,7 @@ because you cannot sell a decision graph you have never run against a real corpu
 > | **SPEC-8** | `urzua fix` — eligibility test, detect/apply | Accepted |
 > | **SPEC-9** | the `bug` record type | Accepted |
 > | **SPEC-10** | the `waiver` record type | Accepted |
-> | **SPEC-11** | `urzua audit` — a deprecated alias of `check` (`ADR-79`) | Accepted |
+> | **SPEC-11** | `urzua audit` — removed; `urzua check` replaces it (`ADR-79`) | Accepted |
 > | **SPEC-12** | `urzua new` | Accepted |
 > | **SPEC-13** | `urzua explain` / `urzua graph` | Accepted |
 > | **SPEC-14** | `urzua migrate ids` / `urzua migrate filenames` / `urzua migrate schema` / `urzua migrate config` | Accepted |
@@ -146,10 +146,9 @@ failure mode this tool exists to eliminate, and shipping it would be self-refuti
 **Specified in full by SPEC-13.** Read-only relationship queries over data `check` already parses. `urzua explain --rule <rule-id>` is the rule mode: what one rule is, from the rule table `urzua rules` prints, with the level this repository sets. A bare argument is always a path.
 
 ### `urzua audit`
-**Specified in full by SPEC-11.** Deprecated (`ADR-79`): an alias of `urzua check` over the configured
-rules, with no rule set of its own, that adds one deprecation `Notice`. Never writes. Removed the
-release after. `urzua check --rules <id>,...` (`SPEC-2`) selects declared rules, and is the replacement
-for the narrower report `audit` used to give.
+**Removed (`ADR-79`, `SPEC-11`).** An unknown command. `urzua check` replaces it, and
+`urzua check --rules <id>,...` (`SPEC-2`) selects declared rules for the narrower report `audit` used to
+give.
 
 ### `urzua fix`
 **Specified in full by SPEC-8.** Detects fields whose stated value disagrees with what the tool
@@ -288,7 +287,7 @@ codebase's own code can structure into JSON, including genuine errors (ADR-26's 
   `--as-of YYYY-MM-DD` fixes the UTC date every date comparison reads: waiver `Expires`, claim age
   (including ages taken from git history, measured to the end of that day), status expiry and the audit
   grace. Without it the date is the machine's UTC date, read once per run, and behaviour is unchanged.
-  A report of a command that compares dates (`check`, `audit`, `fix`, `reverify`) carries a top-level
+  A report of a command that compares dates (`check`, `fix`, `reverify`) carries a top-level
   `as_of` object, always present: `{"date": "YYYY-MM-DD", "source": "flag" | "clock"}`. A malformed or
   impossible date is a `CouldNotRun` (exit 2). The option is refused, never ignored, by a command that
   compares no dates, and by `fix --apply` and `reverify --apply`, whose revision rows and anchors carry
@@ -541,3 +540,5 @@ None. Every question this spec carried has been answered or routed:
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-639) 76a966907c3d -> 641fb217109c. Reason: main.rs: the Roadmap command gains a repeatable --repo argument and dispatch_roadmap passes it to roadmap::run; no other command, argument, emit path or exit path changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-648) 641fb217109c -> 52ce68c52ff8. Reason: main.rs Command (hand-merged): main's roadmap gains --repo (MILE-410, #787) and this branch's fix gains --from-commit (MILE-413); both arguments are kept, and nothing else in the Command enum changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-658) 52ce68c52ff8 -> 3a8567df0a7d. Reason: MILE-415 added an optional --ref argument to the board and roadmap commands in main.rs, an optional read_at field on RoadmapReport in report.rs, and ref-aware session opening in roadmap.rs; every pinned behaviour is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.65`. `urzua audit` is removed: the command section and the child-spec row say so, and the commands that take `--as-of` no longer list it. **Why:** `MILE-227`; `ADR-79` decided the removal the release after the deprecation. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 180-650) 3a8567df0a7d -> c186fe25ce15. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. main.rs: the Audit variant, its dispatch arms and its help text are removed, `audit` is dropped from the --as-of command list, and an unknown `audit` subcommand now says it was removed and names `urzua check`; every other command's parsing and output unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

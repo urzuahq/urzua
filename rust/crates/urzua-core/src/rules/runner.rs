@@ -224,8 +224,8 @@ pub struct StalePinScan {
 /// severity the rule body chose: the severity is the repository's call, not the
 /// rule's (`MILE-80`).
 ///
-/// Shared rather than owned by `check`: `audit` ran two rules directly and so
-/// could not be declined by any configuration (`BUG-42`).
+/// Shared rather than owned by `check`, so no command runs a rule the
+/// configuration declined (`BUG-42`).
 pub fn gate_and_run(
     config: &Config,
     id: &str,

@@ -2,7 +2,7 @@
 Stable-Id: 01M2YPPRWS5FHNE404A3GN7NCK
 Status: Fixed
 Found-in: "Round 9 of the 0.4.0 review, reproduced against a scratch repository"
-Realized-by: test:rust/crates/urzua-cli/tests/check_integration.rs#audit_is_ok_on_a_clean_corpus_with_no_relationships@sha256:fa68f05ca625f0a380712a7e8e326ca60e0ab5116946e405e25843c5f15686e1
+Realized-by: test:rust/crates/urzua-cli/tests/check_integration.rs#audit_is_ok_on_a_clean_corpus_with_no_relationships@sha256:a70eb08a1563fd676799e5834b69459e90f9deb8dda389ea77d2a1ba99fcbd99
 ---
 # 84 — audit is unsatisfiable on a clean corpus with no relationships
 
@@ -58,3 +58,4 @@ were not separated.
 > |---|---|---|
 > | 2026-11-05 | `Regression-test` moved into `Realized-by` as 1 `test:` locator and the field retired (ADR-84). **Why:** ADR-84 makes `Realized-by` the one evidence field for every record type, so `status.delivery-agreement` can hold this record's `Status` to it. | **structural** |
 > | 2026-11-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs#audit_is_ok_on_a_clean_corpus_with_no_relationships` (lines 2294-2312) 6ea12ee652a6 -> fa68f05ca625. Reason: Read the diff of each pinned span since the old pin and the claim still holds. check_integration.rs#audit_is_ok_on_a_clean_corpus_with_no_relationships: the output assertions now read the JSON field with json_field instead of substring-matching the printed text, with the same expected values. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **structural** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs#audit_is_ok_on_a_clean_corpus_with_no_relationships` (lines 2324-2342) fa68f05ca625 -> a70eb08a1563. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. check_integration.rs: the tests that ran `audit` now run `check` over the same fixtures with the same assertions (the audit-equals-check comparison and the `audit --help` test are dropped; test names, fixtures and the claims they pin unchanged). **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

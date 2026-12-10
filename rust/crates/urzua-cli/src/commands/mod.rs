@@ -2,7 +2,6 @@
 //! `Report`-implementing type(s), next to the function that builds them.
 
 mod at_ref;
-pub mod audit;
 pub mod board;
 mod board_assets;
 mod board_declared;

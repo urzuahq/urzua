@@ -102,10 +102,7 @@ fn a_global_is_declared_only_on_the_commands_that_take_it() {
             .map(|c| c.name.as_str())
             .collect()
     };
-    assert_eq!(
-        with("--as-of"),
-        ["waive", "check", "audit", "fix", "reverify"]
-    );
+    assert_eq!(with("--as-of"), ["waive", "check", "fix", "reverify"]);
     let as_of = find(&d, "check")
         .args
         .iter()

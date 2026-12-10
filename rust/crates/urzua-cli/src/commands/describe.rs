@@ -83,12 +83,6 @@ const COMMANDS: &[Entry] = &[
     ),
     base("board", false),
     base("roadmap", true),
-    Entry {
-        profile: "gate",
-        kind: Some("records"),
-        metrics: &["files"],
-        ..base("audit", true)
-    },
     base("migrate ids", false),
     base("migrate filenames", false),
     base("migrate config", false),
@@ -380,7 +374,7 @@ fn command_decl(path: &str, command: &Command) -> Result<CommandDecl, String> {
 
 /// The commands that accept `--as-of`, as `fix_evaluation_date` in `main.rs`
 /// admits them; every other command refuses it.
-const AS_OF_COMMANDS: &[&str] = &["check", "audit", "fix", "reverify", "waive"];
+const AS_OF_COMMANDS: &[&str] = &["check", "fix", "reverify", "waive"];
 
 /// The commands that never read `--config`: `rules` reads no configuration,
 /// `import` is not built, and the harness's adapter list, hook and drafting
