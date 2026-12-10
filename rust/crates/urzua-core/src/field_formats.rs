@@ -12,7 +12,9 @@
 //! ```
 //!
 //! Each element of a comma-separated value (a YAML list reads as one) is
-//! judged, as `field_values` judges them. A pattern is unanchored: write `^`
+//! judged, as `field_values` judges them, unless the field declares
+//! `whole_value: true`, which judges the value as one string so a limit on
+//! prose that holds a comma applies to the prose. A pattern is unanchored: write `^`
 //! and `$` to match the whole element. A length counts Unicode scalar values.
 
 use crate::config::{ConfigError, RecordTypeConfig, RelationRole};
@@ -30,6 +32,8 @@ pub struct FieldFormat {
     pub forbid_pattern: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_length: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_value: bool,
 }
 
 /// One declaration an element breaks.
@@ -41,6 +45,16 @@ pub enum Breach<'a> {
 }
 
 impl FieldFormat {
+    /// The units this format judges in `value`: its elements, or the whole
+    /// value when `whole_value` is declared.
+    pub fn units<'a>(&self, value: &'a str) -> Vec<&'a str> {
+        if self.whole_value {
+            vec![value.trim()]
+        } else {
+            crate::field_values::elements(value).collect()
+        }
+    }
+
     /// The declarations `element` breaks, in the order `pattern`,
     /// `forbid_pattern`, `max_length`.
     pub fn breaches(&self, element: &str) -> Vec<Breach<'_>> {
@@ -148,7 +162,10 @@ fn validate_one(rt: &RecordTypeConfig, map: &BTreeMap<String, FieldFormat>) -> R
                 ));
             }
         }
-        if *format == FieldFormat::default() {
+        if format.pattern.is_none()
+            && format.forbid_pattern.is_none()
+            && format.max_length.is_none()
+        {
             return Err(format!(
                 "`{field}` declares nothing; declare `pattern`, `forbid_pattern` or `max_length`"
             ));
@@ -216,6 +233,10 @@ mod tests {
         assert!(err("    field_formats: {Status: {max_length: 3}}\n").contains("status field"));
         assert!(err("    field_formats: {Parent: {max_length: 3}}\n").contains("pointer_fields"));
         assert!(err("    field_formats: {name: {}}\n").contains("declares nothing"));
+        assert!(
+            err("    field_formats: {name: {whole_value: true}}\n").contains("declares nothing")
+        );
+        assert!(err("    field_formats: {name: {whole_value: 1}}\n").contains("field_formats"));
         assert!(err("    field_formats: {name: {max_length: 0}}\n").contains("is 0"));
         assert!(err("    field_formats: {name: {pattern: ''}}\n").contains("is blank"));
         assert!(err("    field_formats: {name: {length: 3}}\n").contains("unknown field"));
@@ -231,6 +252,7 @@ mod tests {
             pattern: Some("^[a-z-]+$".into()),
             forbid_pattern: Some("<".into()),
             max_length: Some(4),
+            ..Default::default()
         };
         assert!(f.breaches("ab-c").is_empty());
         assert_eq!(f.breaches("Ab"), [Breach::Pattern("^[a-z-]+$")]);
