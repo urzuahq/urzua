@@ -191,25 +191,23 @@ pub fn section_rules_reading_nothing_declared(
     config: &Config,
     executed: &[RuleExecution],
 ) -> Vec<(&'static str, Declaration)> {
-    let decls: Vec<SectionsDecl> = config
-        .record_types
-        .iter()
-        .filter_map(|(name, rt)| declared_model(name, rt).ok().flatten()?.sections)
-        .collect();
     executed
         .iter()
         .filter(|e| e.status == RuleStatus::Ran)
         .filter_map(|e| {
             let def = rule_def(&e.rule)?;
             let declaration = def.reads_declaration?;
-            let declared = match declaration {
-                Declaration::SectionsRequired => decls.iter().any(|d| !d.required.is_empty()),
-                Declaration::UniqueHeadings => decls.iter().any(|d| d.unique_headings),
-                Declaration::NoSkippedLevels => decls.iter().any(|d| d.no_skipped_levels),
-                Declaration::SectionOrder => decls.iter().any(|d| d.order.is_some()),
-                _ => return None,
-            };
-            (!declared).then_some((def.id, declaration))
+            matches!(
+                declaration,
+                Declaration::SectionsRequired
+                    | Declaration::UniqueHeadings
+                    | Declaration::NoSkippedLevels
+                    | Declaration::SectionOrder
+            )
+            .then_some(())?;
+            (def.judged_types)(config)
+                .is_empty()
+                .then_some((def.id, declaration))
         })
         .collect()
 }

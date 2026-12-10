@@ -216,6 +216,8 @@ pub fn effective_level(config: &Config, id: &str) -> crate::config::RuleLevel {
 pub struct StalePinScan {
     pub population: Option<crate::report::Population>,
     pub found: Vec<crate::fix::Rebaseline>,
+    /// The records whose pins were read.
+    pub examined: Vec<PathBuf>,
 }
 
 /// A rule the repository has not declared does not run at all -- it is not run

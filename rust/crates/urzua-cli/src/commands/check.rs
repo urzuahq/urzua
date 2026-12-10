@@ -2883,11 +2883,12 @@ fn load_stale_pins(session: &Session, selection: Option<&[String]>) -> rules::St
     let read = |locator: &urzua_core::locator::Locator| {
         crate::pins::read_pin(&session.repo_root, &session.config, &texts, locator)
     };
-    let (population, found, _failed_pins) =
-        urzua_core::fix::detect_rebaselines(&session.records, &session.config, &read);
+    let (population, found, _failed_pins, examined) =
+        urzua_core::fix::detect_rebaselines_examined(&session.records, &session.config, &read);
     rules::StalePinScan {
         population: Some(population),
         found,
+        examined,
     }
 }
 

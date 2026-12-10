@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK48R3KZZ3SZE3FYKSXA
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-core/src/fix.rs@sha256:a9cb9ca61807dfb22f34b0a78dfe6f9658c6451a6e715b9dc2ff98335bb3dce4, test:rust/crates/urzua-core/src/fix.rs@sha256:a9cb9ca61807dfb22f34b0a78dfe6f9658c6451a6e715b9dc2ff98335bb3dce4
+Realized-by: code:rust/crates/urzua-core/src/fix.rs@sha256:ccf384e80a671952ccb03b93004b83157aa6c7a978e55cc07d7704cafb5c9753, test:rust/crates/urzua-core/src/fix.rs@sha256:ccf384e80a671952ccb03b93004b83157aa6c7a978e55cc07d7704cafb5c9753
 Date: 2026-09-05
 Accepted-on: 2026-09-05
 Author: beauwilliams
@@ -104,3 +104,4 @@ when they land.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` c786a8c5f6f5 -> 69450b53b533. Reason: fix.rs: test fixtures' RecordTypeConfig literals gain layout and entry; no code change **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/fix.rs` (Realized-by) 69450b53b533 and 876f6dba013c -> 2ae6167ed2bf, `rust/crates/urzua-core/src/fix.rs` (Realized-by, occurrence 2) 69450b53b533 and 876f6dba013c -> 2ae6167ed2bf; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 2ae6167ed2bf -> a9cb9ca61807. Reason: core fix.rs gains the one line 'pub mod evidence_add;' for the new fix --from-commit locator-adding module; nothing the record cites changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` a9cb9ca61807 -> ccf384e80a67. Reason: fix.rs: detect_rebaselines now delegates to detect_rebaselines_examined, which counts with census_records so the records it read are returned; the detection, the pins and their order are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
