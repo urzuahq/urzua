@@ -2673,3 +2673,84 @@ fn a_hand_merged_milestone_keeps_every_row_and_item_of_both_parents() {
         assert_eq!(code, Some(0), "{args:?}: {v}");
     }
 }
+
+fn set_merge_attribute(dir: &Path, attribute: &str) {
+    std::fs::write(
+        dir.join(".git/info/attributes"),
+        format!("src/a.rs {attribute}\n"),
+    )
+    .unwrap();
+}
+
+fn is_unmerged(dir: &Path, path: &str) -> bool {
+    let out = Command::new("git")
+        .args(["ls-files", "-u", "--", path])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    !out.stdout.is_empty()
+}
+
+#[test]
+fn a_file_a_union_driver_merged_and_then_edited_is_not_pinned_as_merged_by_hand() {
+    let dir = fixture_edits(
+        "union-edited",
+        CONFIG,
+        ("2", "3", "structural"),
+        (None, None),
+        true,
+    );
+    set_merge_attribute(&dir, "merge=union");
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the record conflicts");
+    assert!(!is_unmerged(&dir, "src/a.rs"), "the union driver merged it");
+    let mut a = std::fs::read_to_string(dir.join("src/a.rs")).unwrap();
+    a.push_str("fn injected_unreviewed() {}\n");
+    std::fs::write(dir.join("src/a.rs"), a).unwrap();
+    ok(&dir, &["add", "src/a.rs"]);
+    assert_refused_untouched(&dir, "automatic merge");
+}
+
+#[test]
+fn a_file_unmerged_although_its_content_merges_cleanly_is_refused() {
+    let dir = fixture("failing-driver", None, None);
+    set_merge_attribute(&dir, "merge=fail");
+    ok(&dir, &["config", "merge.fail.driver", "false"]);
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    assert!(is_unmerged(&dir, "src/a.rs"), "the driver left it unmerged");
+    assert_refused_untouched(&dir, "without a conflict");
+}
+
+#[test]
+fn a_half_resolved_pinned_file_is_refused_naming_the_file() {
+    let half = format!("{MERGED_BY_HAND}=======\n    3;\n>>>>>>> main\n");
+    let dir = conflicting_pair("half-resolved");
+    std::fs::write(dir.join("src/a.rs"), &half).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    assert_eq!(
+        v["conflicts"][0]["waits_on"],
+        serde_json::json!(["src/a.rs"]),
+        "{v}"
+    );
+    let dir = conflicting_pair("half-resolved-staged");
+    std::fs::write(dir.join("src/a.rs"), &half).unwrap();
+    ok(&dir, &["add", "src/a.rs"]);
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    let reason = v["conflicts"][0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("conflict markers"), "{v}");
+}
+
+#[test]
+fn a_pinned_file_with_longer_conflict_markers_is_refused() {
+    let long = format!(
+        "<<<<<<<<< HEAD\n    3;\n|||||||||\n    1;\n=========\n    2;\n>>>>>>>>> main\n{MERGED_BY_HAND}"
+    );
+    let dir = conflicting_pair("long-markers");
+    std::fs::write(dir.join("src/a.rs"), &long).unwrap();
+    ok(&dir, &["add", "src/a.rs"]);
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    let reason = v["conflicts"][0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("conflict markers"), "{v}");
+}

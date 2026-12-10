@@ -2,8 +2,10 @@
 //! attested states (`MILE-284`). The merged file is hashed only when the
 //! pinned file at our commit hashes to our side's pin, at their commit to
 //! their side's pin, and the index holds exactly git's automatic merge of the
-//! two with the working tree equal to it. Anything else is a state nobody
-//! attested, which needs a person's re-pin.
+//! two with the working tree equal to it. A file git itself left conflicted
+//! (unmerged, or resolved since with resolve-undo recorded) is instead hashed
+//! as merged by hand, once it carries no conflict marker (`MILE-342`).
+//! Anything else is a state nobody attested, which needs a person's re-pin.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -163,13 +165,15 @@ pub(crate) fn verified_hash(
         .map_err(|e| format!("{path} cannot be read in the working tree: {e}"))?;
     let base = at(&heads.base).unwrap_or_default();
     let (clean, automatic) = merge_three(&at(&heads.ours)?, &base, &at(&heads.theirs)?)?;
-    let by_hand = !clean;
     if is_unmerged && clean {
         return Err(format!(
-            "{path} is unmerged in the index although git merges its two commits without a conflict (a rename, mode or delete conflict): resolve and stage it first (git add), then re-run urzua fix --conflicts"
+            "{path} is unmerged in the index although git merges its two commits without a conflict (a rename, mode or delete conflict, or a merge driver that failed): resolve and stage it first (git add), then re-run urzua fix --conflicts"
         )
         .into());
     }
+    // Whether git itself left the file conflicted, not whether a plain
+    // merge-file would: a union or custom driver merges cleanly where it does not.
+    let by_hand = is_unmerged || git_resolved_a_conflict(repo_root, &path);
     if !is_unmerged {
         let index = show(repo_root, &format!(":0:{path}"))
             .map_err(|_| format!("{path} is not in the index as a merged file"))?;
@@ -186,7 +190,7 @@ pub(crate) fn verified_hash(
             )
             .into());
         }
-        if clean && automatic != index {
+        if !by_hand && (!clean || automatic != index) {
             return Err(format!(
                 "{path} in the index is not git's automatic merge of the two commits"
             )
@@ -217,10 +221,30 @@ pub(crate) fn verified_hash(
     Ok(Verified { hash, by_hand })
 }
 
-/// Whether the working-tree file at `path` carries a conflict marker.
+/// Whether git recorded `path` as conflicted and since resolved in the index
+/// (`git ls-files --resolve-undo`), which `git add` of an unmerged path writes.
+fn git_resolved_a_conflict(repo_root: &Path, path: &str) -> bool {
+    urzua_io::git::stdout_in(repo_root, &["ls-files", "--resolve-undo", "--", path])
+        .is_ok_and(|out| !out.is_empty())
+}
+
+/// Whether the working-tree file at `path` carries any conflict marker line.
 fn has_markers(repo_root: &Path, path: &str) -> bool {
     std::fs::read(repo_root.join(path))
-        .is_ok_and(|b| urzua_core::conflicts::has_conflict_markers(&String::from_utf8_lossy(&b)))
+        .is_ok_and(|b| String::from_utf8_lossy(&b).lines().any(is_marker_line))
+}
+
+/// A run of at least seven `<`, `|` or `>` alone or before a space, or a line
+/// of seven or more `=`: any marker of any `conflict-marker-size`, so a file
+/// left half resolved is caught by any one of them.
+fn is_marker_line(line: &str) -> bool {
+    if line.len() >= 7 && line.bytes().all(|b| b == b'=') {
+        return true;
+    }
+    ['<', '|', '>'].iter().any(|&c| {
+        let rest = line.trim_start_matches(c);
+        line.len() - rest.len() >= 7 && (rest.is_empty() || rest.starts_with(' '))
+    })
 }
 
 /// The lines of `text`, each with its line ending, so a comparison is exact.
