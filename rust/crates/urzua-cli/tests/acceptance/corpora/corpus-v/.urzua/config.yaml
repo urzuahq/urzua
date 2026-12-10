@@ -22,7 +22,7 @@ record_types:
       required:
         - {name: Done means}
     statuses:
-      values: [Planned, InProgress, Done, WontDo]
+      values: [Planned, InProgress, Done, WontDo, "a\"b"]
       success: [Done]
       failure: [WontDo]
       progress: [InProgress, Done]
