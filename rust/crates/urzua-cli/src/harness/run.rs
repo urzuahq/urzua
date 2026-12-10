@@ -31,7 +31,7 @@ use super::gate;
 use super::lock;
 use super::settings;
 use crate::commands::check::judge_proposed;
-use crate::emit;
+use crate::emit_verdict;
 use crate::session::Workspace;
 
 mod ask;
@@ -364,7 +364,7 @@ pub fn run_edit(config: Option<PathBuf>) -> ExitCode {
         Ok(request) => judge_edit(config, request),
         Err(why) => cannot_place(config.as_deref(), Actor::Agent, &why),
     };
-    emit(&verdict)
+    emit_verdict(&verdict)
 }
 
 /// The verdict for an edit whose request cannot be placed in a repository (it
@@ -1683,12 +1683,12 @@ pub fn run_session_start(config: Option<PathBuf>) -> ExitCode {
         let _ = std::env::set_current_dir(cwd);
     }
     if config.is_none() && ungoverned(request.project_dir.as_deref(), &[]) {
-        return emit(&Verdict::new("allow", None, String::new()));
+        return emit_verdict(&Verdict::new("allow", None, String::new()));
     }
     if config.is_none() {
         enter_governed_cwd(request.project_dir.as_deref());
     }
-    emit(&session_start(config))
+    emit_verdict(&session_start(config))
 }
 
 /// The settings files read so far, `None` when absent or unreadable.

@@ -59,6 +59,26 @@ pub(crate) fn emit_compact<T: Report>(report: &T) -> ExitCode {
     emit_as(report, true)
 }
 
+/// [`emit`] for the verdict of `urzua harness run`, which prints no
+/// `next_action` key (`MILE-372`); it keeps `schema_version`.
+pub(crate) fn emit_verdict<T: Report>(report: &T) -> ExitCode {
+    use std::io::Write;
+    let text = serde_json::to_string_pretty(&WithSchemaVersion {
+        report,
+        schema_version: REPORT_SCHEMA_VERSION,
+    })
+    .unwrap_or_else(|e| could_not_serialise(&e));
+    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    report.exit_code()
+}
+
+#[derive(serde::Serialize)]
+struct WithSchemaVersion<'a, T: serde::Serialize> {
+    #[serde(flatten)]
+    report: &'a T,
+    schema_version: u32,
+}
+
 fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
     use std::io::Write;
     // writeln!, not println!: a closed stdout (`urzua check | head -1`) must
