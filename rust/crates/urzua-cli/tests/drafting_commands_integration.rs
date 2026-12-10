@@ -599,7 +599,7 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
     for path in [
         ".github/actions/urzua-gate/action.yml",
         ".github/actions/urzua-gate/actors.sh",
-        ".github/scripts/release-invariants.sh",
+        ".github/workflows/ci.yml",
     ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 1, "{path}: {v}");
@@ -607,8 +607,10 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         let (code, v) = edit(path, "human");
         assert_eq!(code, 0, "{path}: {v}");
     }
-    let (code, v) = edit("knope.toml", "agent");
-    assert_eq!(code, 0, "knope.toml: {v}");
+    for path in ["knope.toml", ".github/scripts/release-invariants.sh"] {
+        let (code, v) = edit(path, "agent");
+        assert_eq!(code, 0, "{path}: {v}");
+    }
 }
 
 /// A freshly scaffolded milestone reports no shape error on the section the template

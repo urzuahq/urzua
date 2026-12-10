@@ -684,7 +684,7 @@ harness:
     protected-paths:
       enabled: true
       on_unjudged: allow
-      refuse_at_edit: [".github", ".urzua/config.yaml", ".urzua/override-log.md", ".urzua/harness.lock"]
+      refuse_at_edit: [".github/workflows", ".github/actions"]
     editor-hook: {enabled: true}
     post-command: {enabled: true}
     session-start: {enabled: true}
@@ -712,12 +712,10 @@ authority:
     - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
     - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
     # The same paths as `protected` in .garita/config.yaml and the owned paths in
-    # .github/CODEOWNERS (decision 1064).
-    - paths: [".claude", ".claude-plugin", "plugins", ".git-hooks", ".github", "knope.toml", ".urzua/config.yaml", ".urzua/templates", ".urzua/override-log.md", ".urzua/harness.lock",
-              "rust/Cargo.toml", "rust/Cargo.lock", "rust/release.toml", "CHANGELOG.md", "scripts/install.sh", "scripts/install-test.sh",
-              "rust/deny.toml", "rust/rust-toolchain.toml", "rust/crates/*/Cargo.toml",
-              "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore",
-              ".coderabbit.yaml", ".garita", ".orch", "AGENTS.md", "**/*.tla", "**/*.qnt"]
+    # .github/CODEOWNERS: the maintainer's always-them list of decision 2607.
+    - paths: [".github/workflows", ".github/actions", "knope.toml", "rust/release.toml",
+              ".claude-plugin", "plugins/*/.claude-plugin/**",
+              "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore"]
       by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records
