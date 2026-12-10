@@ -596,6 +596,40 @@ fn a_finish_run_again_after_findings_and_a_correction_stages_and_reports_the_cou
 }
 
 #[test]
+fn an_adr_finish_run_again_after_findings_regenerates_and_stages_the_index() {
+    let (dir, record, s) = scaffold("adr.md", "Throwaway rerun index record");
+    let path = dir.join(&record);
+    fill(&path);
+    let complete = std::fs::read_to_string(&path).unwrap();
+    let broken = complete.replace(
+        "## Decision\n\nA concrete sentence drafted from the conversation.\n\n",
+        "",
+    );
+    assert_ne!(complete, broken);
+    std::fs::write(&path, broken).unwrap();
+
+    let pinned = pinned_bin(&dir);
+    let first = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    assert!(!first.status.success(), "{}", record_report(&first));
+
+    git(&dir, &["reset", "-q"]);
+    std::fs::write(&path, complete).unwrap();
+    let second = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    let step = record_report(&second);
+    assert!(second.status.success(), "{step}");
+    assert!(
+        step["message"]
+            .as_str()
+            .unwrap()
+            .contains("examined 1 record"),
+        "{step}"
+    );
+    let staged = git(&dir, &["diff", "--cached", "--name-only"]);
+    assert!(staged.lines().any(|l| l == record), "{staged}");
+    assert!(staged.lines().any(|l| l.ends_with("README.md")), "{staged}");
+}
+
+#[test]
 fn a_file_urzua_never_scaffolded_is_refused_as_not_scaffolded() {
     let (dir, scaffolded, s) = scaffold("milestone.md", "Throwaway other record");
     let other = "docs/milestones/MILE-9999-handwritten.md";
