@@ -4309,8 +4309,14 @@ fn pre_commit_hook_reports_not_run_when_the_binary_is_absent() {
     let report = assert_pre_commit_reports_not_run(&out);
     assert_eq!(report["error_kinds"], serde_json::json!(["environment"]));
     let error = report["error"].as_str().unwrap();
-    assert!(error.contains("NOT checked") && error.contains("CI"), "{error}");
-    assert!(error.contains("make build"), "must say how to fix it: {error}");
+    assert!(
+        error.contains("NOT checked") && error.contains("CI"),
+        "{error}"
+    );
+    assert!(
+        error.contains("make build"),
+        "must say how to fix it: {error}"
+    );
 }
 
 #[test]
@@ -4336,7 +4342,10 @@ fn pre_commit_hook_reports_a_check_that_could_not_run() {
     // No report from urzua: the hook prints its own.
     let out = run_pre_commit("hook-notrun", Some("#!/bin/sh\necho oops >&2\nexit 2\n"));
     let report = assert_pre_commit_reports_not_run(&out);
-    assert!(report["error"].as_str().unwrap().contains("exited 2"), "{report}");
+    assert!(
+        report["error"].as_str().unwrap().contains("exited 2"),
+        "{report}"
+    );
     // urzua's own not-run report is relayed as it is.
     let out = run_pre_commit(
         "hook-notrun-own",
