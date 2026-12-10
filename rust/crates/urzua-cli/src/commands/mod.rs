@@ -1,6 +1,7 @@
 //! One module per command: each owns its own logic and its own
 //! `Report`-implementing type(s), next to the function that builds them.
 
+mod at_ref;
 pub mod audit;
 pub mod board;
 mod board_assets;
@@ -12,6 +13,7 @@ pub mod check;
 pub(crate) mod config_lines;
 pub mod describe;
 pub mod doctor;
+mod doctor_pr_identity;
 pub(crate) mod evidence_log;
 pub mod explain;
 pub mod explain_types;
