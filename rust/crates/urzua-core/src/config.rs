@@ -2396,9 +2396,23 @@ impl Serialize for HeaderShape {
     }
 }
 
+/// An unknown key may be one a newer release adds, which the reader cannot
+/// tell from a misspelling; the sentence says so and names the running version.
+fn newer_urzua_hint(e: &yaml_serde::Error) -> String {
+    let message = e.to_string();
+    let Some(rest) = message.split_once("unknown field `").map(|(_, r)| r) else {
+        return String::new();
+    };
+    let key = rest.split('`').next().unwrap_or_default();
+    format!(
+        "; `{key}` may be a key a newer urzua understands: this is urzua {} (`urzua --version` shows the installed version; releases are listed at https://github.com/urzuahq/urzua/releases)",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not parse config: {0}")]
+    #[error("could not parse config: {}{}", .0, newer_urzua_hint(.0))]
     Parse(#[from] yaml_serde::Error),
     #[error("{0}")]
     SchemaVersionOutOfWindow(crate::schema_version::SchemaVersionError),
@@ -5925,6 +5939,57 @@ mod tests {
         format!(
             "schema_version: 2\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n{type_body}"
         )
+    }
+
+    #[test]
+    fn an_unknown_top_level_key_says_a_newer_urzua_may_understand_it() {
+        let e = parse(&(model_cfg("") + "zz_future: {}\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("unknown field `zz_future`"), "{e}");
+        assert!(e.contains("line "), "{e}");
+        assert!(
+            e.contains("`zz_future` may be a key a newer urzua understands"),
+            "{e}"
+        );
+        assert!(e.contains(env!("CARGO_PKG_VERSION")), "{e}");
+        assert!(
+            e.contains("urzua --version") && e.contains("/releases"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_inside_a_section_says_a_newer_urzua_may_understand_it() {
+        let e = parse(&model_cfg("    zz_future: 1\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("record_types.adr: unknown field `zz_future`"),
+            "{e}"
+        );
+        assert!(
+            e.contains("`zz_future` may be a key a newer urzua understands"),
+            "{e}"
+        );
+        assert!(e.contains(env!("CARGO_PKG_VERSION")), "{e}");
+    }
+
+    #[test]
+    fn a_misspelt_key_still_gets_the_expected_fields_help() {
+        let e = parse(&model_cfg("    requird_fields: []\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("expected one of") && e.contains("`required_fields`"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_error_that_is_not_an_unknown_key_carries_no_newer_urzua_sentence() {
+        let e = parse("schema_version: 2\n").unwrap_err().to_string();
+        assert!(!e.contains("newer urzua"), "{e}");
     }
 
     #[test]

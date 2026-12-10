@@ -330,9 +330,7 @@ fn finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
             }
         }
     }
-    let code = check_record(run, path, &format!("wrote {path}"))?;
-    let _ = std::fs::remove_file(&scaffold);
-    Ok(code)
+    check_record(run, path, &format!("wrote {path}"))
 }
 
 /// The problems of an amendment: every removed line is a change to existing

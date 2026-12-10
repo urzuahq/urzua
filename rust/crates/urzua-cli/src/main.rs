@@ -327,6 +327,11 @@ enum Command {
     /// re-reading the records on each request, until interrupted. Build any
     /// other view from `urzua export --format json`.
     Board {
+        /// Read the records and the configuration from git objects at this
+        /// revision instead of the working tree; with `--serve`, resolved again
+        /// on every request. urzua never fetches.
+        #[arg(long = "ref", value_name = "REV", conflicts_with = "prompt")]
+        at: Option<String>,
         /// Where to write the file. Default `.urzua/cache/board.html`.
         #[arg(long, value_name = "PATH", conflicts_with_all = ["serve", "prompt"])]
         out: Option<PathBuf>,
@@ -378,6 +383,11 @@ enum Command {
         /// repository is always read.
         #[arg(long = "repo", value_name = "PATH")]
         repos: Vec<PathBuf>,
+        /// Read the records and the configuration from git objects at this
+        /// revision instead of the working tree; with `--serve`, resolved again
+        /// on every request. urzua never fetches. Excludes `--repo`.
+        #[arg(long = "ref", value_name = "REV", conflicts_with = "repos")]
+        at: Option<String>,
         /// The output format. JSON, the default, prints the roadmap; `html`
         /// writes or serves the page.
         #[arg(long, value_enum)]
@@ -1045,6 +1055,7 @@ fn dispatch_export(config: Option<PathBuf>, export: Command) -> ExitCode {
 fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
     let Command::Roadmap {
         repos,
+        at,
         format,
         out,
         serve,
@@ -1058,6 +1069,7 @@ fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
         config,
         commands::roadmap::RoadmapArgs {
             repos,
+            at,
             html: matches!(format, Some(RoadmapFormat::Html)),
             out,
             serve,
@@ -1069,6 +1081,7 @@ fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
 
 fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
     let Command::Board {
+        at,
         out,
         prompt,
         serve,
@@ -1081,6 +1094,7 @@ fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
     commands::board::run(
         config,
         commands::board::BoardArgs {
+            at,
             out,
             serve,
             port,
