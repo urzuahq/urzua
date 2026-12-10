@@ -126,5 +126,3 @@
   reason: "a test comparing two runs a second apart; the defect is in the test's own comparison, which no urzua command over a corpus runs, so the fixed test is the evidence"
 - bug: BUG-271
   reason: "where the roadmap HTML page places a note about one repository among several read with --repo; a corpus case runs one command over one corpus and asserts its JSON, which holds the notes either way, so roadmap_repo_integration builds the page from two repositories and asserts the markup"
-- bug: BUG-200
-  reason: "the line `urzua explain --type` reports for a config key after a flow string holding an escaped quote; no corpus run (`check`, `new`, `init`, `fix`, `doctor`) prints a config key's line, so config_lines.rs#an_escaped_quote_in_a_flow_string_does_not_hide_the_keys_after_it is the evidence"
