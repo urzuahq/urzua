@@ -1,9 +1,10 @@
 //! ADR-113 item 3, MILE-409: an `authority.gates` entry `{type, created, by}`
 //! gates a record the pull request adds whose fields match, so a new waiver of
 //! `status.delivery-agreement` on a bug fails `diff.decider-required` until a
-//! decider authored or approved the head. An existing waiver edited in place,
-//! a renamed one, and a new waiver of another rule or on another record are
-//! not gated. Real git-repo fixtures and the real binary; all output is JSON.
+//! decider authored or approved the head. An existing waiver edited in place
+//! or renamed so that it newly matches is gated the same way; one that already
+//! matched, or still does not, and a new waiver of another rule or on another
+//! record, are not. Real git-repo fixtures and the real binary; all output is JSON.
 //! Verifies: SPEC-3
 
 mod common;
@@ -40,6 +41,7 @@ authority:
 const BUG: &str = "docs/bugs/BUG-1-a.md";
 const OLD: &str = "docs/waiver/WAIVER-1-old.md";
 const NEW: &str = "docs/waiver/WAIVER-2-new.md";
+const OTHER: &str = "docs/waiver/WAIVER-4-other.md";
 
 fn waiver(rule: &str, scope: &str, reason: &str) -> String {
     let sid: String = reason.chars().filter(char::is_ascii_alphanumeric).collect();
@@ -47,7 +49,8 @@ fn waiver(rule: &str, scope: &str, reason: &str) -> String {
 }
 
 /// A repository whose HEAD holds the configuration, a Fixed bug and one waiver
-/// of `status.delivery-agreement` on it. The working tree is the pull request.
+/// of `status.delivery-agreement` on it and one of `field.quality`. The working
+/// tree is the pull request.
 fn fixture(name: &str) -> common::TempDir {
     let dir = common::TempDir::new(&format!("urzua-creation-gate-{name}"));
     for d in ["docs/bugs", "docs/waiver", ".urzua"] {
@@ -63,6 +66,11 @@ fn fixture(name: &str) -> common::TempDir {
         waiver("status.delivery-agreement", BUG, "a case is to be written"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join(OTHER),
+        waiver("field.quality", BUG, "a style finding"),
+    )
+    .unwrap();
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "base"]);
     dir
@@ -70,6 +78,11 @@ fn fixture(name: &str) -> common::TempDir {
 
 /// The working tree, staged, checked against `HEAD` as the pull request's base.
 fn check(dir: &Path, author: &str) -> Vec<serde_json::Value> {
+    run_check(dir, author).0
+}
+
+/// `check`, with the rule's `info` notices on the creation gate.
+fn run_check(dir: &Path, author: &str) -> (Vec<serde_json::Value>, Vec<String>) {
     git(dir, &["add", "-A"]);
     let actors = dir.join("actors.json");
     std::fs::write(
@@ -92,13 +105,23 @@ fn check(dir: &Path, author: &str) -> Vec<serde_json::Value> {
         .find(|r| r["rule"] == "diff.decider-required")
         .unwrap_or_else(|| panic!("the rule did not run: {v}"));
     assert_eq!(exec["status"], "ran", "{exec}");
-    v["findings"]
+    let notes = v["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["subject"] == "diff.decider-required")
+        .filter_map(|n| n["message"].as_str())
+        .filter(|m| m.starts_with("creation gate"))
+        .map(str::to_string)
+        .collect();
+    let findings = v["findings"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|f| f["rule"] == "diff.decider-required")
         .cloned()
-        .collect()
+        .collect();
+    (findings, notes)
 }
 
 #[test]
@@ -128,11 +151,54 @@ fn a_new_bug_waiver_of_delivery_agreement_needs_a_decider() {
 }
 
 #[test]
-fn an_edited_or_renamed_waiver_and_other_new_waivers_are_not_gated() {
+fn a_waiver_edited_or_renamed_into_the_gate_needs_a_decider() {
+    let dir = fixture("edit-into");
+    std::fs::write(
+        dir.join(OTHER),
+        waiver("status.delivery-agreement", BUG, "a style finding"),
+    )
+    .unwrap();
+    let (f, notes) = run_check(&dir, "mallory");
+    assert_eq!(f.len(), 1, "an edit in place: {f:?}");
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them new or newly matching and so gated"],
+    );
+    assert_eq!(f[0]["file"], OTHER);
+    let message = f[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("did not match the gate at the merge base"),
+        "{message}"
+    );
+    assert!(
+        check(&dir, "alice").is_empty(),
+        "a decider's pull request passes"
+    );
+
+    let dir = fixture("rename-into");
+    let renamed = "docs/waiver/WAIVER-4-renamed.md";
+    git(&dir, &["rm", "-q", OTHER]);
+    std::fs::write(
+        dir.join(renamed),
+        waiver("status.delivery-agreement", BUG, "a style finding"),
+    )
+    .unwrap();
+    let f = check(&dir, "mallory");
+    assert_eq!(f.len(), 1, "a rename and rewrite: {f:?}");
+    assert_eq!(f[0]["file"], renamed);
+}
+
+#[test]
+fn a_waiver_edited_without_moving_into_the_gate_and_other_new_waivers_are_not_gated() {
     let dir = fixture("edit");
     std::fs::write(
         dir.join(OLD),
         waiver("status.delivery-agreement", BUG, "reworded reason"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(OTHER),
+        waiver("field.quality", BUG, "a style findng"),
     )
     .unwrap();
     assert!(check(&dir, "mallory").is_empty(), "an edit in place");
@@ -152,7 +218,13 @@ fn an_edited_or_renamed_waiver_and_other_new_waivers_are_not_gated() {
         ),
     )
     .unwrap();
-    assert!(check(&dir, "mallory").is_empty(), "another rule or record");
+    let (f, notes) = run_check(&dir, "mallory");
+    assert!(f.is_empty(), "another rule or record: {f:?}");
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 2 new or changed record(s), 0 match a creation gate, 0 of them new or newly matching and so gated"],
+        "a run that gated nothing still says what it examined"
+    );
 }
 
 #[test]

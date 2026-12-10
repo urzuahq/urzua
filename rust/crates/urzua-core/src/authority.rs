@@ -62,7 +62,7 @@ pub struct Gate {
 }
 
 /// A creation gate (`ADR-113` item 3, `MILE-409`): a record of `record_type`
-/// that the diff adds, whose every field in `fields` holds a value one of its
+/// that the diff adds, or edits into a match, whose every field in `fields` holds a value one of its
 /// patterns matches. A pattern is the whole value, or a glob (`*`, `?`, `[`)
 /// matched against the whole value: `*` within one path component, `**`
 /// across them.
@@ -74,19 +74,26 @@ pub struct CreationGate {
 }
 
 impl CreationGate {
-    /// Whether `header` holds a value matching every field's patterns. Field
-    /// names are read as reserved keys, without case, as a waiver's are.
+    /// Whether `header` holds a value matching every field's patterns. Every
+    /// header field of that name in any case is tried, so the gate sees the
+    /// one a waiver's loader reads (`get_reserved`, the first without case) and
+    /// the exactly spelled one: a record carrying `rule:` and `Rule:` cannot
+    /// waive one rule while the gate reads the other.
     pub fn matches(&self, header: &crate::header::Header) -> bool {
         self.fields.iter().all(|(field, patterns)| {
-            let Some(value) = header.get(field).or_else(|| header.get_reserved(field)) else {
-                return false;
-            };
-            let value = value.trim();
-            patterns.iter().any(|p| {
-                p == value
-                    || (crate::rules::is_path_glob(p)
-                        && crate::rules::whole_glob_regex(p).is_ok_and(|re| re.is_match(value)))
-            })
+            header
+                .fields
+                .iter()
+                .filter(|f| f.key.as_str().eq_ignore_ascii_case(field))
+                .any(|f| {
+                    let value = f.value.trim();
+                    patterns.iter().any(|p| {
+                        p == value
+                            || (crate::rules::is_path_glob(p)
+                                && crate::rules::whole_glob_regex(p)
+                                    .is_ok_and(|re| re.is_match(value)))
+                    })
+                })
         })
     }
 }
@@ -758,7 +765,7 @@ impl AuthorityDecl {
         None
     }
 
-    /// The creation gates that cover `record` as a new record.
+    /// The creation gates whose fields `header`, of `record_type`, matches.
     pub fn creation_gates_over<'a>(
         &'a self,
         record_type: &'a str,
@@ -1086,6 +1093,19 @@ mod tests {
             assert_eq!(gate.matches(&header(text)), gated, "{text}");
         }
         assert!(!decl.gates[0].is_status_gate() && !decl.gates[0].is_path_gate());
+    }
+
+    #[test]
+    fn a_creation_gate_sees_every_spelling_of_a_field_the_waiver_loader_could_read() {
+        let decl = parse("gates:\n  - {type: w, created: {Rule: r}, by: m}\n").unwrap();
+        let gate = decl.gates[0].created.as_ref().unwrap();
+        for text in [
+            "---\nrule: r\nRule: other\n---\n",
+            "---\nRule: other\nrule: r\n---\n",
+        ] {
+            let header = crate::record::Record::parse("x.md".into(), "w".into(), text).header;
+            assert!(gate.matches(&header), "{text}");
+        }
     }
 
     #[test]

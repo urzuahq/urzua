@@ -87,8 +87,14 @@ fn current_status<'r>(record: &'r Record, config: &Config) -> Option<&'r str> {
 #[derive(Clone, Copy)]
 pub struct BaseHistory<'a> {
     pub committed: Option<&'a HashMap<PathBuf, CommittedStatus>>,
+    /// The merge base's header of each changed record it holds and could read
+    /// (in place, or the copy a rename pairs with).
+    pub headers: Option<&'a CommittedHeaders>,
     pub deleted: &'a [DeletedRecord],
 }
+
+/// The merge base's header of each changed record, by its head path.
+pub type CommittedHeaders = HashMap<PathBuf, crate::header::Header>;
 
 /// A record the diff deletes, as the merge base held it (`ADR-89` amendment of
 /// 2026-11-10, deletions). The caller leaves out a record that pairs as a
@@ -107,9 +113,11 @@ fn gated_changes<'a>(
     records: &'a [Record],
     config: &Config,
     authority: &'a AuthorityDecl,
-    committed: Option<&HashMap<PathBuf, CommittedStatus>>,
-    deleted: &'a [DeletedRecord],
+    history: &BaseHistory<'a>,
 ) -> Vec<Gated<'a>> {
+    let BaseHistory {
+        committed, deleted, ..
+    } = *history;
     let mut out = Vec::new();
     for d in deleted {
         let Some(status) = d.status.as_deref() else {
@@ -156,7 +164,7 @@ fn gated_changes<'a>(
             }
         }
         out.extend(leaving_gated(path, records, config, authority, committed));
-        out.extend(created_gated(path, records, authority, committed));
+        out.extend(created_gated(path, records, authority, history));
         for gate in authority.gates.iter().filter(|g| g.is_path_gate()) {
             if gate.paths.iter().any(|e| path_matches_entry(path, e)) {
                 out.push(Gated {
@@ -171,32 +179,89 @@ fn gated_changes<'a>(
     out
 }
 
-/// A changed record the merge base does not hold, that a creation gate matches
-/// (`ADR-113` item 3). A record whose base copy could not be read is treated as
-/// new, so an unread base is not a way past the gate; a rename is not new.
+/// A changed record a creation gate matches (`ADR-113` item 3) that the merge
+/// base does not hold, or holds (in place or renamed) in a copy the gate did
+/// not match: becoming a gated record by edit is the analogue of a move into a
+/// gated status. A base copy that could not be read is treated as new, and a
+/// held one whose header was not read as not matching, so an unread base is
+/// not a way past the gate. A record that already matched at the base is not
+/// gated.
 fn created_gated<'a>(
     path: &'a PathBuf,
     records: &'a [Record],
     authority: &'a AuthorityDecl,
-    committed: Option<&HashMap<PathBuf, CommittedStatus>>,
+    history: &BaseHistory<'_>,
 ) -> Vec<Gated<'a>> {
     let Some(record) = records.iter().find(|r| &r.path == path) else {
         return Vec::new();
     };
-    let what = match committed.and_then(|c| c.get(path)) {
-        Some(CommittedStatus::New) => "the record is new".to_string(),
-        Some(CommittedStatus::Status(_) | CommittedStatus::Present) => return Vec::new(),
-        Some(CommittedStatus::Unreadable) | None => {
-            "the merge base's copy could not be read, so the record is treated as new".to_string()
-        }
+    let base_header = history.headers.and_then(|h| h.get(path));
+    let (what, matched_at_base) = match history.committed.and_then(|c| c.get(path)) {
+        Some(CommittedStatus::New) => ("the record is new".to_string(), None),
+        Some(CommittedStatus::Status(_) | CommittedStatus::Present) => match base_header {
+            Some(header) => (
+                "the record did not match the gate at the merge base and now does".to_string(),
+                Some(header),
+            ),
+            None => (
+                "the merge base holds the record but its header could not be read, so it is treated as not matching there".to_string(),
+                None,
+            ),
+        },
+        Some(CommittedStatus::Unreadable) | None => (
+            "the merge base's copy could not be read, so the record is treated as new".to_string(),
+            None,
+        ),
     };
     authority
         .creation_gates_over(&record.record_type, &record.header)
+        .filter(|gate| {
+            !matched_at_base.is_some_and(|h| gate.created.as_ref().is_some_and(|c| c.matches(h)))
+        })
         .map(|gate| Gated {
             path,
             gate,
             what: what.clone(),
             variant: "gated-creation-without-decider",
+        })
+        .collect()
+}
+
+/// One line per type a creation gate in `table` names: how many changed
+/// records of it were examined, how many a creation gate matches, and how many
+/// of those were gated, so a run that examined none is visible (`SPEC-1`).
+fn creation_gate_notes(
+    paths: &[&PathBuf],
+    records: &[Record],
+    judged: &Judged<'_>,
+    gated: &[Gated<'_>],
+) -> Vec<String> {
+    let table = judged.table;
+    let suffix = judged.label.map(|l| format!(" ({l})")).unwrap_or_default();
+    table
+        .creation_gated_types()
+        .into_iter()
+        .map(|ty| {
+            let changed: Vec<&Record> = paths
+                .iter()
+                .filter_map(|p| records.iter().find(|r| &r.path == *p))
+                .filter(|r| r.record_type == ty)
+                .collect();
+            let matched = changed
+                .iter()
+                .filter(|r| table.creation_gates_over(ty, &r.header).next().is_some())
+                .count();
+            let flagged: HashSet<&Path> = gated
+                .iter()
+                .filter(|g| g.variant == "gated-creation-without-decider")
+                .filter(|g| changed.iter().any(|r| r.path.as_path() == g.path))
+                .map(|g| g.path)
+                .collect();
+            format!(
+                "creation gate on type '{ty}'{suffix}: examined {} new or changed record(s), {matched} match a creation gate, {} of them new or newly matching and so gated",
+                changed.len(),
+                flagged.len()
+            )
         })
         .collect()
 }
@@ -370,15 +435,10 @@ pub fn decider_required(
     let mode = head.effective_table(base);
     let mut findings = Vec::new();
     let mut gated_paths: HashSet<&Path> = HashSet::new();
+    let mut notes = Vec::new();
     for judged in judged_tables(mode, head, base) {
-        let gated = gated_changes(
-            &paths,
-            records,
-            config,
-            judged.table,
-            history.committed,
-            history.deleted,
-        );
+        let gated = gated_changes(&paths, records, config, judged.table, history);
+        notes.extend(creation_gate_notes(&paths, records, &judged, &gated));
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
@@ -393,7 +453,7 @@ pub fn decider_required(
         }
     });
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, Vec::new()).with_info_notes(notes),
         findings,
     )
 }
@@ -442,6 +502,7 @@ mod tests {
             &config(),
             &BaseHistory {
                 committed: Some(&committed(base)),
+                headers: None,
                 deleted: &[],
             },
             DeciderEvidence {
@@ -465,6 +526,7 @@ mod tests {
             &config(),
             &BaseHistory {
                 committed: None,
+                headers: None,
                 deleted: &[],
             },
             DeciderEvidence::default(),
@@ -600,6 +662,7 @@ mod tests {
             &config(),
             &BaseHistory {
                 committed: Some(&HashMap::new()),
+                headers: None,
                 deleted: &deleted(status),
             },
             DeciderEvidence {
@@ -625,20 +688,33 @@ mod tests {
     }
 
     #[test]
-    fn a_new_matching_record_is_a_gated_creation_and_an_existing_one_is_not() {
+    fn a_record_new_or_newly_matching_is_a_gated_creation_and_one_that_matched_is_not() {
         let config = crate::config::parse(
             "schema_version: 2\nrecord_types:\n  waiver:\n    dir: docs/waiver\n    required_fields: [Rule]\nauthority:\n  deciders:\n    m: {logins: [alice]}\n  gates:\n    - {type: waiver, created: {Rule: r}, by: m}\n",
         )
         .unwrap();
         let path = PathBuf::from("docs/waiver/WAIVER-1-a.md");
         let record = Record::parse(path.clone(), "waiver".into(), "---\nRule: r\n---\n# W\n");
-        let run = |base: CommittedStatus, who: &str| {
+        let base_header = |rule: &str| {
+            Record::parse(
+                path.clone(),
+                "waiver".into(),
+                &format!("---\nRule: {rule}\n---\n# W\n"),
+            )
+            .header
+        };
+        let run = |base: CommittedStatus, header: Option<&str>, who: &str| {
+            let headers: CommittedHeaders = header
+                .map(|h| (path.clone(), base_header(h)))
+                .into_iter()
+                .collect();
             decider_required(
                 Some(std::slice::from_ref(&path)),
                 std::slice::from_ref(&record),
                 &config,
                 &BaseHistory {
                     committed: Some(&HashMap::from([(path.clone(), base)])),
+                    headers: Some(&headers),
                     deleted: &[],
                 },
                 DeciderEvidence {
@@ -648,15 +724,32 @@ mod tests {
                 &BaseAuthority::Absent,
                 &DeciderRequiredOpts::default(),
             )
-            .1
         };
-        for base in [CommittedStatus::New, CommittedStatus::Unreadable] {
-            let f = run(base.clone(), "mallory");
-            assert_eq!(f.len(), 1, "{base:?}");
+        for (base, header) in [
+            (CommittedStatus::New, None),
+            (CommittedStatus::Unreadable, None),
+            (CommittedStatus::Present, Some("other")),
+            (CommittedStatus::Present, None),
+            (CommittedStatus::Status("Open".into()), Some("other")),
+        ] {
+            let (exec, f) = run(base.clone(), header, "mallory");
+            assert_eq!(f.len(), 1, "{base:?} {header:?}");
             assert_eq!(f[0].action_source.variant, "gated-creation-without-decider");
-            assert!(run(base, "alice").is_empty());
+            assert_eq!(
+                exec.info_notes,
+                vec!["creation gate on type 'waiver': examined 1 new or changed record(s), 1 match a creation gate, 1 of them new or newly matching and so gated".to_string()]
+            );
+            assert!(run(base, header, "alice").1.is_empty());
         }
-        assert!(run(CommittedStatus::Present, "mallory").is_empty());
+        let (exec, f) = run(CommittedStatus::Present, Some("r"), "mallory");
+        assert!(f.is_empty());
+        assert!(
+            exec.info_notes[0].contains(
+                "examined 1 new or changed record(s), 1 match a creation gate, 0 of them"
+            ),
+            "{:?}",
+            exec.info_notes
+        );
     }
 
     #[test]

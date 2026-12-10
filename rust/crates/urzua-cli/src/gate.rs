@@ -95,6 +95,7 @@ mod tests {
             status,
             examined_records: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 

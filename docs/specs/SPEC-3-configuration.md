@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.192'
+Version: '0.193'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:918d45fd8d06fd2bf197700bb81d0c65464ccc7f873b734a382c192eecccdec7, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1467,9 +1467,15 @@ authority:
   `created` holds a value one of its patterns matches (`ADR-113` item 3, `MILE-409`), for example
   `{type: waiver, created: {Rule: status.delivery-agreement, Scope: ["docs/bugs/**", "*"]}, by: maintainers}`.
   A pattern is the whole value, or a glob (`*`, `?`, `[`) matched against the whole value, `*` within one
-  path component and `**` across them; a field name is read without case, as a waiver's reserved fields are.
-  A record the merge base holds is not new (an edit in place, or a rename paired by `Stable-Id`), and one
-  whose base copy cannot be read is treated as new. Only `diff.decider-required` reads a creation gate: the
+  path component and `**` across them. A field is read without case, and every header field of that name in
+  any case is tried: the gate matches when any of them holds a matching value, so it sees the field a
+  waiver's loader reads (the first of that name without case) and the exactly spelled one alike. A record
+  the merge base holds (in place, or as a rename paired by `Stable-Id`) is gated when the head's copy
+  matches and the base's did not, the analogue of a move into a gated status; one whose base copy, or its
+  header, cannot be read is treated as not matching there. An edit of a record that already matched at the
+  base (extending a waiver's `Expires`, a reworded reason) is not gated. `diff.decider-required` reports
+  how many new or changed records of each creation-gated type it examined and how many matched, in an
+  `info` notice. Only `diff.decider-required` reads a creation gate: the
   editor hook's `acceptance` guardrail reads gates by status and does not refuse a new record. A creation
   gate that names a field its type's closed field set does not declare, has no `type`, an empty `created`
   or an empty pattern list, or also names `to` or `paths`, is a load error naming `authority.gates[N]`.
@@ -3363,3 +3369,4 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.192`. Adds the creation gate `{type, created, by}` to `authority.gates`: a record the pull request adds whose fields match is a gated change for `diff.decider-required` (variant `gated-creation-without-decider`); an edit in place or a rename is not, an unreadable base copy is treated as new, and the editor hook does not read it. **Why:** `ADR-113` item 3 makes a new waiver of `status.delivery-agreement` on a bug the maintainer's act, and its Consequences plan the engine work in `MILE-409`, which builds it first. | **substantive** |
+> | 2026-12-10 | Bumped to `0.193`. A creation gate also gates a record the merge base holds, in place or renamed, whose head copy matches when its base copy did not (an unreadable base copy counts as not matching); an edit of a record that already matched is not gated. A field is matched against every header field of its name in any case, not the exact spelling first, so the gate and a waiver's loader cannot read two different values; the earlier text said it was read "as a waiver's reserved fields are", which was not what the code did. `diff.decider-required` notes, per creation-gated type, how many records it examined and how many matched. **Why:** review of the `MILE-409` pull request: a waiver edited or renamed into a bug delivery-agreement waiver was not gated, and a waiver carrying `rule:` and `Rule:` waived one rule while the gate read the other. | **substantive** |
