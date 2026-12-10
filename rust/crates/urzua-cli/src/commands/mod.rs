@@ -1,6 +1,7 @@
 //! One module per command: each owns its own logic and its own
 //! `Report`-implementing type(s), next to the function that builds them.
 
+mod at_ref;
 pub mod audit;
 pub mod board;
 mod board_assets;
