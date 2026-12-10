@@ -393,6 +393,19 @@ fn a_header_error_in_the_edited_record_blocks_and_a_warning_is_shown() {
 }
 
 #[test]
+fn an_info_finding_is_not_listed_as_a_warning() {
+    let config = WIDE.replace("section.required: warn", "section.required: info");
+    let root = fixture_with("info-level", GOOD, &config);
+    let no_context = GOOD.replace("## Context\n\nwhy\n", "prose\n");
+    let (code, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], &no_context);
+    assert_eq!((code, v["verdict"].as_str()), (0, Some("allow")), "{v}");
+    let msg = v["message"].as_str().unwrap();
+    assert!(msg.contains("[section.required]"), "{msg}");
+    assert!(!msg.contains("Warnings"), "{msg}");
+    assert!(msg.contains("Info (reported, never blocking)"), "{msg}");
+}
+
+#[test]
 fn an_error_already_on_disk_does_not_block_an_unrelated_edit() {
     // The record on disk already lacks Date. An edit to its prose is not
     // blocked; an edit that adds a new error is.
