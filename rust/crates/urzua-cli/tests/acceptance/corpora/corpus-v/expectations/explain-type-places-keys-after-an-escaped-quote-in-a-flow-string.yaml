@@ -1,0 +1,11 @@
+id: explain-type-places-keys-after-an-escaped-quote-in-a-flow-string
+corpus: corpus-v
+invocation: [explain, --type, milestone]
+bugs: [BUG-200]
+# statuses.values holds a double-quoted string with an escaped quote; the keys
+# after it report their own line, not the line of statuses.
+expect_exit: 0
+expect_json:
+  - {at: /status, equals: ok}
+  - {at: /types/0/states/failure/at, equals: "record_types.milestone.statuses.failure:27"}
+mutation_exempt: explain reports where a key is declared and runs no rule, so there is no rule to switch off.
