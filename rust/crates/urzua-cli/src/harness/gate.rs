@@ -409,6 +409,18 @@ fn judge_leaving(
     })
 }
 
+/// Whether an agent's edit to a protected `rel` is refused, not only reported
+/// after it: every protected path, unless `refuse_at_edit` names the ones that are.
+fn refused_at_edit(harness: &urzua_core::harness::HarnessDecl, rel: &Path) -> bool {
+    let Some(entries) = harness.refuse_at_edit() else {
+        return true;
+    };
+    let folded = fold_path(&rel.to_string_lossy());
+    entries
+        .iter()
+        .any(|e| rules::path_matches_entry(Path::new(&folded), &fold_path(e)))
+}
+
 /// Judges one edit against the loaded `authority` table. `None` means the gates
 /// have nothing to say; the ordinary editor-hook judgement still follows.
 pub(super) fn judge(
@@ -418,7 +430,7 @@ pub(super) fn judge(
     content: &str,
 ) -> Option<Denial> {
     let (harness, authority) = (config.harness.as_ref()?, config.authority.as_ref()?);
-    if harness.enabled("protected-paths") {
+    if harness.enabled("protected-paths") && refused_at_edit(harness, rel) {
         if let Some(gate) = protected_gate(authority, rel) {
             return Some(Denial {
                 gated_move: None,

@@ -276,7 +276,7 @@ fn a_hooks_path_outside_the_repository_is_refused_with_the_line_to_add() {
     let problems = report["problems"].to_string();
     assert!(problems.contains("outside the repository"), "{problems}");
     assert!(
-        problems.contains("hooks run pre-commit || exit 1"),
+        problems.contains("hooks run pre-commit || urzua_code=$?"),
         "{problems}"
     );
     assert!(!outside.join("pre-commit").exists());
@@ -286,7 +286,7 @@ fn a_hooks_path_outside_the_repository_is_refused_with_the_line_to_add() {
         checks[0]["message"]
             .as_str()
             .unwrap()
-            .contains("hooks run pre-commit || exit 1"),
+            .contains("hooks run pre-commit || urzua_code=$?"),
         "{checks:?}"
     );
     let (_, doctor) = urzua(&dir, &["doctor"]);
@@ -780,7 +780,7 @@ fn assert_conflict_reported(dir: &Path, env: &[(&str, &Path)], scope: &str) {
     for hook in ["pre-commit", "pre-push"] {
         assert!(
             problem.contains(&format!(
-                "at the top of its {hook} hook: if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || exit 1;"
+                "at the top of its {hook} hook: if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then urzua_code=0; \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || urzua_code=$?;"
             )),
             "the refusal says how to call urzua from the hook it keeps: {report}"
         );

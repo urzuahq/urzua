@@ -308,14 +308,46 @@ pub(crate) fn shell_line(hook: &str, on_not_run: HookOnNotRun) -> String {
         HookOnNotRun::Block => "; exit 1",
         HookOnNotRun::Warn => "",
     };
+    let missing = sh_not_run(&missing_error(hook));
+    let died = sh_not_run(&no_verdict_error(hook, "urzua_code"));
     format!(
-        "if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || exit 1; else echo \"{hook}: urzua did not run (not installed), so the records were NOT checked -- CI will check them\" >&2{stop}; fi"
+        "if command -v \"${{URZUA_BIN:-urzua}}\" >/dev/null 2>&1; then urzua_code=0; \"${{URZUA_BIN:-urzua}}\" hooks run {hook} || urzua_code=$?; case \"$urzua_code\" in 0) ;; 1|{NOT_RUN_BLOCK}) exit 1 ;; *) {died}{stop} ;; esac; else {missing}{stop}; fi"
     )
 }
 
 /// `s` as one shell word, single-quoted.
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// The agent CLI contract's `not-run` report, on one line, as every urzua
+/// command prints one (`ADR-114` item 1).
+pub(crate) fn not_run_report(error: &str) -> String {
+    crate::report_value(&CouldNotRun::new(FailureKind::Environment, error))
+        .map(|v| v.to_string())
+        .unwrap_or_else(|e| e)
+}
+
+/// A shell command that prints [`not_run_report`] for `error` on stderr, in a
+/// double-quoted word so the shell expands each `$var` in `error`. The error
+/// holds no quote, backslash, backtick or control character, so the line
+/// stays one JSON object.
+fn sh_not_run(error: &str) -> String {
+    let report = not_run_report(error)
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!("printf \"%s\\n\" \"{report}\" >&2")
+}
+
+/// Why a hook did not check the records when urzua was not found.
+fn missing_error(hook: &str) -> String {
+    format!("{hook}: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked and the action goes ahead; CI will check them. Install it: {INSTALL_DOC}")
+}
+
+/// Why a hook did not check the records when urzua ran without a verdict;
+/// `$var` is the exit status.
+fn no_verdict_error(hook: &str, var: &str) -> String {
+    format!("{hook}: urzua exited ${var} without a verdict (it died, or is older than {FIRST_VERSION} and has no hooks run), so the records were NOT checked and the action goes ahead; CI will check them")
 }
 
 fn executable(meta: &std::fs::Metadata) -> bool {
@@ -1248,6 +1280,8 @@ pub(crate) fn shell_block(hook: &str, on_not_run: HookOnNotRun, created: bool, n
         HookOnNotRun::Warn => ":".to_string(),
     };
     let created = if created { "yes" } else { "no" };
+    let missing = sh_not_run(&missing_error(hook));
+    let died = sh_not_run(&no_verdict_error(hook, "urzua_code"));
     let lines = [
         format!("{BEGIN} (hook: {hook}; on_not_run: {policy}; created: {created}; written by `{INSTALL}`; `urzua hooks uninstall` removes it)"),
         "urzua_bin=\"${URZUA_BIN:-}\"".to_string(),
@@ -1258,9 +1292,9 @@ pub(crate) fn shell_block(hook: &str, on_not_run: HookOnNotRun, created: bool, n
         "fi".to_string(),
         "case \"$urzua_code\" in".to_string(),
         format!("  0|1|{NOT_RUN_BLOCK}) if [ -n \"$urzua_out\" ]; then printf '%s\\n' \"$urzua_out\" >&2; fi ;;"),
-        format!("  126|127) echo \"{hook}: urzua did not run (not installed, or not executable: URZUA_BIN, then PATH), so the records were NOT checked; install it: {INSTALL_DOC} -- CI will check them\" >&2"),
+        format!("  126|127) {missing}"),
         format!("    {stop} ;;"),
-        format!("  *) echo \"{hook}: urzua did not run: $urzua_bin has no \\`hooks run\\` (exit $urzua_code); upgrade urzua to {FIRST_VERSION} or later. The records were NOT checked -- CI will check them\" >&2"),
+        format!("  *) {died}"),
         format!("    {stop} ;;"),
         "esac".to_string(),
         format!("case \"$urzua_code\" in 1|{NOT_RUN_BLOCK}) exit 1 ;; esac"),
@@ -1304,8 +1338,10 @@ fn framework_entry(hook: &str, on_not_run: HookOnNotRun) -> String {
         HookOnNotRun::Block => 1,
         HookOnNotRun::Warn => 0,
     };
+    let missing = sh_not_run(&missing_error(hook));
+    let died = sh_not_run(&no_verdict_error(hook, "c"));
     let script = format!(
-        "b=\"${{URZUA_BIN:-urzua}}\"; if command -v \"$b\" >/dev/null 2>&1; then exec \"$b\" hooks run {hook}; fi; echo \"{hook}: urzua did not run (not installed), so the records were NOT checked; install it: {INSTALL_DOC} -- CI will check them\" >&2; exit {exit}"
+        "b=\"${{URZUA_BIN:-urzua}}\"; if command -v \"$b\" >/dev/null 2>&1; then c=0; \"$b\" hooks run {hook} || c=$?; case \"$c\" in 0) exit 0 ;; 1|{NOT_RUN_BLOCK}) exit 1 ;; esac; {died}; exit {exit}; fi; {missing}; exit {exit}"
     );
     yaml_single(&format!("sh -c {}", shell_quote(&script)))
 }
@@ -2395,7 +2431,10 @@ fn blocked(hook: &str, shown: &str, report: &serde_json::Value, fail_on: FailOn)
 fn not_run_hook(hook: &str, why: &str, on_not_run: HookOnNotRun) -> ExitCode {
     let verb = if hook == "pre-push" { "push" } else { "commit" };
     eprintln!(
-        "{hook}: urzua did not run ({why}), so the records were NOT checked -- CI will check them"
+        "{}",
+        not_run_report(&format!(
+            "{hook}: urzua did not run ({why}), so the records were NOT checked; CI will check them"
+        ))
     );
     match on_not_run {
         HookOnNotRun::Block => {

@@ -31,7 +31,7 @@
       "event": "PostToolUse",
       "matcher": "Bash",
       "handler": "post-command",
-      "hash": "sha256:bc37fa74e839cf39a43e02ffb1cea2fc2c9fb30f2fcb7ce67e84ca692d5e8ce2"
+      "hash": "sha256:ba0b654c360666db091d507da79be53cfc86149b9625efbd0fd25c565162aa9d"
     },
     {
       "file": ".claude/settings.json",
@@ -45,19 +45,19 @@
       "event": "PreToolUse",
       "matcher": "Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
       "handler": "edit",
-      "hash": "sha256:a173dc96853f0b05958d8cf60ca7c3ffd2b20230b2fd0c6a1260166a606b2b30"
+      "hash": "sha256:a0c1ce2c95443b360426d6ac083674fa2a86ce8591c9635fddc9a06cb9a42498"
     },
     {
       "file": ".claude/settings.json",
       "event": "SessionStart",
       "handler": "session-start",
-      "hash": "sha256:c5988a53ee06b79b0344a8181bd4afcc80a8f8577a64e02488da2b06dc6fdc30"
+      "hash": "sha256:84c20954388771432d98d5d7ea3d056b06df7719464070b4a53a5bf8c574237a"
     }
   ],
   "blocks": [
     {
       "file": "AGENTS.md",
-      "hash": "words-sha256:eb79424b687bc4c6e16b93648c2cab762c538ed7c2e168cf79489418aba91c7a"
+      "hash": "words-sha256:68470c47b49bd3bd86e3db8ccb2598461f30f70b3cd9c45fd3f435c43a24b8ef"
     }
   ]
 }

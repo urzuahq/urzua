@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5E1D23JRXBPTP54NSG
-Version: '0.39'
+Version: '0.40'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/doctor.rs@sha256:a529c4f1fd3d66f36ca32a52ae29ad15911461258163a5321b2d65e97a924d1a, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:0bdf91e97a3483c7c6b4d9fd93332167241e4c0d3548ad6a5a2bfcc10d90d502
+Realized-by: code:rust/crates/urzua-cli/src/commands/doctor.rs@sha256:a529c4f1fd3d66f36ca32a52ae29ad15911461258163a5321b2d65e97a924d1a, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa
 Author: beauwilliams
 Subject: '`urzua doctor` -- diagnosing whether checks are actually wired to CI/hooks, not just present.'
 Implements: —
@@ -142,7 +142,7 @@ runs the urzua arguments `hooks.<hook>` names (`SPEC-3`; default `check --base H
 when no finding blocks (`no blocking findings` with `hooks.print_success: true`), or, to stderr, the count and each blocking finding's rule, file, line and message, the check's
 `next_action` and the command for the full report. It exits 1 on blocking findings, which always stop the commit or
 push. When urzua is not found, is a release without `hooks run` (any exit other than 0, 1 or 3, such as a usage
-error), or the check cannot run, the hook prints one line saying urzua did not run, the records were NOT checked, how
+error), or the check cannot run, the hook prints the agent CLI contract's `not-run` report (`ADR-114` item 1), one JSON object on stderr whose `error` says urzua did not run, the records were NOT checked, how
 to install or upgrade it (naming the first release that contains `hooks run`, from one constant a test keeps in step with the CHANGELOG; exit 126 or 127 means not installed) and
 that CI will check them, and obeys `hooks.on_not_run` (`SPEC-3`): `warn`, the default, lets it through; `block` stops
 it, naming `--no-verify`. `hooks run` exits 3 for "not run under `block`" so the block can tell it from a finding; the
@@ -242,3 +242,6 @@ The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names o
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 29a42827e725 -> bd7f50b0aefb. Reason: check_integration.rs: the header-none census fixture also declares `field_formats` so field.value-format is held to the out-of-scope census (MILE-381); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Bumped to `0.39`. `install`'s refusal of a `core.hooksPath` naming another directory than `hooks.path` also gives the line to add at the top of each hook there, to keep the value. **Why:** `MILE-220`, Done means item 2 ("says how to call urzua from it"), delivered in #726. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` bd7f50b0aefb -> 0bdf91e97a34. Reason: check_integration.rs: the header-none census fixture's note type also declares `schedule: {target: Date}` so schedule.past-target is held to the out-of-scope census (MILE-410); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Bumped to `0.40`. A git hook that cannot get a verdict prints the `not-run` report, one JSON object, instead of a line of prose, and still lets the commit through under `warn`. **Why:** `ADR-114` item 1, built by `MILE-417`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 0bdf91e97a34 -> a1084240daf1. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

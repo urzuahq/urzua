@@ -169,11 +169,8 @@ fn a_binary_without_hooks_run_is_not_run_and_obeys_the_policy() {
     let out = commit_with(&dir, &old);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("upgrade urzua"), "{stderr}");
-    assert!(
-        stderr.contains("upgrade urzua to 0.4.6 or later"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("\"status\":\"not-run\""), "{stderr}");
+    assert!(stderr.contains("older than 0.4.6"), "{stderr}");
     assert!(stderr.contains("orig"), "{stderr}");
     assert!(!stderr.contains("unrecognized subcommand"), "{stderr}");
     assert!(!String::from_utf8_lossy(&out.stdout).contains("not-run"));

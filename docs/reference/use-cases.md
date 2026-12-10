@@ -593,7 +593,7 @@ failure.
 `hook-wired` (with a `fix`: `urzua hooks install`), `harness-installed`, `harness-registration`, and the authority
 declarations. `hooks install` reports `items` with a `state` per hook (`would-create` in the dry run). A hook that
 finds blocking findings stops the commit and prints each one's rule, file and message; if urzua is not installed it
-says the records were NOT checked and lets the commit through, because CI is the guarantee (`hooks.on_not_run:
+prints the `not-run` report saying the records were NOT checked and lets the commit through, because CI is the guarantee (`hooks.on_not_run:
 block` stops it instead). `harness status` reports a modified block or a removed hook.
 
 ### 16. The tool knows the right value and leaves the record wrong
