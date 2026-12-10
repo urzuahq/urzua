@@ -204,6 +204,10 @@ const ENV: &[(&str, &str)] = &[
         "GH_TOKEN",
         "Read as GITHUB_TOKEN when GITHUB_TOKEN is unset.",
     ),
+    (
+        "GIT_CONFIG_PARAMETERS",
+        "Kept for every git run, with the settings `check --at` gives git in its checkout appended last.",
+    ),
 ];
 
 #[derive(Serialize)]
