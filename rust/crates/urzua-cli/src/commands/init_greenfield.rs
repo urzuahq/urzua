@@ -28,6 +28,8 @@ type Transition = (&'static str, &'static [&'static str]);
 /// edits a visible line.
 pub(crate) struct Profile {
     pub(crate) name: &'static str,
+    /// The id prefix, when it is not the upper-cased name.
+    id_prefix: Option<&'static str>,
     /// Required header fields after the status field (named by the status
     /// role's default, never a literal here), including the role the type is
     /// accountable to.
@@ -53,6 +55,45 @@ pub(crate) struct Profile {
     known_fields: &'static [&'static str],
     /// `field_formats` entries: field, then `pattern`, `forbid_pattern`, `max_length`.
     formats: &'static [FieldFormat],
+    structure: Structure,
+}
+
+/// What a profile declares beyond its header: the relationship fields, the
+/// sections a record must carry and an unversioned revision log. Each is
+/// written only when the profile names it.
+pub(crate) struct Structure {
+    /// Fields holding clean record references (`pointer_fields`).
+    pointer_fields: &'static [&'static str],
+    /// Fields holding prose that names a record (`narrative_fields`).
+    narrative_fields: &'static [&'static str],
+    /// Level-two headings every record carries (`sections.required`).
+    required_sections: &'static [&'static str],
+    /// A revision log with no version bump (a versioned type has both).
+    revision_log: bool,
+    /// Every status a new record may carry, when it is more than the first
+    /// value (`statuses.initial`).
+    initial: &'static [&'static str],
+    /// The statuses that claim work has started (`statuses.progress`).
+    progress: &'static [&'static str],
+    /// The dependency relation as a forward field and the inverse it is read
+    /// back through; a declared acyclic pair that `roadmap` orders.
+    sequencing: Option<(&'static str, &'static str)>,
+}
+
+impl Structure {
+    const NONE: Structure = Structure {
+        pointer_fields: &[],
+        narrative_fields: &[],
+        required_sections: &[],
+        revision_log: false,
+        initial: &[],
+        progress: &[],
+        sequencing: None,
+    };
+
+    fn declares_relations(&self) -> bool {
+        !self.pointer_fields.is_empty() || !self.narrative_fields.is_empty()
+    }
 }
 
 /// The shape an open-valued field must have (`field_formats`).
@@ -66,6 +107,7 @@ pub(crate) struct FieldFormat {
 pub(crate) const PROFILES: &[Profile] = &[
     Profile {
         name: "adr",
+        id_prefix: None,
         required_fields: &["Date", "Author", "Deciders", "Stable-Id"],
         values: &["Proposed", "Accepted", "Rejected", "Superseded"],
         success: &["Accepted"],
@@ -83,9 +125,11 @@ pub(crate) const PROFILES: &[Profile] = &[
         name_field: false,
         known_fields: &[],
         formats: &[],
+        structure: Structure::NONE,
     },
     Profile {
         name: "rfc",
+        id_prefix: None,
         required_fields: &["Date", "Author", "Stable-Id"],
         values: &["Draft", "Discussion", "Accepted", "Rejected", "Superseded"],
         success: &["Accepted"],
@@ -104,9 +148,11 @@ pub(crate) const PROFILES: &[Profile] = &[
         name_field: false,
         known_fields: &[],
         formats: &[],
+        structure: Structure::NONE,
     },
     Profile {
         name: "spec",
+        id_prefix: None,
         required_fields: &["Date", "Version", "Author", "Subject", "Stable-Id"],
         values: &["Draft", "Accepted", "Shipped"],
         success: &["Accepted", "Shipped"],
@@ -121,10 +167,12 @@ pub(crate) const PROFILES: &[Profile] = &[
         name_field: false,
         known_fields: &[],
         formats: &[],
+        structure: Structure::NONE,
     },
     // Provisional: RFC-1 leaves open whether a PRD fits the core+profile model.
     Profile {
         name: "prd",
+        id_prefix: None,
         required_fields: &["Date", "Author", "Owner", "Stable-Id"],
         values: &["Draft", "Review", "Approved", "Rejected", "Superseded"],
         success: &["Approved"],
@@ -143,10 +191,45 @@ pub(crate) const PROFILES: &[Profile] = &[
         name_field: false,
         known_fields: &[],
         formats: &[],
+        structure: Structure::NONE,
+    },
+    // `MILE-376`: planned work. `Blocked-on` is prose; the other relations are
+    // clean references. Done is held to a `Done means` section, not to evidence.
+    Profile {
+        name: "milestone",
+        id_prefix: Some("MILE"),
+        required_fields: &["Date", "Author", "Stable-Id"],
+        values: &["Planned", "InProgress", "Done", "WontDo"],
+        success: &["Done"],
+        failure: &["WontDo"],
+        implementable: &["Planned", "InProgress", "Done"],
+        transitions: &[
+            ("Planned", &["InProgress", "Done", "WontDo"]),
+            ("InProgress", &["Planned", "Done", "WontDo"]),
+            ("Done", &["Planned", "InProgress"]),
+        ],
+        title_field: None,
+        versioned: false,
+        template: MILESTONE_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &["Implements", "Depends-on", "Blocks", "Blocked-on"],
+        formats: &[],
+        structure: Structure {
+            pointer_fields: &["Implements", "Depends-on", "Blocks"],
+            narrative_fields: &["Blocked-on"],
+            required_sections: &["Done means"],
+            revision_log: true,
+            initial: &["Planned", "Done"],
+            progress: &["InProgress", "Done"],
+            sequencing: Some(("Depends-on", "Blocks")),
+        },
     },
     // `RFC-52`: a folder record read from `SKILL.md`, named by its folder.
     Profile {
         name: "skill",
+        id_prefix: None,
         required_fields: &["name", "description"],
         values: &[],
         success: &[],
@@ -174,10 +257,12 @@ pub(crate) const PROFILES: &[Profile] = &[
                 max_length: Some(1024),
             },
         ],
+        structure: Structure::NONE,
     },
     // `RFC-52`: one markdown file per command, named by its file.
     Profile {
         name: "command",
+        id_prefix: None,
         required_fields: &["description"],
         values: &[],
         success: &[],
@@ -192,6 +277,7 @@ pub(crate) const PROFILES: &[Profile] = &[
         name_field: true,
         known_fields: &["name", "Stable-Id"],
         formats: &[],
+        structure: Structure::NONE,
     },
 ];
 
@@ -318,6 +404,31 @@ What is still unresolved.
     revision_log!()
 );
 
+const MILESTONE_TEMPLATE: &str = concat!(
+    "---
+Stable-Id: assigned by `urzua new`; never written by hand
+Status: Planned | InProgress | Done | WontDo
+Date: YYYY-MM-DD
+Author: name
+---
+# NNNN — Title
+
+## What
+
+What this milestone delivers, in one or two sentences. Concrete, not aspirational.
+
+## Why
+
+Why it is worth doing, and why now: the incident, conversation or finding that surfaced it.
+
+## Done means
+
+- One criterion a reviewer can verify in the repository: name the observable result, not a
+  restatement of the What.
+",
+    revision_log!()
+);
+
 const SKILL_TEMPLATE: &str = "---
 name: kebab-case-name, the folder's name
 description: what the skill does and when to use it
@@ -336,6 +447,13 @@ description: what the command does
 
 What the command does, step by step.
 ";
+
+impl Profile {
+    fn prefix(&self) -> String {
+        self.id_prefix
+            .map_or_else(|| self.name.to_ascii_uppercase(), str::to_string)
+    }
+}
 
 fn profile(name: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.name == name)
@@ -409,7 +527,15 @@ fn statuses_mapping(p: &Profile) -> Mapping {
         m.insert("failure".into(), strings(p.failure));
     }
     m.insert("implementable".into(), strings(p.implementable));
-    m.insert("initial".into(), strings(&p.values[..1]));
+    let initial = if p.structure.initial.is_empty() {
+        &p.values[..1]
+    } else {
+        p.structure.initial
+    };
+    m.insert("initial".into(), strings(initial));
+    if !p.structure.progress.is_empty() {
+        m.insert("progress".into(), strings(p.structure.progress));
+    }
     let mut transitions = Mapping::new();
     for (from, to) in p.transitions {
         transitions.insert(Value::from(*from), strings(to));
@@ -418,12 +544,9 @@ fn statuses_mapping(p: &Profile) -> Mapping {
     m
 }
 
-/// The revision log a versioned type keeps, and the version it starts at.
-fn revision_log_mapping() -> Mapping {
-    let mut bump = Mapping::new();
-    bump.insert("field".into(), "Version".into());
-    bump.insert("classes".into(), strings(&["substantive", "structural"]));
-    bump.insert("initial".into(), "0.1".into());
+/// The revision log a type keeps, and for a versioned one the version it
+/// starts at.
+fn revision_log_mapping(versioned: bool) -> Mapping {
     let mut log = Mapping::new();
     log.insert("marker".into(), "**Revision log**".into());
     log.insert("required".into(), Value::Bool(true));
@@ -431,14 +554,39 @@ fn revision_log_mapping() -> Mapping {
     log.insert("class_column".into(), "Class".into());
     log.insert("date_column".into(), "Date".into());
     log.insert("tool_class".into(), "structural".into());
-    log.insert("version_bump".into(), Value::Mapping(bump));
+    if versioned {
+        let mut bump = Mapping::new();
+        bump.insert("field".into(), "Version".into());
+        bump.insert("classes".into(), strings(&["substantive", "structural"]));
+        bump.insert("initial".into(), "0.1".into());
+        log.insert("version_bump".into(), Value::Mapping(bump));
+    }
     log
+}
+
+fn sections_mapping(s: &Structure) -> Mapping {
+    let mut m = Mapping::new();
+    m.insert("from".into(), "headings".into());
+    m.insert("depth".into(), Value::from(2u64));
+    m.insert("unique_headings".into(), Value::Bool(true));
+    m.insert("no_skipped_levels".into(), Value::Bool(true));
+    let required: Vec<Value> = s
+        .required_sections
+        .iter()
+        .map(|name| {
+            let mut one = Mapping::new();
+            one.insert("name".into(), (*name).into());
+            Value::Mapping(one)
+        })
+        .collect();
+    m.insert("required".into(), Value::Sequence(required));
+    m
 }
 
 fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
     let mut entry = Mapping::new();
     entry.insert("dir".into(), dir.to_string_lossy().as_ref().into());
-    entry.insert("prefix".into(), p.name.to_ascii_uppercase().into());
+    entry.insert("prefix".into(), p.prefix().into());
     let status = urzua_core::config::RelationRole::Status.default_field_name();
     let required: Vec<&str> = std::iter::once(status)
         .filter(|_| !p.values.is_empty())
@@ -490,10 +638,23 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
         }
         entry.insert("field_formats".into(), Value::Mapping(formats));
     }
-    if p.versioned {
+    if p.versioned || p.structure.revision_log {
         entry.insert(
             "revision_log".into(),
-            Value::Mapping(revision_log_mapping()),
+            Value::Mapping(revision_log_mapping(p.versioned)),
+        );
+    }
+    if !p.structure.required_sections.is_empty() {
+        entry.insert(
+            "sections".into(),
+            Value::Mapping(sections_mapping(&p.structure)),
+        );
+    }
+    if p.structure.declares_relations() {
+        entry.insert("pointer_fields".into(), strings(p.structure.pointer_fields));
+        entry.insert(
+            "narrative_fields".into(),
+            strings(p.structure.narrative_fields),
         );
     }
     entry
@@ -519,10 +680,34 @@ fn render(
     for (rule, _) in OWN_OUTPUT_FINDINGS {
         rules.remove(*rule);
     }
-    assemble_config(
+    let sequencing = profiles.iter().find_map(|p| p.structure.sequencing);
+    if sequencing.is_some() {
+        for rule in SEQUENCE_RULES {
+            rules.insert(Value::from(*rule), Value::from("warn"));
+        }
+    }
+    let mut config = assemble_config(
         "# Generated by `urzua init --types` (greenfield mode). Each type below is a built-in\n# profile written out in full: edit any line.",
         types,
         rules,
+    );
+    if let Some((forward, inverse)) = sequencing {
+        config.push_str(&sequencing_config(forward, inverse));
+    }
+    config
+}
+
+const SEQUENCE_RULES: &[&str] = &[
+    urzua_core::rules::RULE_SEQUENCE_CYCLE,
+    urzua_core::rules::RULE_SEQUENCE_UNRESOLVED_BLOCKER,
+    urzua_core::rules::RULE_SEQUENCE_STATUS_AGREEMENT,
+];
+
+/// The `relation_pairs` and `roadmap` keys a type with a dependency relation
+/// needs, so the `sequence.*` rules have a pair to read.
+fn sequencing_config(forward: &str, inverse: &str) -> String {
+    format!(
+        "\nrelation_pairs:\n  - name: sequencing\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: none\n    cross_type: true\n    acyclic: true\nroadmap:\n  pairs:\n    - sequencing\n"
     )
 }
 
@@ -540,12 +725,32 @@ pub(crate) fn declared(profiles: &[&Profile]) -> Vec<urzua_core::rules::Declarat
         declared.push(Declaration::StatusValues);
         declared.push(Declaration::StatusTransitions);
     }
+    if profiles.iter().any(|p| !p.structure.progress.is_empty()) {
+        declared.push(Declaration::BlockedOrProgress);
+    }
     if profiles.iter().any(|p| !p.formats.is_empty()) {
         declared.push(Declaration::FieldFormats);
     }
-    if profiles.iter().any(|p| p.versioned) {
+    if profiles
+        .iter()
+        .any(|p| p.versioned || p.structure.revision_log)
+    {
         declared.push(Declaration::RevisionLog);
+    }
+    if profiles.iter().any(|p| p.versioned) {
         declared.push(Declaration::VersionBump);
+    }
+    if profiles.iter().any(|p| p.structure.declares_relations()) {
+        declared.push(Declaration::PointerFields);
+        declared.push(Declaration::PointerOrNarrativeFields);
+    }
+    if profiles
+        .iter()
+        .any(|p| !p.structure.required_sections.is_empty())
+    {
+        declared.push(Declaration::SectionsRequired);
+        declared.push(Declaration::UniqueHeadings);
+        declared.push(Declaration::NoSkippedLevels);
     }
     declared
 }
@@ -592,7 +797,7 @@ fn proposed_for(
                             .is_some_and(is_record_shaped)
                 })
                 .count(),
-            prefix: Some(p.name.to_ascii_uppercase()),
+            prefix: Some(p.prefix()),
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: Vec::new(),
             required_sections: Vec::new(),
