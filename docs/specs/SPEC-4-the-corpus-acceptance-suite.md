@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.27'
+Version: '0.28'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
@@ -503,3 +503,4 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 5e48c899ec5f -> 64fb50b17a24. Reason: acceptance.rs: Commit gained an optional branch (checked out from the base tag before the commit) and Case an optional merge (a branch merged into the checked-out one after the commits, an error when it does not stop on a conflict); how a case is run, mutation-proven, sharded or gated is otherwise unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-20 | Bumped to `0.27`. A case's `merge` is an error unless git lists an unmerged file afterwards (not any non-zero exit), and is refused beside `shallow`. **Why:** review of the pull request: a merge that failed for another reason would have passed as the expected conflict. | **structural** |
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 64fb50b17a24 -> 455eee13210d. Reason: acceptance.rs: a case's merge now errors unless git ls-files -u lists an unmerged file afterwards (it accepted any failed merge), and a case with both merge and shallow errors; how a case is run, mutation-proven, sharded or gated is otherwise unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.28`. The reciprocity bug-class row names `corpus-b/check-reports-one-sided-supersession` and says `check` answers the bare-number variant with rename guidance; the own-corpus evaluation-date test is named in `check_rules_selection_integration.rs`. **Why:** `MILE-227` removes `audit`; the acceptance case it ran now runs `check` and the test file that held the date guard is renamed. | **substantive** |

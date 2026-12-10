@@ -197,7 +197,7 @@ fn selection_never_enables_a_declared_off_rule() {
 /// restricts the run to the named declared rules and computes the exit code
 /// over them.
 #[test]
-fn this_repositorys_own_corpus_is_checked_and_checked_with_rules() {
+fn this_repositorys_own_corpus_checks_clean_and_check_rules_restricts_the_run() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
 
     let (full_code, full) = urzua(&root, &["--as-of", common::OWN_CORPUS_AS_OF, "check"]);
