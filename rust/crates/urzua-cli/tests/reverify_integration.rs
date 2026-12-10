@@ -221,7 +221,7 @@ fn apply_pins_code_and_test_then_renews_with_two_rows_and_the_anchor_observed_fa
         .collect();
     assert_eq!((pinned.len(), renewed.len()), (1, 1), "{text}");
     assert!(
-        pinned[0].contains("Pinned (attested by ana, identity: asserted, actor: human): 2 locators pinned, 2 file-level, 0 scoped. Evidence: src/a.rs@sha256:"),
+        pinned[0].contains("Pinned (attested by ana, identity: asserted, actor: human): 2 locators pinned, 2 file-level, 0 scoped. Evidence: code:src/a.rs@sha256:"),
         "{}",
         pinned[0]
     );

@@ -345,6 +345,58 @@ fn a_link_to_a_missing_file_with_a_fragment_is_still_reported() {
 
 #[cfg(unix)]
 #[test]
+fn a_link_to_the_repository_root_resolves_and_one_above_it_does_not() {
+    let dir = repo(
+        "root-links",
+        "    documents: [\"README.md\", \"docs/a.md\"]\n",
+        &[
+            ("README.md", "[a](.) [b](./) [c](docs/..) [d](..)\n"),
+            ("docs/a.md", "[a](..) [b](../) [c](.) [d](../docs/..)\n"),
+        ],
+    );
+    let out = run_urzua(&dir, &["check"]);
+    let found = unresolved_targets(&out);
+    assert_eq!(found.len(), 1, "{}", report(&out));
+    assert!(found[0].contains("link to .. "), "{found:?}");
+    assert_eq!(findings(&out)[0]["file"], "README.md");
+}
+
+#[test]
+fn a_declared_document_tracked_but_deleted_from_disk_is_reported_missing() {
+    let dir = repo("doc-deleted", DOCS, &[("README.md", "# T\n")]);
+    std::fs::remove_file(dir.join("README.md")).unwrap();
+    let out = run_urzua(&dir, &["check"]);
+    let found = findings(&out);
+    assert_eq!(found.len(), 1, "{}", report(&out));
+    assert!(
+        found[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is not a tracked file present on disk"),
+        "{}",
+        report(&out)
+    );
+}
+
+#[test]
+fn an_untracked_declared_document_is_reported_missing() {
+    let dir = repo("doc-untracked", DOCS, &[("README.md", "# T\n")]);
+    untrack(&dir, "README.md");
+    assert!(dir.join("README.md").exists());
+    let out = run_urzua(&dir, &["check"]);
+    let found = findings(&out);
+    assert_eq!(found.len(), 1, "{}", report(&out));
+    assert!(
+        found[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is not a tracked file present on disk"),
+        "{}",
+        report(&out)
+    );
+}
+
+#[test]
 fn a_declared_document_that_is_a_symlink_is_counted_unreadable_and_named() {
     let dir = repo("symlink", DOCS, &[("real.md", "See ADR-9.\n")]);
     std::os::unix::fs::symlink("real.md", dir.join("README.md")).unwrap();

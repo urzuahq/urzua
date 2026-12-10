@@ -4,9 +4,9 @@ use std::path::Component;
 /// `document.resolution` (`MILE-37`): a record id cited in a declared root
 /// document, and a relative markdown link in it, resolve.
 ///
-/// `pointer.resolution` and `citation.resolution` read records only, so a
-/// `README.md` that cites a renumbered ADR or links to a renamed record file
-/// passed every rule. The `documents` option names the files to read (exact
+/// `pointer.resolution` and `citation.resolution` read records only, so no
+/// rule notices a `README.md` that cites a renumbered ADR or links to a renamed
+/// record file. The `documents` option names the files to read (exact
 /// repository paths, not prefixes); each is read as prose outside fenced code:
 ///
 /// - an identifier carrying a declared type prefix is a citation, resolved
@@ -46,26 +46,26 @@ pub fn document_resolution(
     let mut candidates = Vec::new();
     for file in &sources.files {
         let Some(text) = &file.content else {
-            candidates.push(Reference::Unread);
+            candidates.push(Candidate::Unread);
             continue;
         };
         for (line, id) in cited_prose_identifiers(text, None, &prefixes) {
-            candidates.push(Reference::Citation(&file.path, line, id));
+            candidates.push(Candidate::Read(Reference::Citation(&file.path, line, id)));
         }
         for (line, target) in markdown_link_targets_at(text) {
-            candidates.push(Reference::Link(&file.path, line, target));
+            candidates.push(Candidate::Read(Reference::Link(&file.path, line, target)));
         }
     }
 
     let mut findings = Vec::new();
-    let population = census(PopulationUnit::Citation, candidates, |reference| {
-        match reference {
-            Reference::Unread => return Outcome::Unreadable,
-            // Eligible and unexamined, as `citation.resolution` counts one.
-            Reference::Citation(_, _, id) if external.iter().any(|e| e.matches(id)) => {
-                return Outcome::Absent;
-            }
-            _ => {}
+    let population = census(PopulationUnit::Citation, candidates, |candidate| {
+        let Candidate::Read(reference) = candidate else {
+            return Outcome::Unreadable;
+        };
+        // Eligible and unexamined, as `citation.resolution` counts one.
+        if matches!(reference, Reference::Citation(_, _, id) if external.iter().any(|e| e.matches(id)))
+        {
+            return Outcome::Absent;
         }
         findings.extend(unresolved(reference, (index, present)));
         Outcome::Examined
@@ -78,12 +78,17 @@ pub fn document_resolution(
     )
 }
 
-/// One citation or link read from a document, with its 1-indexed line, or a
-/// document that is present but not readable as text.
+/// One citation or link read from a document, with its 1-indexed line.
 enum Reference<'a> {
-    Unread,
     Citation(&'a std::path::Path, usize, String),
     Link(&'a std::path::Path, usize, String),
+}
+
+/// A reference read from a document, or a document present but not readable
+/// as text.
+enum Candidate<'a> {
+    Unread,
+    Read(Reference<'a>),
 }
 
 /// What a reference resolves against: the record index and whether a
@@ -105,7 +110,10 @@ fn unresolved(reference: &Reference, (index, present): Resolve) -> Option<Findin
             )
         }
         Reference::Link(path, line, target) => {
-            if link_path(path, target).as_deref().is_some_and(present) {
+            // The repository root is no tracked path and is always there.
+            let resolved =
+                link_path(path, target).is_some_and(|p| p.as_os_str().is_empty() || present(&p));
+            if resolved {
                 return None;
             }
             (
@@ -115,7 +123,6 @@ fn unresolved(reference: &Reference, (index, present): Resolve) -> Option<Findin
                 format!("link to {target} resolves to no tracked file or directory"),
             )
         }
-        Reference::Unread => return None,
     };
     Some(
         Finding::new(
@@ -192,5 +199,7 @@ mod tests {
         assert_eq!(at("docs/g/i.md", "./x.md"), Some("docs/g/x.md".into()));
         assert_eq!(at("README.md", "../x.md"), None);
         assert_eq!(at("docs/i.md", "../../x.md"), None);
+        assert_eq!(at("docs/a.md", ".."), Some("".into()));
+        assert_eq!(at("README.md", ".."), None);
     }
 }
