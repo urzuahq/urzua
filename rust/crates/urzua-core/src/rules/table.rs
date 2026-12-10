@@ -1364,7 +1364,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_FIELD_VALUE_FORMAT,
-        description: "A field's value breaks the `pattern` (a regular expression it must match), `forbid_pattern` (one it must not match) or `max_length` (in characters) its type declares for it in `field_formats` (`MILE-381`). A pattern is unanchored, so `^` and `$` match a whole value. A value holding several comma-separated elements (a YAML list) has each element judged, as `field.value-not-declared` does. A missing, blank, placeholder or pending value is left to `header.required-fields`, `field.quality` and `field.pending`, and the population counts the values examined. A type declaring no `field_formats` is not examined. On by default at `error` wherever a type declares `field_formats`.",
+        description: "A field's value breaks the `pattern` (a regular expression it must match), `forbid_pattern` (one it must not match) or `max_length` (in characters) its type declares for it in `field_formats` (`MILE-381`). A pattern is unanchored, so `^` and `$` match a whole value. A value holding several comma-separated elements (a YAML list) has each element judged, as `field.value-not-declared` does, unless the field declares `whole_value: true`, which judges the value as one string. A missing, blank, placeholder or pending value is left to `header.required-fields`, `field.quality` and `field.pending`, and the population counts the values examined. A type declaring no `field_formats` is not examined. On by default at `error` wherever a type declares `field_formats`.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::OneRecord,
