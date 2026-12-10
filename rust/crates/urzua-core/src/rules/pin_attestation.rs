@@ -71,17 +71,21 @@ enum Event {
         to: String,
     },
     /// A renewal that acknowledged drift of `locator` and lists it at `to`.
-    Renewed {
-        locator: String,
-        to: String,
-    },
-    /// A first pin.
+    Renewed { locator: String, to: String },
+    /// A first pin; `category` is the tier its row names (`None` for a row
+    /// written without one).
     First {
+        category: Option<String>,
         locator: String,
         to: String,
     },
-    Replace(Replaced),
+    Replace {
+        from_category: Option<String>,
+        to_category: Option<String>,
+        replaced: Replaced,
+    },
     Remove {
+        category: Option<String>,
         locator: String,
         hash: String,
     },
@@ -112,6 +116,17 @@ fn added_events(config: &Config, record: &Record, now: &str, then: &str) -> Vec<
     out
 }
 
+fn tiered(named: &str) -> (Option<String>, String) {
+    let (tier, rest) = crate::locator::split_tier(named);
+    (tier.map(str::to_string), rest.to_string())
+}
+
+/// Whether a row's tier covers a citation's: a row written without one covers
+/// every tier.
+fn tier_ok(row: &Option<String>, category: &str) -> bool {
+    row.as_deref().is_none_or(|c| c == category)
+}
+
 fn row_events(row: &str) -> Vec<Event> {
     let moves = |pins: Vec<crate::fix::RowPin>| {
         pins.into_iter()
@@ -129,15 +144,37 @@ fn row_events(row: &str) -> Vec<Event> {
         return moves(pins);
     }
     if let Some(r) = crate::fix::pin::parse_replaced_row(row) {
-        return vec![Event::Replace(r)];
+        let (from_category, from_locator) = tiered(&r.from_locator);
+        let (to_category, to_locator) = tiered(&r.to_locator);
+        return vec![Event::Replace {
+            from_category,
+            to_category,
+            replaced: Replaced {
+                from_locator,
+                to_locator,
+                ..r
+            },
+        }];
     }
-    if let Some((locator, hash)) = crate::fix::pin::parse_removed_row(row) {
-        return vec![Event::Remove { locator, hash }];
+    if let Some((named, hash)) = crate::fix::pin::parse_removed_row(row) {
+        let (category, locator) = tiered(&named);
+        return vec![Event::Remove {
+            category,
+            locator,
+            hash,
+        }];
     }
     if let Some(pins) = crate::reverify::parse_pinned_row(row) {
         return pins
             .into_iter()
-            .map(|(locator, to)| Event::First { locator, to })
+            .map(|(named, to)| {
+                let (category, locator) = tiered(&named);
+                Event::First {
+                    category,
+                    locator,
+                    to,
+                }
+            })
             .collect();
     }
     if let Some(renewed) = crate::reverify::parse_reverified_row(row) {
@@ -205,30 +242,54 @@ fn moved(events: &[Event], locator: &str, base: &str, head: &str) -> bool {
     }
 }
 
-fn base_has(base: &[Pin], locator: &str, hash: &str) -> bool {
-    base.iter()
-        .any(|p| p.locator == locator && p.hash.as_deref().is_some_and(|h| same(h, hash)))
+fn base_has(base: &[Pin], category: &Option<String>, locator: &str, hash: &str) -> bool {
+    base.iter().any(|p| {
+        tier_ok(category, &p.category)
+            && p.locator == locator
+            && p.hash.as_deref().is_some_and(|h| same(h, hash))
+    })
 }
 
 /// A first pin, or the new side of a replacement whose old side the base held.
-fn added_ok(events: &[Event], base: &[Pin], locator: &str, head: &str) -> bool {
+fn added_ok(events: &[Event], base: &[Pin], category: &str, locator: &str, head: &str) -> bool {
     // The first pin or the replacement's new side, then any re-pins after it.
     events.iter().any(|e| match e {
-        Event::First { locator: l, to } => l == locator && moved(events, locator, to, head),
-        Event::Replace(r) => {
-            r.to_locator == locator
+        Event::First {
+            category: c,
+            locator: l,
+            to,
+        } => tier_ok(c, category) && l == locator && moved(events, locator, to, head),
+        Event::Replace {
+            from_category,
+            to_category,
+            replaced: r,
+        } => {
+            tier_ok(to_category, category)
+                && r.to_locator == locator
                 && moved(events, locator, &r.to_hash, head)
-                && base_has(base, &r.from_locator, &r.from_hash)
+                && base_has(base, from_category, &r.from_locator, &r.from_hash)
         }
         _ => false,
     })
 }
 
 /// A removal, or the old side of a replacement.
-fn removed_ok(events: &[Event], locator: &str, base: &str) -> bool {
+fn removed_ok(events: &[Event], category: &str, locator: &str, base: &str) -> bool {
     events.iter().any(|e| match e {
-        Event::Remove { locator: l, hash } => l == locator && same(hash, base),
-        Event::Replace(r) => r.from_locator == locator && same(&r.from_hash, base),
+        Event::Remove {
+            category: c,
+            locator: l,
+            hash,
+        } => tier_ok(c, category) && l == locator && same(hash, base),
+        Event::Replace {
+            from_category,
+            replaced: r,
+            ..
+        } => {
+            tier_ok(from_category, category)
+                && r.from_locator == locator
+                && same(&r.from_hash, base)
+        }
         _ => false,
     })
 }
@@ -310,7 +371,7 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
                 }
             }
             None => {
-                if !added_ok(events, base, locator, h) {
+                if !added_ok(events, base, &head[i].category, locator, h) {
                     out.push(Problem {
                         variant: "pin-added-unattested",
                         locator: locator.clone(),
@@ -326,7 +387,7 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
     for j in b_pool {
         let locator = &base[j].locator;
         let b = base[j].hash.as_deref().unwrap_or_default();
-        if removed_ok(events, locator, b) || collapsed(base, head, j) {
+        if removed_ok(events, &base[j].category, locator, b) || collapsed(base, head, j) {
             continue;
         }
         let what = if head.iter().any(|p| p.locator == *locator) {
@@ -489,6 +550,7 @@ mod tests {
         let head = occ(&[("src/u.rs", Some(B))]);
         let events = [
             Event::First {
+                category: None,
                 locator: "src/u.rs".into(),
                 to: A[..12].into(),
             },
@@ -578,12 +640,16 @@ mod tests {
             variants(unattested(&base, &scoped, &[])),
             ["pin-added-unattested", "pin-removed"]
         );
-        let replace = Event::Replace(Replaced {
-            from_locator: "src/a.rs".into(),
-            from_hash: A.into(),
-            to_locator: "src/a.rs#f".into(),
-            to_hash: B[..12].into(),
-        });
+        let replace = Event::Replace {
+            from_category: None,
+            to_category: None,
+            replaced: Replaced {
+                from_locator: "src/a.rs".into(),
+                from_hash: A.into(),
+                to_locator: "src/a.rs#f".into(),
+                to_hash: B[..12].into(),
+            },
+        };
         assert!(unattested(&base, &scoped, &[replace]).is_empty());
         let first = occ(&[("src/a.rs", Some(A)), ("src/u.rs", Some(C))]);
         assert_eq!(
@@ -591,6 +657,7 @@ mod tests {
             ["pin-added-unattested"]
         );
         let pinned = Event::First {
+            category: None,
             locator: "src/u.rs".into(),
             to: C[..12].into(),
         };
@@ -600,6 +667,7 @@ mod tests {
         let gone = occ(&[("src/u.rs", None)]);
         assert_eq!(variants(unattested(&base, &gone, &[])), ["pin-removed"]);
         let remove = Event::Remove {
+            category: None,
             locator: "src/a.rs".into(),
             hash: A[..12].into(),
         };
@@ -683,10 +751,74 @@ mod tests {
         assert_eq!(
             row_events(pinned),
             [Event::First {
+                category: None,
                 locator: "src/a.rs".into(),
                 to: "aaaaaaaaaaaa".into()
             }]
         );
         assert!(row_events("2026-11-16 | Re-baselined by hand | x").is_empty());
+    }
+
+    fn row(kind: &str, body: &str) -> String {
+        format!("2026-11-16 | {kind}t, identity: asserted, actor: agent): {body} Reason: r **Why:** w | **evidence**")
+    }
+
+    fn both_tiers(a: Option<&str>, b: Option<&str>) -> Vec<Pin> {
+        tier(occ(&[("src/a.rs", a), ("src/a.rs", b)]), 1, "test")
+    }
+
+    #[test]
+    fn a_row_names_one_tier_so_the_other_tiers_copy_needs_its_own_observed_failing() {
+        let base = both_tiers(Some(A), Some(A));
+        let none = Vec::new();
+        let removed = |t: &str| {
+            row_events(&row(
+                crate::fix::pin::REMOVED_ROW_PREFIX,
+                &format!("`{t}:src/a.rs`@sha256:{}.", &A[..12]),
+            ))
+        };
+        assert_eq!(
+            variants(unattested(&base, &none, &removed("code"))),
+            ["pin-removed"]
+        );
+        assert!(unattested(&base, &none, &[removed("code"), removed("test")].concat()).is_empty());
+
+        let pinned = |t: &str| {
+            row_events(&row(
+                crate::reverify::PINNED_ROW_PREFIX,
+                &format!(
+                    "1 locators pinned, 1 file-level, 0 scoped. Evidence: {t}:src/a.rs@sha256:{}",
+                    &A[..12]
+                ),
+            ))
+        };
+        let unpinned = both_tiers(None, None);
+        assert_eq!(
+            variants(unattested(&unpinned, &base, &pinned("test"))),
+            ["pin-added-unattested"]
+        );
+        assert!(
+            unattested(&unpinned, &base, &[pinned("code"), pinned("test")].concat()).is_empty()
+        );
+
+        let replaced = |t: &str| {
+            row_events(&row(
+                crate::fix::pin::REPLACED_ROW_PREFIX,
+                &format!(
+                    "`{t}:src/a.rs`@sha256:{} -> `{t}:src/a.rs#f`@sha256:{}.",
+                    &A[..12],
+                    &B[..12]
+                ),
+            ))
+        };
+        let moved_both = tier(
+            occ(&[("src/a.rs#f", Some(B)), ("src/a.rs#f", Some(B))]),
+            1,
+            "test",
+        );
+        assert_eq!(
+            variants(unattested(&base, &moved_both, &replaced("code"))),
+            ["pin-added-unattested", "pin-removed"]
+        );
     }
 }

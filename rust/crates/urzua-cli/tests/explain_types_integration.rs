@@ -311,6 +311,7 @@ fn accepted_keys(dir: &Path, config: &str) -> Vec<String> {
         .split("expected one of")
         .nth(1)
         .unwrap_or_else(|| panic!("{error}"));
+    let list = list.split(" at line").next().unwrap_or(list);
     list.split('`')
         .skip(1)
         .step_by(2)

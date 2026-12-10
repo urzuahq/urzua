@@ -1687,6 +1687,13 @@ impl Report for GraphReport {
     }
 }
 
+/// The revision a read was made at (`--ref`) and the commit it resolved to.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReadAt {
+    pub rev: String,
+    pub commit: String,
+}
+
 /// `urzua roadmap`'s report (`ADR-82`): the computed order of work, read-only
 /// like `GraphReport`. The roadmap's own notes carry what could not be read;
 /// the exit code is 0 whenever it could be computed.
@@ -1694,6 +1701,8 @@ impl Report for GraphReport {
 pub struct RoadmapReport {
     pub status: ReportStatus,
     pub roadmap: crate::rules::Roadmap,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<ReadAt>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<Notice>,
 }
