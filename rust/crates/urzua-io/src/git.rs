@@ -44,6 +44,7 @@ pub struct GitRun {
     cwd: Option<PathBuf>,
     set_env: Vec<(String, String)>,
     unset_env: Vec<String>,
+    config: Vec<Setting>,
     stdin: Option<Vec<u8>>,
     discard_stderr: bool,
     own_group: bool,
@@ -92,6 +93,12 @@ impl GitRun {
         self
     }
 
+    /// Gives this run the `settings`, passed as [`confine`] passes them.
+    pub(crate) fn config(mut self, settings: &[Setting]) -> Self {
+        self.config.extend_from_slice(settings);
+        self
+    }
+
     /// Feeds `bytes` on git's stdin (it is closed when they are written). Without
     /// this, stdin is `/dev/null`, as for `Command::output`.
     pub fn stdin(mut self, bytes: &[u8]) -> Self {
@@ -122,9 +129,6 @@ impl GitRun {
     /// else set. This is the only `Command::new("git")` in production code.
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
-        for setting in confined_settings(self.target()) {
-            cmd.arg("-c").arg(setting);
-        }
         cmd.args(&self.args);
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
@@ -135,6 +139,9 @@ impl GitRun {
         for key in &self.unset_env {
             cmd.env_remove(key);
         }
+        let mut settings = self.config.clone();
+        settings.extend(confined_settings(self.target()));
+        add_config_env(&mut cmd, &settings);
         #[cfg(unix)]
         if self.own_group {
             use std::os::unix::process::CommandExt;
@@ -195,13 +202,17 @@ impl GitRun {
     }
 }
 
-/// Trees whose content is untrusted (a commit checked out to be judged), each
-/// with the `-c` settings every git run inside it gets, so no command the
-/// repository's config names by a path relative to that tree runs (BUG-255).
-static CONFINED: std::sync::Mutex<Vec<(PathBuf, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+/// One configuration setting, key and value kept apart and as bytes, so a key
+/// holding `=` or bytes that are not UTF-8 reaches git exactly.
+pub(crate) type Setting = (OsString, OsString);
 
-/// Gives every later git run inside `tree` the `settings` (`key=value`).
-pub(crate) fn confine(tree: &Path, settings: Vec<String>) {
+/// Trees whose content is untrusted (a commit checked out to be judged), each
+/// with the settings every git run inside it gets, so no command the
+/// repository's config names by a path relative to that tree runs (BUG-255).
+static CONFINED: std::sync::Mutex<Vec<(PathBuf, Vec<Setting>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Gives every later git run inside `tree` the `settings`.
+pub(crate) fn confine(tree: &Path, settings: Vec<Setting>) {
     let mut confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
     confined.push((tree.to_path_buf(), settings));
 }
@@ -212,7 +223,7 @@ pub(crate) fn release(tree: &Path) {
     confined.retain(|(t, _)| t != tree);
 }
 
-fn confined_settings(target: Option<PathBuf>) -> Vec<String> {
+fn confined_settings(target: Option<PathBuf>) -> Vec<Setting> {
     let Some(target) = target else {
         return Vec::new();
     };
@@ -222,6 +233,26 @@ fn confined_settings(target: Option<PathBuf>) -> Vec<String> {
         .filter(|(tree, _)| target.starts_with(tree))
         .flat_map(|(_, settings)| settings.iter().cloned())
         .collect()
+}
+
+/// Passes `settings` through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_<n>`/
+/// `GIT_CONFIG_VALUE_<n>` (git 2.31 and later), after any the environment
+/// already holds. Unlike `-c key=value`, which git splits at the first `=`,
+/// a key is passed whole.
+fn add_config_env(cmd: &mut Command, settings: &[Setting]) {
+    if settings.is_empty() {
+        return;
+    }
+    // A count that does not parse is replaced: these settings still apply.
+    let start = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|n| n.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    for (i, (key, value)) in settings.iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{}", start + i), key);
+        cmd.env(format!("GIT_CONFIG_VALUE_{}", start + i), value);
+    }
+    cmd.env("GIT_CONFIG_COUNT", (start + settings.len()).to_string());
 }
 
 /// git's stderr, lossily decoded and trimmed: the text callers put after

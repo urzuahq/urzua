@@ -1,9 +1,10 @@
 //! A commit's tree checked out on its own, for a run that must read a commit
 //! and never the work tree (`check --stdin-path --at`, MILE-399).
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::git::{stderr_text, GitRun};
+use crate::git::{stderr_text, GitRun, Setting};
 
 /// Every run's own directory name starts with this, so a registration left by
 /// an interrupted run can be told from any other worktree.
@@ -39,14 +40,13 @@ impl CommitCheckout {
             own,
         };
         let mut settings = fixed_settings(&checkout.own.join(NO_HOOKS));
-        let mut add = GitRun::new().dash_c(repo_root);
-        for setting in &settings {
-            add = add.arg("-c").arg(setting);
-        }
+        require_config_env(repo_root)?;
         crate::git::confine(&checkout.tree, settings.clone());
         // Empty first: config that applies only in the new worktree (an
         // `includeIf "gitdir:..."`) can name drivers, and is readable only there.
-        let out = add
+        let out = GitRun::new()
+            .dash_c(repo_root)
+            .config(&settings)
             .args(["worktree", "add", "--detach", "--no-checkout", "--quiet"])
             .arg("--end-of-options")
             .arg(&checkout.tree)
@@ -94,32 +94,60 @@ impl CommitCheckout {
 /// record or configuration is read from a submodule, so none is checked out.
 /// The commit's attributes still apply (line endings shape pinned bytes); the
 /// drivers they could name are emptied by [`driver_settings`].
-fn fixed_settings(no_hooks: &Path) -> Vec<String> {
-    let mut settings: Vec<String> = [
-        "core.fsmonitor=false",
-        "submodule.recurse=false",
-        "diff.external=",
-        "log.showSignature=false",
+fn fixed_settings(no_hooks: &Path) -> Vec<Setting> {
+    let mut settings: Vec<Setting> = [
+        ("core.fsmonitor", "false"),
+        ("submodule.recurse", "false"),
+        ("diff.external", ""),
+        ("log.showSignature", "false"),
     ]
     .iter()
-    .map(|s| s.to_string())
+    .map(|(k, v)| (OsString::from(k), OsString::from(v)))
     .collect();
-    settings.push(format!("core.hooksPath={}", no_hooks.display()));
+    settings.push((
+        OsString::from("core.hooksPath"),
+        no_hooks.as_os_str().to_os_string(),
+    ));
     settings
+}
+
+/// Fails unless git reads settings passed in its environment: a git older
+/// than 2.31 ignores them, and would run every driver the settings empty.
+fn require_config_env(repo_root: &Path) -> Result<(), String> {
+    const KEY: &str = "urzua.configenvcanary";
+    let out = GitRun::new()
+        .dash_c(repo_root)
+        .config(&[(OsString::from(KEY), OsString::from("read"))])
+        .args(["config", "--get", KEY])
+        .output()
+        .map_err(|e| format!("could not run git config: {}", e.into_io()))?;
+    if out.status.success() && out.stdout.trim_ascii() == b"read" {
+        Ok(())
+    } else {
+        Err(
+            "git does not read configuration from GIT_CONFIG_COUNT (git 2.31 or later is \
+             needed), so the commit's filter and diff drivers cannot be switched off and it \
+             is not checked out"
+                .to_string(),
+        )
+    }
 }
 
 /// Every filter and diff driver the config read in `tree` names, emptied, so
 /// none runs whichever attributes file assigns it. A listing git could not
 /// make is an error: the checkout is not made with drivers left on.
-fn driver_settings(tree: &Path) -> Result<Vec<String>, String> {
+fn driver_settings(tree: &Path) -> Result<Vec<Setting>, String> {
+    // Only an ASCII prefix is matched, in the C locale: under a UTF-8 locale a
+    // pattern spanning the driver name skips a name that is not UTF-8.
     let out = GitRun::new()
         .dash_c(tree)
+        .env("LC_ALL", "C")
         .args([
             "config",
             "-z",
             "--name-only",
             "--get-regexp",
-            r"^(filter|diff)\..+\.",
+            r"^(filter|diff)\.",
         ])
         .output()
         .map_err(|e| format!("could not run git config: {}", e.into_io()))?;
@@ -131,26 +159,60 @@ fn driver_settings(tree: &Path) -> Result<Vec<String>, String> {
         ));
     }
     let mut settings = Vec::new();
-    for name in String::from_utf8_lossy(&out.stdout).split('\0') {
-        let Some((section, rest)) = name.split_once('.') else {
+    for name in out.stdout.split(|b| *b == 0) {
+        // The section and the variable name hold no dot; the driver may.
+        let Some(first) = name.iter().position(|b| *b == b'.') else {
             continue;
         };
-        let Some((driver, _)) = rest.rsplit_once('.') else {
+        let Some(last) = name.iter().rposition(|b| *b == b'.') else {
             continue;
         };
-        let keys: &[&str] = match section {
-            "filter" => &["smudge=", "clean=", "process=", "required=false"],
-            "diff" => &["textconv=", "command="],
+        if last <= first {
+            continue;
+        }
+        let (section, driver) = (&name[..first], &name[first + 1..last]);
+        let keys: &[(&str, &str)] = match section {
+            b"filter" => &[
+                ("smudge", ""),
+                ("clean", ""),
+                ("process", ""),
+                ("required", "false"),
+            ],
+            b"diff" => &[("textconv", ""), ("command", "")],
             _ => continue,
         };
-        for key in keys {
-            let setting = format!("{section}.{driver}.{key}");
+        for (key, value) in keys {
+            let mut full = section.to_vec();
+            full.push(b'.');
+            full.extend_from_slice(driver);
+            full.push(b'.');
+            full.extend_from_slice(key.as_bytes());
+            let setting = (key_from_bytes(full)?, OsString::from(value));
             if !settings.contains(&setting) {
                 settings.push(setting);
             }
         }
     }
     Ok(settings)
+}
+
+#[cfg(unix)]
+fn key_from_bytes(bytes: Vec<u8>) -> Result<OsString, String> {
+    use std::os::unix::ffi::OsStringExt;
+    Ok(OsString::from_vec(bytes))
+}
+
+/// Off Unix an environment value is not arbitrary bytes, so a driver name that
+/// is not UTF-8 cannot be emptied exactly and the checkout is refused.
+#[cfg(not(unix))]
+fn key_from_bytes(bytes: Vec<u8>) -> Result<OsString, String> {
+    String::from_utf8(bytes).map(OsString::from).map_err(|e| {
+        format!(
+            "the repository's config names a filter or diff driver that is not UTF-8 ({}), \
+             which cannot be switched off here, so the commit is not checked out",
+            String::from_utf8_lossy(e.as_bytes())
+        )
+    })
 }
 
 impl Drop for CommitCheckout {

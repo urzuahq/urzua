@@ -19,8 +19,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn run_stdin(dir: &Path, args: &[&str], stdin: &str) -> std::process::Output {
+    run_stdin_with(common::urzua(), dir, args, stdin)
+}
+
+fn run_stdin_with(
+    mut cmd: Command,
+    dir: &Path,
+    args: &[&str],
+    stdin: &str,
+) -> std::process::Output {
     use std::io::Write;
-    let mut child = common::urzua()
+    let mut child = cmd
         .args(args)
         .current_dir(dir)
         .stdin(std::process::Stdio::piped())
@@ -344,8 +353,30 @@ fn commit_script_runs_with(
     script: &str,
     extra: &[(&str, &str)],
     config: &[(&str, &str)],
-    info_attributes: Option<&str>,
+    info_attributes: Option<&[u8]>,
 ) -> bool {
+    let (ran, out) = commit_script_run(
+        name,
+        script,
+        extra,
+        config,
+        info_attributes,
+        common::urzua(),
+    );
+    json(&out);
+    ran
+}
+
+/// Whether the script ran, and the run's output.
+#[cfg(unix)]
+fn commit_script_run(
+    name: &str,
+    script: &str,
+    extra: &[(&str, &str)],
+    config: &[(&str, &str)],
+    info_attributes: Option<&[u8]>,
+    urzua: Command,
+) -> (bool, std::process::Output) {
     use std::os::unix::fs::PermissionsExt;
     let (dir, _, _) = fixture(name);
     let marker = common::TempDir::new(&format!("urzua-check-stdin-at-{name}-marker"));
@@ -368,13 +399,13 @@ fn commit_script_runs_with(
         std::fs::create_dir_all(dir.join(".git/info")).unwrap();
         std::fs::write(dir.join(".git/info/attributes"), attributes).unwrap();
     }
-    let out = run_stdin(
+    let out = run_stdin_with(
+        urzua,
         &dir,
         &["check", "--stdin-path", ADR_2, "--at", &judged],
         &proposal(),
     );
-    json(&out);
-    ran.exists()
+    (ran.exists(), out)
 }
 
 #[cfg(unix)]
@@ -431,8 +462,77 @@ fn a_smudge_filter_in_worktree_only_config_never_runs() {
         "aaa-w.sh",
         &[("z.txt", "z\n")],
         &[(include, inc.to_str().unwrap())],
-        Some("*.txt filter=w\n"),
+        Some(b"*.txt filter=w\n"),
     ));
+}
+
+/// git splits a `-c key=value` at its first `=`, so a driver whose name holds
+/// one could not be emptied that way.
+#[cfg(unix)]
+#[test]
+fn a_filter_whose_name_holds_an_equals_sign_never_runs() {
+    assert!(!commit_script_runs(
+        "equals-filter",
+        "aaa-eq.sh",
+        &[(".gitattributes", "*.txt filter=a=b\n"), ("z.txt", "z\n")],
+        &[
+            ("filter.a=b.smudge", "./aaa-eq.sh"),
+            ("filter.a=b.clean", "./aaa-eq.sh")
+        ],
+    ));
+}
+
+/// A driver name that is not UTF-8 is emptied byte for byte, not as its lossy
+/// decoding.
+#[cfg(unix)]
+#[test]
+fn a_filter_whose_name_is_not_utf8_never_runs() {
+    let dir = common::TempDir::new("urzua-check-stdin-at-non-utf8-config");
+    let inc = dir.join("drivers.inc");
+    std::fs::write(&inc, b"[filter \"\xff\"]\n\tsmudge = ./aaa-nu.sh\n").unwrap();
+    assert!(!commit_script_runs_with(
+        "non-utf8-filter",
+        "aaa-nu.sh",
+        &[("z.txt", "z\n")],
+        &[("include.path", inc.to_str().unwrap())],
+        Some(b"*.txt filter=\xff\n"),
+    ));
+}
+
+/// A git older than 2.31 ignores settings passed in its environment, so the
+/// drivers would be left on: the run stops instead.
+#[cfg(unix)]
+#[test]
+fn a_git_that_ignores_environment_settings_stops_the_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let real = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    let real = String::from_utf8(real.stdout).unwrap().trim().to_string();
+    let bin = common::TempDir::new("urzua-check-stdin-at-old-git");
+    let wrapper = bin.join("git");
+    std::fs::write(
+        &wrapper,
+        format!("#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec '{real}' \"$@\"\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let mut urzua = common::urzua();
+    urzua.env("PATH", path);
+    let (ran, out) = commit_script_run(
+        "old-git",
+        "aaa-og.sh",
+        &[(".gitattributes", "*.txt filter=x\n"), ("z.txt", "z\n")],
+        &[("filter.x.smudge", "./aaa-og.sh")],
+        None,
+        urzua,
+    );
+    assert!(!ran, "a filter ran");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let error = json(&out)["error"].as_str().unwrap_or("").to_string();
+    assert!(error.contains("GIT_CONFIG_COUNT"), "{error}");
 }
 
 /// Line-ending attributes the commit carries apply under `--at` as they do in
