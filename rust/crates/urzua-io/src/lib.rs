@@ -71,6 +71,10 @@ pub struct DiscoveredFiles {
     /// (`ADR-92`); empty when no inclusion was asked for. Carried separately so
     /// a report can count them and `--base` can treat them as added.
     pub untracked_included: std::collections::HashSet<PathBuf>,
+    /// The paths git's index records as symbolic links (mode 120000). With
+    /// `core.symlinks` false the working tree holds each as a plain file whose
+    /// content is the link text, so only the index says it is a link.
+    pub index_symlinks: std::collections::HashSet<PathBuf>,
 }
 
 /// What a repository that opts in (`discovery.include_untracked`, `ADR-92`)
@@ -148,7 +152,9 @@ pub fn discover_tracked_files(
     // name arrives wrapped in quotes with the bytes escaped, its parent never
     // equals the declared `dir`, and the record drops out of the corpus with
     // no rule reporting it (BUG-87).
-    let tracked = run_git(repo_root, &["ls-files", "-z"])?;
+    // `-s`: each entry is `<mode> <object> <stage>\t<path>`, so a symbolic
+    // link is known by its mode even where the checkout wrote a plain file.
+    let tracked = run_git(repo_root, &["ls-files", "-s", "-z"])?;
     // `--name-status`, one subprocess instead of two separate `--name-only`
     // calls: the deleted set is always a subset of the staged set for every
     // status but a rename/copy, so a second call for it was re-deriving what
@@ -187,12 +193,19 @@ pub fn discover_tracked_files(
         staged_paths.push(path);
     }
 
-    let mut paths: Vec<PathBuf> = tracked
-        .split('\0')
-        .filter(|l| !l.is_empty())
-        .map(PathBuf::from)
-        .chain(staged_paths)
-        .collect();
+    let mut index_symlinks = std::collections::HashSet::new();
+    let mut tracked_paths = Vec::new();
+    for entry in tracked.split('\0').filter(|l| !l.is_empty()) {
+        let Some((meta, path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let path = PathBuf::from(path);
+        if meta.starts_with("120000 ") {
+            index_symlinks.insert(path.clone());
+        }
+        tracked_paths.push(path);
+    }
+    let mut paths: Vec<PathBuf> = tracked_paths.into_iter().chain(staged_paths).collect();
     paths.sort();
     paths.dedup();
 
@@ -213,6 +226,7 @@ pub fn discover_tracked_files(
         unstaged_deletions: std::collections::HashSet::new(),
         source: DiscoverySource::GitTracked,
         untracked_included,
+        index_symlinks,
     })
 }
 

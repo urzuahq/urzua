@@ -347,3 +347,154 @@ fn a_chain_of_symlinks_ending_at_a_real_record_is_refused_at_every_link() {
     );
     assert_eq!(code, 1, "{stdout}");
 }
+
+/// Replaces the type directory, or the directory above it, with a link to a
+/// copy elsewhere in the repository.
+fn link_directory(dir: &Path, linked: &str, target: &str, link_text: &str) {
+    git(dir, &["mv", linked, target]);
+    std::os::unix::fs::symlink(link_text, dir.join(linked)).unwrap();
+    commit_all(dir, "link the directory");
+}
+
+#[test]
+fn a_symlinked_type_directory_is_a_blocking_finding_naming_it() {
+    let dir = fixture("type-dir");
+    link_directory(&dir, "docs/adr", "notes/adr", "../notes/adr");
+    let (code, report, stdout) = run(&dir, &["check"]);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr", "{stdout}");
+    assert_eq!(found[0]["severity"], "error", "{stdout}");
+    assert!(
+        found[0]["message"].as_str().unwrap().contains("notes/adr"),
+        "{stdout}"
+    );
+    assert_eq!(code, 1, "{stdout}");
+    let (code, _, stdout) = run(&dir, &["graph"]);
+    assert_eq!(code, 2, "{stdout}");
+    assert!(stdout.contains("docs/adr"), "{stdout}");
+}
+
+#[test]
+fn a_symlinked_parent_of_a_type_directory_is_a_blocking_finding_naming_it() {
+    let dir = fixture("parent-dir");
+    link_directory(&dir, "docs", "elsewhere", "elsewhere");
+    for args in [&["check"][..], &["check", "--base", "base"][..]] {
+        let (code, report, stdout) = run(&dir, args);
+        let found = escapes(&report);
+        assert_eq!(found.len(), 1, "{args:?}: {stdout}");
+        assert_eq!(found[0]["file"], "docs", "{args:?}: {stdout}");
+        assert_eq!(code, 1, "{args:?}: {stdout}");
+    }
+}
+
+#[test]
+fn a_tracked_symlink_checked_out_as_a_plain_file_is_refused() {
+    let dir = fixture("core-symlinks");
+    std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();
+    std::os::unix::fs::symlink("../../notes/y.md", dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    commit_all(&dir, "link");
+    // What a checkout with `core.symlinks` false holds: a plain file whose
+    // content is the link's text, while git still records mode 120000.
+    git(&dir, &["config", "core.symlinks", "false"]);
+    std::fs::remove_file(dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    git(&dir, &["checkout", "--", "docs/adr/ADR-2-b.md"]);
+    let meta = std::fs::symlink_metadata(dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    assert!(meta.file_type().is_file());
+    let (code, report, stdout) = run(&dir, &["check"]);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr/ADR-2-b.md", "{stdout}");
+    assert!(
+        found[0]["message"].as_str().unwrap().contains("120000"),
+        "{stdout}"
+    );
+    assert_eq!(code, 1, "{stdout}");
+    let (code, _, stdout) = run(&dir, &["fix"]);
+    assert_eq!(code, 2, "{stdout}");
+    assert!(stdout.contains("docs/adr/ADR-2-b.md"), "{stdout}");
+}
+
+fn check_stdin(dir: &Path, path: &str, content: &str) -> (i32, serde_json::Value, String) {
+    use std::io::Write;
+    let mut child = common::urzua()
+        .args(["check", "--stdin-path", path])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(content.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let json = serde_json::from_str(&stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.code().unwrap_or(-1), json, stdout)
+}
+
+#[test]
+fn check_stdin_path_on_a_symlinked_record_runs_the_rule_and_reports_it() {
+    let dir = fixture("stdin");
+    std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();
+    std::os::unix::fs::symlink("../../notes/y.md", dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    commit_all(&dir, "link");
+    let (code, report, stdout) = check_stdin(&dir, "docs/adr/ADR-2-b.md", PROPOSED);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr/ADR-2-b.md", "{stdout}");
+    assert_eq!(code, 1, "{stdout}");
+    let ran = report["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["rule"] == RULE)
+        .cloned()
+        .unwrap();
+    assert_eq!(ran["status"], "ran", "{stdout}");
+    // An honest record judged the same way has nothing to report.
+    let (_, report, stdout) = check_stdin(&dir, PATH_1, PROPOSED);
+    assert!(escapes(&report).is_empty(), "{stdout}");
+    assert_ne!(report["blocking"], true, "{stdout}");
+}
+
+#[test]
+fn check_stdin_path_under_a_symlinked_type_directory_reports_it() {
+    let dir = fixture("stdin-dir");
+    link_directory(&dir, "docs/adr", "notes/adr", "../notes/adr");
+    let (code, report, stdout) = check_stdin(&dir, "docs/adr/ADR-7-new.md", PROPOSED);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr", "{stdout}");
+    assert_eq!(code, 1, "{stdout}");
+}
+
+const WAIVER_TYPE: &str = "  waiver:\n    dir: \"docs/waiver\"\n    role: suppression\n    required_fields: [Rule, Scope, Reason]\n    known_fields: [Expires]\n    header_shape: yaml-frontmatter\nauthority:\n";
+
+#[test]
+fn a_waiver_does_not_suppress_the_finding() {
+    let dir = fixture("waived");
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        CONFIG.replacen("authority:\n", WAIVER_TYPE, 1),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("docs/waiver")).unwrap();
+    std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();
+    std::os::unix::fs::symlink("../../notes/y.md", dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    std::fs::write(
+        dir.join("docs/waiver/WAIVER-1-w.md"),
+        format!("---\nRule: {RULE}\nScope: docs/adr/ADR-2-b.md\nReason: held\nExpires: 2999-01-01\n---\n# w\n"),
+    )
+    .unwrap();
+    commit_all(&dir, "link and waive");
+    let (code, report, stdout) = run(&dir, &["check"]);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert!(found[0]["waived"].is_null(), "{stdout}");
+    assert_eq!(report["blocking"], true, "{stdout}");
+    assert_eq!(code, 1, "{stdout}");
+}

@@ -1193,6 +1193,27 @@ Status of this amendment: accepted by the maintainer on 2026-12-09, through `ADR
 The protected-path list itself, `authority`, and the accepted-risk list are otherwise unchanged until
 the configuration and documentation changes `ADR-114` names are made.
 
+## Amendment (2026-12-10): the symlink refusal is only as strong as the gate on the configuration file
+
+Status of this amendment: decided by the builder on 2026-12-10, pending maintainer review. It states a limit of
+the amendment of 2026-11-14 (symlinked records) and what reports it; the Decision is unchanged.
+
+- **The limit.** `identity.record-symlink-escapes` is on by default, and a configuration sets its level or `off`
+  under `rules:`. Whoever can change the configuration file can therefore lower the refusal in the same pull request
+  that moves a record behind a link, and the run of that pull request reads the head's configuration. The default-on
+  refusal is only as strong as the gate on the configuration file: where a path gate under `authority.gates` covers
+  it, lowering the rule needs a decider; where none does, the refusal holds back only an author who leaves the
+  configuration alone.
+- **What reports it.** `urzua doctor` warns (`symlink-refusal-gate`, `SPEC-15`) when the rule is set below `error`
+  and no path gate covers the configuration file, and says it cannot see a host-side owner of the file (a code-owners
+  entry). Every `check` already carries a warning notice when the rule is `off`.
+- **This repository.** The rule is at its default here, so `doctor` reports nothing; `.urzua/config.yaml` is not
+  among the paths `authority.gates` lists, so the limit above applies to it as written.
+- **Coverage made exact** (`MILE-236`, from the review of 2026-11-15): the refusal also names a declared record
+  directory, or a directory above one, that is a symlink, and a tracked entry git records as a symlink (mode 120000)
+  that a checkout with `core.symlinks` false holds as a plain file; it runs on `check --stdin-path`, so the editor
+  hook judges an edit at a governed path that is a link at that path, where the finding is reported.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1260,3 +1281,4 @@ the configuration and documentation changes `ADR-114` names are made.
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-12-09 | Amendment added: item 4, an agent acting as the maintainer, tied to two exposures (a merge past the gate; Accept and Apply commits under the maintainer's git identity). The Decision is unchanged. **Why:** a security report relayed by central on 2026-12-09 asked that the entry name both exposures so their mitigation is recorded in one place: "Tie that entry to two concrete exposures, so the mitigation lives in one place". | **substantive** |
 > | 2026-12-09 | Amendment added: `on_unjudged` for `protected-paths` becomes allow and section 4's edit-time refusal narrows, per `ADR-114`. Decision text unchanged. **Why:** `ADR-114`, accepted by the maintainer on 2026-12-09 (status page task 2348, ff03e31), amends this record. | **substantive** |
+> | 2026-12-10 | Added an `## Amendment (2026-12-10): the symlink refusal is only as strong as the gate on the configuration file`, decided by the builder on 2026-12-10, pending maintainer review: the default-on refusal can be lowered by whoever can change the configuration file, `urzua doctor` warns when it is lowered in a file no path gate covers, this repository's configuration file is not path-gated, and the refusal's coverage (symlinked record directories, mode 120000 under `core.symlinks` false, `check --stdin-path` and the editor hook) is stated. The Decision is unchanged. `Status` stays Accepted. **Why:** `MILE-236` asks that `ADR-89` state the limit; the review of 2026-11-15 reproduced the cases the refusal missed. | **substantive** |

@@ -967,9 +967,8 @@ fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
             "the request carries no proposed content",
         );
     };
-    let rel = match crate::discovery::relative_to_root(&repo_root, Path::new(path)) {
-        // An edit through a link is the file the link resolves to.
-        Ok(r) => resolved_rel(&repo_root, Path::new(path)).unwrap_or(r),
+    let rel = match judged_rel(&repo_root, &loaded, path) {
+        Ok(r) => r,
         Err(e) => return unjudged(on, actor, Some(path), &e),
     };
     let rel_text = rel.to_string_lossy().to_string();
@@ -987,6 +986,22 @@ fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
         content,
         &request,
     )
+}
+
+/// The repository-relative path an edit is judged at. A link at a governed
+/// path is judged there, where the symlink refusal reports it (`MILE-236`),
+/// unless the configuration turned that refusal off; any other edit through a
+/// link is the file the link resolves to.
+fn judged_rel(repo_root: &Path, config: &Config, path: &str) -> Result<PathBuf, String> {
+    let lexical = crate::discovery::relative_to_root(repo_root, Path::new(path))?;
+    let refuses_links = urzua_core::rules::effective_level(
+        config,
+        urzua_core::rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES,
+    ) != urzua_core::config::RuleLevel::Off;
+    if refuses_links && crate::discovery::is_governed(config, &lexical) {
+        return Ok(lexical);
+    }
+    Ok(resolved_rel(repo_root, Path::new(path)).unwrap_or(lexical))
 }
 
 /// A gate's refusal of an agent's edit, or the person asked instead (`run/ask.rs`).

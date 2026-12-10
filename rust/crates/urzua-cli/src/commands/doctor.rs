@@ -280,6 +280,11 @@ pub fn run(config: Option<PathBuf>) -> ExitCode {
     template_section_checks(&config, &repo_root, &mut checks);
     checks.push(ci_wired_check(&repo_root));
     super::doctor_pr_identity::pr_author_evidence_checks(&config, &repo_root, &mut checks);
+    checks.extend(symlink_refusal_gate_check(
+        &config,
+        &repo_root,
+        &config_path,
+    ));
 
     // Local hook layers (ADR-71, MILE-179). Warn, not error, when absent:
     // a local layer is a convenience and only CI is the guarantee, so a clone
@@ -300,6 +305,49 @@ pub fn run(config: Option<PathBuf>) -> ExitCode {
     }
 
     emit(&report_from(checks))
+}
+
+/// `identity.record-symlink-escapes` set below its default `error`: whoever
+/// can edit the configuration file can lower the refusal in the same pull
+/// request that leans on it, so the refusal is only as strong as the gate on
+/// that file (`ADR-89`, `MILE-236`). A gate is a path gate under `authority`;
+/// a host-side owner of the file is not visible here, which the message says.
+fn symlink_refusal_gate_check(
+    config: &urzua_core::config::Config,
+    repo_root: &std::path::Path,
+    config_path: &std::path::Path,
+) -> Option<DoctorCheck> {
+    let rule = urzua_core::rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES;
+    let level = urzua_core::rules::effective_level(config, rule);
+    if level == urzua_core::config::RuleLevel::Error {
+        return None;
+    }
+    let rel = crate::discovery::relative_to_root(repo_root, config_path)
+        .unwrap_or_else(|_| config_path.to_path_buf());
+    let shown = rel.display();
+    let gated = config
+        .authority
+        .as_ref()
+        .is_some_and(|a| a.protects_path(&rel));
+    Some(if gated {
+        DoctorCheck::new(
+            "symlink-refusal-gate",
+            DoctorStatus::Ok,
+            format!(
+                "{rule} is set to {} in {shown}, which a path gate under authority covers, so lowering it needs a decider",
+                level.as_str()
+            ),
+        )
+    } else {
+        DoctorCheck::new(
+            "symlink-refusal-gate",
+            DoctorStatus::Warn,
+            format!(
+                "{rule} is set to {} in {shown}, and no path gate under authority covers that file: anyone who can change it can lower the refusal in the same pull request that moves a record behind a link. Add {shown} to a path gate under authority.gates, or set the rule back to error (a host-side owner of the file, such as a code-owners entry, is not visible to urzua)",
+                level.as_str()
+            ),
+        )
+    })
 }
 
 /// The report over every check: its status is the worst one, and an error

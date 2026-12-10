@@ -698,3 +698,23 @@ fn judging_one_edit_spawns_the_same_git_processes_whatever_the_corpus_size() {
         "{large:?}"
     );
 }
+
+#[test]
+fn an_edit_through_a_symlinked_record_is_judged_at_the_link_and_reports_it() {
+    let root = fixture("symlinked-record", RECORD);
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(root.join("notes/y.md"), RECORD).unwrap();
+    std::os::unix::fs::symlink("../../notes/y.md", root.join("docs/adr/ADR-2-b.md")).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "link"]);
+    let edited = RECORD.replace("prose", "more prose");
+    let (_, v) = core(&root, &["docs/adr/ADR-2-b.md"], &[], &edited);
+    assert_ne!(v["verdict"], "not-governed", "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("identity.record-symlink-escapes"),
+        "{v}"
+    );
+}

@@ -195,25 +195,41 @@ pub(crate) fn resolved_model(
 }
 
 /// The tracked record files that are not a regular file at their own path:
-/// a symlink, or a file behind a symlinked directory (`ADR-89` amendment of
-/// 2026-11-14). The shared guard: a record must be read where it is tracked,
-/// whatever command is reading, because a link lets the content a gate judges
-/// live at a path no gate names (a link to a file outside the repository, to a
-/// file no record type governs, or to a sibling that is not itself a record).
-/// Aliases have no use a record needs, so none is allowed. A path that does not
-/// resolve (a removed or dangling record) or resolves to a directory is left to
-/// the loader's own errors.
+/// a symlink, a file behind a symlinked directory, or an entry git records as a
+/// symlink that this checkout wrote as a plain file (`core.symlinks` false);
+/// and every declared record directory, or directory above one, that is itself
+/// a symlink (`ADR-89` amendment of 2026-11-14, `MILE-236`). The shared guard:
+/// a record must be read where it is tracked, whatever command is reading,
+/// because a link lets the content a gate judges live at a path no gate names
+/// (a link to a file outside the repository, to a file no record type governs,
+/// or to a sibling that is not itself a record). Aliases have no use a record
+/// needs, so none is allowed. A path that does not resolve (a removed or
+/// dangling record) or resolves to a directory is left to the loader's own
+/// errors.
 pub(crate) fn escaping_records(
     repo_root: &Path,
     paths: &[PathBuf],
+    index_symlinks: &HashSet<PathBuf>,
     config: &Config,
 ) -> Vec<urzua_core::rules::EscapingRecord> {
     let Ok(root) = repo_root.canonicalize() else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    let shown = |real: &Path| {
+        real.strip_prefix(&root)
+            .map_or_else(|_| real.display().to_string(), |r| r.display().to_string())
+    };
+    let mut out = linked_record_dirs(&root, config, &shown);
     for rel in paths {
         if !is_governed(config, rel) {
+            continue;
+        }
+        let on_disk_link = is_link(&repo_root.join(rel));
+        if index_symlinks.contains(rel) && !on_disk_link {
+            out.push(urzua_core::rules::EscapingRecord {
+                path: rel.clone(),
+                reason: "that git records as a symbolic link (mode 120000), checked out here as a plain file holding the link's target because core.symlinks is false (a record is read where it is tracked, never through a link)".to_string(),
+            });
             continue;
         }
         let Ok(real) = repo_root.join(rel).canonicalize() else {
@@ -222,17 +238,64 @@ pub(crate) fn escaping_records(
         if real.is_dir() || real == root.join(rel) {
             continue;
         }
-        let shown = real
-            .strip_prefix(&root)
-            .map_or_else(|_| real.display().to_string(), |r| r.display().to_string());
         out.push(urzua_core::rules::EscapingRecord {
             path: rel.clone(),
             reason: format!(
-                "that points to {shown} instead of being a regular file at its own path (a record is read where it is tracked, never through a link)"
+                "that points to {} instead of being a regular file at its own path (a record is read where it is tracked, never through a link)",
+                shown(&real)
             ),
         });
     }
     out
+}
+
+/// Whether `path` itself is a symbolic link, read without following it.
+fn is_link(path: &Path) -> bool {
+    std::fs::read_link(path).is_ok()
+}
+
+/// Each declared record directory, or directory above one inside the
+/// repository, that is a symlink, once each: git tracks the link and none of
+/// the records behind it, so without this they would leave the corpus with
+/// nothing reported.
+fn linked_record_dirs(
+    root: &Path,
+    config: &Config,
+    shown: &dyn Fn(&Path) -> String,
+) -> Vec<urzua_core::rules::EscapingRecord> {
+    let mut linked: Vec<PathBuf> = Vec::new();
+    for dir in record_dirs(config) {
+        let mut prefix = PathBuf::new();
+        for part in dir.components() {
+            let std::path::Component::Normal(part) = part else {
+                break;
+            };
+            prefix.push(part);
+            if is_link(&root.join(&prefix)) {
+                if !linked.contains(&prefix) {
+                    linked.push(prefix.clone());
+                }
+                break;
+            }
+        }
+    }
+    linked.sort();
+    linked
+        .into_iter()
+        .map(|rel| {
+            let target = root
+                .join(&rel)
+                .canonicalize()
+                .map_or_else(|_| "a path that does not resolve".to_string(), |r| shown(&r));
+            urzua_core::rules::EscapingRecord {
+                reason: format!(
+                    "to {target}, and it is a record directory or holds one: every record under it is read through the link, where no gate on {} looks (a record is read where it is tracked, never through a link)",
+                    rel.display()
+                ),
+                path: rel,
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn load_records(
