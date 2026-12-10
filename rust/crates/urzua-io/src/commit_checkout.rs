@@ -87,15 +87,13 @@ impl CommitCheckout {
     }
 }
 
-/// git's id for the empty tree: attributes read from it are none.
-const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
 /// Settings under which git runs no program the checked-out commit could
 /// supply (BUG-255): a relative command in the repository's config resolves
 /// inside the checkout. No hook runs (`post-checkout` would): the hooks path is
-/// outside the tree. No fsmonitor, diff program or signature program runs, and
-/// the commit's `.gitattributes` assign no filter or driver. No record or
-/// configuration is read from a submodule, so none is checked out.
+/// outside the tree. No fsmonitor, diff program or signature program runs. No
+/// record or configuration is read from a submodule, so none is checked out.
+/// The commit's attributes still apply (line endings shape pinned bytes); the
+/// drivers they could name are emptied by [`driver_settings`].
 fn fixed_settings(no_hooks: &Path) -> Vec<String> {
     let mut settings: Vec<String> = [
         "core.fsmonitor=false",
@@ -106,7 +104,6 @@ fn fixed_settings(no_hooks: &Path) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    settings.push(format!("attr.tree={EMPTY_TREE}"));
     settings.push(format!("core.hooksPath={}", no_hooks.display()));
     settings
 }

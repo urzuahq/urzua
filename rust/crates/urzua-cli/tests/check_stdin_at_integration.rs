@@ -335,6 +335,17 @@ fn commit_script_runs(
     extra: &[(&str, &str)],
     config: &[(&str, &str)],
 ) -> bool {
+    commit_script_runs_with(name, script, extra, config, None)
+}
+
+#[cfg(unix)]
+fn commit_script_runs_with(
+    name: &str,
+    script: &str,
+    extra: &[(&str, &str)],
+    config: &[(&str, &str)],
+    info_attributes: Option<&str>,
+) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let (dir, _, _) = fixture(name);
     let marker = common::TempDir::new(&format!("urzua-check-stdin-at-{name}-marker"));
@@ -352,6 +363,10 @@ fn commit_script_runs(
     git(&dir, &["commit", "-q", "-m", "drops it"]);
     for (k, v) in config {
         git(&dir, &["config", k, v]);
+    }
+    if let Some(attributes) = info_attributes {
+        std::fs::create_dir_all(dir.join(".git/info")).unwrap();
+        std::fs::write(dir.join(".git/info/attributes"), attributes).unwrap();
     }
     let out = run_stdin(
         &dir,
@@ -401,6 +416,9 @@ fn a_relative_required_process_filter_the_judged_commit_carries_never_runs() {
     ));
 }
 
+/// The driver is defined only in config that applies inside a linked worktree
+/// and assigned only by the repository's own `info/attributes`: only drivers
+/// listed from inside the checkout cover it.
 #[cfg(unix)]
 #[test]
 fn a_smudge_filter_in_worktree_only_config_never_runs() {
@@ -408,10 +426,51 @@ fn a_smudge_filter_in_worktree_only_config_never_runs() {
     let inc = dir.join("wt.inc");
     std::fs::write(&inc, "[filter \"w\"]\n\tsmudge = ./aaa-w.sh\n").unwrap();
     let include = "includeIf.gitdir:**/worktrees/**.path";
-    assert!(!commit_script_runs(
+    assert!(!commit_script_runs_with(
         "worktree-config",
         "aaa-w.sh",
-        &[(".gitattributes", "*.txt filter=w\n"), ("z.txt", "z\n")],
+        &[("z.txt", "z\n")],
         &[(include, inc.to_str().unwrap())],
+        Some("*.txt filter=w\n"),
     ));
+}
+
+/// Line-ending attributes the commit carries apply under `--at` as they do in
+/// the work tree, so a file-level pin is judged on the same bytes.
+#[test]
+fn line_endings_under_at_are_the_ones_a_plain_check_sees() {
+    let dir = common::TempDir::new("urzua-check-stdin-at-crlf");
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "test@example.com"]);
+    git(&dir, &["config", "user.name", "test"]);
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        "schema_version: 2\nrules: {embodiment.pin-stale: error}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: []\n    known_fields: [\"Embodiment\", \"Realized-by\"]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".gitattributes"), "*.rs text eol=crlf\n").unwrap();
+    std::fs::write(dir.join("a.rs"), "fn a() {}\n").unwrap();
+    let zeros = "0".repeat(64);
+    let record = format!(
+        "---\nEmbodiment: 'Implemented'\nRealized-by: 'code:a.rs@sha256:{zeros}'\n---\n# ADR-1: T\n\nprose\n"
+    );
+    std::fs::write(dir.join(ADR_1), &record).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "crlf"]);
+    std::fs::remove_file(dir.join("a.rs")).unwrap();
+    git(&dir, &["checkout", "--", "a.rs"]);
+    assert_eq!(std::fs::read(dir.join("a.rs")).unwrap(), b"fn a() {}\r\n");
+    let stale = |args: &[&str]| -> Vec<String> {
+        findings(&json(&run_stdin(&dir, args, &record)))
+            .into_iter()
+            .filter(|(r, _)| r == "embodiment.pin-stale")
+            .map(|(_, m)| m)
+            .collect()
+    };
+    let plain = stale(&["check", "--stdin-path", ADR_1]);
+    let at = stale(&["check", "--stdin-path", ADR_1, "--at", "HEAD"]);
+    assert!(!plain.is_empty(), "the zero pin is stale");
+    assert_eq!(plain, at);
 }
