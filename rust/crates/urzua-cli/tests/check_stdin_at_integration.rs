@@ -323,3 +323,80 @@ fn a_path_missing_from_the_commit_is_named_missing_from_the_commit() {
         "{at}"
     );
 }
+
+/// BUG-255: a script the judged commit carries, named by a relative command in
+/// the repository's config, never runs. Commits `script` (which appends to a
+/// marker outside the repository) plus `extra` files, deletes the script from
+/// the work tree, applies `config`, and runs `--at` that commit.
+#[cfg(unix)]
+fn commit_script_runs(
+    name: &str,
+    script: &str,
+    extra: &[(&str, &str)],
+    config: &[(&str, &str)],
+) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, _, _) = fixture(name);
+    let marker = common::TempDir::new(&format!("urzua-check-stdin-at-{name}-marker"));
+    let ran = marker.join("ran");
+    let body = format!("#!/bin/sh\necho ran >> '{}'\ncat\n", ran.display());
+    std::fs::write(dir.join(script), body).unwrap();
+    std::fs::set_permissions(dir.join(script), std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (p, s) in extra {
+        std::fs::write(dir.join(p), s).unwrap();
+    }
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "carries a script"]);
+    let judged = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["rm", "-q", script]);
+    git(&dir, &["commit", "-q", "-m", "drops it"]);
+    for (k, v) in config {
+        git(&dir, &["config", k, v]);
+    }
+    let out = run_stdin(
+        &dir,
+        &["check", "--stdin-path", ADR_2, "--at", &judged],
+        &proposal(),
+    );
+    json(&out);
+    ran.exists()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_fsmonitor_the_judged_commit_carries_never_runs() {
+    assert!(!commit_script_runs(
+        "fsmonitor",
+        "fsm.sh",
+        &[],
+        &[("core.fsmonitor", "./fsm.sh")],
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_smudge_filter_the_judged_commit_carries_never_runs() {
+    assert!(!commit_script_runs(
+        "smudge",
+        "aaa-sm.sh",
+        &[(".gitattributes", "*.txt filter=x\n"), ("z.txt", "z\n")],
+        &[
+            ("filter.x.smudge", "./aaa-sm.sh"),
+            ("filter.x.clean", "./aaa-sm.sh")
+        ],
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_required_process_filter_the_judged_commit_carries_never_runs() {
+    assert!(!commit_script_runs(
+        "process-filter",
+        "aaa-pf.sh",
+        &[(".gitattributes", "*.txt filter=p\n"), ("z.txt", "z\n")],
+        &[
+            ("filter.p.process", "./aaa-pf.sh"),
+            ("filter.p.required", "true")
+        ],
+    ));
+}

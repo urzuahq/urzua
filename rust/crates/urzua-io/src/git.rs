@@ -122,6 +122,9 @@ impl GitRun {
     /// else set. This is the only `Command::new("git")` in production code.
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
+        for setting in confined_settings(self.target()) {
+            cmd.arg("-c").arg(setting);
+        }
         cmd.args(&self.args);
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
@@ -138,6 +141,19 @@ impl GitRun {
             cmd.process_group(0);
         }
         cmd
+    }
+
+    /// The directory git runs in: the last `-C` given, joined onto the working
+    /// directory.
+    fn target(&self) -> Option<PathBuf> {
+        let base = self.cwd.clone().or_else(|| std::env::current_dir().ok())?;
+        let dash_c = self
+            .args
+            .windows(2)
+            .filter(|w| w[0] == "-C")
+            .map(|w| PathBuf::from(&w[1]))
+            .fold(base, |dir, next| dir.join(next));
+        Some(dash_c)
     }
 
     /// Runs git to completion and collects its stdout and stderr. The stdin
@@ -177,6 +193,35 @@ impl GitRun {
         cmd.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
         cmd.spawn()
     }
+}
+
+/// Trees whose content is untrusted (a commit checked out to be judged), each
+/// with the `-c` settings every git run inside it gets, so no command the
+/// repository's config names by a path relative to that tree runs (BUG-255).
+static CONFINED: std::sync::Mutex<Vec<(PathBuf, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Gives every later git run inside `tree` the `settings` (`key=value`).
+pub(crate) fn confine(tree: &Path, settings: Vec<String>) {
+    let mut confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    confined.push((tree.to_path_buf(), settings));
+}
+
+/// Undoes [`confine`] for `tree`.
+pub(crate) fn release(tree: &Path) {
+    let mut confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    confined.retain(|(t, _)| t != tree);
+}
+
+fn confined_settings(target: Option<PathBuf>) -> Vec<String> {
+    let Some(target) = target else {
+        return Vec::new();
+    };
+    let confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    confined
+        .iter()
+        .filter(|(tree, _)| target.starts_with(tree))
+        .flat_map(|(_, settings)| settings.iter().cloned())
+        .collect()
 }
 
 /// git's stderr, lossily decoded and trimmed: the text callers put after

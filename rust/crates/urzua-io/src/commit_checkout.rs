@@ -38,17 +38,13 @@ impl CommitCheckout {
             tree: own.join(TREE),
             own,
         };
-        // No hook runs (`post-checkout` would): the hooks path is outside the
-        // tree being checked out. No record or configuration is read from a
-        // submodule, so none is checked out.
-        let out = GitRun::new()
-            .dash_c(repo_root)
-            .arg("-c")
-            .arg(format!(
-                "core.hooksPath={}",
-                checkout.own.join(NO_HOOKS).display()
-            ))
-            .args(["-c", "submodule.recurse=false"])
+        let settings = untrusted_tree_settings(repo_root, &checkout.own.join(NO_HOOKS));
+        let mut add = GitRun::new().dash_c(repo_root);
+        for setting in &settings {
+            add = add.arg("-c").arg(setting);
+        }
+        crate::git::confine(&checkout.tree, settings);
+        let out = add
             .args(["worktree", "add", "--detach", "--quiet", "--end-of-options"])
             .arg(&checkout.tree)
             .arg(commit)
@@ -70,8 +66,61 @@ impl CommitCheckout {
     }
 }
 
+/// Settings under which git runs no program the checked-out commit could
+/// supply (BUG-255): a relative command in the repository's config resolves
+/// inside the checkout. No hook runs (`post-checkout` would): the hooks path is
+/// outside the tree. No fsmonitor, filter, diff driver or signature program
+/// runs, so files are checked out as committed, unsmudged. No record or
+/// configuration is read from a submodule, so none is checked out.
+fn untrusted_tree_settings(repo_root: &Path, no_hooks: &Path) -> Vec<String> {
+    let mut settings: Vec<String> = [
+        "core.fsmonitor=false",
+        "submodule.recurse=false",
+        "diff.external=",
+        "log.showSignature=false",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    settings.push(format!("core.hooksPath={}", no_hooks.display()));
+    let drivers = GitRun::new()
+        .dash_c(repo_root)
+        .args([
+            "config",
+            "-z",
+            "--name-only",
+            "--get-regexp",
+            r"^(filter|diff)\..+\.",
+        ])
+        .discard_stderr()
+        .output()
+        .map(|o| o.stdout)
+        .unwrap_or_default();
+    for name in String::from_utf8_lossy(&drivers).split('\0') {
+        let Some((section, rest)) = name.split_once('.') else {
+            continue;
+        };
+        let Some((driver, _)) = rest.rsplit_once('.') else {
+            continue;
+        };
+        let keys: &[&str] = match section {
+            "filter" => &["smudge=", "clean=", "process=", "required=false"],
+            "diff" => &["textconv=", "command="],
+            _ => continue,
+        };
+        for key in keys {
+            let setting = format!("{section}.{driver}.{key}");
+            if !settings.contains(&setting) {
+                settings.push(setting);
+            }
+        }
+    }
+    settings
+}
+
 impl Drop for CommitCheckout {
     fn drop(&mut self) {
+        crate::git::release(&self.tree);
         let removed = remove_registration(&self.repo_root, &self.tree);
         let _ = std::fs::remove_dir_all(&self.own);
         if !removed {
