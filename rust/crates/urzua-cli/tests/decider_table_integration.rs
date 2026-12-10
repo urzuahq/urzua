@@ -638,6 +638,37 @@ fn the_pull_request_cannot_drop_require_evidence_at_the_same_level() {
     assert_eq!(out.status.code(), Some(1), "{v}");
 }
 
+/// `MILE-375`: the base's `require_evidence` holds against a head that drops
+/// `expected` or weakens `true` to `expected`.
+#[test]
+fn the_pull_request_cannot_weaken_require_evidence_to_or_from_expected() {
+    let with = |value: &str| {
+        config(BASE, "Alice", GATES).replace(
+            "diff.decider-required: error",
+            &format!("diff.decider-required: {{level: error, require_evidence: {value}}}"),
+        )
+    };
+    let cases = [
+        (
+            "expected",
+            config(BASE, "Alice", GATES),
+            &["--actors-expected"][..],
+        ),
+        ("true", with("expected"), &[][..]),
+    ];
+    for (n, (base, head, extra)) in cases.into_iter().enumerate() {
+        let dir = fixture(&format!("evidence-weakened-{n}"), Some(&with(base)));
+        std::fs::write(dir.join(CONFIG), &head).unwrap();
+        std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+        let mut args = vec!["check", "--base", "HEAD"];
+        args.extend_from_slice(extra);
+        let out = run(&dir, &args);
+        let v = json(&out);
+        assert_eq!(severities(&v), ["error", "error"], "base {base}: {v}");
+        assert_eq!(out.status.code(), Some(1), "base {base}: {v}");
+    }
+}
+
 #[test]
 fn doctor_warns_on_an_undeclared_waivable_and_on_an_ungated_config() {
     let doctor = |cfg: &str, name: &str, check: &str| {

@@ -65,6 +65,9 @@ fn kinds_text(authority: &AuthorityDecl) -> String {
 pub struct DeciderEvidence<'a> {
     pub actors: Option<&'a Actors>,
     pub receipts: Option<&'a HashSet<PathBuf>>,
+    /// The caller marked this a run that should have an actors file
+    /// (`--actors-expected`, `MILE-375`).
+    pub actors_expected: bool,
 }
 
 /// One gated change found in the diff.
@@ -254,7 +257,7 @@ fn finding_for(
     g: &Gated<'_>,
     judged: &Judged<'_>,
     actors: Option<&Actors>,
-    opts: &DeciderRequiredOpts,
+    required: bool,
     receipt: bool,
 ) -> Option<Finding> {
     let group = &g.gate.by;
@@ -262,10 +265,8 @@ fn finding_for(
         Some(label) => format!("{}, in {label}", g.gate.describe()),
         None => g.gate.describe(),
     };
-    let receipt = receipt
-        && actors.is_none()
-        && opts.require_evidence
-        && g.variant == "gated-move-without-decider";
+    let receipt =
+        receipt && actors.is_none() && required && g.variant == "gated-move-without-decider";
     let (message, declared_severity) = match (actors, receipt) {
         (Some(actors), _) if judged.table.satisfied(g.gate, actors) => return None,
         (None, true) => (
@@ -292,7 +293,7 @@ fn finding_for(
                 g.path.display(),
                 g.what,
             ),
-            (!opts.require_evidence).then_some(FindingSeverity::Info),
+            (!required).then_some(FindingSeverity::Info),
         ),
     };
     Some(
@@ -328,7 +329,12 @@ pub fn decider_required(
     base: &BaseAuthority,
     opts: &DeciderRequiredOpts,
 ) -> (RuleExecution, Vec<Finding>) {
-    let DeciderEvidence { actors, receipts } = evidence;
+    let DeciderEvidence {
+        actors,
+        receipts,
+        actors_expected,
+    } = evidence;
+    let required = opts.require_evidence.required(actors_expected);
     const RULE_ID: &str = RULE_DIFF_DECIDER_REQUIRED;
     let (Some(changed), Some(head)) = (changed, config.authority.as_ref()) else {
         return not_applicable(RULE_ID);
@@ -351,7 +357,7 @@ pub fn decider_required(
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
-            findings.extend(finding_for(g, &judged, actors, opts, receipt));
+            findings.extend(finding_for(g, &judged, actors, required, receipt));
         }
     }
     let population = census(PopulationUnit::ChangedPath, paths, |path| {
@@ -416,10 +422,15 @@ mod tests {
             DeciderEvidence {
                 actors: who,
                 receipts: None,
+                actors_expected: false,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts {
-                require_evidence: require,
+                require_evidence: if require {
+                    crate::config::RequireEvidence::Always
+                } else {
+                    crate::config::RequireEvidence::Never
+                },
             },
         )
     }
@@ -574,6 +585,7 @@ mod tests {
             DeciderEvidence {
                 actors: Some(who),
                 receipts: None,
+                actors_expected: false,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts::default(),

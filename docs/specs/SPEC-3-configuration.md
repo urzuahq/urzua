@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:4d56630408a3d150e4a69772ef2688fbcf288a25d28c4ec7bf512f8adbc8897f, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1487,7 +1487,9 @@ authority:
   opened and approved the pull request, not who decided: **with a single maintainer, and agents acting
   under the maintainer's token, it cannot tell an agent from the maintainer.** Its option
   `require_evidence` (`false` by default) makes a gated change with no actors file an error instead of
-  `info`. Enabling the rule with no `authority` is a load error.
+  `info`: `true` on every `--base` run, `expected` (`MILE-375`) only on a run marked `--actors-expected`,
+  which a pull-request run's caller passes and a merge-queue run, a local run and the pre-commit hook do
+  not. Any other value is a load error. Enabling the rule with no `authority` is a load error.
 - **The actors file** is JSON the caller supplies and `check` never fetches: `{"schema": 1, "pr_author":
   LOGIN, "approvers": [LOGIN, ...]}`. The gate action writes it from the GitHub API, listing only the
   approvals given on the head commit, so an approval before a later push is not counted. A file that is
@@ -3351,3 +3353,5 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
+> | 2026-12-10 | Bumped to `0.192`. `diff.decider-required`'s `require_evidence` takes `expected` as well as `true` and `false`: an error with no actors file only on a run marked `--actors-expected`. **Why:** `MILE-375`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 4d56630408a3. Reason: MILE-375: diff.decider-required's require_evidence takes 'expected' (RequireEvidence and RuleSetting in config.rs, DeciderRequiredOpts in options.rs); check takes --actors-expected (main.rs Command, check.rs CheckArgs, its usage check and the stricter base/head merge of require_evidence); RuleCtx (runner.rs) and DeciderEvidence (decider.rs, table.rs) carry the flag to the rule, and table.rs's rule description names the new value; SPEC-3 documents it **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
