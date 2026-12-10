@@ -368,6 +368,42 @@ fn the_html_page_draws_the_merged_roadmap_and_names_each_repository_read() {
     assert!(html.contains("<code>beta</code> (3 records read, 2 open)"));
 }
 
+#[test]
+fn the_html_page_shows_a_note_that_names_a_repository_next_to_that_repository() {
+    let f = fixture("html-note");
+    let config = BETA_CONFIG.replace("pairs: [sequencing]", "pairs: []");
+    std::fs::write(f.beta().join(".urzua/config.yaml"), config).unwrap();
+    common::git(&f.beta(), &["add", "-A"]);
+    let beta = f.beta();
+    let page = f.root.join("page.html");
+    let out = run(
+        &f.alpha(),
+        &[
+            "roadmap",
+            "--repo",
+            beta.to_str().unwrap(),
+            "--format",
+            "html",
+            "--out",
+            page.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let html = std::fs::read_to_string(page).unwrap();
+    let entry = |name: &str| {
+        let start = html
+            .find(&format!("<li class=\"repo\"><code>{name}</code>"))
+            .expect("the repository is listed");
+        &html[start..start + html[start..].find("</li>").expect("an item ends")]
+    };
+    let item = entry("beta");
+    assert!(
+        item.contains("roadmap.pairs names no pair"),
+        "the note naming beta sits in beta's own entry: {item}"
+    );
+    assert!(!entry("alpha").contains("names no pair"));
+}
+
 struct Server {
     child: Child,
     port: u16,

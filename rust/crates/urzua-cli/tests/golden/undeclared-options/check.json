@@ -190,7 +190,11 @@
       "severity": "warning",
       "file": "docs/milestones/MILE-1-a.md",
       "line": null,
-      "message": "Status is 'Done', but the evidence computes to 'Not started', from no evidence (the record has no Realized-by field and no back-pointer cites it): add the evidence that delivered it"
+      "message": "Status is 'Done', but the evidence computes to 'Not started', from no evidence (the record has no Realized-by field and no back-pointer cites it): add the evidence that delivered it",
+      "detail": {
+        "record": "MILE-1",
+        "stated_status": "Done"
+      }
     },
     {
       "rule": "status.delivery-agreement",
@@ -211,6 +215,12 @@
             "agent"
           ]
         }
+      },
+      "detail": {
+        "computed_status": "Done",
+        "record": "MILE-2",
+        "repair_command": "urzua fix --apply --ids docs/milestones/MILE-2-b.md --actor agent",
+        "stated_status": "Planned"
       }
     },
     {

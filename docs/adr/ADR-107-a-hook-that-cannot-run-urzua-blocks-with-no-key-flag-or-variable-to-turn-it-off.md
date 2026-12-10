@@ -48,6 +48,17 @@ Left to the maintainer inside this decision (the contract does not settle them, 
 - *No configuration found.* Resolved by item 6: `ADR-89`'s amendment of 2026-11-17 (a repository with no `.urzua/config.yaml` is not governed and the editor hook allows silently, with or without the binary) stands, as the contract's RFC-4 section 5.1 at commit ae741b8 and the maintainer's "Yes to both" of 2026-11-24 decide. It is no longer an open question.
 - *The post-command check's "NOT judged" statements* (`SPEC-19`, lines 127 to 139: a `git` that is absent, a configuration that does not load, a `check` that cannot run). That check is a PostToolUse hook that runs after the command and never blocks, and `on_unjudged` plays no part in it. Section 5.1 says a hook that runs after the fact cannot block and prints the `not-run` report in the host's format, and that is all it can do. The question is therefore whether the check's "NOT judged" prose becomes that `not-run` report (the proposal: yes, `MILE-368` carries the item), not whether `on_unjudged` covers it. `on_unjudged: allow` itself is unaffected: it applies to the editor hook and the gates when the binary ran and gave no opinion.
 
+## Amendment (2026-12-09): a hook that cannot run urzua reports instead of blocking (`ADR-114`)
+
+`ADR-114`, accepted by the maintainer on 2026-12-09, amends items 1 and 3 by `RFC-56`'s sizing rule. A
+git hook or the editor hook that cannot get a verdict from urzua (the binary missing, unable to start,
+dying without a report, or answering `not-run`) prints the contract's `not-run` report and lets the
+action happen. It no longer blocks. CI's merge gate still fails closed (`ADR-71`). urzua declares
+`cannot_run: report` for each exempt hook command in `describe`, as the agent CLI contract's RFC-9
+(contract version 1.3) allows, in place of conforming to RFC-4 section 5.1's blocking rule. Item 2 stands:
+there is still no `hooks.on_not_run` key, flag or variable, and the posture is fixed for a release and
+declared. Items 4, 5 and 6 are unchanged. The Decision above is left as it was decided.
+
 ## Reversibility
 
 Moderate, and cheap in code: the new behaviour is a smaller template and a removed key. The cost is the contributor experience of a fresh clone, which cannot commit until `make build` or an install has run (this repository's own `make build` sets `core.hooksPath` and builds the binary, and the first commit after a clone is usually that build's). Walking it back means a new decision that reintroduces a switch, and urzua could then not print contract version 1.1.
@@ -81,3 +92,4 @@ Moderate, and cheap in code: the new behaviour is a smaller template and a remov
 > | 2026-11-24 | The `*)` branch of `.git-hooks/pre-commit` prints the `not-run` literal itself when urzua left no report. Still Proposed. | **structural** |
 > | 2026-11-24 | Added item 6 and resolved the "no configuration found" question: the contract's RFC-4 section 5.1 gained the sentence that a hook that can tell without running the tool that it has nothing to govern lets the action through and prints nothing, whether or not the binary is there (contract commit ae741b8), and the maintainer confirmed it on 2026-11-24 at 03:17 UTC with "Yes to both". A session with no configuration is ungoverned and silent; a governed session without the binary blocks, including the case that reads as open; git hooks always block. Item 3 and the Decision's scope say "governed". Still Proposed. | **substantive** |
 > | 2026-11-28 | Status changed from Proposed to Accepted. **Why:** the maintainer's answer on the org status page on 2026-11-28, decision #7, "Accept ADR-107 (a hook that cannot run urzua blocks)": answered "accept" (recorded via page by beauwilliams@github). | **substantive** |
+> | 2026-12-09 | Amendment added: a hook that cannot run urzua reports instead of blocking, per `ADR-114`. Decision text unchanged. **Why:** `ADR-114`, accepted by the maintainer on 2026-12-09 (status page task 2348, ff03e31), amends this record. | **substantive** |

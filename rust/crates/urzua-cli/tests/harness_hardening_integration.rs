@@ -502,13 +502,16 @@ fn an_edit_through_a_symlink_is_judged_as_the_file_it_writes() {
 // ----------------------------------------------- 6. the templates
 
 #[test]
-fn this_repositorys_templates_are_a_protected_path() {
+fn this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit() {
     let own = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.urzua/config.yaml"),
     )
     .unwrap();
     let dir = fixture("templates", &own);
+    // ADR-114 item 3: the templates stay protected but are not in `refuse_at_edit`.
     let (code, v) = run_edit(&dir, ".urzua/templates/adr.md", "x\n");
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = run_edit(&dir, ".urzua/config.yaml", "x: 1\n");
     assert_eq!(code, 1, "{v}");
     assert!(
         v["message"].as_str().unwrap().contains("protected-paths"),
@@ -2176,4 +2179,51 @@ fn the_engine_judges_a_capped_number_of_paths_and_refuses_the_overflow_under_den
         (0, Some("allow-unjudged")),
         "{v}"
     );
+}
+
+// ------------------- refused at edit time, or only reported (ADR-114 item 3)
+
+/// `refuse_at_edit` names the protected paths an agent's edit is refused at;
+/// any other protected path is allowed at edit time and reported after it by
+/// the post-command check.
+#[test]
+fn a_protected_path_outside_refuse_at_edit_is_allowed_and_reported_after_the_edit() {
+    let narrowed = format!(
+        "{TYPES}harness:\n  guardrails:\n    protected-paths:\n      enabled: true\n      on_unjudged: allow\n      refuse_at_edit: [\".urzua/config.yaml\"]\n    post-command: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n{AUTHORITY}"
+    );
+    let dir = fixture("refuse-at-edit", &narrowed);
+    assert_eq!(post(&dir)["verdict"], "allow", "a clean tree is quiet");
+
+    let (code, v) = run_edit(&dir, ".urzua/config.yaml", "x: 1\n");
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["verdict"], "block", "a refused path: {v}");
+    assert!(
+        v["message"].as_str().unwrap().contains("protected path"),
+        "{v}"
+    );
+
+    let (code, v) = run_edit(&dir, ".claude/settings.json", "{\"x\": 1}\n");
+    assert_eq!(code, 0, "{v}");
+    assert_ne!(v["verdict"], "block", "a reported-only path: {v}");
+    std::fs::write(dir.join(".claude/settings.json"), "{\"x\": 1}\n").unwrap();
+    let v = post(&dir);
+    let changes = v["protected_changes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(changes.len(), 1, "{v}");
+    assert!(
+        changes[0].to_string().contains(".claude/settings.json"),
+        "{v}"
+    );
+}
+
+/// Without `refuse_at_edit` every protected path is refused, as before the key.
+#[test]
+fn without_refuse_at_edit_every_protected_path_is_refused_at_edit() {
+    let dir = fixture("refuse-all", &config(""));
+    for path in [".urzua/config.yaml", ".claude/settings.json"] {
+        let (_, v) = run_edit(&dir, path, "{}\n");
+        assert_eq!(v["verdict"], "block", "{path}: {v}");
+    }
 }

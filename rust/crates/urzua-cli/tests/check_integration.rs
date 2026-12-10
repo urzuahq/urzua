@@ -4292,25 +4292,31 @@ fn run_pre_commit(name: &str, bin: Option<&str>) -> std::process::Output {
         .unwrap()
 }
 
-#[test]
-fn pre_commit_hook_says_loudly_when_the_binary_is_absent() {
-    let out = run_pre_commit("hook-nobin", None);
+/// stderr is one agent CLI contract `not-run` report and the commit goes
+/// ahead (`ADR-114` item 1).
+fn assert_pre_commit_reports_not_run(out: &std::process::Output) -> serde_json::Value {
     let stderr = String::from_utf8_lossy(&out.stderr);
+    let report: serde_json::Value = serde_json::from_str(stderr.trim())
+        .unwrap_or_else(|e| panic!("stderr is not one JSON report ({e}): {stderr}"));
+    assert_eq!(report["status"], "not-run", "{report}");
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    report
+}
+
+#[test]
+fn pre_commit_hook_reports_not_run_when_the_binary_is_absent() {
+    let out = run_pre_commit("hook-nobin", None);
+    let report = assert_pre_commit_reports_not_run(&out);
+    assert_eq!(report["error_kinds"], serde_json::json!(["environment"]));
+    let error = report["error"].as_str().unwrap();
     assert!(
-        stderr.contains("NOT RUN"),
-        "must say it did not run: {stderr}"
+        error.contains("NOT checked") && error.contains("CI"),
+        "{error}"
     );
     assert!(
-        stderr.contains("CI"),
-        "must say CI is the guarantee: {stderr}"
+        error.contains("make build"),
+        "must say how to fix it: {error}"
     );
-    assert!(
-        stderr.contains("make build"),
-        "must say how to fix it: {stderr}"
-    );
-    // Warn, not fail: a fresh clone must still be able to make the commit
-    // that builds (ADR-71 option D: hooks cannot be forced).
-    assert_eq!(out.status.code(), Some(0));
 }
 
 #[test]
@@ -4333,10 +4339,19 @@ fn pre_commit_hook_stops_a_commit_on_a_blocking_finding_and_shows_it() {
 
 #[test]
 fn pre_commit_hook_reports_a_check_that_could_not_run() {
+    // No report from urzua: the hook prints its own.
     let out = run_pre_commit("hook-notrun", Some("#!/bin/sh\necho oops >&2\nexit 2\n"));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("NOT RUN"), "{stderr}");
-    assert_eq!(out.status.code(), Some(0));
+    let report = assert_pre_commit_reports_not_run(&out);
+    assert!(
+        report["error"].as_str().unwrap().contains("exited 2"),
+        "{report}"
+    );
+    // urzua's own not-run report is relayed as it is.
+    let out = run_pre_commit(
+        "hook-notrun-own",
+        Some("#!/bin/sh\nprintf '{\"status\":\"not-run\",\"error\":\"own\"}\\n'\nexit 2\n"),
+    );
+    assert_eq!(assert_pre_commit_reports_not_run(&out)["error"], "own");
 }
 
 #[test]

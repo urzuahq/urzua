@@ -561,9 +561,9 @@ fn this_repository_runs_on_the_installed_bundle_with_no_drift_and_no_hook_script
     assert!(!root.join(".claude/hooks/urzua-record.sh").exists());
 }
 
-/// MILE-200: the files that enforce the gate are protected paths in this repository's own
-/// configuration. An agent's edit to the gate action, its scripts or the release
-/// configuration is denied; a person's is not.
+/// MILE-200, narrowed by ADR-114 item 3: an agent's edit to the gate action and its scripts
+/// (under `refuse_at_edit`) is denied in this repository, a person's is not; the release
+/// configuration is still a protected path but is reported after the edit, not refused.
 #[test]
 fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository() {
     use std::io::Write;
@@ -600,7 +600,6 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         ".github/actions/urzua-gate/action.yml",
         ".github/actions/urzua-gate/actors.sh",
         ".github/scripts/release-invariants.sh",
-        "knope.toml",
     ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 1, "{path}: {v}");
@@ -608,6 +607,8 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         let (code, v) = edit(path, "human");
         assert_eq!(code, 0, "{path}: {v}");
     }
+    let (code, v) = edit("knope.toml", "agent");
+    assert_eq!(code, 0, "knope.toml: {v}");
 }
 
 /// A freshly scaffolded milestone reports no shape error on the section the template

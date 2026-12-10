@@ -209,6 +209,10 @@ pub struct Guardrail {
     pub base_match: Option<crate::report::FindingSeverity>,
     /// `acceptance` only; `None` is `refuse`.
     pub in_session: Option<InSession>,
+    /// `protected-paths` only: the protected-path entries an agent's edit is
+    /// refused at; an edit to any other protected path is allowed and reported
+    /// after it (`ADR-114` item 3). `None` refuses every protected path.
+    pub refuse_at_edit: Option<Vec<String>>,
 }
 
 /// The post-command comparison ref when `base` is not declared: the remote's
@@ -280,6 +284,8 @@ impl GuardrailInfo {
             &["enabled", "on_unjudged", "in_session"]
         } else if self.name == "post-command" {
             &["enabled", "base", "base_match"]
+        } else if self.name == "protected-paths" {
+            &["enabled", "on_unjudged", "refuse_at_edit"]
         } else if self.takes_on_unjudged {
             &["enabled", "on_unjudged"]
         } else {
@@ -317,6 +323,7 @@ impl HarnessDecl {
             base: None,
             base_match: None,
             in_session: None,
+            refuse_at_edit: None,
         };
         for (k, val) in body {
             match k.as_str().unwrap_or("?") {
@@ -350,6 +357,10 @@ impl HarnessDecl {
                 "in_session" if name == "acceptance" => {
                     read_in_session(&mut guardrail, val)
                         .map_err(D::Error::custom)?
+                }
+                "refuse_at_edit" if name == "protected-paths" => {
+                    guardrail.refuse_at_edit =
+                        Some(read_refuse_at_edit(val).map_err(D::Error::custom)?)
                 }
                 "base" if name == "post-command" => match val.as_str().map(str::trim) {
                     // A leading '-' would reach git as an option.
@@ -410,6 +421,14 @@ impl HarnessDecl {
             .get("acceptance")
             .and_then(|g| g.in_session)
             .unwrap_or_default()
+    }
+
+    /// The declared `protected-paths.refuse_at_edit`; `None` refuses every
+    /// protected path at edit time.
+    pub fn refuse_at_edit(&self) -> Option<&[String]> {
+        self.guardrails
+            .get("protected-paths")
+            .and_then(|g| g.refuse_at_edit.as_deref())
     }
 
     /// The effective `post-command.base`.
@@ -528,6 +547,19 @@ fn read_in_session(guardrail: &mut Guardrail, val: &yaml_serde::Value) -> Result
         _ => return Err("harness.guardrails.acceptance.in_session must be refuse or ask".into()),
     });
     Ok(())
+}
+
+/// `protected-paths.refuse_at_edit`: a list of non-blank path entries.
+fn read_refuse_at_edit(val: &yaml_serde::Value) -> Result<Vec<String>, String> {
+    const MUST: &str =
+        "harness.guardrails.protected-paths.refuse_at_edit must be a list of non-blank paths";
+    let list = val.as_sequence().ok_or(MUST)?;
+    list.iter()
+        .map(|e| match e.as_str().map(str::trim) {
+            Some(p) if !p.is_empty() => Ok(p.to_string()),
+            _ => Err(MUST.to_string()),
+        })
+        .collect()
 }
 
 /// `harness.adapters`: a list of non-blank adapter names.
@@ -672,6 +704,40 @@ mod tests {
 
     fn parse(yaml: &str) -> Result<HarnessDecl, yaml_serde::Error> {
         yaml_serde::from_str(yaml)
+    }
+
+    #[test]
+    fn refuse_at_edit_is_read_only_on_protected_paths_and_only_as_a_list_of_paths() {
+        let h = parse("guardrails:\n  protected-paths: {enabled: true}\n").unwrap();
+        assert_eq!(h.refuse_at_edit(), None);
+        let h = parse(
+            "guardrails:\n  protected-paths: {enabled: true, refuse_at_edit: [.github, ' .urzua/config.yaml ']}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            h.refuse_at_edit(),
+            Some(&[".github".to_string(), ".urzua/config.yaml".to_string()][..])
+        );
+        for bad in [
+            "refuse_at_edit: .github",
+            "refuse_at_edit: ['']",
+            "refuse_at_edit: [[a]]",
+        ] {
+            let e = parse(&format!(
+                "guardrails:\n  protected-paths: {{enabled: true, {bad}}}\n"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(e.contains("refuse_at_edit must be a list"), "{bad}: {e}");
+        }
+        let h = parse("guardrails:\n  acceptance: {enabled: true, refuse_at_edit: [.github]}\n")
+            .unwrap();
+        assert_eq!(h.refuse_at_edit(), None);
+        assert!(
+            h.problems.iter().any(|p| p.contains("'refuse_at_edit'")),
+            "{:?}",
+            h.problems
+        );
     }
 
     #[test]

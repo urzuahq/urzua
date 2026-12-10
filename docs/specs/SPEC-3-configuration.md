@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.189'
+Version: '0.190'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1208,6 +1208,13 @@ harness:
   person's is allowed). A denying guardrail that cannot judge refuses an agent's edit to the protected
   paths too, including this file; a person repairs it by editing outside the agent harness (a plain editor
   or a terminal), where no hook runs. `urzua doctor` and the verdict's message say so.
+- **`protected-paths.refuse_at_edit`** is a list of non-blank path entries, matched against a path as
+  `authority.gates` `paths` entries are (case folded; anything else is a load error; `ADR-114` item 3, the
+  amendment of `ADR-89` section 4). Declared, an agent's edit is refused only at a protected path one of its
+  entries matches; an edit to any other protected path is allowed and reported after it by the post-command
+  check, and `diff.decider-required` still asks a decider before it merges. The files the harness keeps
+  (`.urzua/cache`, `.urzua/harness.lock`, the override log, the git directory) are refused whatever it says.
+  Undeclared, every protected path is refused, the behaviour before the key (`ADR-101`).
 - **`acceptance.in_session`** is `refuse` or `ask` (anything else is a load error; `ADR-102`, amendments of
   2026-11-17). `refuse`, and the key undeclared, refuse an agent's move to a gated status as before. `ask` puts an
   agent's edit that moves one existing record into a status exactly one gate reserves, at the path as written, to the
@@ -1564,8 +1571,8 @@ hooks:
   about 9 seconds with a release build on this repository; a cheaper check (for example `[check, docs/adr]`) can be
   named.
 - **`on_not_run`** is what a hook does when urzua is not found, is a release without `hooks run`, or the check cannot
-  run: `warn` (the default) prints one loud line saying urzua did not run, the records were NOT checked, how to install
-  it and that CI will check them, and lets the commit or push through; `block` stops it and names `--no-verify` to skip
+  run: `warn` (the default) prints the agent CLI contract's `not-run` report, one JSON object on stderr saying urzua did
+  not run, the records were NOT checked and CI will check them, and lets the commit or push through (`ADR-114` item 1); `block` stops it and names `--no-verify` to skip
   once. A blocking finding always blocks. `urzua hooks run` reads the value when it runs; the hook's block also carries
   it, for when urzua is missing and cannot be asked, and `urzua hooks status` reports `stale-policy` when the two differ.
 - **Any other key under `hooks` is a load error** (exit 2).
@@ -3338,3 +3345,4 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.188`. `claim.status-agreement` gains the optional `trailers` option: commit-message trailer keys a repository declares as a claim source, read over the `--base` range, judged and worded as a closing-verb claim; none declared reads no commit message. **Why:** milestone 412 (commit trailers as a claim source), named without its id because the record is not on main yet. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d21359e50de4 -> 71e5a1102096. Reason: config.rs: RuleSetting gains the trailers list option, validated with the closing_verbs vocabulary checks plus a trailer-key character check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
+> | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |

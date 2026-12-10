@@ -162,7 +162,7 @@ network](#what-uses-the-network)).
 
 ```text
 urzua fix [PATHS]... [--apply --ids <path>,... | --force] [--by <name>] [--actor agent|human]
-          [--tier 1] [--rebaseline --reason <text>] [--base <ref>] [--conflicts] [--stdin-path <path>]
+          [--tier 1] [--rebaseline --reason <text>] [--from-commit <rev>] [--base <ref>] [--conflicts] [--stdin-path <path>]
 ```
 
 Finds fields whose stated value disagrees with what urzua computes. Read-only by default. Tier 1
@@ -204,6 +204,15 @@ findings print this command, `urzua fix --apply --ids <B>`.
   (`next_action` is the `git show` of that copy, to restore it). With no base ref resolving the
   record's recent history is searched instead and a `fix.revision-log-base` warning says so. `fix
   --pin` takes `--base` and plans the log the same way.
+- `--from-commit <rev>` writes the evidence a closing trailer implies. For each record named by a trailer
+  of the commit `<rev>` whose key `claim.status-agreement` declares under `trailers`, the files the commit
+  changed are added to the record's evidence field as `code:` and `test:` locators, a file under
+  `embodiment.back-pointer-resolution`'s `back_pointer_paths` being a test when it is also under
+  `test_paths` and code otherwise (a test locator is the whole file). Without `--apply` it lists `added`
+  and `pins` per record; with `--apply` it needs `--reason` and an identity, takes no `--ids`, and pins
+  through the same `Pinned` row `--pin` writes. It never changes a `Status`: run `urzua fix --apply
+  --ids <record>` afterwards. A trailer naming no record is a `failed` entry naming the reference; with
+  no trailer declared `status` is `no-trailers-declared`.
 - `--conflicts` looks at the records a merge or rebase left unmerged and lists each by `kind`. Kind
   `pin` is a record whose two sides differ only in pin hashes (in the evidence field or in a Done-means
   item's evidence clause), the version field and rows added to the revision log. With `--apply` (and
@@ -650,8 +659,8 @@ config (default `check --base HEAD` and `check`; only `check` or `audit` may be 
 stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
 prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
-cannot run, the hook prints one line saying the records were NOT checked, how to install or upgrade urzua
-and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
+cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to
+install or upgrade urzua and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
 [CI](ci.md#local-hooks).
 
 Output: `status` (`ok`, `drift` from `status` when a hook is `missing`, `not-wired`, `not-executable`,

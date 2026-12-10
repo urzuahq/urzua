@@ -43,6 +43,7 @@ pub struct Repair {
     pub inverse: Option<InverseOf>,
 }
 
+pub mod evidence_add;
 pub mod inverse;
 pub mod new_log;
 pub mod pin;

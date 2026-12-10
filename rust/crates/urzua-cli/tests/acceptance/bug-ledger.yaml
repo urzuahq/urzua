@@ -124,3 +124,5 @@
   reason: "the records gate judging diff.decider-required with the pull request's own build; a property of which build ci.yml runs the rule with, which no urzua command over a corpus can show, so base-authority-gate.test.sh is the evidence"
 - bug: BUG-268
   reason: "a test comparing two runs a second apart; the defect is in the test's own comparison, which no urzua command over a corpus runs, so the fixed test is the evidence"
+- bug: BUG-271
+  reason: "where the roadmap HTML page places a note about one repository among several read with --repo; a corpus case runs one command over one corpus and asserts its JSON, which holds the notes either way, so roadmap_repo_integration builds the page from two repositories and asserts the markup"

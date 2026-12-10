@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.214'
+Version: '0.215'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:aa5586af9a2b4f06dfc6172a12cc142c0cf89d18c0309f044d033a76a928c7af, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:0bdf91e97a3483c7c6b4d9fd93332167241e4c0d3548ad6a5a2bfcc10d90d502, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:aa5586af9a2b4f06dfc6172a12cc142c0cf89d18c0309f044d033a76a928c7af, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -1069,6 +1069,18 @@ it where they differ.
   an unknown configuration key (the error lists the valid ones), a path outside the repository or a
   directory that is not a git repository.
 
+### Finding detail
+
+A finding may carry `detail`: an object of the values its rule computed, each a string or a list of
+strings, so a consumer reads them without parsing `message`. It is additive and omitted, never `null`,
+when a rule has none. It is the same shape as a notice's `detail`. `status.delivery-agreement` and
+`claim.status-agreement` carry, where the rule computed them: `record` (the record's id, else its
+path), `stated_status` (the status the record states), `computed_status` (the status its evidence
+computes to, for `status.delivery-agreement`), `claimed_status` (the status a claim file asserts, for
+`claim.status-agreement`) and `repair_command` (the finding's `run-command` as one shell command, only
+where the finding offers one). With `--rules` restricted to those two rules, `rules_executed[].population`
+still states how many records or claims each judged, so a run with no finding says what it examined.
+
 ### Suggested action
 
 `ADR-73` decides this field; this section reproduces its vocabulary. A finding may carry one
@@ -1882,3 +1894,7 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-09 | Bumped to `0.214`. The generated `claim.status-agreement` row and the earlier revision row name the milestone that adds `trailers` without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 01efdf7e7880 -> 99168876dc79. Reason: check.rs: the trailers notice reports how many commits it read since the merge base as well as the trailer claims found; urzua-io lib.rs: commit_trailers_since lists a commit with no trailers with an empty list instead of dropping it. No other function in either file changed, so what these records cite still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 99168876dc79 -> aa5586af9a2b. Reason: check.rs: load_context's live-path filter moves into a live_paths helper so the function is back under SPEC-22's 100-line bound; behaviour is unchanged, so what these records cite still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-09 | Bumped to `0.213`. A finding may carry `detail`, an object of computed values; `status.delivery-agreement` and `claim.status-agreement` put `record`, `stated_status`, `computed_status` or `claimed_status`, and `repair_command` there as separate fields. **Why:** milestone 414: a scheduled check on the default branch reports status drift as one result a tool shows without re-deriving anything; additive to `check` JSON. | **substantive** |
+> | 2026-12-09 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.215 by this merge, the next number above the higher side's 0.214, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.213 and 0.214, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 0bdf91e97a34 -> a1084240daf1. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
