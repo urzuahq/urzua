@@ -920,6 +920,9 @@ rules:
     # Prose is not read for a claim (ADR-88, MILE-197): `strict` is on and every
     # fragment carries `closes:`, so the field is the only claim.
     verb_claims: false
+    # A `Closes:` commit trailer is a claim too (MILE-412), read under `--base`;
+    # `urzua fix --from-commit` (MILE-413) turns it into evidence.
+    trailers: [Closes]
   pointer.target-status:
     level: warn
     not_in: ["Superseded"]
