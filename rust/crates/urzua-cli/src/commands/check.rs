@@ -1899,10 +1899,7 @@ fn read_source_inputs(
     } else {
         None
     };
-    notices.extend(non_text_source_notice(
-        rules::RULE_DOCUMENT_RESOLUTION,
-        document_sources.as_ref(),
-    ));
+    notices.extend(unread_document_notice(repo_root, document_sources.as_ref()));
     Ok(SourceInputs {
         claims,
         trailer_claims,
@@ -1944,6 +1941,45 @@ fn non_text_source_notice(
             "{} source file(s) are not valid UTF-8 and were not read, so a citation in them is not judged: {shown}{}; convert them to UTF-8 or take them out of the declared paths",
             paths.len(),
             if more > 0 { format!(" and {more} more") } else { String::new() }
+        ),
+        detail: None,
+    })
+}
+
+/// A warning naming each declared document `document.resolution` could not
+/// read as text, and why: a symlink is never followed, anything else that is
+/// not UTF-8 is not text.
+fn unread_document_notice(
+    repo_root: &Path,
+    sources: Option<&rules::BackPointerSources>,
+) -> Option<Notice> {
+    let mut unread: Vec<String> = sources?
+        .files
+        .iter()
+        .filter(|f| f.content.is_none())
+        .map(|f| {
+            let regular = std::fs::symlink_metadata(repo_root.join(&f.path))
+                .map(|m| m.is_file())
+                .unwrap_or(false);
+            let why = if regular {
+                "not valid UTF-8"
+            } else {
+                "not a regular file (a symlink is not followed)"
+            };
+            format!("{} ({why})", f.path.display())
+        })
+        .collect();
+    if unread.is_empty() {
+        return None;
+    }
+    unread.sort();
+    Some(Notice {
+        severity: NoticeSeverity::Warning,
+        subject: rules::RULE_DOCUMENT_RESOLUTION.to_string(),
+        message: format!(
+            "{} declared document(s) were not read, so a citation or link in them is not judged: {}; point `documents` at a regular text file",
+            unread.len(),
+            unread.join(", ")
         ),
         detail: None,
     })

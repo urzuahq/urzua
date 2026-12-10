@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.192'
+Version: '0.193'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f27d0fdf8f95c270f9d03ff898fb193de94e150100ef3a78ee93eb37331aef73, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -2778,19 +2778,24 @@ rules:
 
 - `documents` is required. Each entry is one repository path, normalised at load (a prefix or glob
   names no file and reads nothing). A declared document that is not tracked and present on disk is a
-  finding at the configuration, so a document that was not read never reads as a clean one; a document
-  that is not valid UTF-8 is disclosed in a warning notice.
+  finding at the configuration, so a document that was not read never reads as a clean one. A document
+  that is present but not read as text, a file that is not valid UTF-8 or a symlink (never followed), is
+  counted in the population's `unreadable` and named in a warning notice with the reason.
 - A record id in a document's prose (a declared prefix, a hyphen and a number, standing alone, outside
   fenced code) must resolve to a record, compared by value as `citation.resolution` compares it.
   `external_ids` is that rule's option, with the same entries and load errors.
 - An inline or reference-definition link whose destination is a relative path is resolved against the
   document's own directory and must name a tracked file present on disk, or a directory holding one. A
-  destination with a scheme, an absolute path or only a fragment is not read; the fragment and query of
-  the rest are dropped, so a heading is never judged. A destination climbing out of the repository
-  does not resolve. Code spans and fenced code are not read.
+  destination with a scheme, an absolute path (`/docs/a.md`) or only a fragment is not read; the
+  fragment and query of the rest are dropped, so a heading is never judged. A destination climbing out
+  of the repository does not resolve. Code spans and fenced code are not read, and neither are HTML
+  `<a href>` and `<img src>` attributes: only markdown link syntax is, so a link written in HTML is
+  not judged.
 - Only existence is judged, never currency: a citation of a superseded record is not reported.
-- The population is the citations and links read (unit `citation`). A path-scoped run reads every
-  declared document and reports its findings whatever the requested paths.
+- The population is the citations and links read (unit `citation`), plus one `unreadable` candidate per
+  declared document that is not read as text. A citation matching `external_ids` is eligible and
+  unexamined, as in `citation.resolution`. A path-scoped run reads every declared document and
+  reports its findings whatever the requested paths.
 
 ### Preferring the lighter mechanism: `embodiment.locator-on-back-pointer-path` (`ADR-78` item 4, `MILE-189`)
 
@@ -3384,3 +3389,4 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.192`. Documents the opt-in rule `document.resolution` and its required `documents` option: the root documents it reads, a record id cited in one and a relative link in one resolving as `citation.resolution` and `embodiment.locator-exists` resolve, and a declared document that is not tracked and present being a finding. **Why:** `MILE-37`: a renamed, renumbered or deleted record a root document names was caught by no rule. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> f27d0fdf8f95. Reason: Read the diff of each pinned file against main; the claim still holds. check.rs: SourceInputs and the run context gain document_sources, read when document.resolution is selected, and nothing else in the run changed. rules.rs: declares and re-exports the root_doc module. config.rs: RuleSetting gains the optional documents field, RULE_OPTIONS the documents entry, and normalize_rule_paths normalises it; no existing option, parse or default changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` f7be8de7725f -> c526587db161. Reason: Read the diff of own_config_integration.rs against the earlier pin: NOT_YET_RELEASED now lists document.resolution, because the latest release rejects a rule key it does not know and the repository's own config declares the rule once a release carries it; no assertion changed and the claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.193`. The `document.resolution` section states that absolute `/…` links and HTML `<a href>` and `<img src>` are not read, that a declared document that is a symlink or not valid UTF-8 is counted `unreadable` and named in a warning, and that a citation matching `external_ids` is eligible and unexamined. **Why:** `MILE-37` review: each was true of the rule and unstated. | **substantive** |

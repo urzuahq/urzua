@@ -19,9 +19,13 @@ use std::path::Component;
 ///   repository and is not read; the fragment and query of the rest are
 ///   dropped, so a heading is never judged.
 ///
-/// The population is the citations and links read. A declared document that is
-/// not tracked and present is itself a finding, since a document that was not
-/// read reads exactly like a clean one.
+/// The population is the citations and links read, plus one unreadable
+/// candidate for a declared document that is present but not text (not UTF-8,
+/// or a symlink, which is never followed). A citation matching `external_ids`
+/// is eligible and unexamined, as in `citation.resolution`. A declared document
+/// that is not tracked and present is itself a finding, since a document that
+/// was not read reads exactly like a clean one. Absolute `/…` links and HTML
+/// `<a href>` or `<img src>` are not read.
 pub fn document_resolution(
     sources: &BackPointerSources,
     config: &Config,
@@ -42,6 +46,7 @@ pub fn document_resolution(
     let mut candidates = Vec::new();
     for file in &sources.files {
         let Some(text) = &file.content else {
+            candidates.push(Reference::Unread);
             continue;
         };
         for (line, id) in cited_prose_identifiers(text, None, &prefixes) {
@@ -54,7 +59,15 @@ pub fn document_resolution(
 
     let mut findings = Vec::new();
     let population = census(PopulationUnit::Citation, candidates, |reference| {
-        findings.extend(unresolved(reference, (&external, index, present)));
+        match reference {
+            Reference::Unread => return Outcome::Unreadable,
+            // Eligible and unexamined, as `citation.resolution` counts one.
+            Reference::Citation(_, _, id) if external.iter().any(|e| e.matches(id)) => {
+                return Outcome::Absent;
+            }
+            _ => {}
+        }
+        findings.extend(unresolved(reference, (index, present)));
         Outcome::Examined
     });
     findings.extend(missing_documents(sources, config_path));
@@ -65,27 +78,23 @@ pub fn document_resolution(
     )
 }
 
-/// One citation or link read from a document, with its 1-indexed line.
+/// One citation or link read from a document, with its 1-indexed line, or a
+/// document that is present but not readable as text.
 enum Reference<'a> {
+    Unread,
     Citation(&'a std::path::Path, usize, String),
     Link(&'a std::path::Path, usize, String),
 }
 
-/// What a reference resolves against: the external ids, the record index and
-/// whether a repository path is present.
-type Resolve<'a> = (
-    &'a [ExternalId],
-    &'a RecordIndex<'a>,
-    &'a dyn Fn(&std::path::Path) -> bool,
-);
+/// What a reference resolves against: the record index and whether a
+/// repository path is present.
+type Resolve<'a> = (&'a RecordIndex<'a>, &'a dyn Fn(&std::path::Path) -> bool);
 
 /// The finding for `reference`, when it resolves to nothing.
-fn unresolved(reference: &Reference, (external, index, present): Resolve) -> Option<Finding> {
+fn unresolved(reference: &Reference, (index, present): Resolve) -> Option<Finding> {
     let (path, line, variant, message) = match reference {
         Reference::Citation(path, line, id) => {
-            if external.iter().any(|e| e.matches(id))
-                || index.contains_key(&crate::values::RecordId::new(id))
-            {
+            if index.contains_key(&crate::values::RecordId::new(id)) {
                 return None;
             }
             (
@@ -106,6 +115,7 @@ fn unresolved(reference: &Reference, (external, index, present): Resolve) -> Opt
                 format!("link to {target} resolves to no tracked file or directory"),
             )
         }
+        Reference::Unread => return None,
     };
     Some(
         Finding::new(

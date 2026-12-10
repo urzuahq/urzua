@@ -170,6 +170,34 @@ fn code_and_external_ids_are_not_citations() {
     );
     let out = run_urzua(&dir, &["check"]);
     assert!(findings(&out).is_empty(), "{}", report(&out));
+    let p = population(&out);
+    assert_eq!(p["eligible"], 2, "{p}");
+    assert_eq!(
+        p["examined"], 1,
+        "an external id is set aside, not examined: {p}"
+    );
+}
+
+#[test]
+fn a_declared_external_range_is_set_aside_like_citation_resolution_does() {
+    let dir = repo(
+        "range",
+        "    documents: [\"README.md\"]\n    external_ids: [\"ADR-4000..4999\"]\n",
+        &[(
+            "README.md",
+            "ADR-4122 and ADR-4999 are standards; ADR-5000 is not.\n",
+        )],
+    );
+    let out = run_urzua(&dir, &["check"]);
+    let found = findings(&out);
+    assert_eq!(found.len(), 1, "{}", report(&out));
+    assert!(found[0]["message"].as_str().unwrap().contains("ADR-5000"));
+    let p = population(&out);
+    assert_eq!(
+        (p["eligible"].as_u64(), p["examined"].as_u64()),
+        (Some(3), Some(1)),
+        "{p}"
+    );
 }
 
 #[test]
@@ -212,4 +240,138 @@ fn a_path_scoped_run_still_reads_every_declared_document() {
     let out = run_urzua(&dir, &["check", "docs/adr"]);
     assert_eq!(findings(&out).len(), 1, "{}", report(&out));
     assert_eq!(population(&out)["examined"], 1, "{}", report(&out));
+}
+
+fn untrack(dir: &Path, file: &str) {
+    git(dir, &["rm", "-q", "--cached", file]);
+    git(dir, &["commit", "-q", "-m", "untrack"]);
+}
+
+fn unresolved_targets(out: &std::process::Output) -> Vec<String> {
+    findings(out)
+        .iter()
+        .map(|f| f["message"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_link_to_a_file_tracked_but_deleted_from_disk_is_reported() {
+    let dir = repo(
+        "deleted",
+        DOCS,
+        &[("README.md", "[a](docs/guides/setup.md)\n")],
+    );
+    assert!(findings(&run_urzua(&dir, &["check"])).is_empty());
+    std::fs::remove_file(dir.join("docs/guides/setup.md")).unwrap();
+    let out = run_urzua(&dir, &["check"]);
+    assert_eq!(unresolved_targets(&out).len(), 1, "{}", report(&out));
+}
+
+#[test]
+fn a_link_to_an_untracked_file_is_reported() {
+    let dir = repo(
+        "untracked",
+        DOCS,
+        &[("README.md", "[a](docs/guides/setup.md)\n")],
+    );
+    untrack(&dir, "docs/guides/setup.md");
+    assert!(dir.join("docs/guides/setup.md").exists());
+    let out = run_urzua(&dir, &["check"]);
+    assert_eq!(unresolved_targets(&out).len(), 1, "{}", report(&out));
+}
+
+#[test]
+fn a_link_to_a_gitignored_file_is_reported() {
+    let dir = repo(
+        "ignored",
+        DOCS,
+        &[("README.md", "[a](docs/guides/setup.md)\n")],
+    );
+    untrack(&dir, "docs/guides/setup.md");
+    std::fs::write(dir.join(".gitignore"), "docs/guides/setup.md\n").unwrap();
+    git(&dir, &["add", ".gitignore"]);
+    git(&dir, &["commit", "-q", "-m", "ignore"]);
+    let out = run_urzua(&dir, &["check"]);
+    assert_eq!(unresolved_targets(&out).len(), 1, "{}", report(&out));
+}
+
+#[test]
+fn a_link_whose_case_differs_from_the_tracked_path_is_reported() {
+    let dir = repo(
+        "case",
+        DOCS,
+        &[
+            ("README.md", "[ok](Upper.md) [bad](upper.md)\n"),
+            ("Upper.md", "# U\n"),
+        ],
+    );
+    let out = run_urzua(&dir, &["check"]);
+    let found = unresolved_targets(&out);
+    assert_eq!(found.len(), 1, "{}", report(&out));
+    assert!(found[0].contains("upper.md"), "{found:?}");
+}
+
+#[test]
+fn encoded_angle_bracketed_fragment_query_and_directory_links_resolve() {
+    let dir = repo(
+        "forms",
+        DOCS,
+        &[
+            (
+                "README.md",
+                "[a](my%20file.md) [b](<my file.md>) [c](Upper.md#heading) \
+                 [d](Upper.md?plain=1) [e](docs/guides/) [f](docs/guides) \
+                 [g](docs/guides/setup.md#top)\n",
+            ),
+            ("my file.md", "# M\n"),
+            ("Upper.md", "# U\n"),
+        ],
+    );
+    let out = run_urzua(&dir, &["check"]);
+    assert!(findings(&out).is_empty(), "{}", report(&out));
+    assert_eq!(population(&out)["examined"], 7);
+}
+
+#[test]
+fn a_link_to_a_missing_file_with_a_fragment_is_still_reported() {
+    let dir = repo(
+        "fragment-gone",
+        DOCS,
+        &[("README.md", "[a](docs/guides/gone.md#top)\n")],
+    );
+    let out = run_urzua(&dir, &["check"]);
+    assert_eq!(unresolved_targets(&out).len(), 1, "{}", report(&out));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_declared_document_that_is_a_symlink_is_counted_unreadable_and_named() {
+    let dir = repo("symlink", DOCS, &[("real.md", "See ADR-9.\n")]);
+    std::os::unix::fs::symlink("real.md", dir.join("README.md")).unwrap();
+    git(&dir, &["add", "README.md"]);
+    git(&dir, &["commit", "-q", "-m", "link"]);
+    let out = run_urzua(&dir, &["check"]);
+    let p = population(&out);
+    assert_eq!(p["unreadable"], 1, "{p}");
+    assert_eq!(p["examined"], 0, "{p}");
+    let notices = report(&out)["notices"].to_string();
+    assert!(notices.contains("README.md"), "{notices}");
+    assert!(notices.contains("symlink"), "{notices}");
+    assert!(!notices.contains("UTF-8"), "{notices}");
+}
+
+#[test]
+fn a_declared_document_that_is_not_utf8_is_counted_unreadable_and_named() {
+    let dir = repo("binary", DOCS, &[]);
+    std::fs::write(
+        dir.join("README.md"),
+        [0xff, 0xfe, b'A', b'D', b'R', b'-', b'9'],
+    )
+    .unwrap();
+    git(&dir, &["add", "README.md"]);
+    git(&dir, &["commit", "-q", "-m", "bin"]);
+    let out = run_urzua(&dir, &["check"]);
+    assert_eq!(population(&out)["unreadable"], 1, "{}", report(&out));
+    let notices = report(&out)["notices"].to_string();
+    assert!(notices.contains("not valid UTF-8"), "{notices}");
 }
