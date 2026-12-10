@@ -5,7 +5,46 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/urzuahq/urzua?utm_source=oss&utm_medium=github&utm_campaign=urzuahq%2Furzua&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
 
-The governance engine for coding agents: decisions, who accepted them and their evidence are records in your repository, checked against the rules you declared, with the same answer for the same records. It checks that a change's evidence exists and is linked, not that the code is right.
+urzua is an ADR tool and a policy gate in one, but general-purpose. You define your record types (decisions, specs, incidents, a backlog) as files in your repo. urzua validates them, and fails a pull request when a decision or evidence your rules require is missing. It runs as a CLI, a git hook and a CI check, and returns JSON an agent can act on.
+
+Two words carry most of the weight. A record is **accepted** when its `Status` reaches a value your configuration names as decided (for an ADR, `Accepted`), and only the people your configuration names may move it there. **Evidence** is what shows the work exists: locators in a record's `Realized-by` field (`code:path`, `test:path#name`), each pinned to the file's hash, so a change to the cited code is noticed. urzua checks that evidence exists and is linked, not that the code is right.
+
+### A failing pull request
+
+A milestone marked `Done` whose Done-means items cite no evidence fails the check. This is `urzua check` on such a record (message shortened):
+
+```json
+{
+  "status": "findings-present",
+  "blocking": true,
+  "findings": [
+    {
+      "rule": "status.delivery-agreement",
+      "severity": "error",
+      "file": "docs/milestones/MILE-415-urzua-roadmap-serve-and-board-serve-read-records-at-a-git-ref-with-ref.md",
+      "line": 28,
+      "message": "MILE-415 is Done but Done means item 1 \"...\" is unresolved: no evidence clause; ...",
+      "suggested_action": {
+        "kind": "edit-field",
+        "op": "set",
+        "target": { "file": "docs/milestones/MILE-415-...md", "field": "Status" },
+        "value": "Planned"
+      },
+      "detail": { "record": "MILE-415", "stated_status": "Done", "computed_status": "Planned" }
+    }
+  ]
+}
+```
+
+`blocking: true` fails the CI step. An agent reads `findings[]`, applies `suggested_action` or adds the evidence, and runs the check again.
+
+### Who accepts, and where
+
+The `authority` section of `.urzua/config.yaml` names the deciders and what only they may do: move a decision record to an accepted status, or change a protected path. The rule is enforced in two places. While an agent works, the editor hook stops an agent's edit that would make that move: it asks the person at the agent's prompt, or refuses where no one can be asked. In CI, `diff.decider-required` fails a pull request that makes it unless the author or an approver of that exact head is a named decider. See [the agent harness](docs/reference/agent-harness.md).
+
+### What a general policy engine doesn't do
+
+A general policy engine evaluates rules you write in its language against documents you feed it. urzua already knows what a record is. It knows which fields point at other records and whether those records exist and are still current, which statuses are decided and who may set them, whether a `Done` is backed by pinned evidence, and when the cited code has changed since it was pinned. You declare record types in configuration instead of writing policy code, and the same records always give the same answer.
 
 The mission and the principles every decision is judged against are recorded in [`ADR-101`](docs/adr/ADR-101-urzua-s-mission-and-the-principles-every-decision-is-judged-against.md).
 
