@@ -533,9 +533,13 @@ enum Command {
     },
 
     /// Detect fields whose stated value disagrees with what the tool
-    /// computes (ADR-0015). Read-only by default. Tier 1 (Embodiment) is the
-    /// only drift tier implemented: any other `--tier` exits 2. `--rebaseline`
-    /// instead re-pins stale evidence pins.
+    /// computes from evidence (ADR-0015), and write the computed value back
+    /// with --apply. Read-only by default. It repairs `Embodiment` (tier 1),
+    /// the `Status` the delivery evidence implies, and the missing inverse of
+    /// a relation (tier 2); `--tier` accepts only 1. Other modes: `--rebaseline`
+    /// re-pins stale evidence pins, `--pin` pins evidence with an attributed
+    /// row, `--conflicts` resolves records a merge left unmerged, and
+    /// `--from-commit` adds the evidence a commit's closing trailers imply.
     Fix {
         /// Examine and repair only these records: a record file, or a
         /// directory holding records. A path that matches no record is

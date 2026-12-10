@@ -247,3 +247,20 @@ fn without_a_path_gate_an_agent_fix_applies_as_before() {
     ));
     assert_eq!(v["status"], "applied", "{v}");
 }
+
+#[test]
+fn fix_help_names_every_repair_and_mode_it_applies() {
+    let out = common::urzua().args(["fix", "--help"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    for needed in [
+        "Status",
+        "inverse",
+        "--rebaseline",
+        "--pin",
+        "--conflicts",
+        "--from-commit",
+    ] {
+        assert!(text.contains(needed), "fix --help omits {needed}: {text}");
+    }
+    assert!(!text.contains("only drift tier implemented"), "{text}");
+}
