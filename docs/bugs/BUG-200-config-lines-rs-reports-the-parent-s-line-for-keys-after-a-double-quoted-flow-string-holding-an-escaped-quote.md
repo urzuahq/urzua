@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M7MZ3SRFC9WWCCF63WA1T72E
-Status: Open
+Status: Fixed
 Found-in: 'review of the explain --types summary pull request, 2026-11-17, on a scratch configuration'
-Realized-by:
+Realized-by: test:rust/crates/urzua-cli/src/commands/config_lines.rs#an_escaped_quote_in_a_flow_string_does_not_hide_the_keys_after_it@sha256:6c9634307035bb7cfa05ebfffd2619ef012a69fc8f8897c29a0062c95819501f
 ---
 # 200 — config_lines.rs reports the parent's line for keys after a double-quoted flow string holding an escaped quote
 
@@ -43,3 +43,5 @@ The position tests use configurations whose flow strings hold no escaped quote, 
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-17 | Initial record, `Status: Open`. **Why:** found in review of the explain summary pull request on 2026-11-17, not fixed in it; decided by the builder on 2026-11-17, pending maintainer review. | **structural** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: rust/crates/urzua-cli/src/commands/config_lines.rs#an_escaped_quote_in_a_flow_string_does_not_hide_the_keys_after_it@sha256:6c9634307035 Reason: the test scans a flow list with an escaped quote and asserts the following keys keep their own lines **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
