@@ -261,11 +261,16 @@ pub(crate) enum HookState {
     /// A hook git would run from that directory is a symlink leaving the
     /// working tree, declared or not.
     UnsafeHook,
+    /// `hooks.<hook>` is `off`: the repository chose not to wire it.
+    Off,
 }
 
 impl HookState {
     pub(crate) fn is_ok(self) -> bool {
-        matches!(self, HookState::InstalledRunningUrzua | HookState::Declared)
+        matches!(
+            self,
+            HookState::InstalledRunningUrzua | HookState::Declared | HookState::Off
+        )
     }
 
     fn status_word(self) -> &'static str {
@@ -285,6 +290,7 @@ impl HookState {
             HookState::NotPointed => "not-pointed",
             HookState::UnsafeDir => "unsafe-dir",
             HookState::UnsafeHook => "unsafe-hook",
+            HookState::Off => "off",
         }
     }
 }
@@ -728,7 +734,13 @@ fn pointer_wiring(
         },
         Some(c) => (conflict_message(repo_root, c, p), None),
     };
-    every_hook(&off.dir, HookState::NotPointed, &message, fix)
+    let mut all = every_hook(&off.dir, HookState::NotPointed, &message, fix);
+    for (at, hook) in HOOKS.iter().enumerate() {
+        if decl.managed(hook) == HookManaged::Off {
+            all[at] = Ok(off_wiring(hook, &off.dir.join(hook)));
+        }
+    }
+    all
 }
 
 fn every_hook(
@@ -796,6 +808,9 @@ pub(crate) fn wiring(layout: &Layout, decl: &HooksDecl) -> Vec<Result<Wiring, St
     HOOKS
         .iter()
         .map(|hook| match layout {
+            Layout::Framework { config, .. } if decl.managed(hook) == HookManaged::Off => {
+                Ok(off_wiring(hook, config))
+            }
             Layout::Files {
                 kind,
                 dir,
@@ -805,6 +820,7 @@ pub(crate) fn wiring(layout: &Layout, decl: &HooksDecl) -> Vec<Result<Wiring, St
                 HookManaged::Declared => {
                     declared_wiring(hook, &dir.join(hook), *needs_exec, *kind == "default")
                 }
+                HookManaged::Off => Ok(off_wiring(hook, &dir.join(hook))),
                 HookManaged::Block => file_wiring(
                     hook,
                     &dir.join(hook),
@@ -818,6 +834,16 @@ pub(crate) fn wiring(layout: &Layout, decl: &HooksDecl) -> Vec<Result<Wiring, St
             }
         })
         .collect()
+}
+
+fn off_wiring(hook: &str, path: &Path) -> Wiring {
+    wired(
+        hook,
+        path,
+        HookState::Off,
+        format!("{hook} is declared off (hooks.{hook}: off): the repository chose not to wire it, so urzua does not ask for it"),
+        None,
+    )
 }
 
 fn wired(
@@ -1348,13 +1374,14 @@ fn framework_entry(hook: &str, on_not_run: HookOnNotRun) -> String {
 
 /// The `repo: local` stanza for the pre-commit framework, at `indent`, with
 /// its markers.
-pub(crate) fn framework_stanza(indent: &str, on_not_run: HookOnNotRun) -> String {
+pub(crate) fn framework_stanza(indent: &str, decl: &HooksDecl) -> String {
+    let on_not_run = decl.on_not_run;
     let mut out = format!(
         "{indent}{BEGIN} (on_not_run: {}; written by `{INSTALL} --write-config`)\n",
         on_not_run.as_str()
     );
     out.push_str(&format!("{indent}- repo: local\n{indent}  hooks:\n"));
-    for hook in HOOKS {
+    for hook in HOOKS.iter().filter(|h| decl.managed(h) != HookManaged::Off) {
         out.push_str(&format!(
             "{indent}    - id: urzua-{hook}\n\
 {indent}      name: urzua ({hook})\n\
@@ -1857,6 +1884,14 @@ fn plan_hook(
     decl: &HooksDecl,
     target: &Target,
 ) -> Result<Option<(String, &'static str)>, String> {
+    if decl.managed(hook) == HookManaged::Off {
+        report.item(hook, path, "off");
+        report.notice(
+            NoticeSeverity::Info,
+            format!("hooks.{hook} is off: urzua writes nothing for it"),
+        );
+        return Ok(None);
+    }
     if decl.managed(hook) == HookManaged::Declared {
         report.item(hook, path, "declared");
         report.notice(
@@ -2073,6 +2108,7 @@ fn install_framework(
     let declared = text.contains(BEGIN)
         || HOOKS
             .iter()
+            .filter(|h| decl.managed(h) != HookManaged::Off)
             .all(|h| text.contains(&format!("hooks run {h}")) && text.contains("urzua"));
     if declared {
         report.item("pre-commit-framework", config, "wired");
@@ -2093,7 +2129,7 @@ fn install_framework(
     }
     let missing: Vec<String> = HOOKS
         .iter()
-        .filter(|h| !git_hooks.join(h).is_file())
+        .filter(|h| decl.managed(h) != HookManaged::Off && !git_hooks.join(h).is_file())
         .flat_map(|h| ["--hook-type".to_string(), h.to_string()])
         .collect();
     if !missing.is_empty() {
@@ -2118,10 +2154,7 @@ fn append_stanza(
     write_config: bool,
 ) -> bool {
     let indent = repos_indent(text);
-    report.stanza = Some(framework_stanza(
-        indent.as_deref().unwrap_or("  "),
-        decl.on_not_run,
-    ));
+    report.stanza = Some(framework_stanza(indent.as_deref().unwrap_or("  "), decl));
     if !write_config {
         report.item("pre-commit-framework", config, "stanza-needed");
         report.notice(
@@ -2155,7 +2188,7 @@ fn append_stanza(
     if !new.ends_with('\n') {
         new.push('\n');
     }
-    new.push_str(&framework_stanza(&indent, decl.on_not_run));
+    new.push_str(&framework_stanza(&indent, decl));
     new.push('\n');
     if dry_run {
         report.item("pre-commit-framework", config, "would-extend");
@@ -2337,6 +2370,10 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
             HOOKS.join(", ")
         )));
     };
+    if decl.managed(&hook) == HookManaged::Off {
+        eprintln!("{hook} is declared off (hooks.{hook}: off); nothing was checked");
+        return ExitCode::SUCCESS;
+    }
     let shown = format!("urzua {}", args.join(" "));
     let exe = match std::env::current_exe() {
         Ok(e) => e,

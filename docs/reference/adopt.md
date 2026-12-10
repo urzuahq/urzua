@@ -191,6 +191,8 @@ Run the check before each commit and push. Which step depends on the hooks you h
 - **No hook yet:** `urzua hooks install` writes both hooks.
 - **An existing hook you want urzua to manage:** `urzua hooks install` adds a marked block at its top, so urzua runs
   first and the rest of the hook is unchanged (`urzua hooks uninstall` takes it out again).
+- **A hook you do not want:** declare it `off` (`pre-push: off` under `hooks:`). `doctor` stops asking for it,
+  `install` writes nothing for it and `urzua hooks run pre-push` says it is off.
 - **A hook you maintain yourself** that already calls urzua: declare it in `.urzua/config.yaml`, so urzua does not
   edit it, and prove it reaches urzua:
 

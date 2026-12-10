@@ -156,7 +156,7 @@ pub struct HooksDecl {
 }
 
 /// One hook: the urzua arguments it runs and who maintains the hook file.
-/// Written as a list (the arguments alone) or as `{command, managed}`.
+/// Written as a list (the arguments alone), as `off`, or as `{command, managed}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HookDecl {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,13 +168,16 @@ pub struct HookDecl {
 /// `block` (the default): urzua writes and maintains a marked block in the
 /// hook. `declared`: the repository maintains the hook itself and asserts it
 /// runs urzua; urzua writes nothing to it, and `urzua hooks verify --run`
-/// proves the assertion by running it.
+/// proves the assertion by running it. `off`: the repository chooses not to
+/// wire the hook; `doctor` does not ask for it, `hooks install` writes
+/// nothing for it and `hooks run` says it is off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookManaged {
     #[default]
     Block,
     Declared,
+    Off,
 }
 
 impl HookManaged {
@@ -197,17 +200,27 @@ impl<'de> Deserialize<'de> for HookDecl {
         #[serde(untagged)]
         enum Raw {
             Command(Vec<String>),
+            Word(String),
             Full(Full),
         }
         Ok(match Raw::deserialize(d).map_err(|_| {
             serde::de::Error::custom(
-                "a hook is a list of urzua arguments, or {command: [...], managed: block | declared}",
+                "a hook is a list of urzua arguments, `off`, or {command: [...], managed: block | declared | off}",
             )
         })? {
             Raw::Command(c) => HookDecl {
                 command: Some(c),
                 managed: HookManaged::Block,
             },
+            Raw::Word(w) if w == "off" => HookDecl {
+                command: None,
+                managed: HookManaged::Off,
+            },
+            Raw::Word(w) => {
+                return Err(serde::de::Error::custom(format!(
+                    "a hook is a list of urzua arguments, `off`, or {{command: [...], managed: block | declared | off}}, not `{w}`"
+                )))
+            }
             Raw::Full(f) => HookDecl {
                 command: f.command,
                 managed: f.managed,
@@ -3737,6 +3750,14 @@ fn validate_hooks(hooks: &HooksDecl) -> Result<(), ConfigError> {
         }
     }
     for name in ["pre-commit", "pre-push"] {
+        if hooks.managed(name) == HookManaged::Off {
+            if hooks.hook(name).is_some_and(|d| d.command.is_some()) {
+                return Err(ConfigError::InvalidHooks {
+                    reason: format!("'{name}' is off and also names a command; remove one of them"),
+                });
+            }
+            continue;
+        }
         let args = hooks.args(name).unwrap_or_default();
         if !matches!(args.first().map(String::as_str), Some("check" | "audit")) {
             return Err(ConfigError::InvalidHooks {

@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:918d45fd8d06fd2bf197700bb81d0c65464ccc7f873b734a382c192eecccdec7, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:e012b6ea8d689da2b66bb69e7196db1e8b920dcbbb2fcd92b799650b49373c88, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1506,12 +1506,13 @@ authority:
 
 A top-level `hooks` key names what the git hooks `urzua hooks install` wires run (`ADR-71`, amendment of
 2026-11-16; `MILE-220`; `SPEC-15`). Each hook is the urzua arguments it runs, written as a list, or a map with
-`command` (those arguments) and `managed`:
+`command` (those arguments) and `managed`, or the word `off`:
 
 ```yaml
 hooks:
   pre-commit: [check, --base, HEAD]   # the default
   pre-push: {command: [check], managed: block}   # the same as [check], the default
+  # pre-push: off                     # or: the repository wires no pre-push hook
   on_not_run: warn                    # the default; or block
   verify_timeout_seconds: 600         # the default
   path: .git-hooks                    # absent by default
@@ -1553,8 +1554,17 @@ hooks:
   everything it started and reports it `timed_out` (`SPEC-15`). At least 1; default 600, enough for a pre-push hook
   that builds.
 
+- **`off`** (`pre-push: off`, the same as `{managed: off}`) declares that the repository does not wire that hook, for
+  either hook. `doctor`, `urzua hooks status` and the session-start check report it `ok` with the state `off` and
+  never warn that it is missing, so a repository that wires only pre-commit gets no pre-push warning; `urzua hooks
+  install` writes nothing for it (item state `off`, also left out of the pre-commit framework stanza) and `urzua
+  hooks verify --run` does not run it and says it is off; `urzua hooks run <hook>` prints
+  `<hook> is declared off (hooks.<hook>: off); nothing was checked` on stderr and exits 0, so an invocation is never a
+  silent no-op. An off hook that also names a `command` is a load error, and any other bare word is one too. An absent
+  key is not `off`: it takes the default above.
+
 - **`managed`** is `block` (the default: `urzua hooks install` writes and maintains a marked block at the top of the
-  hook) or `declared`: the repository maintains the hook file itself and asserts that it runs urzua. `install` then
+  hook), `declared` or `off`. `declared` is that the repository maintains the hook file itself and asserts that it runs urzua. `install` then
   writes nothing to that hook, and `doctor`, `urzua hooks status` and the session-start check report it `ok`
   (`declared`) while the file exists, is executable and mentions urzua, and warn (`declared-missing`,
   `declared-not-executable`, `declared-no-call`) when the declaration is plainly false. A declared hook missing
@@ -3352,3 +3362,5 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. `hooks.<hook>` may be `off` (or `{managed: off}`): the repository does not wire that hook, `doctor` does not warn for it, `hooks install` writes nothing for it, `hooks verify` does not run it and `hooks run` says it is off. **Why:** `MILE-211`; maintainer decision, 2026-12-10, in the URZUAHQ CENTRAL thread: "Yeah, we should add a pre-push-off setting and then I think we should waive the item as superseded by that amendment." | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> e012b6ea8d68. Reason: config.rs: HookManaged gains Off, HookDecl reads the bare word off, and validate_hooks skips an off hook's command check and rejects off with a command; every other key, default and validation the record cites is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
