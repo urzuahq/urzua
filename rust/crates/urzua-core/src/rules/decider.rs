@@ -142,7 +142,7 @@ fn gated_changes<'a>(
                         Some(CommittedStatus::New) => {
                             format!("the record is new and starts at {field} '{status}'")
                         }
-                        Some(CommittedStatus::Unreadable) | None => format!(
+                        Some(CommittedStatus::Unreadable | CommittedStatus::Present) | None => format!(
                             "{field} is '{status}' and the merge base's copy could not be read, so it is treated as a move"
                         ),
                     };
@@ -156,6 +156,7 @@ fn gated_changes<'a>(
             }
         }
         out.extend(leaving_gated(path, records, config, authority, committed));
+        out.extend(created_gated(path, records, authority, committed));
         for gate in authority.gates.iter().filter(|g| g.is_path_gate()) {
             if gate.paths.iter().any(|e| path_matches_entry(path, e)) {
                 out.push(Gated {
@@ -168,6 +169,36 @@ fn gated_changes<'a>(
         }
     }
     out
+}
+
+/// A changed record the merge base does not hold, that a creation gate matches
+/// (`ADR-113` item 3). A record whose base copy could not be read is treated as
+/// new, so an unread base is not a way past the gate; a rename is not new.
+fn created_gated<'a>(
+    path: &'a PathBuf,
+    records: &'a [Record],
+    authority: &'a AuthorityDecl,
+    committed: Option<&HashMap<PathBuf, CommittedStatus>>,
+) -> Vec<Gated<'a>> {
+    let Some(record) = records.iter().find(|r| &r.path == path) else {
+        return Vec::new();
+    };
+    let what = match committed.and_then(|c| c.get(path)) {
+        Some(CommittedStatus::New) => "the record is new".to_string(),
+        Some(CommittedStatus::Status(_) | CommittedStatus::Present) => return Vec::new(),
+        Some(CommittedStatus::Unreadable) | None => {
+            "the merge base's copy could not be read, so the record is treated as new".to_string()
+        }
+    };
+    authority
+        .creation_gates_over(&record.record_type, &record.header)
+        .map(|gate| Gated {
+            path,
+            gate,
+            what: what.clone(),
+            variant: "gated-creation-without-decider",
+        })
+        .collect()
 }
 
 /// A changed record that held a gate's status at the merge base and no longer
@@ -591,6 +622,41 @@ mod tests {
         assert!(run_deleted(Some("accepted"), &actors("mallory")).len() == 1);
         assert!(run_deleted(Some("Proposed"), &actors("mallory")).is_empty());
         assert!(run_deleted(None, &actors("mallory")).is_empty());
+    }
+
+    #[test]
+    fn a_new_matching_record_is_a_gated_creation_and_an_existing_one_is_not() {
+        let config = crate::config::parse(
+            "schema_version: 2\nrecord_types:\n  waiver:\n    dir: docs/waiver\n    required_fields: [Rule]\nauthority:\n  deciders:\n    m: {logins: [alice]}\n  gates:\n    - {type: waiver, created: {Rule: r}, by: m}\n",
+        )
+        .unwrap();
+        let path = PathBuf::from("docs/waiver/WAIVER-1-a.md");
+        let record = Record::parse(path.clone(), "waiver".into(), "---\nRule: r\n---\n# W\n");
+        let run = |base: CommittedStatus, who: &str| {
+            decider_required(
+                Some(std::slice::from_ref(&path)),
+                std::slice::from_ref(&record),
+                &config,
+                &BaseHistory {
+                    committed: Some(&HashMap::from([(path.clone(), base)])),
+                    deleted: &[],
+                },
+                DeciderEvidence {
+                    actors: Some(&actors(who)),
+                    receipts: None,
+                },
+                &BaseAuthority::Absent,
+                &DeciderRequiredOpts::default(),
+            )
+            .1
+        };
+        for base in [CommittedStatus::New, CommittedStatus::Unreadable] {
+            let f = run(base.clone(), "mallory");
+            assert_eq!(f.len(), 1, "{base:?}");
+            assert_eq!(f[0].action_source.variant, "gated-creation-without-decider");
+            assert!(run(base, "alice").is_empty());
+        }
+        assert!(run(CommittedStatus::Present, "mallory").is_empty());
     }
 
     #[test]

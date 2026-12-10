@@ -475,6 +475,7 @@ pub(crate) fn committed_statuses(
                 match matches {
                     [] => CommittedStatus::New,
                     [Some(status)] => CommittedStatus::Status(status.clone()),
+                    [None] if type_config.status_decl().is_none() => CommittedStatus::Present,
                     _ => CommittedStatus::Unreadable,
                 }
             }
@@ -489,6 +490,7 @@ pub(crate) fn committed_statuses(
                     rules::relation_field_name(config, &record.record_type, RelationRole::Status);
                 match urzua_core::authority::gate_status(&old.header, field) {
                     Some(v) => CommittedStatus::Status(v.to_string()),
+                    None if type_config.status_decl().is_none() => CommittedStatus::Present,
                     None => CommittedStatus::Unreadable,
                 }
             }

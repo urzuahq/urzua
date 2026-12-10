@@ -29,3 +29,4 @@ Decision 1930 (2026-12-09), the maintainer relayed by central: "we should be dog
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Initial record, `Status: Planned`. **Why:** decision 1930 (2026-12-09), the maintainer relayed by central: "So, I approve all this"; `ADR-113` records the decision. | **structural** |
+> | 2026-12-10 | Partly delivered: the engine capability of the fourth item (a creation gate, `{type, created, by}` in `authority.gates`, read by `diff.decider-required`), with its own test. Remaining: the `acceptance` evidence tier and the bug type's `delivered_tiers`, the acceptance-case citations, the ledger and gap waivers, the creation gate for bug waivers in `.urzua/config.yaml`, and removing the hand-written gate and its lists. **Why:** `ADR-113`'s Consequences: where `diff.decider-required` does not treat a new waiver as a gated move, that engine work comes first. | **structural** |

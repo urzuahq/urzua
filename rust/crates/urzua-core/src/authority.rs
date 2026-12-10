@@ -43,17 +43,52 @@ pub struct DeciderGroup {
     pub logins: Vec<String>,
 }
 
-/// One gate: a move of a record of `record_type` to a status in `to`, or a
-/// change under one of `paths`, that only the group named by `by` may make.
+/// One gate: a move of a record of `record_type` to a status in `to`, a
+/// change under one of `paths`, or a new record that `created` matches, that
+/// only the group named by `by` may make.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Gate {
+    /// The type of a status gate only: a creation gate names its type in
+    /// `created`, so a reader of status gates never sees one.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub record_type: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub to: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<CreationGate>,
     pub by: String,
+}
+
+/// A creation gate (`ADR-113` item 3, `MILE-409`): a record of `record_type`
+/// that the diff adds, whose every field in `fields` holds a value one of its
+/// patterns matches. A pattern is the whole value, or a glob (`*`, `?`, `[`)
+/// matched against the whole value: `*` within one path component, `**`
+/// across them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreationGate {
+    #[serde(rename = "type")]
+    pub record_type: String,
+    pub fields: BTreeMap<String, Vec<String>>,
+}
+
+impl CreationGate {
+    /// Whether `header` holds a value matching every field's patterns. Field
+    /// names are read as reserved keys, without case, as a waiver's are.
+    pub fn matches(&self, header: &crate::header::Header) -> bool {
+        self.fields.iter().all(|(field, patterns)| {
+            let Some(value) = header.get(field).or_else(|| header.get_reserved(field)) else {
+                return false;
+            };
+            let value = value.trim();
+            patterns.iter().any(|p| {
+                p == value
+                    || (crate::rules::is_path_glob(p)
+                        && crate::rules::whole_glob_regex(p).is_ok_and(|re| re.is_match(value)))
+            })
+        })
+    }
 }
 
 /// Whether two Status strings are the same status for a gate: equal after
@@ -81,6 +116,11 @@ impl Gate {
         self.record_type.is_some()
     }
 
+    /// Whether this gate is on a new record (`type` and `created`).
+    pub fn is_creation_gate(&self) -> bool {
+        self.created.is_some()
+    }
+
     /// Whether this gate is by path, the protected-path gate.
     pub fn is_path_gate(&self) -> bool {
         !self.paths.is_empty()
@@ -88,9 +128,18 @@ impl Gate {
 
     /// A short name for a message: `type adr to Accepted, Rejected` or `paths ...`.
     pub fn describe(&self) -> String {
-        match &self.record_type {
-            Some(t) => format!("type {t} to {}", self.to.join(", ")),
-            None => format!("paths {}", self.paths.join(", ")),
+        match (&self.record_type, &self.created) {
+            (Some(t), _) => format!("type {t} to {}", self.to.join(", ")),
+            (None, Some(c)) => format!(
+                "a new {} with {}",
+                c.record_type,
+                c.fields
+                    .iter()
+                    .map(|(f, p)| format!("{f} {}", p.join(" or ")))
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            ),
+            (None, None) => format!("paths {}", self.paths.join(", ")),
         }
     }
 }
@@ -372,6 +421,7 @@ fn gate_from_value(index: usize, value: &yaml_serde::Value) -> Result<Gate, Stri
         )));
     };
     let (mut record_type, mut to, mut paths, mut by) = (None, None, None, None);
+    let mut created = None;
     for (k, v) in map {
         match k.as_str().unwrap_or("?") {
             "type" => match v.as_str().map(str::trim) {
@@ -380,13 +430,14 @@ fn gate_from_value(index: usize, value: &yaml_serde::Value) -> Result<Gate, Stri
             },
             "to" => to = Some(string_list(v, &format!("{at}.to"))?),
             "paths" => paths = Some(string_list(v, &format!("{at}.paths"))?),
+            "created" => created = Some(created_fields(v, &format!("{at}.created"))?),
             "by" => match v.as_str().map(str::trim) {
                 Some(g) if !g.is_empty() => by = Some(g.to_string()),
                 _ => return Err(problem(format!("{at}.by must name a decider group"))),
             },
             other => {
                 return Err(problem(format!(
-                    "{at} has the key '{other}', which a gate does not take (it reads type, to, paths, by)"
+                    "{at} has the key '{other}', which a gate does not take (it reads type, to, paths, created, by)"
                 )))
             }
         }
@@ -394,11 +445,32 @@ fn gate_from_value(index: usize, value: &yaml_serde::Value) -> Result<Gate, Stri
     let Some(by) = by else {
         return Err(problem(format!("{at} names no group: add `by: <group>`")));
     };
+    if let Some(fields) = created {
+        return match (record_type, to, paths) {
+            (Some(t), None, None) => Ok(Gate {
+                record_type: None,
+                to: Vec::new(),
+                paths: Vec::new(),
+                created: Some(CreationGate {
+                    record_type: t,
+                    fields,
+                }),
+                by,
+            }),
+            (None, _, _) => Err(problem(format!(
+                "{at} has `created` but no `type`: name the type whose new records it gates"
+            ))),
+            _ => Err(problem(format!(
+                "{at} mixes the forms: write {{type, created, by}} for a new record, without `to` or `paths`"
+            ))),
+        };
+    }
     match (record_type, to, paths) {
         (Some(t), Some(to), None) if !to.is_empty() => Ok(Gate {
             record_type: Some(t),
             to,
             paths: Vec::new(),
+            created: None,
             by,
         }),
         (Some(_), _, None) => Err(problem(format!(
@@ -413,6 +485,7 @@ fn gate_from_value(index: usize, value: &yaml_serde::Value) -> Result<Gate, Stri
                 .iter()
                 .map(|p| crate::config::normalize_published_path(p))
                 .collect(),
+            created: None,
             by,
         }),
         (None, None, Some(_)) => Err(problem(format!("{at}.paths is empty: it would gate nothing"))),
@@ -423,6 +496,47 @@ fn gate_from_value(index: usize, value: &yaml_serde::Value) -> Result<Gate, Stri
             "{at} gates nothing: write {{type, to, by}} for a status or {{paths, by}} for a path"
         ))),
     }
+}
+
+/// A creation gate's `created`: a non-empty map of field name to one pattern
+/// or a non-empty list of them.
+fn created_fields(
+    value: &yaml_serde::Value,
+    at: &str,
+) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let Some(map) = value.as_mapping() else {
+        return Err(problem(format!(
+            "{at} must map a field name to a value or a list of values"
+        )));
+    };
+    let mut out = BTreeMap::new();
+    for (k, v) in map {
+        let field = match k.as_str().map(str::trim) {
+            Some(f) if !f.is_empty() => f.to_string(),
+            _ => return Err(problem(format!("{at} has a key that is not a field name"))),
+        };
+        let patterns = match v {
+            yaml_serde::Value::String(s) if !s.trim().is_empty() => vec![s.trim().to_string()],
+            yaml_serde::Value::Sequence(_) => string_list(v, &format!("{at}.{field}"))?,
+            _ => {
+                return Err(problem(format!(
+                    "{at}.{field} must be a non-blank value or a list of them"
+                )))
+            }
+        };
+        if patterns.is_empty() {
+            return Err(problem(format!(
+                "{at}.{field} is empty: it would match nothing"
+            )));
+        }
+        out.insert(field, patterns);
+    }
+    if out.is_empty() {
+        return Err(problem(format!(
+            "{at} is empty: name the fields a new record must hold to be gated"
+        )));
+    }
+    Ok(out)
 }
 
 fn evidence_from_value(value: &yaml_serde::Value) -> Result<Vec<EvidenceKind>, String> {
@@ -622,6 +736,11 @@ impl AuthorityDecl {
                     ));
                 }
             }
+            if let Some(c) = &gate.created {
+                if let Some(problem) = creation_gate_problem(&at, c, config) {
+                    return Some(problem);
+                }
+            }
             for p in &gate.paths {
                 let has_name = std::path::Path::new(p)
                     .components()
@@ -637,6 +756,27 @@ impl AuthorityDecl {
             }
         }
         None
+    }
+
+    /// The creation gates that cover `record` as a new record.
+    pub fn creation_gates_over<'a>(
+        &'a self,
+        record_type: &'a str,
+        header: &'a crate::header::Header,
+    ) -> impl Iterator<Item = &'a Gate> + 'a {
+        self.gates.iter().filter(move |g| {
+            g.created
+                .as_ref()
+                .is_some_and(|c| c.record_type == record_type && c.matches(header))
+        })
+    }
+
+    /// The record types any creation gate names.
+    pub fn creation_gated_types(&self) -> BTreeSet<&str> {
+        self.gates
+            .iter()
+            .filter_map(|g| g.created.as_ref().map(|c| c.record_type.as_str()))
+            .collect()
     }
 
     /// The gates by status (the acceptance gates) that cover a move of a record
@@ -715,6 +855,48 @@ pub struct Actors {
     /// The logins whose approval is current for the head commit. An approval
     /// given before a later push is not listed by the gate action.
     pub approvers: Vec<String>,
+}
+
+fn creation_gate_problem(
+    at: &str,
+    gate: &CreationGate,
+    config: &crate::config::Config,
+) -> Option<String> {
+    let t = &gate.record_type;
+    let Some(type_config) = config.record_types.get(t) else {
+        return Some(format!(
+            "{at} names the type '{t}', which no record type declares (declared: {})",
+            config
+                .record_types
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    };
+    if type_config.known_fields.is_some() {
+        let declared = type_config.declared_fields();
+        if let Some(bad) = gate
+            .fields
+            .keys()
+            .find(|f| !declared.iter().any(|d| d.as_str().eq_ignore_ascii_case(f)))
+        {
+            return Some(format!(
+                "{at} names the field '{bad}', which the type '{t}' does not declare, so no new record could hold it"
+            ));
+        }
+    }
+    gate.fields
+        .iter()
+        .flat_map(|(f, ps)| ps.iter().map(move |p| (f, p)))
+        .find_map(|(f, p)| {
+            (crate::rules::is_path_glob(p))
+                .then(|| crate::rules::whole_glob_regex(p).err())
+                .flatten()
+                .map(|e| {
+                    format!("{at}.created.{f} has the pattern '{p}', which is not a glob: {e}")
+                })
+        })
 }
 
 /// `rel` with `.` and empty segments dropped and `..` applied, so `./x`,
@@ -864,6 +1046,46 @@ mod tests {
             assert!(err.contains(needle), "{bad}: {err}");
         }
         assert!(AuthorityDecl::from_value(&yaml_serde::Value::Null).is_err());
+    }
+
+    #[test]
+    fn a_creation_gate_reads_its_fields_and_refuses_bad_shapes() {
+        for (bad, needle) in [
+            ("gates:\n  - {created: {Rule: r}, by: m}\n", "no `type`"),
+            ("gates:\n  - {type: w, created: {}, by: m}\n", "is empty"),
+            (
+                "gates:\n  - {type: w, created: {Rule: []}, by: m}\n",
+                "empty",
+            ),
+            (
+                "gates:\n  - {type: w, created: [Rule], by: m}\n",
+                "must map",
+            ),
+            (
+                "gates:\n  - {type: w, to: [A], created: {Rule: r}, by: m}\n",
+                "mixes",
+            ),
+        ] {
+            let err = parse(bad).unwrap_err();
+            assert!(err.contains(needle), "{bad}: {err}");
+        }
+        let decl = parse(
+            "gates:\n  - {type: w, created: {Rule: r, Scope: [\"docs/b/**\", \"*\"]}, by: m}\n",
+        )
+        .unwrap();
+        let gate = decl.gates[0].created.as_ref().unwrap();
+        let header =
+            |text: &str| crate::record::Record::parse("x.md".into(), "w".into(), text).header;
+        for (text, gated) in [
+            ("---\nRule: r\nScope: docs/b/B-1.md\n---\n", true),
+            ("---\nrule: r\nScope: '*'\n---\n", true),
+            ("---\nRule: r\nScope: docs/a/A-1.md\n---\n", false),
+            ("---\nRule: r2\nScope: docs/b/B-1.md\n---\n", false),
+            ("---\nScope: docs/b/B-1.md\n---\n", false),
+        ] {
+            assert_eq!(gate.matches(&header(text)), gated, "{text}");
+        }
+        assert!(!decl.gates[0].is_status_gate() && !decl.gates[0].is_path_gate());
     }
 
     #[test]

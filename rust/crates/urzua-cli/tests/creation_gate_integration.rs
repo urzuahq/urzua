@@ -1,0 +1,186 @@
+//! ADR-113 item 3, MILE-409: an `authority.gates` entry `{type, created, by}`
+//! gates a record the pull request adds whose fields match, so a new waiver of
+//! `status.delivery-agreement` on a bug fails `diff.decider-required` until a
+//! decider authored or approved the head. An existing waiver edited in place,
+//! a renamed one, and a new waiver of another rule or on another record are
+//! not gated. Real git-repo fixtures and the real binary; all output is JSON.
+//! Verifies: SPEC-3
+
+mod common;
+
+use common::git;
+use std::path::Path;
+
+const CONFIG: &str = "schema_version: 2
+rules:
+  diff.decider-required: error
+record_types:
+  bug:
+    dir: docs/bugs
+    prefix: BUG
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    statuses: {values: [Open, Fixed]}
+  waiver:
+    dir: docs/waiver
+    prefix: WAIVER
+    role: suppression
+    header_shape: yaml-frontmatter
+    required_fields: [Rule, Scope, Reason]
+    known_fields: [Expires, Stable-Id]
+authority:
+  decider_table: base
+  deciders:
+    maintainers: {logins: [alice]}
+  gates:
+    - type: waiver
+      created: {Rule: status.delivery-agreement, Scope: [\"docs/bugs/**\", \"*\"]}
+      by: maintainers
+";
+const BUG: &str = "docs/bugs/BUG-1-a.md";
+const OLD: &str = "docs/waiver/WAIVER-1-old.md";
+const NEW: &str = "docs/waiver/WAIVER-2-new.md";
+
+fn waiver(rule: &str, scope: &str, reason: &str) -> String {
+    let sid: String = reason.chars().filter(char::is_ascii_alphanumeric).collect();
+    format!("---\nStable-Id: {sid}\nRule: {rule}\nScope: {scope}\nReason: {reason}\nExpires: 2099-01-01\n---\n# WAIVER-1: T\n")
+}
+
+/// A repository whose HEAD holds the configuration, a Fixed bug and one waiver
+/// of `status.delivery-agreement` on it. The working tree is the pull request.
+fn fixture(name: &str) -> common::TempDir {
+    let dir = common::TempDir::new(&format!("urzua-creation-gate-{name}"));
+    for d in ["docs/bugs", "docs/waiver", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    git(&dir, &["config", "user.name", "t"]);
+    std::fs::write(dir.join(".urzua/config.yaml"), CONFIG).unwrap();
+    std::fs::write(dir.join(BUG), "---\nStatus: Fixed\n---\n# BUG-1: T\n").unwrap();
+    std::fs::write(
+        dir.join(OLD),
+        waiver("status.delivery-agreement", BUG, "a case is to be written"),
+    )
+    .unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    dir
+}
+
+/// The working tree, staged, checked against `HEAD` as the pull request's base.
+fn check(dir: &Path, author: &str) -> Vec<serde_json::Value> {
+    git(dir, &["add", "-A"]);
+    let actors = dir.join("actors.json");
+    std::fs::write(
+        &actors,
+        serde_json::json!({"schema": 1, "pr_author": author, "approvers": []}).to_string(),
+    )
+    .unwrap();
+    let out = common::urzua()
+        .args(["check", "--base", "HEAD", "--actors"])
+        .arg(&actors)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("json: {e}: {out:?}"));
+    let exec = v["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == "diff.decider-required")
+        .unwrap_or_else(|| panic!("the rule did not run: {v}"));
+    assert_eq!(exec["status"], "ran", "{exec}");
+    v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "diff.decider-required")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_new_bug_waiver_of_delivery_agreement_needs_a_decider() {
+    for scope in [BUG, "'*'"] {
+        let dir = fixture("new");
+        std::fs::write(
+            dir.join(NEW),
+            waiver("status.delivery-agreement", scope, "no case yet"),
+        )
+        .unwrap();
+        let f = check(&dir, "mallory");
+        assert_eq!(f.len(), 1, "{scope}: {f:?}");
+        assert_eq!(f[0]["file"], NEW);
+        let message = f[0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("the record is new")
+                && message.contains("a new waiver with Rule status.delivery-agreement")
+                && message.contains("maintainers"),
+            "{message}"
+        );
+        assert!(
+            check(&dir, "alice").is_empty(),
+            "a decider's pull request passes"
+        );
+    }
+}
+
+#[test]
+fn an_edited_or_renamed_waiver_and_other_new_waivers_are_not_gated() {
+    let dir = fixture("edit");
+    std::fs::write(
+        dir.join(OLD),
+        waiver("status.delivery-agreement", BUG, "reworded reason"),
+    )
+    .unwrap();
+    assert!(check(&dir, "mallory").is_empty(), "an edit in place");
+
+    let dir = fixture("rename");
+    git(&dir, &["mv", OLD, "docs/waiver/WAIVER-1-renamed.md"]);
+    assert!(check(&dir, "mallory").is_empty(), "a rename");
+
+    let dir = fixture("other");
+    std::fs::write(dir.join(NEW), waiver("field.quality", BUG, "other rule")).unwrap();
+    std::fs::write(
+        dir.join("docs/waiver/WAIVER-3-x.md"),
+        waiver(
+            "status.delivery-agreement",
+            "docs/adr/ADR-1-x.md",
+            "not a bug",
+        ),
+    )
+    .unwrap();
+    assert!(check(&dir, "mallory").is_empty(), "another rule or record");
+}
+
+#[test]
+fn a_creation_gate_naming_an_undeclared_field_or_no_type_does_not_load() {
+    let dir = fixture("load");
+    for (from, to, what) in [
+        ("Rule: status", "Rationale: status", "does not declare"),
+        (
+            "    - type: waiver\n      created",
+            "    - created",
+            "no `type`",
+        ),
+    ] {
+        std::fs::write(dir.join(".urzua/config.yaml"), CONFIG.replacen(from, to, 1)).unwrap();
+        let out = common::urzua()
+            .args(["check"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{what}: {out:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            text.contains("authority.gates[0]") && text.contains(what),
+            "{text}"
+        );
+    }
+}

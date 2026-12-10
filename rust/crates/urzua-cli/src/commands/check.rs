@@ -2234,8 +2234,8 @@ fn load_added_row_days(
     out
 }
 
-/// The types an authority status gate names (the head's and the base
-/// revision's), read only when `diff.decider-required` will use them.
+/// The types an authority status or creation gate names (the head's and the
+/// base revision's), read only when `diff.decider-required` will use them.
 fn gated_type_names<'a>(
     rule_config: &'a Config,
     base_authority: &'a urzua_core::authority::BaseAuthority,
@@ -2246,10 +2246,15 @@ fn gated_type_names<'a>(
     let mut types = rule_config
         .authority
         .as_ref()
-        .map(|a| a.gated_types())
+        .map(|a| {
+            let mut t = a.gated_types();
+            t.extend(a.creation_gated_types());
+            t
+        })
         .unwrap_or_default();
     if let Some(base) = base_authority.declared() {
         types.extend(base.gated_types());
+        types.extend(base.creation_gated_types());
     }
     types
 }
