@@ -118,6 +118,8 @@
   reason: "a second wall-clock read in the scope cache's source; a property of the source text, which no urzua command run over a corpus reads, so the_wall_clock_is_read_in_one_place is the evidence"
 - bug: BUG-259
   reason: "the released Linux binary needing a newer glibc than an adopter's system has; a property of the release workflow's build host, which no urzua command run over a corpus reaches, so publish-release.yml is the evidence"
+- bug: BUG-245
+  reason: "the gate action's run step dying under GitHub's bash -e before it records urzua's exit code; a property of the composite action's shell step, which no urzua command over a corpus runs, so the run-step tests in .github/actions/urzua-gate/test.sh are the evidence"
 - bug: BUG-260
   reason: "the milestone and bug templates lacking an Implements line; template content that the acceptance corpus runs never scaffold from, so scaffold_implements_integration is the evidence"
 - bug: BUG-265
