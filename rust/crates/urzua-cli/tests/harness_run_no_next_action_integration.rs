@@ -52,3 +52,18 @@ fn every_harness_run_event_prints_its_verdict_without_next_action_keys() {
         }
     }
 }
+
+#[test]
+fn session_start_for_an_ungoverned_project_dir_prints_no_next_action_keys() {
+    let dir = common::TempDir::new("urzua-run-no-next-action-ungoverned");
+    let request = serde_json::json!({
+        "event": "session-start", "paths": [], "actor": "agent",
+        "cwd": dir.to_string_lossy(), "project_dir": dir.to_string_lossy(),
+    })
+    .to_string();
+    let v = run_event(&dir, "session-start", &request);
+    assert_eq!(v["verdict"], "allow", "{v}");
+    for key in KEYS {
+        assert!(v.get(key).is_none(), "`{key}` must be absent: {v}");
+    }
+}
