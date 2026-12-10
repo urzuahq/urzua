@@ -1,30 +1,23 @@
 # Only the protected paths have an owner: a change to one needs the maintainer's
-# review. Every other path is unowned, so a change to it merges once its checks,
-# garita and an independent review pass (decision 1064; sized by RFC-56,
-# decision 2403). This list matches
-# `protected` in .garita/config.yaml and the path gates in .urzua/config.yaml.
-/.github/                       @beauwilliams
-/.garita/                       @beauwilliams
-/.orch/                         @beauwilliams
-/.coderabbit.yaml               @beauwilliams
-/.urzua/config.yaml             @beauwilliams
-/.urzua/override-log.md         @beauwilliams
-/.urzua/harness.lock            @beauwilliams
-/.claude/settings.json          @beauwilliams
-/plugins/*/hooks/               @beauwilliams
-/.git-hooks/                    @beauwilliams
+# review (decision 2607). Every other path is unowned, so a change to it merges once
+# its checks pass and a second agent reviewed its exact head. This list matches
+# `protected` in .garita/config.yaml and the path gate in .urzua/config.yaml.
+/.github/workflows/             @beauwilliams
+/.github/actions/               @beauwilliams
+/.github/scripts/               @beauwilliams
+/.github/CODEOWNERS             @beauwilliams
+/.github/release-paths          @beauwilliams
+/Makefile                       @beauwilliams
 /knope.toml                     @beauwilliams
 /rust/release.toml              @beauwilliams
-/.claude-plugin/                @beauwilliams
-/plugins/*/.claude-plugin/      @beauwilliams
-/scripts/install.sh             @beauwilliams
+/CHANGELOG.md                   @beauwilliams
 /rust/Cargo.toml                @beauwilliams
 /rust/Cargo.lock                @beauwilliams
 /rust/crates/*/Cargo.toml       @beauwilliams
-/rust/deny.toml                 @beauwilliams
+/scripts/install.sh             @beauwilliams
+/scripts/install-test.sh        @beauwilliams
 .env                            @beauwilliams
 .env.*                          @beauwilliams
 *.pem                           @beauwilliams
 *.key                           @beauwilliams
 /.gitignore                     @beauwilliams
-/AGENTS.md                      @beauwilliams

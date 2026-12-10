@@ -743,7 +743,7 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
         let (code, _) = run_edit(&dir, path, "x\n", "human", &[]);
         assert_eq!(code, 0, "{path}");
     }
-    // ADR-114 item 3: protected paths outside `refuse_at_edit` are reported, not refused.
+    // ADR-114 item 3: a path outside `refuse_at_edit` is not refused at edit time.
     for path in [".claude/settings.json", ".git-hooks/pre-commit"] {
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 0, "{path}: {v}");

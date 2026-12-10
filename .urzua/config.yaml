@@ -711,17 +711,17 @@ authority:
   gates:
     - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
     - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
-    # The same paths as `protected` in .garita/config.yaml and the owned paths in
-    # .github/CODEOWNERS (decision 1064), sized by RFC-56 (decision 2403); the reason for
-    # each is in .garita/config.yaml.
-    - paths: [".github", ".garita", ".orch", ".coderabbit.yaml",
-              ".urzua/config.yaml", ".urzua/override-log.md", ".urzua/harness.lock",
-              ".claude/settings.json", "plugins/*/hooks/**", ".git-hooks",
-              "knope.toml", "rust/release.toml", ".claude-plugin", "plugins/*/.claude-plugin/**",
-              "scripts/install.sh",
-              "rust/Cargo.toml", "rust/Cargo.lock", "rust/crates/*/Cargo.toml", "rust/deny.toml",
+    # The paths a person always merges (decision 2607): the same as `protected` in
+    # .garita/config.yaml and the owned paths in .github/CODEOWNERS, plus .urzua/config.yaml,
+    # kept here only so harness.guardrails.protected-paths.refuse_at_edit still refuses an
+    # agent's edit to it (the harness's protected set is these entries).
+    - paths: [".github/workflows", ".github/actions", ".github/scripts", ".github/CODEOWNERS",
+              ".github/release-paths", "Makefile",
+              "knope.toml", "rust/release.toml", "CHANGELOG.md",
+              "rust/Cargo.toml", "rust/Cargo.lock", "rust/crates/*/Cargo.toml",
+              "scripts/install.sh", "scripts/install-test.sh",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore",
-              "AGENTS.md"]
+              ".urzua/config.yaml"]
       by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records

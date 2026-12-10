@@ -254,12 +254,10 @@ text and waive it with the decision quoted (`ADR-96`, item waivers; `ADR-101`, n
 ## Who accepts a record, and the accepted risk
 
 `authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
-decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths, sized by `RFC-56` (decision
-2403) to what is hard to detect or undo or weakens the guard (`.github`, `.garita`, `.orch`, `.coderabbit.yaml`,
-`.urzua/config.yaml`, `.urzua/override-log.md`, `.urzua/harness.lock`, `.claude/settings.json`, `plugins/*/hooks`, `.git-hooks`,
-`knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, `scripts/install.sh`, `rust/Cargo.toml`,
-`rust/Cargo.lock`, `rust/crates/*/Cargo.toml`, `rust/deny.toml`, any `.env`, `.env.*`, `*.pem` or `*.key` file,
-`.gitignore` and `AGENTS.md`, the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
+decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths of decision 2607 (`.github/workflows`, `.github/actions`, `.github/scripts`,
+`.github/CODEOWNERS`, `.github/release-paths`, `Makefile`, `knope.toml`, `rust/release.toml`, `CHANGELOG.md`,
+`rust/Cargo.toml`, `rust/Cargo.lock`, `rust/crates/*/Cargo.toml`, `scripts/install.sh`, `scripts/install-test.sh`,
+any `.env`, `.env.*`, `*.pem` or `*.key` file and `.gitignore`, the same list as garita's `protected` and `.github/CODEOWNERS`, plus `.urzua/config.yaml` in the path gate so an agent's edit to it is still refused; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
 edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that does either (a
 file hard-linked to a protected or gated one included, on Unix), and no override lifts it;
 a person edits outside the agent harness. In CI `diff.decider-required` checks that the pull request's
