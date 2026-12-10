@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M865PQQVDP77MEHZ45J0TVKS
-Status: Open
+Status: Fixed
 Found-in: an independent review of the pull request fixing BUG-227 and BUG-228, after pins were made to pair only within one tier
-Realized-by:
+Realized-by: test:rust/crates/urzua-core/src/rules/pin_attestation.rs#a_row_names_one_tier_so_the_other_tiers_copy_needs_its_own_observed_failing@sha256:70ea1e68837910595af2efbf4262f0438e357cd881c651e7efdb5990ccbba737
 ---
 # 229 — a pinning row names no tier so it accounts for the same locator in every tier
 
@@ -20,9 +20,11 @@ The rule compared no tier at all until `BUG-228`, so a row with no tier matched 
 
 ## References
 
-Open. The fix needs the pinning tools to write the tier into their rows and the rule to match it, while still reading the rows already committed without one; that is a change to the row format, not only to the rule. Found while fixing `BUG-228`.
+Fixed: the rows now name the tier (`code:src/a.rs`), `diff.pin-changed-unattested` matches it, and a row with no tier, as older rows were written, still covers every tier. The second case above (an item's copy under a field's row) is not a tier and is filed as `BUG-272`. Before: the fix needs the pinning tools to write the tier into their rows and the rule to match it, while still reading the rows already committed without one; that is a change to the row format, not only to the rule. Found while fixing `BUG-228`.
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: test:rust/crates/urzua-core/src/rules/pin_attestation.rs#a_row_names_one_tier_so_the_other_tiers_copy_needs_its_own_observed_failing@sha256:70ea1e688379 Reason: The test removes, adds and replaces one tier's copy of src/a.rs under a row naming the other tier and shows each still needs its own row. **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
