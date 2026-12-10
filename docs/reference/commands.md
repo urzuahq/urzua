@@ -581,7 +581,7 @@ decided it. A type that declares no `statuses.progress` cannot say work has begu
 finished nor dropped are `open`; `not-started` needs a declared progress set the status is not in. `waiting_on` is separate from it: a record can be under way and waiting. A record whose header cannot be read has
 state `none` (`state_decided_by` `header-unreadable`), is never ready and has no tree.
 `ready` means work someone can pick up: a record of a work type that has not begun (`not-started` or `open`), whose type
-declares statuses, and that waits on nothing. A `paused` record is a status a person wrote to park the work (`statuses.paused`): it is never ready, and `children_by_state` counts it under `paused`. `statuses.blocked` is not read here: `state` and `ready` come from the lists above and `roadmap.pairs`. It is not `roadmap.ready`, which lists the open work records the declared pairs
+declares statuses, and that waits on nothing. A `paused` record is a status a person wrote to park the work (`statuses.paused`): it is never ready, and `children_by_state` counts it under `paused`, a key present only when some record type declares `statuses.paused`. `statuses.blocked` is not read here: `state` and `ready` come from the lists above and `roadmap.pairs`. It is not `roadmap.ready`, which lists the open work records the declared pairs
 reach that sit in the first wave with every dependency finished: that includes records already under way and leaves out
 records no pair reaches; the export's `ready` leaves out the former and includes the latter. Neither counts a free-text
 wait (a narrative field naming a record), only the declared pairs. The board lists the ready records that have no children.

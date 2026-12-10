@@ -150,6 +150,7 @@ fn the_roadmap_leaves_a_paused_record_off_its_ready_list_and_a_dependent_still_w
     let dependent = &on["records"]["WORK-2"];
     assert_eq!(dependent["ready"], false, "{dependent}");
     assert_eq!(dependent["blocked"], true, "{dependent}");
+    assert_eq!(dependent["wave"], 1, "{dependent}");
     assert_eq!(strings(&dependent["blocked_by"]), ["WORK-1"], "{dependent}");
     assert_eq!(strings(&on["records"]["WORK-1"]["blocks"]), ["WORK-2"]);
 
@@ -232,9 +233,11 @@ fn a_paused_parent_disagrees_with_neither_a_finished_nor_a_started_child() {
     assert_eq!(findings(&v).len(), 1, "{v}");
     assert_eq!(code, Some(1), "{v}");
     let parent = export(&dir);
-    assert_eq!(
-        record(&parent, "WORK-1")["state_disagrees_with_children"],
-        true
+    let parent = record(&parent, "WORK-1");
+    assert_eq!(parent["state_disagrees_with_children"], true);
+    assert!(
+        parent["children_by_state"].get("paused").is_none(),
+        "a config that declares no paused status leaves the key out: {parent}"
     );
 }
 

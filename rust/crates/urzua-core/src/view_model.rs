@@ -72,19 +72,29 @@ pub struct ChildrenByState {
     pub under_way: usize,
     #[serde(rename = "not-started")]
     pub not_started: usize,
-    pub paused: usize,
+    /// Present only when some record type declares `statuses.paused`, so a
+    /// configuration that opts into nothing exports the counts it always did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<usize>,
     pub open: usize,
     pub none: usize,
 }
 
 impl ChildrenByState {
+    fn counting(report_paused: bool) -> Self {
+        Self {
+            paused: report_paused.then_some(0),
+            ..Self::default()
+        }
+    }
+
     fn add(&mut self, state: StateCategory) {
         match state {
             StateCategory::Finished => self.finished += 1,
             StateCategory::Dropped => self.dropped += 1,
             StateCategory::UnderWay => self.under_way += 1,
             StateCategory::NotStarted => self.not_started += 1,
-            StateCategory::Paused => self.paused += 1,
+            StateCategory::Paused => *self.paused.get_or_insert(0) += 1,
             StateCategory::Open => self.open += 1,
             StateCategory::NoStatuses => self.none += 1,
         }
@@ -355,13 +365,17 @@ impl Disagreement {
     }
 }
 
+fn reports_paused(decls: &HashMap<String, StatusDecl>) -> bool {
+    decls.values().any(|d| !d.paused.is_empty())
+}
+
 /// How a parent's own state and its children's disagree, if they do.
 fn disagreement(state: StateCategory, children: &ChildrenByState) -> Option<Disagreement> {
     match state {
         StateCategory::Finished
             if children.under_way
                 + children.not_started
-                + children.paused
+                + children.paused.unwrap_or(0)
                 + children.open
                 + children.none
                 > 0 =>
@@ -694,7 +708,7 @@ pub fn parent_standings<'a>(config: &Config, records: &'a [Record]) -> Vec<Paren
         if counted.is_empty() {
             continue;
         }
-        let mut by_state = ChildrenByState::default();
+        let mut by_state = ChildrenByState::counting(reports_paused(&decls));
         for (_, child) in &counted {
             by_state.add(standings[*child].1);
         }
@@ -764,7 +778,7 @@ fn compute_in_scope(input: &ViewInput<'_>) -> ViewModel {
                 .and_then(|id| waits.get(RecordId::new(id).as_str()))
                 .map(|deps| natural_sorted(deps.iter().filter_map(|d| display(d)).collect()))
                 .unwrap_or_default();
-            let mut by_state = ChildrenByState::default();
+            let mut by_state = ChildrenByState::counting(reports_paused(&decls));
             let mut children: Vec<String> = Vec::new();
             for child in &tree.children[i] {
                 if let Some(id) = &ids[*child] {
