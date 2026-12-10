@@ -113,6 +113,14 @@ fn hash_under_scope(config: &Config, locator: &Locator, bytes: &[u8]) -> Result<
     ))
 }
 
+/// A merged pin hash and how the merged file came to be.
+pub(crate) struct Verified {
+    pub(crate) hash: String,
+    /// Git could not merge the pinned file, so the hash is of the file as
+    /// merged by hand in the working tree.
+    pub(crate) by_hand: bool,
+}
+
 /// The merged pin hash, or which condition failed.
 pub(crate) fn verified_hash(
     repo_root: &Path,
@@ -120,11 +128,12 @@ pub(crate) fn verified_hash(
     unmerged: &BTreeSet<PathBuf>,
     heads: &Heads,
     pin: &PinSides,
-) -> Result<String, Unverified> {
+) -> Result<Verified, Unverified> {
     let locator = urzua_core::locator::parse_locator(&pin.spelling)
         .map_err(|e| format!("its locator does not parse: {e}"))?;
     let path = locator.path.clone();
-    if unmerged.contains(Path::new(&path)) {
+    let is_unmerged = unmerged.contains(Path::new(&path));
+    if is_unmerged && has_markers(repo_root, &path) {
         return Err(Unverified::Unmerged(PathBuf::from(path)));
     }
     let texts = crate::file_texts::FileTexts::new(repo_root.to_path_buf(), config);
@@ -149,36 +158,49 @@ pub(crate) fn verified_hash(
             .into());
         }
     }
-    let index = show(repo_root, &format!(":0:{path}"))
-        .map_err(|_| format!("{path} is not in the index as a merged file"))?;
     plain_file_everywhere(repo_root, heads, &path)?;
     let working = std::fs::read(repo_root.join(&path))
         .map_err(|e| format!("{path} cannot be read in the working tree: {e}"))?;
-    if working != index {
-        let lf = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
-        if lf(&working) == lf(&index) {
-            return Err(format!(
-                "{path} in the working tree differs from the index only in line endings: git's line-ending conversion (core.autocrlf or an eol attribute) wrote it on checkout, which is not a hand edit, but the pin is read from the working tree, so the hashes would not agree"
-            )
-            .into());
-        }
+    let base = at(&heads.base).unwrap_or_default();
+    let (clean, automatic) = merge_three(&at(&heads.ours)?, &base, &at(&heads.theirs)?)?;
+    let by_hand = !clean;
+    if is_unmerged && clean {
         return Err(format!(
-            "{path} in the working tree differs from the index: it was edited by hand during the merge"
+            "{path} is unmerged in the index although git merges its two commits without a conflict (a rename, mode or delete conflict): resolve and stage it first (git add), then re-run urzua fix --conflicts"
         )
         .into());
     }
-    let base = at(&heads.base).unwrap_or_default();
-    match merge_three(&at(&heads.ours)?, &base, &at(&heads.theirs)?)? {
-        (true, merged) if merged == index => {}
-        _ => {
+    if !is_unmerged {
+        let index = show(repo_root, &format!(":0:{path}"))
+            .map_err(|_| format!("{path} is not in the index as a merged file"))?;
+        if working != index {
+            let lf = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
+            if lf(&working) == lf(&index) {
+                return Err(format!(
+                    "{path} in the working tree differs from the index only in line endings: git's line-ending conversion (core.autocrlf or an eol attribute) wrote it on checkout, which is not a hand edit, but the pin is read from the working tree, so the hashes would not agree"
+                )
+                .into());
+            }
+            return Err(format!(
+                "{path} in the working tree differs from the index: it was edited by hand during the merge"
+            )
+            .into());
+        }
+        if clean && automatic != index {
             return Err(format!(
                 "{path} in the index is not git's automatic merge of the two commits"
             )
-            .into())
+            .into());
         }
     }
+    if by_hand && has_markers(repo_root, &path) {
+        return Err(format!(
+            "{path} still carries conflict markers: resolve it first, then run urzua fix --conflicts again"
+        )
+        .into());
+    }
     let base_text = String::from_utf8_lossy(&base).into_owned();
-    let merged_text = String::from_utf8_lossy(&index).into_owned();
+    let merged_text = String::from_utf8_lossy(&working).into_owned();
     let scoped: Vec<Attested> = attested_sides(heads, pin, &locator)?
         .into_iter()
         .filter(|a| a.locator.scope.is_some())
@@ -190,8 +212,15 @@ pub(crate) fn verified_hash(
     for (a, span) in scoped.iter().zip(&spans) {
         check_merged_span(config, a, span, &merged_text, scoped.len() > 1)?;
     }
-    Ok(hash_under_scope(config, &locator, &index)
-        .map_err(|e| format!("{path} cannot be hashed: {e}"))?)
+    let hash = hash_under_scope(config, &locator, &working)
+        .map_err(|e| format!("{path} cannot be hashed: {e}"))?;
+    Ok(Verified { hash, by_hand })
+}
+
+/// Whether the working-tree file at `path` carries a conflict marker.
+fn has_markers(repo_root: &Path, path: &str) -> bool {
+    std::fs::read(repo_root.join(path))
+        .is_ok_and(|b| urzua_core::conflicts::has_conflict_markers(&String::from_utf8_lossy(&b)))
 }
 
 /// The lines of `text`, each with its line ending, so a comparison is exact.

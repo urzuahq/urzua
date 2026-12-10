@@ -41,10 +41,13 @@ carries no reason and fails `diff.pin-changed-unattested`.
    both sides' rows, takes the higher version (and raises it by one more when the rows the merge
    combines are of a class that requires a version bump and the higher version would equal a
    side's) and recomputes each pin from git's merge of the pinned file, adding a row that says the
-   pin was recomputed on merge. A record that conflicts in its real
-   content, or whose pinned file is itself unmerged, is listed and left alone with the reason; resolve
-   those by hand first (a file you merged by hand needs the sequence in `SPEC-8`, "When a pinned file
-   was merged by hand").
+   pin was recomputed on merge. A pinned file git could not merge, once you have merged it by hand
+   (no conflict markers left, staged or not), is pinned from the file as you merged it, and the row says
+   so. A record that conflicts in its real content, or whose pinned file still carries conflict markers,
+   is listed and left alone with the reason; resolve those by hand first (a file git merged without a
+   conflict and you then edited needs the sequence in `SPEC-8`, "When a pinned file was merged by
+   hand"). `urzua fix --conflicts --apply` with neither `--ids` nor `--force` writes nothing and lists the
+   conflicted records and the command that resolves them.
 3. Run `urzua fix --rebaseline`. It lists every pin that is still stale; re-pin each with
    `urzua fix --rebaseline --apply --ids <record> --actor agent --reason "<what changed in the pinned code>"`,
    after reading the diff of the pinned file. The reason says what changed, not that the pin was stale.

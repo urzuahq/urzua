@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.90'
+Version: '0.91'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -477,7 +477,16 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   their side's pin; the file is not unmerged; it is a regular file of one mode (`100644` or `100755`) at
   both commits and in the index and not a symlink in the working tree; the working-tree file equals the
   index (stage 0); and the index content equals `git merge-file` of the file at the two commits and their base (the merge base,
-  or the replayed commit's parent) *(decided by the builder on 2026-11-16, pending maintainer review)*. The pin is then the hash of the index content. A directory or
+  or the replayed commit's parent) *(decided by the builder on 2026-11-16, pending maintainer review)*. The pin is then the hash of the index content.
+  **A pinned file git could not merge** (`MILE-342`, decided by the builder on 2026-12-10, pending maintainer
+  review): when `git merge-file` of the file at the two commits and their base conflicts, a person or agent
+  had to merge the file by hand, and the last two conditions cannot hold. Then the pin is the hash of the
+  working-tree file, provided the two sides' attestations above hold, the file is a regular file as above, it
+  carries no conflict marker (`<<<<<<< ` and `>>>>>>> ` lines), and, when it is staged, the working tree equals
+  the index. It need not be staged: a file git still lists as unmerged and that carries no marker is the file
+  as merged by hand. The merge row says the file was merged by hand (below). A file git merges without a
+  conflict keeps every condition above, so a hand edit to one is still refused (the sequence in "When a pinned
+  file was merged by hand"): the exception covers only a file no automatic merge could have produced. A directory or
   glob pin, or a file not UTF-8 or starting with a BOM under a scoped pin, is refused *(decided by the builder on 2026-11-16, pending maintainer review)*. The refusal
   says the pin needs an ordinary re-pin with a person's reason (`fix --rebaseline --apply ... --reason`).
   When the working-tree file differs from the index only in line endings, the refusal says git's
@@ -529,8 +538,10 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   the same file at its site, or shares one with another new locator on its side, is refused, because
   which pin it replaces would depend on the order the locators are written in. So splitting one
   whole-file pin into two scopes at one site is refused and needs a manual re-pin.
-- **A pinned file still unmerged.** When the pinned file is itself unmerged (for example a source file
-  both sides edited), its merged content does not exist yet. The refusal says so, the conflict carries
+- **A pinned file still unmerged.** When the pinned file is itself unmerged and still carries conflict markers
+  (for example a source file both sides edited), its merged content does not exist yet; a file git lists as
+  unmerged that carries no marker was merged by hand and is read as above (`MILE-342`). A staged file that
+  still carries a marker is refused too, naming the file, with the order of work as above. The refusal says so, the conflict carries
   `waits_on` (the files), no re-pin is suggested, and when the run has such a record its `next_action`
   is `git diff -- :/<file>...`, the first command a person can run, and its reason gives the rest of
   the order of work as commands: resolve the conflicts in those files, run `git add -- :/<file>...`,
@@ -550,7 +561,9 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
 - **The merge row.** When a pin was recomputed one row of the type's evidence class is appended (see
   below): `Pin recomputed on merge (attested by NAME, identity: SOURCE, actor: ACTOR): both merged sides
   re-pinned, ...`, naming each pin's locator and site, the two sides' hash prefixes in sorted order *(decided by the builder on 2026-11-16, pending maintainer review)* and the new one, saying the
-  new hash is git's automatic merge of the two re-pinned commits, that no person wrote a reason for the
+  new hash is git's automatic merge of the two re-pinned commits (for a pinned file git could not merge, the
+  file as merged by hand in the working tree, because git could not merge the two commits of it
+  automatically), that no person wrote a reason for the
   merged state and that a reviewer should confirm it. The row's opening is the marker
   `urzua_core::conflicts::merge_row_locators` parses *(decided by the builder on 2026-11-16, pending maintainer review)*.
 - **Refused and left untouched:** a conflict anywhere else, a pin failing the conditions above, a record
@@ -559,7 +572,10 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   by hand: stage it). One whose working file carries a merge row neither side has is reported
   `resolved` ("already resolved by fix --conflicts") with exit 0 *(decided by the builder on 2026-11-16, pending maintainer review)*. A stale pin that did not conflict
   is never moved.
-- **Apply** (`--conflicts --apply`): `--ids` or `--force`, never implied *(decided by the builder on 2026-11-16, pending maintainer review)*; identity resolved exactly
+- **Apply** (`--conflicts --apply`): `--ids` or `--force`, never implied *(decided by the builder on 2026-11-16, pending maintainer review)*;
+  with neither, the run is `not-run` (exit 2, a usage error) and writes nothing, and its message lists the records git
+  lists as unmerged (or says it lists none) and its `next_action` is the `--ids` form naming them, with `--actor agent`
+  (`MILE-342`); identity resolved exactly
   as for `--apply` (including the `--actor` requirement for a `gh-verified` identity); the lock is taken
   before anything is read. Nothing is staged: `next_action` is `git add` of the resolved records, and
   the merge or rebase is continued by the user.
@@ -684,8 +700,9 @@ declared and is `not-run` otherwise.
 
 ## When a pinned file was merged by hand
 
-`fix --conflicts` recomputes a pin only over git's automatic merge of the pinned file. When the file was merged by hand
-(or edited during the merge, or changed on a side without a re-pin) it refuses the record, and its refusal and
+`fix --conflicts` recomputes a pin over git's automatic merge of the pinned file, or over the file as merged by hand
+when git could not merge it (above). When a file git merges cleanly was edited by hand during the merge, or changed on
+a side without a re-pin (a file nobody could have merged automatically is not in this case), it refuses the record, and its refusal and
 `next_action` give the sequence that passes `diff.pin-changed-unattested`: take the merged-in side's version of the
 record, whose pins are the base's (`git checkout --theirs -- :/<record>` while merging, `--ours` while rebasing; the
 report's `take_side` names which), `git add` it, then `urzua fix --rebaseline --apply --ids <record> --actor agent
@@ -946,3 +963,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-09 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/fix.rs` (Realized-by) 69450b53b533 and 876f6dba013c -> 2ae6167ed2bf; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-09 | Bumped to `0.90`. Documents `fix --from-commit <rev>`: the evidence a declared closing trailer implies, added to the named records' evidence field and pinned through the `fix --pin` row, never moving a `Status`. **Why:** `MILE-413`: work that lands with a closing trailer left its record without evidence, and `status.delivery-agreement` reads only written evidence. | **substantive** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 61720dd8c0c8 -> a607d1919fb4, `rust/crates/urzua-core/src/fix.rs` 2ae6167ed2bf -> a9cb9ca61807. Reason: cli fix.rs routes --from-commit to the pin command with its usage check and core fix.rs gains 'pub mod evidence_add;'; the detect and apply behaviour the record cites is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.91`. `fix --conflicts` recomputes a pin over a pinned file git could not merge when the file was merged by hand (no conflict marker; staged or not), saying so in the merge row, and still refuses a hand edit to a file git merges cleanly; `--conflicts --apply` with neither `--ids` nor `--force` lists the conflicted records and names them in `next_action`. Decided by the builder on 2026-12-10, pending maintainer review. **Why:** `MILE-342`: on 2026-11-17 agents resolved 34 conflicted records by hand because a pinned file git could not merge made the command refuse the record, and the no-ids refusal named none of them. | **substantive** |

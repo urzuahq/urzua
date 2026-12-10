@@ -310,7 +310,7 @@ fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
             "--tier accepts only 1: the one tier-2 repair built, the missing inverse of a relation, runs in every run without it, and tier 3 is not built",
         ));
     }
-    if args.apply && args.ids.is_empty() && !args.force {
+    if args.apply && args.ids.is_empty() && !args.force && !args.conflicts {
         return Err(refuse_usage(
             "urzua fix --apply: pass --ids <record,...> or --force (never the default)",
         ));
