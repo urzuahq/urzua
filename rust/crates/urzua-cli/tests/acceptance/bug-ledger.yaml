@@ -110,6 +110,8 @@
   reason: "a shell commit hook choosing its base during a merge; no urzua command over a corpus runs the hook, so a test of the script is the evidence"
 - bug: BUG-239
   reason: "the editor hook's reader of an MCP tool's input panicking on a multi-byte string; only an agent host's hook payload reaches it, which no urzua command run over a corpus sends, so the unit test of as_paths is the evidence"
+- bug: BUG-240
+  reason: "the editor hook's note labelling an info finding as a warning; the note is built by `urzua harness run edit` from one proposed edit on stdin, which no case invocation (args over a corpus) can drive, and record_edit_hook_integration tests it"
 - bug: BUG-243
   reason: "SPEC-18's prose naming the maintainer as the decider for Shipped, which no gate declares; documentation wording, which no corpus run reads"
 - bug: BUG-246

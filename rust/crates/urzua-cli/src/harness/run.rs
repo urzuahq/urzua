@@ -1494,13 +1494,8 @@ fn allow_message(
     note: &str,
 ) -> (&'static str, String) {
     if !shown.is_empty() {
-        let kind = if shown.iter().all(|f| f.severity == FindingSeverity::Info) {
-            "allow"
-        } else {
-            "allow-with-warnings"
-        };
         return (
-            kind,
+            "allow-with-warnings",
             format!(
                 "{EDIT_P}: urzua judged {rel}; nothing this edit introduced blocks it. {}{note}",
                 ran_summary(report)
