@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.217'
+Version: '0.218'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:95ce8b445d197757338fbe1318567a3a9e0a5e52b24df5732da04ed016660507, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -795,7 +795,8 @@ With no `--actors` file a gated change is reported as `info`, since a pre-commit
 error at the rule's level under `require_evidence: true`. Under `require_evidence: expected` (`MILE-375`)
 it is an error only on a run marked `--actors-expected`: a pull-request run whose caller expected an actors
 file and has none fails closed, while a merge-queue run, a local `check --base` and the pre-commit hook pass
-no flag and report `info`. `--actors-expected` needs `--base`, and under `false` it changes nothing. On a
+no flag and report `info`, whose message says the rule is `expected` and the run was not marked, so an unmarked
+run is told apart from one under `false`. `--actors-expected` needs `--base`, and under `false` it changes nothing. On a
 run with no `--base` the rule is `not-applicable`. **The rule proves authorship, not who decided:** with a single maintainer, and agents
 acting under the maintainer's token, every pull request is authored by a decider and the rule cannot tell
 an agent from the maintainer. Which revision's table is read is the `authority.decider_table` option
@@ -1904,3 +1905,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-10 | Bumped to `0.216`. The `field.value-format` description says a field declaring `whole_value: true` has its value judged as one string, not per element. **Why:** `MILE-401`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.217`. `diff.decider-required` takes `require_evidence: expected` and `check` takes `--actors-expected`: a gated change with no actors file is an error only on a run marked with the flag (a pull-request run), and `info` on a merge-queue run, a local `check --base` and the pre-commit hook. The base and head options merge as `false` below `expected` below `true`. **Why:** `MILE-375`. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> 95ce8b445d19. Reason: MILE-375 only, check.rs differs from main's pinned copy in these ways: CheckArgs and the run's Context carry actors_expected, set in attach_actors and passed into RuleCtx; --actors-expected without --base is a usage error; stricter_decider_setting keeps the stricter RequireEvidence of head and base (evidence_of replaces wants_evidence); apply_base_gate's notice fires when the base's require_evidence is stricter than the head's and is reworded to say so **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.218`. Under `require_evidence: expected`, the `info` finding on a run not marked `--actors-expected` says the rule is `expected` and the run was not marked, so it is told apart from one under `false`. **Why:** `MILE-375`, re-review of PR #821. | **substantive** |

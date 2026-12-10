@@ -258,6 +258,7 @@ fn finding_for(
     judged: &Judged<'_>,
     actors: Option<&Actors>,
     required: bool,
+    unmarked_expected: bool,
     receipt: bool,
 ) -> Option<Finding> {
     let group = &g.gate.by;
@@ -289,9 +290,14 @@ fn finding_for(
         ),
         (None, _) => (
             format!(
-                "{}: {} (gate: {gate_text}), but no --actors file was given, so who made it is not known and the decider group '{group}' cannot be checked; run `urzua check --base REF --actors FILE` (the gate action writes FILE)",
+                "{}: {} (gate: {gate_text}), but no --actors file was given, so who made it is not known and the decider group '{group}' cannot be checked; run `urzua check --base REF --actors FILE` (the gate action writes FILE){}",
                 g.path.display(),
                 g.what,
+                if unmarked_expected {
+                    "; require_evidence is 'expected' and this run was not marked --actors-expected, so the missing file is not held against it (a pull-request run of the gate action marks it)"
+                } else {
+                    ""
+                },
             ),
             (!required).then_some(FindingSeverity::Info),
         ),
@@ -335,6 +341,8 @@ pub fn decider_required(
         actors_expected,
     } = evidence;
     let required = opts.require_evidence.required(actors_expected);
+    let unmarked_expected =
+        opts.require_evidence == crate::config::RequireEvidence::Expected && !actors_expected;
     const RULE_ID: &str = RULE_DIFF_DECIDER_REQUIRED;
     let (Some(changed), Some(head)) = (changed, config.authority.as_ref()) else {
         return not_applicable(RULE_ID);
@@ -357,7 +365,14 @@ pub fn decider_required(
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
-            findings.extend(finding_for(g, &judged, actors, required, receipt));
+            findings.extend(finding_for(
+                g,
+                &judged,
+                actors,
+                required,
+                unmarked_expected,
+                receipt,
+            ));
         }
     }
     let population = census(PopulationUnit::ChangedPath, paths, |path| {
@@ -563,6 +578,57 @@ mod tests {
         assert!(f[0].message.contains("--actors"));
         let (_, f) = run(&[REC], "Accepted", base(), None, true);
         assert_eq!(f[0].declared_severity, None);
+    }
+
+    fn run_evidence(
+        require_evidence: crate::config::RequireEvidence,
+        actors_expected: bool,
+    ) -> Vec<Finding> {
+        let changed = [PathBuf::from(REC)];
+        decider_required(
+            Some(&changed),
+            &[adr("Accepted")],
+            &config(),
+            &BaseHistory {
+                committed: Some(&committed(CommittedStatus::Status("Proposed".into()))),
+                deleted: &[],
+            },
+            DeciderEvidence {
+                actors: None,
+                receipts: None,
+                actors_expected,
+            },
+            &BaseAuthority::Absent,
+            &DeciderRequiredOpts { require_evidence },
+        )
+        .1
+    }
+
+    #[test]
+    fn an_unmarked_run_under_expected_says_the_rule_is_expected() {
+        use crate::config::RequireEvidence;
+        let f = run_evidence(RequireEvidence::Expected, false);
+        assert_eq!(f[0].declared_severity, Some(FindingSeverity::Info));
+        assert!(
+            f[0].message.contains("require_evidence is 'expected'")
+                && f[0].message.contains("not marked --actors-expected"),
+            "{}",
+            f[0].message
+        );
+        let f = run_evidence(RequireEvidence::Expected, true);
+        assert_eq!(f[0].declared_severity, None);
+        assert!(
+            !f[0].message.contains("require_evidence is"),
+            "{}",
+            f[0].message
+        );
+        let f = run_evidence(RequireEvidence::Never, false);
+        assert_eq!(f[0].declared_severity, Some(FindingSeverity::Info));
+        assert!(
+            !f[0].message.contains("require_evidence is"),
+            "{}",
+            f[0].message
+        );
     }
 
     fn deleted(status: Option<&str>) -> Vec<DeletedRecord> {

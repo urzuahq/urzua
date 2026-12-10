@@ -73,7 +73,8 @@ change that did not touch it.
   urzua never fetches it. It cannot be combined with `--stdin-path`.
 - `--actors-expected` marks a `--base` run that should have an actors file, a pull-request run. Under
   `require_evidence: expected` a gated change with no `--actors` file is then an error; without the
-  flag (a merge-queue run, a local run, the pre-commit hook) it is `info`. It needs `--base`.
+  flag (a merge-queue run, a local run, the pre-commit hook) it is `info`, and its message says the rule is
+  `expected` and the run was not marked. It needs `--base`.
 
 ## Other ways to scope a run
 

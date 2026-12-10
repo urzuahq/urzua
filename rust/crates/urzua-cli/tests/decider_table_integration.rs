@@ -689,10 +689,19 @@ fn a_head_stricter_than_its_base_gets_no_base_evidence_notice() {
         )
     };
     let dir = fixture("evidence-head-stricter", Some(&with("expected")));
-    std::fs::write(dir.join(CONFIG), with("true")).unwrap();
+    // A head level below the base's makes the merged setting differ from the
+    // head's, so the notice's own condition is what keeps it silent.
+    let head = with("true").replace("{level: error,", "{level: warn,");
+    std::fs::write(dir.join(CONFIG), head).unwrap();
     std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
     let v = json(&run(&dir, &["check", "--base", "HEAD"]));
     assert!(!stricter_evidence_notice(&v), "{v}");
+    assert!(
+        v["notices"].as_array().unwrap().iter().any(|n| n["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("is 'error' at the base revision and 'warn' here"))),
+        "the base's level still applies: {v}"
+    );
 }
 
 #[test]
