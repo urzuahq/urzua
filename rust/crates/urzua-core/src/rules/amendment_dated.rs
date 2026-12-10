@@ -30,6 +30,7 @@ pub fn section_amendment_dated(
         .collect();
     candidates.sort_by(|a, b| a.path.cmp(&b.path));
     let mut findings = Vec::new();
+    let mut matched = 0;
     let (population, examined) = scoped_census_records(
         config,
         PopulationUnit::Record,
@@ -63,6 +64,7 @@ pub fn section_amendment_dated(
                 .collect();
             for s in parse_sections(&body, header_end + 1) {
                 let is_amendment = markers.iter().any(|m| m.is_match(&s.heading));
+                matched += usize::from(is_amendment);
                 if is_amendment && !dated.iter().any(|d| d.is_match(&s.heading)) {
                     findings.push(
                         Finding::new(
@@ -83,6 +85,7 @@ pub fn section_amendment_dated(
             Outcome::Examined
         },
     );
+    let population = population.with_matched_headings(matched);
     (RuleExecution::ran(RULE_ID, population, examined), findings)
 }
 
@@ -157,5 +160,15 @@ mod tests {
     fn a_heading_that_is_no_amendment_is_not_judged() {
         let text = OK.replace("Amendment (2026-11-20): wider", "References");
         assert!(judged(&text).1.is_empty());
+    }
+
+    #[test]
+    fn the_headings_matched_are_counted_and_zero_is_visible() {
+        let matched = |text: &str| judged(text).0.population.unwrap().matched_headings();
+        assert_eq!(matched(OK), Some(1));
+        let none = OK.replace("Amendment (2026-11-20): wider", "Sketch (2026-11-20)");
+        assert_eq!(matched(&none), Some(0));
+        let undecided = OK.replace("Accepted", "Proposed");
+        assert_eq!(matched(&undecided), Some(0));
     }
 }

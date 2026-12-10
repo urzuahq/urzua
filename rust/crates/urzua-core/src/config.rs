@@ -3122,7 +3122,7 @@ const RULE_OPTIONS: &[RuleOption] = &[
     },
     RuleOption {
         name: "appendable_sections",
-        consequence_if_missing: "lets no section be added to a decided record, so an amendment section is reported",
+        consequence_if_missing: "names no heading form a decided record may carry, so every heading it reads there is reported",
         optional: false,
         fallback_for_undeclared_statuses: false,
     },
@@ -6469,6 +6469,42 @@ rules:
         assert!(
             elsewhere.contains("does not take the option 'appendable_sections'"),
             "{elsewhere}"
+        );
+    }
+
+    #[test]
+    fn the_amendment_dated_rule_needs_decision_types_and_both_heading_patterns() {
+        let rule = "section.amendment-dated";
+        let base = "schema_version: 2\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    statuses: {values: [Proposed, Accepted], success: [Accepted], initial: [Proposed], transitions: {Proposed: [Accepted]}}\nrules:\n";
+        let types = "    decision_types: {adr: [Accepted]}\n";
+        let marker = "    amendment_marker: ['^Amendment']\n";
+        let dated = "    appendable_sections: ['^Amendment \\(']\n";
+        assert!(parse(&format!(
+            "{base}  {rule}:\n    level: error\n{types}{marker}{dated}"
+        ))
+        .is_ok());
+        let err = |extra: &str| {
+            parse(&format!("{base}  {rule}:\n    level: error\n{extra}"))
+                .unwrap_err()
+                .to_string()
+        };
+        let no_types = err(&format!("{marker}{dated}"));
+        assert!(
+            no_types.contains("declares no `decision_types`"),
+            "{no_types}"
+        );
+        let no_marker = err(&format!("{types}{dated}"));
+        assert!(no_marker.contains("'amendment_marker'"), "{no_marker}");
+        let no_dated = err(&format!("{types}{marker}"));
+        assert!(no_dated.contains("'appendable_sections'"), "{no_dated}");
+        assert!(
+            !no_dated.contains("amendment section is reported"),
+            "{no_dated}"
+        );
+        let bad_marker = err(&format!("{types}    amendment_marker: ['(']\n{dated}"));
+        assert!(
+            bad_marker.contains("not a regular expression"),
+            "{bad_marker}"
         );
     }
 

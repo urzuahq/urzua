@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.192'
+Version: '0.193'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9204f8f48f05e07392ee9a571f4062d742601de20eff152f10a298bbb6a5b414, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:91e7959248684785540f48faa5c53c4a122954baf5327bd13f781c56dc933bc6, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1890,6 +1890,9 @@ rules:
   of a `##` heading, case-sensitive and unanchored unless they start with `^`; an entry that does not compile is
   a load error. A heading that matches a marker and no `appendable_sections` entry is one error on its line.
 - The shape of the heading is judged, never whether the date is the day the amendment was written.
+- The rule's population carries `matched_headings`, the number of headings in the examined records that matched
+  `amendment_marker`, including `0`. A run that examined decided records and matched none adds one warning notice, so a
+  marker that matches nothing is not read as a corpus with no amendment.
 
 ## Relation pairs
 
@@ -3378,3 +3381,5 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.192`. Documents `section.amendment-dated` and its option `amendment_marker`; it reuses `decision_types` and `appendable_sections`. **Why:** `MILE-88` item 1: the whole-corpus half of the amendment check, which `section.decided-body-changed` cannot give because it judges a diff. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 9bf863a91f6d. Reason: Added the section.amendment-dated rule (rules.rs module list, config.rs RuleSetting field and load check); no existing rule, option or text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 918d45fd8d06 and 9bf863a91f6d -> 9204f8f48f05; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.193`. `section.amendment-dated` reports `matched_headings` in its population and warns when decided records were examined and `amendment_marker` matched no heading; the `appendable_sections` load error now says what an unset option means for either rule that reads it. **Why:** a mistyped marker reported `N examined, 0 findings`, a check that ran on nothing. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 9204f8f48f05 -> 91e795924868. Reason: config.rs: the appendable_sections required-option consequence text no longer names an amendment section, and a unit test for section.amendment-dated's load checks was added; no check or option changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

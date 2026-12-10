@@ -119,3 +119,47 @@ fn an_undecided_adr_is_not_judged_and_the_rule_is_off_unless_declared() {
         .map(|r| r["status"].clone());
     assert_ne!(status, Some(serde_json::json!("ran")), "{report}");
 }
+
+#[test]
+fn a_marker_that_matches_no_heading_is_a_warning_not_a_silent_pass() {
+    let dir = fixture("unmatched", "Accepted", "Sketch (2026-11-20)", true);
+    let report = run(&dir);
+    assert!(found(&report).is_empty(), "{report}");
+    let ran = report["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == RULE)
+        .unwrap();
+    assert_eq!(ran["population"]["examined"], 1);
+    assert_eq!(ran["population"]["matched_headings"], 0);
+    let notice = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == RULE)
+        .unwrap_or_else(|| panic!("no notice: {report}"));
+    assert_eq!(notice["severity"], "warning");
+    assert!(
+        notice["message"]
+            .as_str()
+            .unwrap()
+            .contains("matched no heading in the 1 decided record"),
+        "{notice}"
+    );
+}
+
+#[test]
+fn a_marker_that_matches_a_heading_raises_no_notice() {
+    let dir = fixture("matched", "Accepted", "Amendment (2026-11-20)", true);
+    let report = run(&dir);
+    let ran = report["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == RULE)
+        .unwrap();
+    assert_eq!(ran["population"]["matched_headings"], 1);
+    let notices = report["notices"].as_array().cloned().unwrap_or_default();
+    assert!(notices.iter().all(|n| n["subject"] != RULE), "{report}");
+}
