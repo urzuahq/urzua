@@ -4,45 +4,56 @@ name: ci
 # Deliberately unfiltered: no `branches:` restriction and no workflow-level
 # `paths:` filter. A filtered required check can fail to report on a PR that
 # doesn't touch the filtered paths, which deadlocks a merge that requires it.
-# `labeled`/`unlabeled` added to the default [opened, synchronize, reopened]
-# set (BUG-0015). Still load-bearing: the `changeset` job reads the label live
-# rather than from the event payload (BUG-0034), which fixes a *stale* payload
-# but not a label applied *after* the run started -- that run correctly sees no
-# label and fails, and only a `labeled` event starts the correcting one.
-# `edited` is not listed: a title or body edit changes nothing this workflow
-# checks, and its run cancelled a correct run on the same commit (BUG-222). A
-# base-branch change therefore starts no run; push a commit to re-check.
-# There is no `workflow_dispatch`: a manual run on a PR branch lands in its own
-# concurrency group and can post a green `ci` over a failed changeset gate
-# (BUG-223).
+# No label types and no `edited`: a label or a title edit changes nothing this
+# workflow selects jobs by, and its run cancelled a correct run on the same
+# commit (BUG-222). The `changeset` job reads its label live from the API, so a
+# label applied after a run started takes effect on the next push or re-run.
+# There is no `workflow_dispatch`: a manual run on a PR branch can post a green
+# `ci` over a failed changeset gate (BUG-223); `full.yml` is the manual and
+# nightly run, and its aggregate job is `full`, never `ci`.
+# A pull request runs the fast lane; the merge queue and main run everything,
+# and macOS tests run in `full.yml` only (RFC-1 R2, R13).
+# Concurrency is per job: no workflow-level group, so one run never holds the
+# `ci` job behind another, and a push to main or a queue entry gets its own run.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   merge_group:
   push:
     branches: [main]
-
-concurrency:
-  # A push to main groups by commit, so a third push while one run is queued
-  # cannot replace the queued run and leave a main commit with no result.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
-  # Only a new commit on a pull request cancels a run, so a second event for the
-  # same commit (a label) never cancels a correct run (BUG-222). A push to main
-  # is never cancelled: the deploy-gating run for each main commit must finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.changes.outputs.full }}
+      packages: ${{ steps.changes.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changes
+        uses: urzuahq/platform/ci/actions/changes@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+        with:
+          working-directory: rust
+
   # Shared with publish-release.yml, which runs the same definition against the
   # tag it is about to ship rather than asking whether this workflow ran
   # (ADR-0047).
   rust:
+    needs: changes
     uses: ./.github/workflows/checks.yml
     permissions:
       contents: read
       pull-requests: write
+    with:
+      mode: ${{ needs.changes.outputs.full == 'true' && 'full' || 'fast' }}
+      packages: ${{ needs.changes.outputs.packages }}
 
   changeset:
     name: changeset required
@@ -54,6 +65,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,12 +77,15 @@ jobs:
       # entry, so it is not asked for one (ADR-0049); the paths are declared in
       # .github/release-paths. The label is read live from the PR, not from the
       # event payload, which a later label never reaches (BUG-0034).
-      - uses: urzuahq/platform/ci/actions/changeset@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      - uses: urzuahq/platform/ci/actions/changeset@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
 
   release-invariants:
     name: release invariants
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       # Full history and tags: the guard compares the manifest version against
       # the newest tag, and a shallow checkout has neither.
@@ -93,6 +110,9 @@ jobs:
     name: gate action tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +125,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,6 +146,9 @@ jobs:
     permissions:
       contents: read
       attestations: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,6 +183,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,25 +257,29 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: urzuahq/platform/ci/actions/workflow-lint@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      - uses: urzuahq/platform/ci/actions/workflow-lint@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
 
   # The one required check (ADR-95). It needs every other job and fails unless
   # each one succeeded: a failure, a cancellation and a skip all fail it, so a
   # shard that never started cannot read as a pass. The only job that may skip
   # is `changeset`, which exists on pull requests alone, and `authority-base`,
-  # which has no base branch to build on a push.
+  # which has no base branch to build on a push. A job that runs only in the
+  # queue or on main would be listed for pull requests too (RFC-1 R1); none is.
   ci:
     name: ci
-    needs: [rust, changeset, release-invariants, gate-action, install-script, gate-released, authority-base, workflow-lint]
+    needs: [changes, rust, changeset, release-invariants, gate-action, install-script, gate-released, authority-base, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     if: always()
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      - uses: urzuahq/platform/ci/actions/ci-gate@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: ${{ github.event_name == 'push' && 'changeset,authority-base' || github.event_name == 'merge_group' && 'changeset' || '' }}

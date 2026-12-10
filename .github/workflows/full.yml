@@ -1,0 +1,115 @@
+name: full
+
+# Every check, including the macOS tests, on demand and nightly (RFC-1 R2,
+# R13). Its aggregate job is `full`, never `ci`, so it never satisfies the
+# required check. The jobs that need a pull request or a base branch
+# (`changeset`, `authority-base`) have nothing to judge here and are left out.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      comment: "false"
+      os: '["ubuntu-latest","macos-latest"]'
+
+  release-invariants:
+    name: release invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Full history and tags: the guard compares the manifest version against
+      # the newest tag, and a shallow checkout has neither.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # BUG-93. Both defects it guards against reached main unattended, and
+      # `make ci` only runs when a human runs it -- which was not in either
+      # path. A guard that fires only where the failure did not happen is a
+      # check reporting success without looking (ADR-55).
+      - name: planted-violation cases
+        run: .github/scripts/release-invariants.test.sh
+      - name: check the invariants on this ref
+        run: |
+          .github/scripts/release-invariants.sh \
+            .changeset rust/Cargo.toml "$(git tag --sort=-v:refname | head -1)"
+
+  gate-action:
+    name: gate action tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/actions/urzua-gate/test.sh
+
+  install-script:
+    name: install script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install-test.sh
+
+  gate-released:
+    name: gate (pinned release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: v0.4.7
+          path: corpus
+      - uses: ./.github/actions/urzua-gate
+        with:
+          version: v0.4.7
+          sha256: 60454fd80da68e400cbc5da4c1cd24ec226e5d441cfc3b20685ff6b7cfd86472
+          working-directory: corpus
+          annotate: "false"
+          comment: "false"
+
+  workflow-lint:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: urzuahq/platform/ci/actions/workflow-lint@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+
+  full:
+    name: full
+    needs: [rust, release-invariants, gate-action, install-script, gate-released, workflow-lint]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: urzuahq/platform/ci/actions/ci-gate@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+        with:
+          needs: ${{ toJSON(needs) }}
