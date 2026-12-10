@@ -277,6 +277,25 @@ impl RuleOpts for DecidedBodyOpts {
     }
 }
 
+/// `section.amendment-dated`: the decided types, the headings that are
+/// amendments and the dated forms an amendment heading may take.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AmendmentDatedOpts {
+    pub decision_types: std::collections::BTreeMap<String, Vec<String>>,
+    pub amendment_marker: Vec<String>,
+    pub appendable_sections: Vec<String>,
+}
+
+impl RuleOpts for AmendmentDatedOpts {
+    fn from_setting(s: &RuleSetting) -> Self {
+        AmendmentDatedOpts {
+            decision_types: s.decision_types.clone().unwrap_or_default(),
+            amendment_marker: s.amendment_marker.clone().unwrap_or_default(),
+            appendable_sections: s.appendable_sections.clone().unwrap_or_default(),
+        }
+    }
+}
+
 /// `diff.source-and-records-mixed`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceAndRecordsMixedOpts {

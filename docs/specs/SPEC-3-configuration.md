@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.190'
+Version: '0.191'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9bf863a91f6dc39866ded209e0aeb086e5a89c8007f655ee94a740d86ca3aebe, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1864,6 +1864,29 @@ rules:
 
 Choices approved by the maintainer on 2026-11-20, said in the orchestrating agent session ("happy with builer choice"): the status is read at the merge base, a section matching `appendable_sections` may be added whole at any section boundary (an amendment sits after the decision it amends, not only at the end of the file), and the options are named `decision_types` and `appendable_sections`.
 
+### Amendments are dated (`MILE-88`)
+
+The opt-in rule `section.amendment-dated` reports, on the file as it stands, a decided record whose amendment
+section is not dated in the form the repository declares. It needs no `--base`, so it also finds an undated
+amendment already in the corpus, which `section.decided-body-changed` (it judges what a diff changes) does not:
+
+```yaml
+rules:
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    amendment_marker: ['^Amendment\b']     # a `##` heading that matches is an amendment
+    appendable_sections:                  # the dated forms an amendment heading may take
+      - '^Amendment \(\d{4}-\d{2}-\d{2}[,)]'
+```
+
+- `decision_types` is read as for `section.decided-body-changed`, against the record's current status; a record
+  not at a decided status is counted eligible and unexamined. Enabled with no `decision_types` it is a load error.
+- `amendment_marker` and `appendable_sections` are required lists of regular expressions matched against the text
+  of a `##` heading, case-sensitive and unanchored unless they start with `^`; an entry that does not compile is
+  a load error. A heading that matches a marker and no `appendable_sections` entry is one error on its line.
+- The shape of the heading is judged, never whether the date is the day the amendment was written.
+
 ## Relation pairs
 
 A top-level `relation_pairs` list declares pairs of inverse relation fields (`RFC-47`, `MILE-122`).
@@ -3346,3 +3369,5 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d21359e50de4 -> 71e5a1102096. Reason: config.rs: RuleSetting gains the trailers list option, validated with the closing_verbs vocabulary checks plus a trailer-key character check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
+> | 2026-12-10 | Bumped to `0.191`. Documents `section.amendment-dated` and its option `amendment_marker`; it reuses `decision_types` and `appendable_sections`. **Why:** `MILE-88` item 1: the whole-corpus half of the amendment check, which `section.decided-body-changed` cannot give because it judges a diff. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 9bf863a91f6d. Reason: Added the section.amendment-dated rule (rule definition, its AmendmentDatedOpts and amendment_marker option, a RuleSetting field, a load check and a RULE_OPTIONS entry, the catalog constant and the regenerated SPEC rule table and configuration text); no existing rule, option or text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

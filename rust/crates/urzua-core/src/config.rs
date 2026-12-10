@@ -949,6 +949,12 @@ pub struct RuleSetting {
     /// (`MILE-350`). Only meaningful to `section.decided-body-changed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appendable_sections: Option<Vec<String>>,
+    /// Regular expressions matched against a `##` heading's text: a heading
+    /// that matches is an amendment, and must also match an
+    /// `appendable_sections` pattern (`MILE-88`). Only meaningful to
+    /// `section.amendment-dated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amendment_marker: Option<Vec<String>>,
     /// Path prefixes, each inside a `back_pointer_paths` entry, whose files are
     /// the test class: a `Verifies:` comment there is test-tier evidence for
     /// the record it cites (`MILE-146`). Only meaningful to
@@ -2387,6 +2393,8 @@ pub enum ConfigError {
     },
     #[error("rule '{rule}' option 'appendable_sections' {reason}")]
     InvalidAppendableSections { rule: String, reason: String },
+    #[error("rule '{rule}' option 'amendment_marker' {reason}")]
+    InvalidAmendmentMarker { rule: String, reason: String },
     #[error("rule '{rule}' option 'drift_audit_field' {reason}")]
     InvalidDriftAuditField { rule: String, reason: String },
     #[error("rule '{rule}' option 'drift_baseline' {reason}")]
@@ -3101,6 +3109,12 @@ const RULE_OPTIONS: &[RuleOption] = &[
     RuleOption {
         name: "appendable_sections",
         consequence_if_missing: "lets no section be added to a decided record, so an amendment section is reported",
+        optional: false,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
+        name: "amendment_marker",
+        consequence_if_missing: "recognises no heading as an amendment, so none is judged",
         optional: false,
         fallback_for_undeclared_statuses: false,
     },
@@ -4151,6 +4165,7 @@ fn validate_rule_settings(config: &Config) -> Result<(), ConfigError> {
         check_rule_decision_gate(name, setting, config)?;
         check_rule_pinnable_kinds(name, setting)?;
         check_rule_appendable_sections(name, setting)?;
+        check_rule_amendment_marker(name, setting)?;
         check_rule_sticky_states(name, setting, config)?;
         check_rule_drift_audit_field(name, setting, config)?;
         check_rule_drift_baseline(name, setting)?;
@@ -4435,6 +4450,19 @@ fn check_rule_appendable_sections(name: &str, setting: &RuleSetting) -> Result<(
     for pattern in setting.appendable_sections.iter().flatten() {
         if let Err(e) = regex::Regex::new(pattern) {
             return Err(ConfigError::InvalidAppendableSections {
+                rule: name.to_string(),
+                reason: format!("entry '{pattern}' is not a regular expression: {e}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// An `amendment_marker` entry is a regular expression that compiles.
+fn check_rule_amendment_marker(name: &str, setting: &RuleSetting) -> Result<(), ConfigError> {
+    for pattern in setting.amendment_marker.iter().flatten() {
+        if let Err(e) = regex::Regex::new(pattern) {
+            return Err(ConfigError::InvalidAmendmentMarker {
                 rule: name.to_string(),
                 reason: format!("entry '{pattern}' is not a regular expression: {e}"),
             });
@@ -5767,15 +5795,19 @@ fn check_rules_need_declarations(config: &Config) -> Result<(), ConfigError> {
         ));
     }
     // A decided-body rule with no `decision_types` judges no record (`MILE-350`).
-    if config
-        .rules
-        .get(crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED)
-        .is_some_and(|s| s.level != RuleLevel::Off && s.decision_types.is_none())
-    {
-        return bad(format!(
-            "rule '{}' is enabled but declares no `decision_types`, so no record is decided and it would examine nothing",
-            crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED
-        ));
+    for rule in [
+        crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED,
+        crate::rules::RULE_SECTION_AMENDMENT_DATED,
+    ] {
+        if config
+            .rules
+            .get(rule)
+            .is_some_and(|s| s.level != RuleLevel::Off && s.decision_types.is_none())
+        {
+            return bad(format!(
+                "rule '{rule}' is enabled but declares no `decision_types`, so no record is decided and it would examine nothing"
+            ));
+        }
     }
     Ok(())
 }

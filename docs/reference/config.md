@@ -124,6 +124,22 @@ rules:
     appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
 ```
 
+### Dated amendments
+
+The opt-in rule `section.amendment-dated` reports a decided record whose `##` heading matches an
+`amendment_marker` pattern but no `appendable_sections` pattern, so an undated amendment is found in a
+whole-corpus run with no `--base`. `decision_types`, `amendment_marker` and `appendable_sections` are
+required. See `SPEC-3`, "Amendments are dated".
+
+```yaml
+rules:
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    amendment_marker: ['^Amendment\b']
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
+```
+
 ### Rule vocabulary
 
 The words rules compare against are options, each defaulting to the list built in before it

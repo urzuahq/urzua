@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 mod action;
+mod amendment_dated;
 mod back_pointer;
 mod boundary;
 mod catalog;
@@ -64,6 +65,7 @@ mod type_scope;
 mod waiver;
 
 pub use action::*;
+pub use amendment_dated::*;
 pub use back_pointer::*;
 pub use boundary::*;
 pub use catalog::*;
