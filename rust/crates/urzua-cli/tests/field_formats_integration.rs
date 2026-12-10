@@ -318,3 +318,59 @@ fn a_value_made_only_of_commas_is_blank_not_examined_clean_observed_failing() {
         assert_eq!(pop["examined"], 0, "{rule}: {pop}");
     }
 }
+
+const WHOLE: &str = "schema_version: 2
+record_types:
+  skill:
+    dir: docs/skills
+    prefix: SKILL
+    required_fields: [Status, name]
+    known_fields: [description, summary]
+    pointer_fields: []
+    narrative_fields: []
+    field_formats:
+      description: {pattern: '^[A-Z]', max_length: 1024, whole_value: true}
+      summary: {pattern: '^[A-Z]', max_length: 1024}
+    statuses:
+      values: [Draft, Active]
+";
+
+#[test]
+fn whole_value_judges_the_value_as_one_string_and_other_fields_keep_elements() {
+    let long = format!("{}, {}", "a".repeat(600), "b".repeat(500));
+    let dir = repo(
+        "whole",
+        WHOLE,
+        &[
+            (
+                "SKILL-1-long.md",
+                &format!("Status: Draft\nname: x\ndescription: A{long}\nsummary: A{long}\n"),
+            ),
+            (
+                "SKILL-2-capital.md",
+                "Status: Draft\nname: x\ndescription: Reads PDFs, fast\nsummary: Reads PDFs, fast\n",
+            ),
+        ],
+    );
+    let (_, v) = check(&dir);
+    let found = messages(&v, "SKILL-1-long.md");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.starts_with("field 'description' holds 'A")
+                && m.contains("1103 characters long, over `max_length` 1024")),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|m| m.starts_with("field 'summary' holds 'bbb")
+                && m.contains("does not match `pattern`")),
+        "{found:?}"
+    );
+    assert_eq!(
+        messages(&v, "SKILL-2-capital.md"),
+        ["field 'summary' holds 'fast', which does not match `pattern` '^[A-Z]' declared in `field_formats.summary` for type 'skill'"]
+    );
+}
