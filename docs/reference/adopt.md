@@ -245,7 +245,7 @@ claude plugin install urzua@urzua            # user scope; --scope project write
 In a session, `/plugin marketplace add urzuahq/urzua@v0.4.21` then `/plugin install urzua@urzua` does the same.
 
 The tag shown is the release this page documents. Replace it with the tag your binary reports
-(`urzua --version` prints `urzua 0.4.21` for `v0.4.21`). Without a tag the plugin comes from the default branch,
+(`urzua --version` prints `urzua X.Y.Z` for the tag `vX.Y.Z`). Without a tag the plugin comes from the default branch,
 whose hooks may call `urzua harness hook claude-code` with an event or argument your release does not have
 yet, and a hook that fails refuses edits where a guardrail sets `on_unjudged: deny`. After upgrading the
 binary, remove the marketplace (`claude plugin marketplace remove urzua`, which also uninstalls the plugin), add it again at the new tag, then install the plugin again (`claude plugin install urzua@urzua`, or `/plugin install urzua@urzua` in a session).
