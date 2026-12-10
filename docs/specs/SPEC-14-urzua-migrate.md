@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5EEDKBJSNGJHTYE0QZ
-Version: '0.28'
+Version: '0.29'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -92,7 +92,9 @@ renamed rather than tolerated, `ADR-36`). Dry-run by default; `--apply` writes, 
   or a root path (`/docs/adr/x.md`); one that leads to a renamed file has its file name replaced and
   nothing else (a `#anchor`, the directory part and the surrounding text stay). A same-named file in
   another directory is not a citation. A citation in a tracked file that is not markdown (code,
-  configuration, text) is not edited: it is reported in `unrewritten`.
+  configuration, text) is not edited: it is reported in `unrewritten`. A tracked file larger than
+  `migrate.max_scanned_bytes` (default 2 MiB; configurable, see `SPEC-3`) is not read, so a citation in it is
+  neither rewritten nor reported.
 - **Skipped, never overwritten.** A file with no leading number, a number too large to read, a name the
   declared pattern rejects, a new name that is already a file or another rename's new name, and a
   number that is already another record's of the type or that two renames would both take (`5-x.md` and
@@ -279,3 +281,4 @@ path of a rename or a move; `value` is what an added or changed key now holds; `
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 0bdf91e97a34 -> a1084240daf1. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/migrate.rs` 0abb171286e0 -> ac9fa7424643, `rust/crates/urzua-cli/src/commands/migrate_filenames.rs` 925fb54633a5 -> c02d5021068c, `rust/crates/urzua-cli/tests/migrate_filenames_integration.rs` 8690c344945a -> a7bd1d9b3e0e. Reason: MILE-234 read the diff of each pinned file: migrate_filenames.rs: the scan size is read from config, default unchanged; migrate_filenames_integration.rs: gained two tests for max_scanned_bytes; migrate.rs: only its test Config literal gained waive and migrate defaults. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.29`. States that `migrate filenames` does not read a tracked file larger than `migrate.max_scanned_bytes`, default 2 MiB as it was, and that the key is configurable (`SPEC-3`). **Why:** `MILE-234`: the bound was a constant in the command and the spec did not state it. | **substantive** |

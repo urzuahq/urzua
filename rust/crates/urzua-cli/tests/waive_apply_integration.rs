@@ -477,6 +477,7 @@ fn an_invalid_waive_value_is_refused_at_load() {
     for (block, needle) in [
         ("waive:\n  findings_heading: \"\"\n", "findings_heading"),
         ("waive:\n  title_max_chars: 0\n", "title_max_chars"),
+        ("waive:\n  title_max_chars: 201\n", "title_max_chars"),
         ("waive:\n  nope: 1\n", "nope"),
     ] {
         let dir = fixture("authoring-invalid", two_noisy());

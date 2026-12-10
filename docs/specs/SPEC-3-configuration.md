@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.192'
+Version: '0.193'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:5dca4eb6a2a6ff3db1b6ebe8585f96d0e9c3b16fcbe3a8f67cf29b8b96aff7f2, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:04e8ccbd5a87161b55aae3aa1ac98ae2493cada82c71da21665aee05f805ee9b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1669,8 +1669,14 @@ new:
   `refs/merge-requests/*/head`). Each pattern is fetched into its own namespace, `refs/urzua/pr/<segment>/*`.
 - **`remote`** is a remote's name; a value that is empty, holds whitespace or starts with `-` is refused.
 - **`fetch_timeout_seconds`**, **`lock_timeout_seconds`** and **`stale_lock_seconds`** are whole seconds, at least 1.
-  `stale_lock_seconds` is how long a lock file that holds no process id, and a reaper guard left beside it, may
-  sit before a waiting `new` (or `waive --from-report`) takes it as left behind.
+  `stale_lock_seconds` is the age at which a waiting `new` (or `waive --from-report`) takes one of two files as
+  left behind: the numbering lock `urzua-new.lock` while it holds no process id (a holder creates it and then
+  writes its pid, so a young empty lock is waited for), and the reaper guard `urzua-new.lock.reap` that a waiter
+  takes while it removes a dead holder's lock (a guard older than this is a crashed reaper's and is removed). A
+  lock whose pid is written is judged by whether that process is alive, not by its age. A value smaller than the
+  time a live holder needs to write its pid, or a live reaper needs to remove a lock, lets a second run remove a
+  lock or guard the first still holds, so two runs can take the same number; a larger value only makes a waiter
+  wait longer, up to `lock_timeout_seconds`, behind an empty lock or a guard a crash left.
 - **Load errors** (exit 2), never a silent default: an unknown key under `new`, a `check_open_prs` that is not a
   boolean, an empty `pull_ref_patterns` or an entry that is not a pattern as above, a `remote` as above, and a
   timeout of 0.
@@ -1684,18 +1690,29 @@ configuration; each default is the value they had, so a configuration that decla
 
 ```yaml
 waive:
-  title_max_chars: 100        # the default: a draft's title is cut here before its file name is built
+  title_max_chars: 100        # the default (1 to 200): a draft's title is cut here before its file name is built
   retakes: 5                  # the default: how often a run takes a number again after another file claimed it
   findings_heading: Findings  # the default: the heading over the findings in a draft's body
 migrate:
   max_scanned_bytes: 2097152  # the default (2 MiB): a larger file is not read for citations of a renamed record
 ```
 
-- **`title_max_chars`** and **`max_scanned_bytes`** are whole numbers, at least 1; **`retakes`** is a whole number
-  (0 takes no number again, so a lost race stops the run).
+- **`title_max_chars`** is a whole number from 1 to 200. A title is cut to it and then reduced to ASCII letters,
+  digits and hyphens, one byte each, so the file name is the prefix, the number, two hyphens, `.md` and at most that
+  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest, and a larger
+  value is refused at load because it would fail at the write, after the run had numbered its drafts.
+- **`max_scanned_bytes`** is a whole number, at least 1. It is not a security floor (see Format invariants and
+  security floors): the floors bound input an agent hook reads before it judges an edit, where a lower value
+  would let edits pass unjudged. This bound only chooses which of the repository's own tracked files
+  `migrate filenames` searches for citations of a record it renames, a command a person runs that lists every
+  citation it will rewrite before `--apply` writes anything. A lower value searches fewer files; a file above it
+  is not read, and a citation in it is neither rewritten nor listed.
+- **`retakes`** is a whole number: how many times a run takes a number again after another file claimed the one it
+  had picked. 0 takes none, so a lost race stops the run at once with the file's "already exists" error and the
+  drafts not yet written stay `written: false`; the default 5 is the value the run had.
 - **`findings_heading`** is one non-empty line; the draft writes it as a second-level heading.
 - **Load errors** (exit 2), never a silent default: an unknown key under `waive` or `migrate`, a value that is not a
-  whole number, a `title_max_chars` or `max_scanned_bytes` of 0, and a `findings_heading` that is empty or holds a line break.
+  whole number, a `title_max_chars` outside 1 to 200, a `max_scanned_bytes` of 0, and a `findings_heading` that is empty or holds a line break.
 
 ## Attestation identity: `attestation`
 
@@ -3379,4 +3396,6 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.192`. Documents `new.stale_lock_seconds` (5), the top-level `waive` (`title_max_chars` 100, `retakes` 5, `findings_heading` `Findings`) and `migrate` (`max_scanned_bytes` 2097152), each defaulting to the value the command carried before and each with its load errors. Adds the date format, the claim ref namespace and the wording `reverify` writes and parses back to the format invariants, with their reasons. **Why:** `MILE-234`, `ADR-101` amendment of 2026-11-15 (configuration owns behaviour). | **substantive** |
+> | 2026-12-10 | Bumped to `0.193`. `waive.title_max_chars` is 1 to 200, the file-name ceiling, and a larger value is a load error; `retakes: 0` is stated to take no number again; `new.stale_lock_seconds` names the two files it guards (the numbering lock with no pid written and the reaper guard) and what a small value risks; `migrate.max_scanned_bytes` is stated not to be a security floor, with the reason. **Why:** `MILE-234` review: a title cut the file system cannot hold failed at the write, and the lock and scan-size text left the effect of a small value and the floor question unstated. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 5dca4eb6a2a6. Reason: MILE-234 read the diff of each pinned file: config.rs: gained the WaiveDecl and MigrateDecl keys, new.stale_lock_seconds, their load checks and tests; no existing key changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 5dca4eb6a2a6 -> 04e8ccbd5a87. Reason: MILE-234 read the diff of config.rs since the previous pin: a ceiling of 200 on waive.title_max_chars (WAIVE_TITLE_MAX_CHARS_CEILING), its load error and test; the merge of main brought no change to the file; no existing key changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -436,6 +436,10 @@ impl WaiveDecl {
     }
 }
 
+/// A title is slugged to ASCII, one byte a character, so this leaves 55 of a
+/// file system's 255 bytes for the prefix, the number and the extension.
+const WAIVE_TITLE_MAX_CHARS_CEILING: usize = 200;
+
 impl Default for WaiveDecl {
     fn default() -> Self {
         WaiveDecl {
@@ -5800,8 +5804,10 @@ fn check_declared_keys(config: &Config) -> Result<(), ConfigError> {
     if config.new.stale_lock_seconds == 0 {
         return bad("new.stale_lock_seconds must be at least 1".to_string());
     }
-    if config.waive.title_max_chars == 0 {
-        return bad("waive.title_max_chars must be at least 1".to_string());
+    if !(1..=WAIVE_TITLE_MAX_CHARS_CEILING).contains(&config.waive.title_max_chars) {
+        return bad(format!(
+            "waive.title_max_chars must be between 1 and {WAIVE_TITLE_MAX_CHARS_CEILING}, so the file name stays within a 255-byte file system limit"
+        ));
     }
     let heading = &config.waive.findings_heading;
     if heading.trim().is_empty() || heading.contains(['\n', '\r']) {
@@ -8861,6 +8867,23 @@ mod validation_order_tests {
         assert_eq!(config.migrate.max_scanned_bytes, 2 * 1024 * 1024);
     }
 
+    /// `MILE-234`: a title cut the file name cannot hold is refused at load, not
+    /// at the write; the ceiling itself is accepted.
+    #[test]
+    fn a_title_cut_beyond_the_file_name_ceiling_is_refused() {
+        let with = |n: usize| {
+            parse(&format!(
+                "schema_version: 2\nrecord_types: {{}}\nwaive:\n  title_max_chars: {n}\n"
+            ))
+        };
+        assert!(with(200).is_ok());
+        let err = with(201).unwrap_err().to_string();
+        assert!(
+            err.contains("waive.title_max_chars") && err.contains("200"),
+            "{err}"
+        );
+    }
+
     /// A valid config. Every `@NAME` is a slot: `SLOTS` holds its valid
     /// default and `FAULTS` the faulty value that replaces it.
     const TEMPLATE: &str = "schema_version: 2
@@ -9029,7 +9052,7 @@ rules:
             "relation_pairs: new.fetch_timeout_seconds must be at least 1",
         ),
         ("@TOPE", "waive:\n  title_max_chars: 0",
-            "relation_pairs: waive.title_max_chars must be at least 1",
+            "relation_pairs: waive.title_max_chars must be between 1 and 200, so the file name stays within a 255-byte file system limit",
         ),
         ("@TOPF", "migrate:\n  max_scanned_bytes: 0",
             "relation_pairs: migrate.max_scanned_bytes must be at least 1",

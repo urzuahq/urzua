@@ -459,7 +459,7 @@ working tree (the same checkout `check --at` uses): a record changed only in the
 appear. The output gains `read_at` with the `rev` as given and the full `commit` it resolved to. A
 `<rev>` that does not name a commit is a usage error naming it, never an empty roadmap. With `--serve`
 the revision is resolved again on every request, so the page follows a ref that moves. `--ref`
-excludes `--repo` and `-c`, because the configuration is the revision's. urzua never fetches: to follow
+excludes `--repo` and `--config`, because the configuration is the revision's. urzua never fetches: to follow
 a remote, run `git fetch` outside it, on a schedule, and serve a remote-tracking ref:
 
 ```text
