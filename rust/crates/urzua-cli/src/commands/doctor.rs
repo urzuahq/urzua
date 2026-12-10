@@ -15,7 +15,7 @@ use crate::discovery::{find_repo_root, load_config};
 use crate::emit;
 
 #[derive(serde::Serialize)]
-struct DoctorCheck {
+pub(super) struct DoctorCheck {
     check: String,
     status: DoctorStatus,
     message: String,
@@ -109,7 +109,7 @@ fn hook_checks(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum DoctorStatus {
+pub(super) enum DoctorStatus {
     Ok,
     Info,
     Warn,
@@ -191,7 +191,7 @@ fn missing_config_step(
 
 impl DoctorCheck {
     /// A check with no hook layer or state.
-    fn new(check: &str, status: DoctorStatus, message: String) -> Self {
+    pub(super) fn new(check: &str, status: DoctorStatus, message: String) -> Self {
         DoctorCheck {
             check: check.to_string(),
             status,
@@ -279,6 +279,7 @@ pub fn run(config: Option<PathBuf>) -> ExitCode {
     declared_value_vocabulary_checks(&config, &config_text, &mut checks);
     template_section_checks(&config, &repo_root, &mut checks);
     checks.push(ci_wired_check(&repo_root));
+    super::doctor_pr_identity::pr_author_evidence_checks(&config, &repo_root, &mut checks);
 
     // Local hook layers (ADR-71, MILE-179). Warn, not error, when absent:
     // a local layer is a convenience and only CI is the guarantee, so a clone
