@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.190'
+Version: '0.191'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -599,7 +599,7 @@ Two details carry weight:
 
   `field_formats` (`MILE-381`) is a per-type map from a declared field to the shape its value must
   have, for a field whose values are open: `{pattern: <regex>, forbid_pattern: <regex>, max_length:
-  <n>}`, declaring at least one of the three. `pattern` is a regular expression the value must match
+  <n>, whole_value: <bool>}`, declaring at least one of the first three. `pattern` is a regular expression the value must match
   and `forbid_pattern` one it must not; both are unanchored (`^` and `$` match a whole value). The
   syntax is the Rust `regex` crate's, as for `identity.pattern` and the `pending` patterns.
   `max_length` is a positive count of characters (Unicode scalar values). `field.value-format`, on by
@@ -607,7 +607,11 @@ Two details carry weight:
   `not-enabled` otherwise), reports a value breaking one, naming the field, the value (its first 60
   characters) and the declaration, one finding per declaration broken. Each element of a
   comma-separated value (a YAML list reads as one) is judged, as `field_values` judges them, so a
-  limit on prose that holds a comma applies to each part. A missing, blank, placeholder or pending
+  limit on a list such as tags applies to each tag. A field that holds prose declares `whole_value:
+  true` beside its keys (`MILE-401`): the value is then judged as one string, so `max_length: 1024`
+  counts the whole `description` and a `pattern` of `^[A-Z]` is not broken by the part after a
+  comma. `whole_value` defaults to false, is a boolean, and alone declares nothing (the entry still
+  needs one of the three keys). A missing, blank, placeholder or pending
   value is not judged: `header.required-fields`, `field.quality` and `field.pending` report it, and
   its slot is counted eligible and not examined, so the population says how many values were
   examined. The load refuses an empty map, an entry declaring none of the three keys, an unknown key,
@@ -3346,3 +3350,4 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d21359e50de4 -> 71e5a1102096. Reason: config.rs: RuleSetting gains the trailers list option, validated with the closing_verbs vocabulary checks plus a trailer-key character check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
+> | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
