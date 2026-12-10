@@ -131,11 +131,11 @@ much as to a change's own author. The loop:
    anything done" already exempts (CI config, internal refactors, docs-only changes) — then `gh pr
    comment <n> --body "@coderabbitai review"` after pushing, `gh api repos/{owner}/{repo}/commits/<sha>/check-runs` (REST; `gh pr checks` uses GraphQL, which can be blocked) polled until
    resolved. **Never force-push.** An agent may
-   squash-merge its own PR once every required check is green on the current head, garita's class
-   needs no person, and a fresh independent review of that head found nothing blocking (the
-   maintainer's decision 1064). A PR that touches a protected path (garita's `protected` class, the
-   owned paths in `.github/CODEOWNERS`), moves a record's `Status` to a decided value, or cuts a
-   release is merged by the maintainer, every time.
+   squash-merge its own PR, protected configuration included, once every required check is green on
+   the current head and a second agent has reviewed that exact head with nothing blocking; the PR
+   names the reviewer and the head (the maintainer's decision 2607). A PR that touches a protected
+   path (garita's `protected` class, the owned paths in `.github/CODEOWNERS`), moves a record's
+   `Status` to `Accepted`, or cuts a release is merged by the maintainer, every time.
 
 ## Use the tool on itself
 
@@ -254,12 +254,9 @@ text and waive it with the decision quoted (`ADR-96`, item waivers; `ADR-101`, n
 ## Who accepts a record, and the accepted risk
 
 `authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
-decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths (`.claude`,
-`.claude-plugin`, `plugins`, `.git-hooks`, `.github`, `knope.toml`, `.urzua/config.yaml`, `.urzua/templates`,
-`.urzua/override-log.md`, `.urzua/harness.lock`, `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/release.toml`, `CHANGELOG.md`, `scripts/install.sh`,
-`scripts/install-test.sh`, `rust/deny.toml`, `rust/rust-toolchain.toml`, `rust/crates/*/Cargo.toml`, any `.env`,
-`.env.*`, `*.pem` or `*.key` file, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and any `*.tla`
-or `*.qnt` file, the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
+decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths, the maintainer's always-them list of decision 2607 (`.github/workflows`,
+`.github/actions`, `knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, any `.env`,
+`.env.*`, `*.pem` or `*.key` file, and `.gitignore`), the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
 edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that does either (a
 file hard-linked to a protected or gated one included, on Unix), and no override lifts it;
 a person edits outside the agent harness. In CI `diff.decider-required` checks that the pull request's
@@ -267,8 +264,8 @@ author is the maintainer. That is **authorship, not who decided**: agents here r
 maintainer's token, so it cannot tell an agent from the maintainer.
 
 The edit-time refusal of protected paths is narrowed (`ADR-114` item 3): `protected-paths` names
-`refuse_at_edit`, so an agent's edit is refused only at `.github`, `.urzua/config.yaml`, the override log
-and the harness lock and cache (and the git directory). An edit to any other protected path goes through,
+`refuse_at_edit`, so an agent's edit is refused only at `.github/workflows` and `.github/actions`, and
+the files the harness keeps (the override log, the harness lock and cache, and the git directory). An edit to any other protected path goes through,
 and the post-command check, `check` and `diff.decider-required` report it; it is still the maintainer's
 to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
 report (`ADR-114` item 1); CI's gate still fails closed.

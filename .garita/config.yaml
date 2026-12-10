@@ -7,51 +7,24 @@ risk:
     # The highest class, which every protected path below matches.
     - { name: protected, approvals: 1 }
   default: guarded
-  # A person merges any change to these (class protected, decision 1064); every other
-  # change merges once its checks, garita and an independent review pass: urzua's protected paths (authority.gates in
-  # .urzua/config.yaml), CI, the release and what it rewrites, installers, supply-chain
-  # and toolchain settings, anything that could hold or expose a secret, the review
-  # configuration, this file, the orchestration page's settings, and the instructions
-  # agents follow here.
+  # A person merges any change to these: the maintainer's always-them list of decision 2607
+  # (2026-12-10). Every other change, protected configuration included, merges once its
+  # checks pass and a second agent has reviewed the exact head with nothing blocking.
   protected:
-    # urzua's protected paths
-    - ".claude/**"
-    - ".claude-plugin/**"
-    - "plugins/**"
-    - ".git-hooks/**"
-    - ".github/**"
+    # The workflows and the gate action that gate merges and releases.
+    - ".github/workflows/**"
+    - ".github/actions/**"
+    # Release and publish configuration.
     - "knope.toml"
-    - ".urzua/config.yaml"
-    - ".urzua/templates/**"
-    # the files the urzua harness keeps for itself
-    - ".urzua/override-log.md"
-    - ".urzua/harness.lock"
-    # release: what a release rewrites and how it is cut
-    - "rust/Cargo.toml"
-    - "rust/Cargo.lock"
     - "rust/release.toml"
-    - "CHANGELOG.md"
-    # installers
-    - "scripts/install.sh"
-    - "scripts/install-test.sh"
-    # supply chain and toolchain
-    - "rust/deny.toml"
-    - "rust/rust-toolchain.toml"
-    - "rust/crates/*/Cargo.toml"
-    # secrets, and what decides whether one is tracked
+    - ".claude-plugin/**"
+    - "plugins/*/.claude-plugin/**"
+    # Secrets, and what decides whether one is tracked.
     - "**/.env"
     - "**/.env.*"
     - "**/*.pem"
     - "**/*.key"
     - ".gitignore"
-    # review configuration, this policy, the orchestration page settings, and the agent instructions
-    - ".coderabbit.yaml"
-    - ".garita/**"
-    - ".orch/**"
-    - "AGENTS.md"
-    # TLA+ and Quint specs (also built into garita)
-    - "**/*.[tT][lL][aA]"
-    - "**/*.[qQ][nN][tT]"
   match:
     - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
     - { paths: ["rust/**", "scripts/**", "ts/**", "platform/**", "Makefile"], class: engine }

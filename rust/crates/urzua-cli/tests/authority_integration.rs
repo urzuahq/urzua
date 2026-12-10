@@ -737,14 +737,21 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
     assert!(v["message"].as_str().unwrap().contains("acceptance"), "{v}");
     let (code, v) = run_edit(&dir, path, &accepted, "human", &[]);
     assert_eq!(code, 0, "{v}");
-    for path in [".github/workflows/ci.yml", ".urzua/config.yaml"] {
+    for path in [
+        ".github/workflows/ci.yml",
+        ".github/actions/urzua-gate/action.yml",
+    ] {
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 1, "{path}: {v}");
         let (code, _) = run_edit(&dir, path, "x\n", "human", &[]);
         assert_eq!(code, 0, "{path}");
     }
-    // ADR-114 item 3: protected paths outside `refuse_at_edit` are reported, not refused.
-    for path in [".claude/settings.json", ".git-hooks/pre-commit"] {
+    // Decision 2607: configuration outside the maintainer's list is an agent's to change.
+    for path in [
+        ".claude/settings.json",
+        ".git-hooks/pre-commit",
+        ".urzua/config.yaml",
+    ] {
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 0, "{path}: {v}");
     }
