@@ -288,11 +288,12 @@ pub fn apply_remove(
     Ok(doc.to_string())
 }
 
-/// The locator as the rule names it: the parsed display (path and scope).
+/// The locator as a row names it: its tier, then the parsed display (path and scope).
 fn locator_name(entry: &PinnedEntry) -> String {
-    crate::locator::parse_locator(&entry.spelling)
+    let shown = crate::locator::parse_locator(&entry.spelling)
         .map(|l| l.display())
-        .unwrap_or_else(|_| entry.spelling.clone())
+        .unwrap_or_else(|_| entry.spelling.clone());
+    format!("{}:{shown}", entry.category)
 }
 
 fn after<'a>(row: &'a str, prefix: &str) -> Option<&'a str> {
@@ -333,21 +334,32 @@ mod tests {
 
     #[test]
     fn the_rows_read_back_as_written() {
-        let r = format!("2026-11-16 | {REPLACED_ROW_PREFIX}t, identity: asserted, actor: agent): `src/a.rs`@sha256:aaa -> `src/a.rs#f`@sha256:bbb. Reason: r **Why:** w | **evidence**");
+        let r = format!("2026-11-16 | {REPLACED_ROW_PREFIX}t, identity: asserted, actor: agent): `code:src/a.rs`@sha256:aaa -> `code:src/a.rs#f`@sha256:bbb. Reason: r **Why:** w | **evidence**");
         assert_eq!(
             parse_replaced_row(&r).unwrap(),
             Replaced {
-                from_locator: "src/a.rs".into(),
+                from_locator: "code:src/a.rs".into(),
                 from_hash: "aaa".into(),
-                to_locator: "src/a.rs#f".into(),
+                to_locator: "code:src/a.rs#f".into(),
                 to_hash: "bbb".into()
             }
         );
-        let r = format!("2026-11-16 | {REMOVED_ROW_PREFIX}t, identity: asserted, actor: agent): `src/a.rs`@sha256:aaa. Reason: r **Why:** w | **evidence**");
+        let r = format!("2026-11-16 | {REMOVED_ROW_PREFIX}t, identity: asserted, actor: agent): `code:src/a.rs`@sha256:aaa. Reason: r **Why:** w | **evidence**");
         assert_eq!(
             parse_removed_row(&r).unwrap(),
-            ("src/a.rs".into(), "aaa".into())
+            ("code:src/a.rs".into(), "aaa".into())
         );
         assert!(parse_replaced_row("Pin moved by hand").is_none());
+    }
+
+    #[test]
+    fn a_locator_is_named_with_its_tier_in_the_rows() {
+        let entry = |category: &str| PinnedEntry {
+            category: category.into(),
+            spelling: "src/a.rs".into(),
+            hash: "aaa".into(),
+        };
+        assert_eq!(locator_name(&entry("code")), "code:src/a.rs");
+        assert_eq!(locator_name(&entry("test")), "test:src/a.rs");
     }
 }

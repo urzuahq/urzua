@@ -413,9 +413,9 @@ forward and inverse fields of every declared `relation_pairs` entry (tagged `poi
 ## roadmap
 
 ```text
-urzua roadmap [--repo <path>]...
-urzua roadmap [--repo <path>]... --format html [--out <path>]
-urzua roadmap [--repo <path>]... --format html --serve [--port <n>] [--allowed-host <name>]...
+urzua roadmap [--repo <path>]... [--ref <rev>]
+urzua roadmap [--repo <path>]... [--ref <rev>] --format html [--out <path>]
+urzua roadmap [--repo <path>]... [--ref <rev>] --format html --serve [--port <n>] [--allowed-host <name>]...
 ```
 
 The order of work, computed from the records: waves, the ready set, the critical path, what each
@@ -454,11 +454,24 @@ contributes, so one that contributed nothing shows. Priority ranks compare as ea
 `priority_order` ranks them. Two repositories with one directory name, or one named twice, are a
 usage error.
 
+`--ref <rev>` reads the records and the configuration from git objects at that revision instead of the
+working tree (the same checkout `check --at` uses): a record changed only in the working tree does not
+appear. The output gains `read_at` with the `rev` as given and the full `commit` it resolved to. A
+`<rev>` that does not name a commit is a usage error naming it, never an empty roadmap. With `--serve`
+the revision is resolved again on every request, so the page follows a ref that moves. `--ref`
+excludes `--repo` and `--config`, because the configuration is the revision's. urzua never fetches: to follow
+a remote, run `git fetch` outside it, on a schedule, and serve a remote-tracking ref:
+
+```text
+*/5 * * * * git -C /srv/repo fetch --quiet origin
+urzua roadmap --format html --serve --ref origin/main
+```
+
 ## board
 
 ```text
-urzua board [--out <path>]
-urzua board --serve [--port <n>] [--allowed-host <name>]...
+urzua board [--ref <rev>] [--out <path>]
+urzua board [--ref <rev>] --serve [--port <n>] [--allowed-host <name>]...
 urzua board --prompt
 ```
 
@@ -467,7 +480,13 @@ One HTML page of every record, laid out only from the configuration; see [the bo
 `record_count`, `read` and any `notices`. With `--serve` it listens on 127.0.0.1 (a free port unless `--port` names one),
 prints one JSON line with `listening`, `address` and `port`, and answers `GET` until interrupted (the page refreshes itself from `GET /stamp`; see [the board](board.md)). `--port`
 and `--allowed-host` (a `Host` name to answer besides `localhost` and `127.0.0.1`; others get 403) need `--serve`, and `--out` excludes it. The page is a file or a response, never stdout.
-`--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port` and `--allowed-host`.
+`--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port`, `--allowed-host` and `--ref`.
+
+`--ref <rev>` reads the records and the configuration at that revision, as `roadmap --ref` does (see
+[roadmap](#roadmap) for the scheduled `git fetch` that pairs with `--ref origin/main`): the file's
+answer gains `read_at` (`rev` and the `commit` it resolved to), a revision that does not resolve is a usage
+error naming it, and `--serve` resolves it again on every request. `GET /check` runs `check` over the
+revision's records.
 
 ## mcp
 
