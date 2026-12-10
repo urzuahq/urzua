@@ -1,13 +1,15 @@
 //! A repository built so that every rule that reads records of a type has
 //! one to read, run once, and what each rule examined read back by type.
 
-use crate::commands::check;
-use crate::session::Session;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+mod tests {
+    use crate::commands::check;
+    use crate::session::Session;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
 
-/// A record type and the declarations it makes beyond a `dir` and `prefix`.
-pub(crate) const TYPES: &[(&str, &str)] = &[
+    /// A record type and the declarations it makes beyond a `dir` and `prefix`.
+    pub(crate) const TYPES: &[(&str, &str)] = &[
     ("bare", ""),
     ("nohdr", "    header_shape: none\n"),
     ("req", "    required_fields: [Status]\n"),
@@ -38,44 +40,44 @@ pub(crate) const TYPES: &[(&str, &str)] = &[
     ("stsucc", "    known_fields: [Status]\n    statuses: {values: [Open, Done], success: [Done]}\n"),
 ];
 
-pub(crate) struct Corpus {
-    pub dir: PathBuf,
-}
-
-impl Drop for Corpus {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
+    pub(crate) struct Corpus {
+        pub dir: PathBuf,
     }
-}
 
-fn prefix(name: &str) -> String {
-    name.to_uppercase()
-}
-
-fn config_text(rule_options: &str) -> String {
-    let mut out = String::from("schema_version: 2\n");
-    out.push_str(rule_options);
-    out.push_str("record_types:\n");
-    for (name, extra) in TYPES {
-        out.push_str(&format!(
-            "  {name}:\n    dir: docs/{name}\n    prefix: {}\n{extra}",
-            prefix(name)
-        ));
+    impl Drop for Corpus {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
-    out
-}
 
-fn record_text(name: &str, n: usize, declared: &BTreeSet<String>) -> String {
-    let other = 3 - n;
-    let id = prefix(name);
-    let body = format!(
+    fn prefix(name: &str) -> String {
+        name.to_uppercase()
+    }
+
+    fn config_text(rule_options: &str) -> String {
+        let mut out = String::from("schema_version: 2\n");
+        out.push_str(rule_options);
+        out.push_str("record_types:\n");
+        for (name, extra) in TYPES {
+            out.push_str(&format!(
+                "  {name}:\n    dir: docs/{name}\n    prefix: {}\n{extra}",
+                prefix(name)
+            ));
+        }
+        out
+    }
+
+    fn record_text(name: &str, n: usize, declared: &BTreeSet<String>) -> String {
+        let other = 3 - n;
+        let id = prefix(name);
+        let body = format!(
         "# {n} — X\n\n## What\n\nSee {id}-{other}.\n\n## Other\n\nA body.\n\n## References\n\n- `docs/claims/c.md`\n- #1\n\n## Done means\n\n- An item. — evidence: code:src/a.rs\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
     );
-    if name == "nohdr" {
-        return body;
-    }
-    let status = if n == 1 { "Open" } else { "Done" };
-    let values = [
+        if name == "nohdr" {
+            return body;
+        }
+        let status = if n == 1 { "Open" } else { "Done" };
+        let values = [
         ("Date", "2026-01-01".to_string()),
         ("Accepted-on", "2026-01-02".to_string()),
         ("Parent", format!("{id}-{other}")),
@@ -91,191 +93,195 @@ fn record_text(name: &str, n: usize, declared: &BTreeSet<String>) -> String {
         ("Followed-by", format!("{id}-{other}")),
         ("Version", "1".to_string()),
     ];
-    let mut header = format!("Status: {status}\n");
-    for (field, value) in values {
-        if declared.contains(field) {
-            header.push_str(&format!("{field}: {value}\n"));
+        let mut header = format!("Status: {status}\n");
+        for (field, value) in values {
+            if declared.contains(field) {
+                header.push_str(&format!("{field}: {value}\n"));
+            }
         }
-    }
-    if name == "waiv" {
-        header.push_str("Rule: header.required-fields\nScope: docs/req/REQ-1-x.md\nReason: a reason\nExpires: 2999-01-01\n");
-    }
-    format!("---\n{header}---\n{body}")
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-}
-
-pub(crate) fn build(label: &str, rule_options: &str) -> Corpus {
-    let dir = std::env::temp_dir().join(format!("urzua-{label}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
-    git(&dir, &["init", "-q"]);
-    let text = config_text(rule_options);
-    std::fs::write(dir.join(".urzua/config.yaml"), &text).unwrap();
-    let declared: BTreeMap<String, BTreeSet<String>> = urzua_core::config::parse(&text)
-        .unwrap()
-        .record_types
-        .iter()
-        .map(|(name, t)| {
-            let fields = t
-                .declared_fields()
-                .iter()
-                .map(|f| f.as_str().to_string())
-                .collect();
-            (name.clone(), fields)
-        })
-        .collect();
-    for (name, _) in TYPES {
-        std::fs::create_dir_all(dir.join("docs").join(name)).unwrap();
-        for n in 1..=2 {
-            let (file, text) = match *name {
-                "fold" => {
-                    let folder = dir.join(format!("docs/fold/FOLD-{n}-x"));
-                    std::fs::create_dir_all(&folder).unwrap();
-                    std::fs::write(folder.join("note.md"), "an attachment\n").unwrap();
-                    (
-                        folder.join("README.md"),
-                        record_text(name, n, &declared[*name]) + "\n[note](note.md)\n",
-                    )
-                }
-                "waiv" => (
-                    dir.join(format!("docs/waiv/WAIV-{n}-x.md")),
-                    record_text(name, n, &declared[*name]),
-                ),
-                _ => (
-                    dir.join(format!("docs/{name}/{}-{n}-x.md", prefix(name))),
-                    record_text(name, n, &declared[*name]),
-                ),
-            };
-            std::fs::write(file, text).unwrap();
+        if name == "waiv" {
+            header.push_str("Rule: header.required-fields\nScope: docs/req/REQ-1-x.md\nReason: a reason\nExpires: 2999-01-01\n");
         }
+        format!("---\n{header}---\n{body}")
     }
-    std::fs::write(
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    pub(crate) fn build(label: &str, rule_options: &str) -> Corpus {
+        let dir = std::env::temp_dir().join(format!("urzua-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".urzua")).unwrap();
+        git(&dir, &["init", "-q"]);
+        let text = config_text(rule_options);
+        std::fs::write(dir.join(".urzua/config.yaml"), &text).unwrap();
+        let declared: BTreeMap<String, BTreeSet<String>> = urzua_core::config::parse(&text)
+            .unwrap()
+            .record_types
+            .iter()
+            .map(|(name, t)| {
+                let fields = t
+                    .declared_fields()
+                    .iter()
+                    .map(|f| f.as_str().to_string())
+                    .collect();
+                (name.clone(), fields)
+            })
+            .collect();
+        for (name, _) in TYPES {
+            std::fs::create_dir_all(dir.join("docs").join(name)).unwrap();
+            for n in 1..=2 {
+                let (file, text) = match *name {
+                    "fold" => {
+                        let folder = dir.join(format!("docs/fold/FOLD-{n}-x"));
+                        std::fs::create_dir_all(&folder).unwrap();
+                        std::fs::write(folder.join("note.md"), "an attachment\n").unwrap();
+                        (
+                            folder.join("README.md"),
+                            record_text(name, n, &declared[*name]) + "\n[note](note.md)\n",
+                        )
+                    }
+                    "waiv" => (
+                        dir.join(format!("docs/waiv/WAIV-{n}-x.md")),
+                        record_text(name, n, &declared[*name]),
+                    ),
+                    _ => (
+                        dir.join(format!("docs/{name}/{}-{n}-x.md", prefix(name))),
+                        record_text(name, n, &declared[*name]),
+                    ),
+                };
+                std::fs::write(file, text).unwrap();
+            }
+        }
+        std::fs::write(
         dir.join(".urzua/known-refs.json"),
         "{\"schema_version\": 1, \"repository\": \"o/r\", \"generated_at\": \"2026-01-01\", \"issues\": [1], \"pulls\": []}\n",
     )
     .unwrap();
-    std::fs::create_dir_all(dir.join(".urzua/templates")).unwrap();
-    std::fs::write(
-        dir.join(".urzua/templates/secord.md"),
-        "---\nStatus: Open\n---\n# N — T\n\n## What\n\nx\n\n## Other\n\nx\n",
-    )
-    .unwrap();
-    std::fs::create_dir_all(dir.join("docs/claims")).unwrap();
-    std::fs::write(dir.join("docs/claims/c.md"), "claims\n").unwrap();
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-qm", "corpus"]);
-    change_every_record(&dir);
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-qm", "change"]);
-    git(&dir, &["update-ref", "refs/urzua/pr/1", "HEAD~1"]);
-    Corpus { dir }
-}
+        std::fs::create_dir_all(dir.join(".urzua/templates")).unwrap();
+        std::fs::write(
+            dir.join(".urzua/templates/secord.md"),
+            "---\nStatus: Open\n---\n# N — T\n\n## What\n\nx\n\n## Other\n\nx\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("docs/claims")).unwrap();
+        std::fs::write(dir.join("docs/claims/c.md"), "claims\n").unwrap();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-qm", "corpus"]);
+        change_every_record(&dir);
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-qm", "change"]);
+        git(&dir, &["update-ref", "refs/urzua/pr/1", "HEAD~1"]);
+        Corpus { dir }
+    }
 
-/// The second commit: every record's body changes, its first record moves
-/// Open to Done and gains a revision row, so the rules that judge a change
-/// have one to judge.
-fn change_every_record(dir: &Path) {
-    for (name, _) in TYPES {
-        for n in 1..=2 {
-            let path = match *name {
-                "fold" => dir.join(format!("docs/fold/FOLD-{n}-x/README.md")),
-                _ => dir.join(format!("docs/{name}/{}-{n}-x.md", prefix(name))),
-            };
-            let mut text = std::fs::read_to_string(&path).unwrap();
-            if n == 1 {
-                text = text.replacen("Status: Open", "Status: Done", 1);
-            }
-            text.push_str("\nAn added line.\n");
-            text = text.replacen("> | 2026-01-01 | Initial. | **structural** |", "> | 2026-01-01 | Initial. | **structural** |\n> | 2026-01-02 | Changed. | **substantive** |", 1);
-            text = text.replace("sha256:0000", "sha256:1111");
-            if n == 1 {
-                let added = path.with_file_name(format!("{}-3-new.md", prefix(name)));
-                if *name == "fold" {
-                    let folder = dir.join("docs/fold/FOLD-3-new");
-                    std::fs::create_dir_all(&folder).unwrap();
-                    std::fs::write(folder.join("README.md"), text.clone()).unwrap();
-                } else {
-                    std::fs::write(added, text.clone()).unwrap();
+    /// The second commit: every record's body changes, its first record moves
+    /// Open to Done and gains a revision row, so the rules that judge a change
+    /// have one to judge.
+    fn change_every_record(dir: &Path) {
+        for (name, _) in TYPES {
+            for n in 1..=2 {
+                let path = match *name {
+                    "fold" => dir.join(format!("docs/fold/FOLD-{n}-x/README.md")),
+                    _ => dir.join(format!("docs/{name}/{}-{n}-x.md", prefix(name))),
+                };
+                let mut text = std::fs::read_to_string(&path).unwrap();
+                if n == 1 {
+                    text = text.replacen("Status: Open", "Status: Done", 1);
                 }
+                text.push_str("\nAn added line.\n");
+                text = text.replacen("> | 2026-01-01 | Initial. | **structural** |", "> | 2026-01-01 | Initial. | **structural** |\n> | 2026-01-02 | Changed. | **substantive** |", 1);
+                text = text.replace("sha256:0000", "sha256:1111");
+                if n == 1 {
+                    let added = path.with_file_name(format!("{}-3-new.md", prefix(name)));
+                    if *name == "fold" {
+                        let folder = dir.join("docs/fold/FOLD-3-new");
+                        std::fs::create_dir_all(&folder).unwrap();
+                        std::fs::write(folder.join("README.md"), text.clone()).unwrap();
+                    } else {
+                        std::fs::write(added, text.clone()).unwrap();
+                    }
+                }
+                std::fs::write(path, text).unwrap();
             }
-            std::fs::write(path, text).unwrap();
         }
     }
-}
 
-/// Every rule's examined record types in one run over `dir`.
-pub(crate) fn examined_by_rule(
-    dir: &Path,
-    base: Option<&str>,
-) -> BTreeMap<String, BTreeSet<String>> {
-    let session = Session::open_with(
-        &[dir.to_path_buf()],
-        Some(dir.join(".urzua/config.yaml")),
-        |_, _, _| Ok(()),
-    )
-    .map_err(|e| e.to_string())
-    .unwrap();
-    let type_of: BTreeMap<PathBuf, String> = session
-        .records
-        .iter()
-        .map(|r| (r.path.clone(), r.record_type.clone()))
-        .collect();
-    let report = match base {
-        None => check::execute_on(session)
-            .map_err(|e| e.to_string())
-            .unwrap(),
-        Some(base) => {
-            drop(session);
-            check::execute(
-                Some(dir.join(".urzua/config.yaml")),
-                check::CheckArgs {
-                    paths: vec![dir.to_path_buf()],
-                    base: Some(base.to_string()),
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| e.to_string())
-            .unwrap()
-        }
-    };
-    report
-        .rules_executed
-        .iter()
-        .map(|e| {
-            let types = e
-                .examined_records
-                .iter()
-                .filter_map(|p| type_of.get(p).cloned())
-                .collect();
-            (e.rule.clone(), types)
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
+    /// Every rule's examined record types in one run over `dir`.
+    pub(crate) fn examined_by_rule(
+        dir: &Path,
+        base: Option<&str>,
+    ) -> BTreeMap<String, BTreeSet<String>> {
+        let session = Session::open_with(
+            &[dir.to_path_buf()],
+            Some(dir.join(".urzua/config.yaml")),
+            |_, _, _| Ok(()),
+        )
+        .map_err(|e| e.to_string())
+        .unwrap();
+        let type_of: BTreeMap<PathBuf, String> = session
+            .records
+            .iter()
+            .map(|r| (r.path.clone(), r.record_type.clone()))
+            .collect();
+        let report = match base {
+            None => check::execute_on(session)
+                .map_err(|e| e.to_string())
+                .unwrap(),
+            Some(base) => {
+                drop(session);
+                check::execute(
+                    Some(dir.join(".urzua/config.yaml")),
+                    check::CheckArgs {
+                        paths: vec![dir.to_path_buf()],
+                        base: Some(base.to_string()),
+                        ..Default::default()
+                    },
+                )
+                .map_err(|e| e.to_string())
+                .unwrap()
+            }
+        };
+        report
+            .rules_executed
+            .iter()
+            .map(|e| {
+                let types = e
+                    .examined_records
+                    .iter()
+                    .filter_map(|p| type_of.get(p).cloned())
+                    .collect();
+                (e.rule.clone(), types)
+            })
+            .collect()
+    }
 
     fn rule_options() -> String {
+        rule_options_with(&[])
+    }
+
+    fn rule_options_with(overrides: &[(&str, &str)]) -> String {
         let mut s = String::from(
             "override_log: .urzua/override-log.md\nauthority:\n  deciders:\n    m: {logins: [a]}\n  gates:\n    - {paths: [\"docs/claims\"], by: m}\nrelation_pairs:\n  - {name: follow, forward: Follows, inverse: Followed-by, reciprocity: required, cross_type: false, acyclic: true}\nroadmap:\n  pairs: [follow]\nrules:\n",
         );
         for id in urzua_core::rules::ALL_RULES {
-            s.push_str(&format!("  {id}: {}\n", setting(id)));
+            let setting = overrides
+                .iter()
+                .find(|(rule, _)| rule == id)
+                .map_or_else(|| setting(id), |(_, s)| s);
+            s.push_str(&format!("  {id}: {setting}\n"));
         }
         s
     }
@@ -353,6 +359,51 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// A rule's own options change what it judges, and its answer follows: the
+    /// `fields` of `pointer.target-status`, and the `types:` and `scope:` of a
+    /// rule that takes them.
+    #[test]
+    fn a_rule_option_that_narrows_a_rule_narrows_its_answer_to_what_it_examines() {
+        let overrides = [
+            (
+                "pointer.target-status",
+                "{level: warn, not_in: [\"Done\"], fields: [Parent]}",
+            ),
+            ("field.quality", "{level: warn, types: [req]}"),
+            (
+                "embodiment.locator-promotion-candidate",
+                "{level: warn, scope: changed}",
+            ),
+        ];
+        let corpus = build("judged-options", &rule_options_with(&overrides));
+        let plain = examined_by_rule(&corpus.dir, None);
+        let base = examined_by_rule(&corpus.dir, Some("HEAD~1"));
+        let config = urzua_core::config::parse(
+            &std::fs::read_to_string(corpus.dir.join(".urzua/config.yaml")).unwrap(),
+        )
+        .unwrap();
+        let names = |rule: &str, base_run: bool| -> BTreeSet<String> {
+            let def = urzua_core::rules::rule_def(rule).unwrap();
+            urzua_core::rules::judged_types(&config, def)
+                .into_iter()
+                .filter(|t| base_run || !t.only_under_base)
+                .map(|t| t.record_type)
+                .collect()
+        };
+        let status = "pointer.target-status";
+        assert_eq!(names(status, false), plain[status]);
+        assert!(!plain[status].contains("narr"), "{:?}", plain[status]);
+        assert_eq!(names("field.quality", false), plain["field.quality"]);
+        assert_eq!(
+            names("field.quality", false),
+            BTreeSet::from(["req".to_string()])
+        );
+        let case = "embodiment.locator-promotion-candidate";
+        assert!(names(case, false).is_empty() && plain[case].is_empty());
+        assert_eq!(names(case, true), base[case]);
+        assert!(!base[case].is_empty());
     }
 
     /// On this repository's own configuration, no rule examines a record of a
