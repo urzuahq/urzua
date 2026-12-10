@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.194'
+Version: '0.195'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:918d45fd8d06fd2bf197700bb81d0c65464ccc7f873b734a382c192eecccdec7, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1463,11 +1463,12 @@ authority:
   (`authority-config-gated`) when gates are declared and none does.
 - **`gates`** is a list. `{type, to, by}` gates a move of a record of that type to one of those statuses;
   `{paths, by}` gates a change under those paths (a prefix or a glob, as in `diff.source-requires-record`);
-  `{type, created, by}` gates a record of that type the pull request adds whose every field named in
-  `created` holds a value one of its patterns matches (`ADR-113` item 3, `MILE-409`), for example
+  `{type, created, by}` gates a record of that type the pull request adds, or changes so it matches or while it
+  matches, whose every field named in `created` holds a value one of its patterns matches (`ADR-113` item 3, `MILE-409`), for example
   `{type: waiver, created: {Rule: status.delivery-agreement, Scope: ["docs/bugs/**", "*"]}, by: maintainers}`.
   A pattern is the whole value, or a glob (`*`, `?`, `[`) matched against the whole value, `*` within one
-  path component and `**` across them. A field is read without case, and every header field of that name in
+  path component and `**` across them. So the pattern `*` is a glob matching any value without a `/`, not only
+  a literal `*`, which gates more waivers than the literal would and never fewer. A field is read without case, and every header field of that name in
   any case is tried: the gate matches when any of them holds a matching value, so it sees the field a
   waiver's loader reads (the first of that name without case) and the exactly spelled one alike. A record
   the merge base holds (in place, or as a rename paired by `Stable-Id`) is gated whenever the head's copy
@@ -3372,3 +3373,4 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.192`. Adds the creation gate `{type, created, by}` to `authority.gates`: a record the pull request adds whose fields match is a gated change for `diff.decider-required` (variant `gated-creation-without-decider`); an edit in place or a rename is not, an unreadable base copy is treated as new, and the editor hook does not read it. **Why:** `ADR-113` item 3 makes a new waiver of `status.delivery-agreement` on a bug the maintainer's act, and its Consequences plan the engine work in `MILE-409`, which builds it first. | **substantive** |
 > | 2026-12-10 | Bumped to `0.193`. A creation gate also gates a record the merge base holds, in place or renamed, whose head copy matches when its base copy did not (an unreadable base copy counts as not matching); an edit of a record that already matched is not gated. A field is matched against every header field of its name in any case, not the exact spelling first, so the gate and a waiver's loader cannot read two different values; the earlier text said it was read "as a waiver's reserved fields are", which was not what the code did. `diff.decider-required` notes, per creation-gated type, how many records it examined and how many matched. **Why:** review of the `MILE-409` pull request: a waiver edited or renamed into a bug delivery-agreement waiver was not gated, and a waiver carrying `rule:` and `Rule:` waived one rule while the gate read the other. | **substantive** |
 > | 2026-12-10 | Bumped to `0.194`. A creation gate gates every change to a record whose head copy matches it: added, edited or renamed, whether or not its base copy matched, so extending a gated waiver's `Expires` or rewording its `Reason` needs a decider; a deleted record is not gated. The `info` notice counts the gated records as new, changed into a match or changed while matching. **Why:** the maintainer, 2026-12-10, relayed by the central session, answering the recommendation to gate edits to existing bug waivers: "Yes to all recommendations". | **substantive** |
+> | 2026-12-10 | Bumped to `0.195`. The creation gate's description says a record added or changed to match, or changed while it matches, is gated, as `0.194` made it, where it said only a record the pull request adds; and states that the pattern `*` is a glob matching any value without a `/`, not only a literal `*`. No behaviour change. **Why:** the review of pull request 830 found the gate's message and description still said only a new record was gated, and the pattern's reach unstated. | **substantive** |

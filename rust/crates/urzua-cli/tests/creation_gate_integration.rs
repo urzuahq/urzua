@@ -52,6 +52,10 @@ fn waiver(rule: &str, scope: &str, reason: &str) -> String {
 /// of `status.delivery-agreement` on it and one of `field.quality`. The working
 /// tree is the pull request.
 fn fixture(name: &str) -> common::TempDir {
+    fixture_with(name, CONFIG)
+}
+
+fn fixture_with(name: &str, config: &str) -> common::TempDir {
     let dir = common::TempDir::new(&format!("urzua-creation-gate-{name}"));
     for d in ["docs/bugs", "docs/waiver", ".urzua"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -59,7 +63,7 @@ fn fixture(name: &str) -> common::TempDir {
     git(&dir, &["init", "-q"]);
     git(&dir, &["config", "user.email", "t@example.com"]);
     git(&dir, &["config", "user.name", "t"]);
-    std::fs::write(dir.join(".urzua/config.yaml"), CONFIG).unwrap();
+    std::fs::write(dir.join(".urzua/config.yaml"), config).unwrap();
     std::fs::write(dir.join(BUG), "---\nStatus: Fixed\n---\n# BUG-1: T\n").unwrap();
     std::fs::write(
         dir.join(OLD),
@@ -139,7 +143,8 @@ fn a_new_bug_waiver_of_delivery_agreement_needs_a_decider() {
         let message = f[0]["message"].as_str().unwrap();
         assert!(
             message.contains("the record is new")
-                && message.contains("a new waiver with Rule status.delivery-agreement")
+                && message
+                    .contains("a waiver added or changed to match Rule status.delivery-agreement")
                 && message.contains("maintainers"),
             "{message}"
         );
@@ -183,9 +188,19 @@ fn a_waiver_edited_or_renamed_into_the_gate_needs_a_decider() {
         waiver("status.delivery-agreement", BUG, "a style finding"),
     )
     .unwrap();
-    let f = check(&dir, "mallory");
+    let (f, notes) = run_check(&dir, "mallory");
     assert_eq!(f.len(), 1, "a rename and rewrite: {f:?}");
     assert_eq!(f[0]["file"], renamed);
+    let message = f[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("did not match the gate at the merge base"),
+        "a rename and rewrite: {message}"
+    );
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 1 changed into a match, 0 changed while matching)"],
+        "a rename and rewrite"
+    );
 }
 
 #[test]
@@ -225,9 +240,66 @@ fn a_waiver_edited_or_renamed_while_it_matches_needs_a_decider() {
 
     let dir = fixture("rename");
     git(&dir, &["mv", OLD, "docs/waiver/WAIVER-1-renamed.md"]);
-    let f = check(&dir, "mallory");
+    let (f, notes) = run_check(&dir, "mallory");
     assert_eq!(f.len(), 1, "a rename: {f:?}");
     assert_eq!(f[0]["file"], "docs/waiver/WAIVER-1-renamed.md");
+    let message = f[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("matched the gate at the merge base and was changed"),
+        "a rename: {message}"
+    );
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 0 changed into a match, 1 changed while matching)"],
+        "a rename"
+    );
+}
+
+#[test]
+fn the_gate_is_read_from_the_table_decider_table_names() {
+    let extend = |dir: &Path| {
+        let base = std::fs::read_to_string(dir.join(OLD)).unwrap();
+        std::fs::write(
+            dir.join(OLD),
+            base.replace("Expires: 2099-01-01", "Expires: 2199-01-01"),
+        )
+        .unwrap();
+    };
+    let gates = CONFIG.find("  gates:").unwrap();
+    let head_table = CONFIG.replace("decider_table: base", "decider_table: head");
+
+    let dir = fixture_with(
+        "head-adds-gate",
+        &head_table[..head_table.find("  gates:").unwrap()],
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), &head_table).unwrap();
+    extend(&dir);
+    let (f, notes) = run_check(&dir, "mallory");
+    assert_eq!(
+        f.len(),
+        1,
+        "a gate only the head declares, under the head's table: {f:?}"
+    );
+    assert_eq!(f[0]["file"], OLD);
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver': examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 0 changed into a match, 1 changed while matching)"],
+    );
+
+    let dir = fixture("head-drops-gate");
+    std::fs::write(dir.join(".urzua/config.yaml"), &CONFIG[..gates]).unwrap();
+    extend(&dir);
+    let (f, notes) = run_check(&dir, "mallory");
+    assert_eq!(
+        f.len(),
+        1,
+        "the head dropped the gate, the base table still gates: {f:?}"
+    );
+    assert_eq!(f[0]["file"], OLD);
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 0 changed into a match, 1 changed while matching)"],
+    );
 }
 
 #[test]

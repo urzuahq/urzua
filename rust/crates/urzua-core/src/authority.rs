@@ -138,7 +138,7 @@ impl Gate {
         match (&self.record_type, &self.created) {
             (Some(t), _) => format!("type {t} to {}", self.to.join(", ")),
             (None, Some(c)) => format!(
-                "a new {} with {}",
+                "a {} added or changed to match {}",
                 c.record_type,
                 c.fields
                     .iter()
