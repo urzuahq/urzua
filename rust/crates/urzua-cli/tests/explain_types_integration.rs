@@ -715,7 +715,8 @@ fn full_alone_and_an_empty_summary_name_no_type_command() {
     let dir = repo("full-alone", FIXTURE);
     let (out, r) = run(&dir, &["explain", "--full"]);
     assert_eq!(out.status.code(), Some(2), "{r}");
-    assert_eq!(r["next_action"], "urzua explain --types --full");
+    assert_eq!(r["error_kinds"], json!(["usage"]), "{r}");
+    assert!(r["next_action"].is_null(), "{r}");
     let empty = repo("empty-next", "schema_version: 2\nrecord_types: {}\n");
     let (_, r) = run(&empty, &["explain", "--types"]);
     assert!(r["next_action"].is_null(), "{r}");

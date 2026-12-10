@@ -1330,3 +1330,25 @@ fn stdout_is_the_same_bytes_with_and_without_a_terminal_like_environment() {
     assert!(ran > 5, "{ran}");
     assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
+
+/// `--as-of` is refused with `--apply` wherever it is written: clap sees it
+/// only after the subcommand, so before it the command's own check refuses.
+#[test]
+fn as_of_with_apply_is_refused_before_or_after_the_subcommand() {
+    let dir = fixture_corpus();
+    for argv in [
+        ["--as-of", "2026-01-01", "fix", "--apply", "--force"],
+        ["fix", "--apply", "--force", "--as-of", "2026-01-01"],
+    ] {
+        let out = common::urzua()
+            .args(argv)
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{argv:?}: {report}");
+        assert_eq!(report["status"], "not-run", "{argv:?}");
+        assert_eq!(report["error_kinds"][0], "usage", "{argv:?}");
+    }
+}
