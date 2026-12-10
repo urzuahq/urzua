@@ -7,11 +7,11 @@
 
 urzua is an ADR tool and a policy gate in one, but general-purpose. You define your record types (decisions, specs, incidents, a backlog) as files in your repo. urzua validates them, and fails a pull request when a decision or evidence your rules require is missing. It runs as a CLI, a git hook and a CI check, and returns JSON an agent can act on.
 
-Two words carry most of the weight. A record is **accepted** when its `Status` reaches a value your configuration names as decided (for an ADR, `Accepted`), and only the people your configuration names may move it there. **Evidence** is what shows the work exists: locators in a record's `Realized-by` field (`code:path`, `test:path#name`), each pinned to the file's hash, so a change to the cited code is noticed. urzua checks that evidence exists and is linked, not that the code is right.
+Two words carry most of the weight. A record is **accepted** when its `Status` reaches a value your configuration names as decided (for an ADR, `Accepted`), and your configuration names who may move it there. **Evidence** is what shows the work exists: locators in a record's `Realized-by` field (`code:path`, `test:path#name`), optionally pinned to the file's hash with `@sha256:`; a change to the cited code is noticed from the pin or from git history. urzua checks that evidence exists and is linked, not that the code is right.
 
-### A failing pull request
+## A failing pull request
 
-A milestone marked `Done` whose Done-means items cite no evidence fails the check. This is `urzua check` on such a record (message shortened):
+A milestone marked `Done` whose Done-means items cite no evidence fails the check. This is an excerpt of `urzua check` on such a record (some top-level fields omitted, the message and a path shortened):
 
 ```json
 {
@@ -38,13 +38,13 @@ A milestone marked `Done` whose Done-means items cite no evidence fails the chec
 
 `blocking: true` fails the CI step. An agent reads `findings[]`, applies `suggested_action` or adds the evidence, and runs the check again.
 
-### Who accepts, and where
+## Who accepts, and where
 
-The `authority` section of `.urzua/config.yaml` names the deciders and what only they may do: move a decision record to an accepted status, or change a protected path. The rule is enforced in two places. While an agent works, the editor hook stops an agent's edit that would make that move: it asks the person at the agent's prompt, or refuses where no one can be asked. In CI, `diff.decider-required` fails a pull request that makes it unless the author or an approver of that exact head is a named decider. See [the agent harness](docs/reference/agent-harness.md).
+The `authority` section of `.urzua/config.yaml` names the deciders and what only they may do: move a decision record to an accepted status, or change a protected path. The rule is enforced in two places. While an agent works, the editor hook judges an agent's edit-tool write: a move to a decided status is put to the person at the agent's prompt (or refused where no one can be asked), and a write to a protected path is refused or reported, as configured. A shell command can get past the editor hook; the [accepted risks](docs/reference/agent-harness.md) are listed. In CI, `diff.decider-required` fails a pull request that makes it unless the author or an approver of that exact head is a named decider. That proves who authored or approved, not who decided: an agent working under a decider's token passes it.
 
-### What a general policy engine doesn't do
+## What a general policy engine doesn't do
 
-A general policy engine evaluates rules you write in its language against documents you feed it. urzua already knows what a record is. It knows which fields point at other records and whether those records exist and are still current, which statuses are decided and who may set them, whether a `Done` is backed by pinned evidence, and when the cited code has changed since it was pinned. You declare record types in configuration instead of writing policy code, and the same records always give the same answer.
+A general policy engine evaluates rules you write in its language against documents you feed it. urzua already knows what a record is. It knows which fields point at other records and whether those records exist and are still current, which statuses are decided and who may set them, whether a `Done` is backed by evidence, and when the cited code has changed since that evidence was given. You declare record types in configuration instead of writing policy code, and the same records always give the same answer.
 
 The mission and the principles every decision is judged against are recorded in [`ADR-101`](docs/adr/ADR-101-urzua-s-mission-and-the-principles-every-decision-is-judged-against.md).
 
