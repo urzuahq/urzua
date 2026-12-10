@@ -400,3 +400,18 @@ fn a_relative_required_process_filter_the_judged_commit_carries_never_runs() {
         ],
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_smudge_filter_in_worktree_only_config_never_runs() {
+    let dir = common::TempDir::new("urzua-check-stdin-at-worktree-config");
+    let inc = dir.join("wt.inc");
+    std::fs::write(&inc, "[filter \"w\"]\n\tsmudge = ./aaa-w.sh\n").unwrap();
+    let include = "includeIf.gitdir:**/worktrees/**.path";
+    assert!(!commit_script_runs(
+        "worktree-config",
+        "aaa-w.sh",
+        &[(".gitattributes", "*.txt filter=w\n"), ("z.txt", "z\n")],
+        &[(include, inc.to_str().unwrap())],
+    ));
+}

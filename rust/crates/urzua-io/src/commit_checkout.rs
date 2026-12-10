@@ -38,18 +38,39 @@ impl CommitCheckout {
             tree: own.join(TREE),
             own,
         };
-        let settings = untrusted_tree_settings(repo_root, &checkout.own.join(NO_HOOKS));
+        let mut settings = fixed_settings(&checkout.own.join(NO_HOOKS));
         let mut add = GitRun::new().dash_c(repo_root);
         for setting in &settings {
             add = add.arg("-c").arg(setting);
         }
-        crate::git::confine(&checkout.tree, settings);
+        crate::git::confine(&checkout.tree, settings.clone());
+        // Empty first: config that applies only in the new worktree (an
+        // `includeIf "gitdir:..."`) can name drivers, and is readable only there.
         let out = add
-            .args(["worktree", "add", "--detach", "--quiet", "--end-of-options"])
+            .args(["worktree", "add", "--detach", "--no-checkout", "--quiet"])
+            .arg("--end-of-options")
             .arg(&checkout.tree)
             .arg(commit)
             .output()
             .map_err(|e| format!("could not run git worktree add: {}", e.into_io()))?;
+        if !out.status.success() {
+            return Err(format!(
+                "could not check out {commit} to judge against: {}",
+                stderr_text(&out)
+            ));
+        }
+        for setting in driver_settings(&checkout.tree)? {
+            if !settings.contains(&setting) {
+                settings.push(setting);
+            }
+        }
+        crate::git::release(&checkout.tree);
+        crate::git::confine(&checkout.tree, settings);
+        let out = GitRun::new()
+            .dash_c(&checkout.tree)
+            .args(["reset", "--hard", "--quiet"])
+            .output()
+            .map_err(|e| format!("could not run git reset: {}", e.into_io()))?;
         if out.status.success() {
             Ok(checkout)
         } else {
@@ -66,13 +87,16 @@ impl CommitCheckout {
     }
 }
 
+/// git's id for the empty tree: attributes read from it are none.
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 /// Settings under which git runs no program the checked-out commit could
 /// supply (BUG-255): a relative command in the repository's config resolves
 /// inside the checkout. No hook runs (`post-checkout` would): the hooks path is
-/// outside the tree. No fsmonitor, filter, diff driver or signature program
-/// runs, so files are checked out as committed, unsmudged. No record or
+/// outside the tree. No fsmonitor, diff program or signature program runs, and
+/// the commit's `.gitattributes` assign no filter or driver. No record or
 /// configuration is read from a submodule, so none is checked out.
-fn untrusted_tree_settings(repo_root: &Path, no_hooks: &Path) -> Vec<String> {
+fn fixed_settings(no_hooks: &Path) -> Vec<String> {
     let mut settings: Vec<String> = [
         "core.fsmonitor=false",
         "submodule.recurse=false",
@@ -82,9 +106,17 @@ fn untrusted_tree_settings(repo_root: &Path, no_hooks: &Path) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    settings.push(format!("attr.tree={EMPTY_TREE}"));
     settings.push(format!("core.hooksPath={}", no_hooks.display()));
-    let drivers = GitRun::new()
-        .dash_c(repo_root)
+    settings
+}
+
+/// Every filter and diff driver the config read in `tree` names, emptied, so
+/// none runs whichever attributes file assigns it. A listing git could not
+/// make is an error: the checkout is not made with drivers left on.
+fn driver_settings(tree: &Path) -> Result<Vec<String>, String> {
+    let out = GitRun::new()
+        .dash_c(tree)
         .args([
             "config",
             "-z",
@@ -92,11 +124,17 @@ fn untrusted_tree_settings(repo_root: &Path, no_hooks: &Path) -> Vec<String> {
             "--get-regexp",
             r"^(filter|diff)\..+\.",
         ])
-        .discard_stderr()
         .output()
-        .map(|o| o.stdout)
-        .unwrap_or_default();
-    for name in String::from_utf8_lossy(&drivers).split('\0') {
+        .map_err(|e| format!("could not run git config: {}", e.into_io()))?;
+    // 1 is "no such key": no driver is configured.
+    if !out.status.success() && out.status.code() != Some(1) {
+        return Err(format!(
+            "could not list the repository's filter and diff drivers: {}",
+            stderr_text(&out)
+        ));
+    }
+    let mut settings = Vec::new();
+    for name in String::from_utf8_lossy(&out.stdout).split('\0') {
         let Some((section, rest)) = name.split_once('.') else {
             continue;
         };
@@ -115,7 +153,7 @@ fn untrusted_tree_settings(repo_root: &Path, no_hooks: &Path) -> Vec<String> {
             }
         }
     }
-    settings
+    Ok(settings)
 }
 
 impl Drop for CommitCheckout {
