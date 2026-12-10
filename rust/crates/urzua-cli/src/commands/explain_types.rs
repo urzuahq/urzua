@@ -48,6 +48,7 @@ const STATUS_RENDERED: &[&str] = &[
     "claim_retained",
     "blocked",
     "progress",
+    "paused",
     "transitions",
     "require",
     "forbid",
@@ -679,6 +680,7 @@ impl Ctx<'_> {
             ("claim_retained", list("claim_retained", &d.claim_retained)),
             ("blocked", list("blocked", &d.blocked)),
             ("progress", list("progress", &d.progress)),
+            ("paused", list("paused", &d.paused)),
             ("transitions", Value::from(transitions)),
             ("expiry", self.expiry(name)),
         ];

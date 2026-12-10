@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -542,6 +542,7 @@ Two details carry weight:
         failure: [WontFix]                # terminal, it ended without being done
         implementable: [Open]             # statuses at which code may implement the record
         claim_retained: []                # statuses that may keep an Implemented/Verified claim
+        paused: []                        # non-terminal statuses a person writes to park work on purpose
         initial: [Open]                   # where a new record may start (with transitions)
         transitions:                      # which statuses may follow each status
           Open: [Fixed, WontFix]
@@ -682,6 +683,18 @@ Two details carry weight:
   `failure` and `progress`. `RFC-48` computes `blocked` and never writes it, so a repository that
   follows it declares `progress` and no `blocked`, and no record states a waiting status; a type that
   still writes one declares `blocked` to have it checked both ways.
+
+  `paused` (optional, `MILE-360`) names the non-terminal statuses a person writes to park work on
+  purpose, for example `Paused`; it must be a subset of `values`, deduplicated, and disjoint from
+  `success`, `failure`, `progress` and `blocked`, and each violation is a load error that names the
+  status. It is the opposite of `blocked`: nothing blocks a paused record, a person stopped it. A
+  record in a paused status exports `state: paused` and `ready: false`, is left off `urzua roadmap`'s
+  `ready` list and the board's Ready column (it stays in its wave, and a record that depends on it
+  still waits), and as a parent is not reported by `state_disagrees_with_children` or
+  `status.children-agreement` for finished or started children, while a paused child under a
+  finished parent still counts as open. The export's `state` and `ready` do not read `blocked`: a
+  status declared only in `blocked` is `not-started` or `open` there, and `blocked` is read by
+  `sequence.status-agreement` alone. A type that declares no `paused` is exported as before.
 
   With a sequencing relation declared in `roadmap.pairs` (below), a record is blocked when any record it
   depends on, in either field of a declared pair (a written `Blocks` counts), is not in a status its own
@@ -3351,3 +3364,4 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
+> | 2026-12-10 | Bumped to `0.192`. A type's `statuses` declaration gains `paused`: the non-terminal statuses a person writes to park work, a subset of `values` disjoint from `success`, `failure`, `progress` and `blocked`, with each violation a load error naming the status. A paused record exports `state: paused` and is not ready, is left off the roadmap's ready list and the board's Ready column, and as a parent does not disagree with finished or started children. States that the export's `state` and `ready` do not read `statuses.blocked`. **Why:** `MILE-360`: with the parked status in `values` and no role, the export gave the record `not-started` and `ready: true`, and `blocked` does not fit work nothing blocks. | **substantive** |
