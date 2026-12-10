@@ -34,6 +34,7 @@ struct FlowSeq {
     next: usize,
     in_item: bool,
     quote: Option<char>,
+    escaped: bool,
 }
 
 impl FlowSeq {
@@ -42,7 +43,11 @@ impl FlowSeq {
     fn feed(&mut self, text: &str, line: usize, lines: &mut HashMap<String, usize>) -> bool {
         for c in text.chars() {
             if let Some(q) = self.quote {
-                if c == q {
+                if self.escaped {
+                    self.escaped = false;
+                } else if c == '\\' && q == '"' {
+                    self.escaped = true;
+                } else if c == q {
                     self.quote = None;
                 }
                 continue;
@@ -173,6 +178,7 @@ impl ConfigLines {
                     next: 0,
                     in_item: false,
                     quote: None,
+                    escaped: false,
                 };
                 if seq.feed(value, line_no, &mut out.lines) {
                     flow = Some(seq);
@@ -335,5 +341,14 @@ mod tests {
         assert_eq!(l.line("t.x.req[0].when"), Some(4));
         assert_eq!(l.line("t.y.req[0].b"), Some(8));
         assert_eq!(l.line("t.y.req[1].a"), Some(9));
+    }
+
+    #[test]
+    fn an_escaped_quote_in_a_flow_string_does_not_hide_the_keys_after_it() {
+        let text = "t:\n  statuses:\n    values: [\"a\\\"b\", B]\n    success: [B]\n  after: 1\n";
+        let l = ConfigLines::scan(text);
+        assert_eq!(l.line("t.statuses.values[1]"), Some(3));
+        assert_eq!(l.line("t.statuses.success"), Some(4));
+        assert_eq!(l.line("t.after"), Some(5));
     }
 }
