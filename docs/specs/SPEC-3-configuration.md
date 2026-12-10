@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f27d0fdf8f95c270f9d03ff898fb193de94e150100ef3a78ee93eb37331aef73, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -2762,6 +2762,36 @@ rules:
   Undeclared, nothing is read. The rule's findings are kept under `check <path>` scoping, like the
   back-pointer rules'; scoping the read itself belongs to `MILE-207`.
 
+### Root documents that cite records: `document.resolution` (`MILE-37`)
+
+An opt-in rule for the files that are not records: a `README.md` that cites a renumbered ADR or links
+to a renamed record file passed every rule, since `pointer.resolution` and `citation.resolution` read
+records only. It declares the files it reads, so no document name is compiled in.
+
+```yaml
+rules:
+  document.resolution:
+    level: error
+    documents: ["README.md", "CONTRIBUTING.md"]   # required: exact repository paths
+    external_ids: ["RFC-822", "RFC-4122"]          # optional: ids that are not records
+```
+
+- `documents` is required. Each entry is one repository path, normalised at load (a prefix or glob
+  names no file and reads nothing). A declared document that is not tracked and present on disk is a
+  finding at the configuration, so a document that was not read never reads as a clean one; a document
+  that is not valid UTF-8 is disclosed in a warning notice.
+- A record id in a document's prose (a declared prefix, a hyphen and a number, standing alone, outside
+  fenced code) must resolve to a record, compared by value as `citation.resolution` compares it.
+  `external_ids` is that rule's option, with the same entries and load errors.
+- An inline or reference-definition link whose destination is a relative path is resolved against the
+  document's own directory and must name a tracked file present on disk, or a directory holding one. A
+  destination with a scheme, an absolute path or only a fragment is not read; the fragment and query of
+  the rest are dropped, so a heading is never judged. A destination climbing out of the repository
+  does not resolve. Code spans and fenced code are not read.
+- Only existence is judged, never currency: a citation of a superseded record is not reported.
+- The population is the citations and links read (unit `citation`). A path-scoped run reads every
+  declared document and reports its findings whatever the requested paths.
+
 ### Preferring the lighter mechanism: `embodiment.locator-on-back-pointer-path` (`ADR-78` item 4, `MILE-189`)
 
 An opt-in warning for a `Realized-by` locator on a file the back-pointer scan already reads, where an
@@ -3351,3 +3381,6 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
+> | 2026-12-10 | Bumped to `0.192`. Documents the opt-in rule `document.resolution` and its required `documents` option: the root documents it reads, a record id cited in one and a relative link in one resolving as `citation.resolution` and `embodiment.locator-exists` resolve, and a declared document that is not tracked and present being a finding. **Why:** `MILE-37`: a renamed, renumbered or deleted record a root document names was caught by no rule. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> f27d0fdf8f95. Reason: Read the diff of each pinned file against main; the claim still holds. check.rs: SourceInputs and the run context gain document_sources, read when document.resolution is selected, and nothing else in the run changed. rules.rs: declares and re-exports the root_doc module. config.rs: RuleSetting gains the optional documents field, RULE_OPTIONS the documents entry, and normalize_rule_paths normalises it; no existing option, parse or default changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` f7be8de7725f -> c526587db161. Reason: Read the diff of own_config_integration.rs against the earlier pin: NOT_YET_RELEASED now lists document.resolution, because the latest release rejects a rule key it does not know and the repository's own config declares the rule once a release carries it; no assertion changed and the claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

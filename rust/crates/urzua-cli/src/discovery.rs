@@ -1922,6 +1922,38 @@ pub(crate) fn read_code_citation_sources(
     }))
 }
 
+/// The root documents `document.resolution` reads (`MILE-37`): the tracked
+/// files its `documents` option names exactly. A path scope reads them all and
+/// reports only the findings under the requested paths.
+pub(crate) fn read_document_sources(
+    repo_root: &Path,
+    discovered: &urzua_io::DiscoveredFiles,
+    config: &Config,
+) -> Result<Option<BackPointerSources>, String> {
+    const RULE: &str = rules::RULE_DOCUMENT_RESOLUTION;
+    let Some(documents) = config
+        .rules
+        .get(RULE)
+        .filter(|s| s.level != urzua_core::config::RuleLevel::Off)
+        .and_then(|s| s.documents.clone())
+    else {
+        return Ok(None);
+    };
+    let (files, _) = read_files_for_scope(
+        repo_root,
+        discovered,
+        RULE,
+        |path| documents.iter().any(|d| path == Path::new(d)),
+        None,
+    )?;
+    Ok(Some(BackPointerSources {
+        files,
+        back_pointer_paths: documents,
+        test_paths: Vec::new(),
+        scoped: None,
+    }))
+}
+
 fn read_sources_for_rule(
     repo_root: &Path,
     discovered: &urzua_io::DiscoveredFiles,

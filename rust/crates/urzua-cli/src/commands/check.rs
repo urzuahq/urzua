@@ -81,6 +81,7 @@ struct Context<'a> {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
     back_pointed: rules::BackPointerEvidence,
     drift: crate::discovery::DriftedRecords,
     claim_ages: HashMap<PathBuf, u64>,
@@ -383,6 +384,7 @@ impl<'a> Context<'a> {
             back_pointer_sources: self.back_pointer_sources.as_ref(),
             decision_gate_sources: self.decision_gate_sources.as_ref(),
             code_citation_sources: self.code_citation_sources.as_ref(),
+            document_sources: self.document_sources.as_ref(),
             back_pointed: &self.back_pointed,
             drifted: &self.drift.drifted,
             fresh: &self.drift.fresh,
@@ -1770,6 +1772,7 @@ struct SourceInputs {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
 }
 
 /// The claims the declared commit trailers make on the `--base` range. Without
@@ -1891,6 +1894,15 @@ fn read_source_inputs(
         rules::RULE_CODE_DANGLING_BUG_REFERENCE,
         code_citation_sources.as_ref(),
     ));
+    let document_sources = if wanted(&[rules::RULE_DOCUMENT_RESOLUTION]) {
+        crate::discovery::read_document_sources(repo_root, discovered, config)?
+    } else {
+        None
+    };
+    notices.extend(non_text_source_notice(
+        rules::RULE_DOCUMENT_RESOLUTION,
+        document_sources.as_ref(),
+    ));
     Ok(SourceInputs {
         claims,
         trailer_claims,
@@ -1902,6 +1914,7 @@ fn read_source_inputs(
         back_pointer_sources,
         decision_gate_sources,
         code_citation_sources,
+        document_sources,
     })
 }
 
@@ -2746,6 +2759,7 @@ fn load_context<'a>(
             back_pointer_sources: sources.back_pointer_sources,
             decision_gate_sources: sources.decision_gate_sources,
             code_citation_sources: sources.code_citation_sources,
+            document_sources: sources.document_sources,
             back_pointed,
             drift,
             claim_ages,

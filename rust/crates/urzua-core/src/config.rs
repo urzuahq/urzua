@@ -903,6 +903,11 @@ pub struct RuleSetting {
     /// meaningful to that rule, which needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extensions: Option<Vec<String>>,
+    /// The root documents `document.resolution` reads (`MILE-37`): exact
+    /// repository paths, normalised at load. Only meaningful to that rule,
+    /// which needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documents: Option<Vec<String>>,
     /// The comment leaders `code.dangling-bug-reference` reads, per extension
     /// (`rs: ["//"]`, `sh: ["#"]`). An extension with no entry, and a rule that
     /// declares none, read the built-in leader set the back-pointer rules use.
@@ -3027,6 +3032,12 @@ const RULE_OPTIONS: &[RuleOption] = &[
         fallback_for_undeclared_statuses: false,
     },
     RuleOption {
+        name: "documents",
+        consequence_if_missing: "reads no document and can never report",
+        optional: false,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
         name: "extensions",
         consequence_if_missing: "reads no source file extension and can never report",
         optional: false,
@@ -4667,12 +4678,13 @@ fn normalize_rule_paths(config: &mut Config) -> Result<(), ConfigError> {
     // findings all use the same spelling.
     for (name, setting) in config.rules.iter_mut() {
         let level = setting.level;
-        let path_options: [(&'static str, &mut Option<Vec<String>>); 6] = [
+        let path_options: [(&'static str, &mut Option<Vec<String>>); 7] = [
             ("published_paths", &mut setting.published_paths),
             ("source_paths", &mut setting.source_paths),
             ("application_paths", &mut setting.application_paths),
             ("exclude_paths", &mut setting.exclude_paths),
             ("back_pointer_paths", &mut setting.back_pointer_paths),
+            ("documents", &mut setting.documents),
             ("test_paths", &mut setting.test_paths),
         ];
         for (option, paths) in path_options {
