@@ -62,7 +62,7 @@ pub struct Gate {
 }
 
 /// A creation gate (`ADR-113` item 3, `MILE-409`): a record of `record_type`
-/// that the diff adds, or edits into a match, whose every field in `fields` holds a value one of its
+/// that the diff adds, edits or renames, whose every field in `fields` holds a value one of its
 /// patterns matches. A pattern is the whole value, or a glob (`*`, `?`, `[`)
 /// matched against the whole value: `*` within one path component, `**`
 /// across them.

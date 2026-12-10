@@ -1,10 +1,10 @@
 //! ADR-113 item 3, MILE-409: an `authority.gates` entry `{type, created, by}`
 //! gates a record the pull request adds whose fields match, so a new waiver of
 //! `status.delivery-agreement` on a bug fails `diff.decider-required` until a
-//! decider authored or approved the head. An existing waiver edited in place
-//! or renamed so that it newly matches is gated the same way; one that already
-//! matched, or still does not, and a new waiver of another rule or on another
-//! record, are not. Real git-repo fixtures and the real binary; all output is JSON.
+//! decider authored or approved the head. An existing waiver whose head copy
+//! matches is gated the same way when it is edited or renamed, whether or not
+//! it matched before; deleting one, one that does not match, and a new waiver
+//! of another rule or on another record, are not. Real git-repo fixtures and the real binary; all output is JSON.
 //! Verifies: SPEC-3
 
 mod common;
@@ -162,7 +162,7 @@ fn a_waiver_edited_or_renamed_into_the_gate_needs_a_decider() {
     assert_eq!(f.len(), 1, "an edit in place: {f:?}");
     assert_eq!(
         notes,
-        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them new or newly matching and so gated"],
+        ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 1 changed into a match, 0 changed while matching)"],
     );
     assert_eq!(f[0]["file"], OTHER);
     let message = f[0]["message"].as_str().unwrap();
@@ -189,23 +189,71 @@ fn a_waiver_edited_or_renamed_into_the_gate_needs_a_decider() {
 }
 
 #[test]
-fn a_waiver_edited_without_moving_into_the_gate_and_other_new_waivers_are_not_gated() {
+fn a_waiver_edited_or_renamed_while_it_matches_needs_a_decider() {
+    let base = waiver("status.delivery-agreement", BUG, "a case is to be written");
+    for (what, head) in [
+        (
+            "an Expires extension",
+            base.replace("Expires: 2099-01-01", "Expires: 2199-01-01"),
+        ),
+        (
+            "a Reason edit",
+            base.replace("Reason: a case is to be written", "Reason: reworded"),
+        ),
+        (
+            "a body-only edit",
+            format!("{base}\n| 2026-12-10 | a revision row | structural |\n"),
+        ),
+    ] {
+        let dir = fixture("edit-matching");
+        std::fs::write(dir.join(OLD), &head).unwrap();
+        let (f, notes) = run_check(&dir, "mallory");
+        assert_eq!(f.len(), 1, "{what}: {f:?}");
+        assert_eq!(f[0]["file"], OLD);
+        let message = f[0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("matched the gate at the merge base and was changed"),
+            "{what}: {message}"
+        );
+        assert_eq!(
+            notes,
+            ["creation gate on type 'waiver' (the base revision's table): examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated (0 new, 0 changed into a match, 1 changed while matching)"],
+            "{what}"
+        );
+        assert!(check(&dir, "alice").is_empty(), "{what}: a decider passes");
+    }
+
+    let dir = fixture("rename");
+    git(&dir, &["mv", OLD, "docs/waiver/WAIVER-1-renamed.md"]);
+    let f = check(&dir, "mallory");
+    assert_eq!(f.len(), 1, "a rename: {f:?}");
+    assert_eq!(f[0]["file"], "docs/waiver/WAIVER-1-renamed.md");
+}
+
+#[test]
+fn deleting_a_matching_waiver_is_not_gated() {
+    let dir = fixture("delete");
+    git(&dir, &["rm", "-q", OLD]);
+    let (f, notes) = run_check(&dir, "mallory");
+    assert!(f.is_empty(), "a deletion returns the finding: {f:?}");
+    assert_eq!(
+        notes,
+        ["creation gate on type 'waiver' (the base revision's table): examined 0 new or changed record(s), 0 match a creation gate, 0 of them gated (0 new, 0 changed into a match, 0 changed while matching)"],
+    );
+}
+
+#[test]
+fn a_waiver_that_does_not_match_and_other_new_waivers_are_not_gated() {
     let dir = fixture("edit");
-    std::fs::write(
-        dir.join(OLD),
-        waiver("status.delivery-agreement", BUG, "reworded reason"),
-    )
-    .unwrap();
     std::fs::write(
         dir.join(OTHER),
         waiver("field.quality", BUG, "a style findng"),
     )
     .unwrap();
-    assert!(check(&dir, "mallory").is_empty(), "an edit in place");
-
-    let dir = fixture("rename");
-    git(&dir, &["mv", OLD, "docs/waiver/WAIVER-1-renamed.md"]);
-    assert!(check(&dir, "mallory").is_empty(), "a rename");
+    assert!(
+        check(&dir, "mallory").is_empty(),
+        "an edit outside the gate"
+    );
 
     let dir = fixture("other");
     std::fs::write(dir.join(NEW), waiver("field.quality", BUG, "other rule")).unwrap();
@@ -222,7 +270,7 @@ fn a_waiver_edited_without_moving_into_the_gate_and_other_new_waivers_are_not_ga
     assert!(f.is_empty(), "another rule or record: {f:?}");
     assert_eq!(
         notes,
-        ["creation gate on type 'waiver' (the base revision's table): examined 2 new or changed record(s), 0 match a creation gate, 0 of them new or newly matching and so gated"],
+        ["creation gate on type 'waiver' (the base revision's table): examined 2 new or changed record(s), 0 match a creation gate, 0 of them gated (0 new, 0 changed into a match, 0 changed while matching)"],
         "a run that gated nothing still says what it examined"
     );
 }

@@ -179,13 +179,52 @@ fn gated_changes<'a>(
     out
 }
 
-/// A changed record a creation gate matches (`ADR-113` item 3) that the merge
-/// base does not hold, or holds (in place or renamed) in a copy the gate did
-/// not match: becoming a gated record by edit is the analogue of a move into a
-/// gated status. A base copy that could not be read is treated as new, and a
-/// held one whose header was not read as not matching, so an unread base is
-/// not a way past the gate. A record that already matched at the base is not
-/// gated.
+/// How a changed record a creation gate matches came to be in the diff.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CreationChange {
+    /// The merge base does not hold it, or its copy there could not be read.
+    New,
+    /// The merge base holds it (in place or renamed) in a copy no creation
+    /// gate matched, or whose header could not be read.
+    IntoMatch,
+    /// The merge base holds it in a copy a creation gate already matched.
+    WhileMatching,
+}
+
+impl CreationChange {
+    /// How the record at `path` changed with respect to `gate`, and that in
+    /// words for the message.
+    fn of(path: &Path, gate: &Gate, history: &BaseHistory<'_>) -> (Self, &'static str) {
+        let base_header = history.headers.and_then(|h| h.get(path));
+        match history.committed.and_then(|c| c.get(path)) {
+            Some(CommittedStatus::New) => (Self::New, "the record is new"),
+            Some(CommittedStatus::Unreadable) | None => (
+                Self::New,
+                "the merge base's copy could not be read, so the record is treated as new",
+            ),
+            Some(CommittedStatus::Status(_) | CommittedStatus::Present) => match base_header {
+                Some(h) if gate.created.as_ref().is_some_and(|c| c.matches(h)) => (
+                    Self::WhileMatching,
+                    "the record matched the gate at the merge base and was changed",
+                ),
+                Some(_) => (
+                    Self::IntoMatch,
+                    "the record did not match the gate at the merge base and now does",
+                ),
+                None => (
+                    Self::IntoMatch,
+                    "the merge base holds the record but its header could not be read, so it is treated as not matching there",
+                ),
+            },
+        }
+    }
+}
+
+/// A changed record whose head copy a creation gate matches (`ADR-113` item
+/// 3): added, edited or renamed (by `Stable-Id`), whether or not its base copy
+/// matched, so extending a gated waiver's `Expires` needs a decider as filing
+/// it did. A deleted record is not here: deleting a waiver brings its finding
+/// back. A base copy that could not be read is treated as new.
 fn created_gated<'a>(
     path: &'a PathBuf,
     records: &'a [Record],
@@ -195,33 +234,12 @@ fn created_gated<'a>(
     let Some(record) = records.iter().find(|r| &r.path == path) else {
         return Vec::new();
     };
-    let base_header = history.headers.and_then(|h| h.get(path));
-    let (what, matched_at_base) = match history.committed.and_then(|c| c.get(path)) {
-        Some(CommittedStatus::New) => ("the record is new".to_string(), None),
-        Some(CommittedStatus::Status(_) | CommittedStatus::Present) => match base_header {
-            Some(header) => (
-                "the record did not match the gate at the merge base and now does".to_string(),
-                Some(header),
-            ),
-            None => (
-                "the merge base holds the record but its header could not be read, so it is treated as not matching there".to_string(),
-                None,
-            ),
-        },
-        Some(CommittedStatus::Unreadable) | None => (
-            "the merge base's copy could not be read, so the record is treated as new".to_string(),
-            None,
-        ),
-    };
     authority
         .creation_gates_over(&record.record_type, &record.header)
-        .filter(|gate| {
-            !matched_at_base.is_some_and(|h| gate.created.as_ref().is_some_and(|c| c.matches(h)))
-        })
         .map(|gate| Gated {
             path,
             gate,
-            what: what.clone(),
+            what: CreationChange::of(path, gate, history).1.to_string(),
             variant: "gated-creation-without-decider",
         })
         .collect()
@@ -229,12 +247,14 @@ fn created_gated<'a>(
 
 /// One line per type a creation gate in `table` names: how many changed
 /// records of it were examined, how many a creation gate matches, and how many
-/// of those were gated, so a run that examined none is visible (`SPEC-1`).
+/// of those were gated, by how they changed, so a run that examined none is
+/// visible (`SPEC-1`).
 fn creation_gate_notes(
     paths: &[&PathBuf],
     records: &[Record],
     judged: &Judged<'_>,
     gated: &[Gated<'_>],
+    history: &BaseHistory<'_>,
 ) -> Vec<String> {
     let table = judged.table;
     let suffix = judged.label.map(|l| format!(" ({l})")).unwrap_or_default();
@@ -251,16 +271,24 @@ fn creation_gate_notes(
                 .iter()
                 .filter(|r| table.creation_gates_over(ty, &r.header).next().is_some())
                 .count();
-            let flagged: HashSet<&Path> = gated
+            let mut flagged: HashMap<&Path, CreationChange> = HashMap::new();
+            for g in gated
                 .iter()
                 .filter(|g| g.variant == "gated-creation-without-decider")
                 .filter(|g| changed.iter().any(|r| r.path.as_path() == g.path))
-                .map(|g| g.path)
-                .collect();
+            {
+                flagged
+                    .entry(g.path)
+                    .or_insert(CreationChange::of(g.path, g.gate, history).0);
+            }
+            let count = |k: CreationChange| flagged.values().filter(|v| **v == k).count();
             format!(
-                "creation gate on type '{ty}'{suffix}: examined {} new or changed record(s), {matched} match a creation gate, {} of them new or newly matching and so gated",
+                "creation gate on type '{ty}'{suffix}: examined {} new or changed record(s), {matched} match a creation gate, {} of them gated ({} new, {} changed into a match, {} changed while matching)",
                 changed.len(),
-                flagged.len()
+                flagged.len(),
+                count(CreationChange::New),
+                count(CreationChange::IntoMatch),
+                count(CreationChange::WhileMatching),
             )
         })
         .collect()
@@ -438,7 +466,9 @@ pub fn decider_required(
     let mut notes = Vec::new();
     for judged in judged_tables(mode, head, base) {
         let gated = gated_changes(&paths, records, config, judged.table, history);
-        notes.extend(creation_gate_notes(&paths, records, &judged, &gated));
+        notes.extend(creation_gate_notes(
+            &paths, records, &judged, &gated, history,
+        ));
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
@@ -688,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn a_record_new_or_newly_matching_is_a_gated_creation_and_one_that_matched_is_not() {
+    fn every_change_to_a_record_a_creation_gate_matches_is_gated() {
         let config = crate::config::parse(
             "schema_version: 2\nrecord_types:\n  waiver:\n    dir: docs/waiver\n    required_fields: [Rule]\nauthority:\n  deciders:\n    m: {logins: [alice]}\n  gates:\n    - {type: waiver, created: {Rule: r}, by: m}\n",
         )
@@ -725,31 +755,50 @@ mod tests {
                 &DeciderRequiredOpts::default(),
             )
         };
-        for (base, header) in [
-            (CommittedStatus::New, None),
-            (CommittedStatus::Unreadable, None),
-            (CommittedStatus::Present, Some("other")),
-            (CommittedStatus::Present, None),
-            (CommittedStatus::Status("Open".into()), Some("other")),
+        for (base, header, kind, what) in [
+            (CommittedStatus::New, None, "1 new, 0", "the record is new"),
+            (
+                CommittedStatus::Unreadable,
+                None,
+                "1 new, 0",
+                "treated as new",
+            ),
+            (
+                CommittedStatus::Present,
+                Some("other"),
+                "0 new, 1",
+                "now does",
+            ),
+            (
+                CommittedStatus::Present,
+                None,
+                "0 new, 1",
+                "could not be read",
+            ),
+            (
+                CommittedStatus::Status("Open".into()),
+                Some("other"),
+                "0 new, 1",
+                "now does",
+            ),
+            (
+                CommittedStatus::Present,
+                Some("r"),
+                "0 new, 0",
+                "matched the gate at the merge base and was changed",
+            ),
         ] {
             let (exec, f) = run(base.clone(), header, "mallory");
             assert_eq!(f.len(), 1, "{base:?} {header:?}");
             assert_eq!(f[0].action_source.variant, "gated-creation-without-decider");
+            assert!(f[0].message.contains(what), "{}", f[0].message);
+            let while_matching = usize::from(header == Some("r"));
             assert_eq!(
                 exec.info_notes,
-                vec!["creation gate on type 'waiver': examined 1 new or changed record(s), 1 match a creation gate, 1 of them new or newly matching and so gated".to_string()]
+                vec![format!("creation gate on type 'waiver': examined 1 new or changed record(s), 1 match a creation gate, 1 of them gated ({kind} changed into a match, {while_matching} changed while matching)")]
             );
             assert!(run(base, header, "alice").1.is_empty());
         }
-        let (exec, f) = run(CommittedStatus::Present, Some("r"), "mallory");
-        assert!(f.is_empty());
-        assert!(
-            exec.info_notes[0].contains(
-                "examined 1 new or changed record(s), 1 match a creation gate, 0 of them"
-            ),
-            "{:?}",
-            exec.info_notes
-        );
     }
 
     #[test]
