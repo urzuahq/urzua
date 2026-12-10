@@ -502,13 +502,16 @@ fn an_edit_through_a_symlink_is_judged_as_the_file_it_writes() {
 // ----------------------------------------------- 6. the templates
 
 #[test]
-fn this_repositorys_templates_are_a_protected_path() {
+fn this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit() {
     let own = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.urzua/config.yaml"),
     )
     .unwrap();
     let dir = fixture("templates", &own);
+    // ADR-114 item 3: the templates stay protected but are not in `refuse_at_edit`.
     let (code, v) = run_edit(&dir, ".urzua/templates/adr.md", "x\n");
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = run_edit(&dir, ".urzua/config.yaml", "x: 1\n");
     assert_eq!(code, 1, "{v}");
     assert!(
         v["message"].as_str().unwrap().contains("protected-paths"),
