@@ -150,17 +150,22 @@ impl GitRun {
         cmd
     }
 
-    /// The directory git runs in: the last `-C` given, joined onto the working
-    /// directory.
+    /// The directory git runs in: each `-C` among git's own options, before
+    /// the subcommand, joined onto the working directory. A `-C` after the
+    /// subcommand is that command's argument.
     fn target(&self) -> Option<PathBuf> {
-        let base = self.cwd.clone().or_else(|| std::env::current_dir().ok())?;
-        let dash_c = self
-            .args
-            .windows(2)
-            .filter(|w| w[0] == "-C")
-            .map(|w| PathBuf::from(&w[1]))
-            .fold(base, |dir, next| dir.join(next));
-        Some(dash_c)
+        let mut dir = self.cwd.clone().or_else(|| std::env::current_dir().ok())?;
+        let mut args = self.args.iter();
+        while let Some(arg) = args.next() {
+            if arg == "-C" {
+                dir = dir.join(args.next()?);
+            } else if TAKES_VALUE.iter().any(|o| arg == *o) {
+                args.next();
+            } else if !arg.as_encoded_bytes().starts_with(b"-") {
+                break;
+            }
+        }
+        Some(dir)
     }
 
     /// Runs git to completion and collects its stdout and stderr. The stdin
@@ -202,6 +207,16 @@ impl GitRun {
     }
 }
 
+/// git's own options, other than `-C`, whose value is the next argument.
+const TAKES_VALUE: &[&str] = &[
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+    "--attr-source",
+];
+
 /// One configuration setting, key and value kept apart and as bytes, so a key
 /// holding `=` or bytes that are not UTF-8 reaches git exactly.
 pub(crate) type Setting = (OsString, OsString);
@@ -235,24 +250,82 @@ fn confined_settings(target: Option<PathBuf>) -> Vec<Setting> {
         .collect()
 }
 
-/// Passes `settings` through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_<n>`/
-/// `GIT_CONFIG_VALUE_<n>` (git 2.31 and later), after any the environment
-/// already holds. Unlike `-c key=value`, which git splits at the first `=`,
-/// a key is passed whole.
+const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
+
+/// Appends `settings` to `GIT_CONFIG_PARAMETERS` as `'key'='value'` pairs (the
+/// form git 2.31 and later read, a key passed whole even when it holds `=`).
+/// git reads that variable last, after `GIT_CONFIG_COUNT` and every file, so
+/// these settings win over any inherited from a `git -c` parent (a hook or an
+/// alias). A part that cannot be encoded exactly leaves a value git refuses.
 fn add_config_env(cmd: &mut Command, settings: &[Setting]) {
     if settings.is_empty() {
         return;
     }
-    // A count that does not parse is replaced: these settings still apply.
-    let start = std::env::var("GIT_CONFIG_COUNT")
-        .ok()
-        .and_then(|n| n.trim().parse::<usize>().ok())
-        .unwrap_or(0);
-    for (i, (key, value)) in settings.iter().enumerate() {
-        cmd.env(format!("GIT_CONFIG_KEY_{}", start + i), key);
-        cmd.env(format!("GIT_CONFIG_VALUE_{}", start + i), value);
+    let inherited = match cmd.get_envs().find(|(k, _)| *k == OsStr::new(PARAMETERS)) {
+        Some((_, value)) => value.map(OsStr::to_os_string),
+        None => std::env::var_os(PARAMETERS),
+    };
+    cmd.env(PARAMETERS, parameters(inherited.as_deref(), settings));
+}
+
+fn parameters(inherited: Option<&OsStr>, settings: &[Setting]) -> OsString {
+    // An unterminated quote: git stops with "bogus format" and runs nothing.
+    const REFUSED: &str = "'";
+    let Some(mut out) = inherited.map_or(Some(Vec::new()), os_bytes) else {
+        return OsString::from(REFUSED);
+    };
+    for (key, value) in settings {
+        let (Some(key), Some(value)) = (os_bytes(key), os_bytes(value)) else {
+            return OsString::from(REFUSED);
+        };
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        sq_quote(&mut out, &key);
+        out.push(b'=');
+        sq_quote(&mut out, &value);
     }
-    cmd.env("GIT_CONFIG_COUNT", (start + settings.len()).to_string());
+    bytes_os(out).unwrap_or_else(|| OsString::from(REFUSED))
+}
+
+/// git's `sq_quote_buf`: single-quoted, with `'` and `!` written as `'\''`
+/// and `'\!'`, which is what its parser undoes.
+fn sq_quote(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'\'');
+    for &b in bytes {
+        if b == b'\'' || b == b'!' {
+            out.extend_from_slice(b"'\\");
+            out.push(b);
+            out.push(b'\'');
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(b'\'');
+}
+
+#[cfg(unix)]
+fn os_bytes(s: &OsStr) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(s.as_bytes().to_vec())
+}
+
+#[cfg(unix)]
+fn bytes_os(bytes: Vec<u8>) -> Option<OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    Some(OsString::from_vec(bytes))
+}
+
+/// Off Unix an environment value is not arbitrary bytes: only UTF-8 is
+/// encoded, anything else is refused.
+#[cfg(not(unix))]
+fn os_bytes(s: &OsStr) -> Option<Vec<u8>> {
+    s.to_str().map(|s| s.as_bytes().to_vec())
+}
+
+#[cfg(not(unix))]
+fn bytes_os(bytes: Vec<u8>) -> Option<OsString> {
+    String::from_utf8(bytes).ok().map(OsString::from)
 }
 
 /// git's stderr, lossily decoded and trimmed: the text callers put after
@@ -349,5 +422,56 @@ mod tests {
         assert!(e.starts_with("git rev-parse failed: "), "{e}");
         assert!(e.contains("absent"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn target_follows_only_a_dash_c_before_the_subcommand() {
+        let base = std::env::temp_dir();
+        let run = |args: &[&str]| GitRun::new().cwd(&base).args(args).target().unwrap();
+        assert_eq!(run(&["-C", "a", "-C", "b", "status"]), base.join("a/b"));
+        assert_eq!(
+            run(&["-c", "x.y=z", "--git-dir", "g", "-C", "a", "log"]),
+            base.join("a")
+        );
+        assert_eq!(run(&["-c", "-C", "log"]), base);
+        assert_eq!(run(&["grep", "-C", "3", "x"]), base);
+        assert_eq!(run(&["-C", "a", "grep", "-C", "3", "x"]), base.join("a"));
+    }
+
+    #[test]
+    fn a_setting_is_quoted_as_git_quotes_it() {
+        let settings = [(OsString::from("a.b=c.d"), OsString::from("it's !"))];
+        assert_eq!(
+            parameters(Some(OsStr::new("'x.y'='1'")), &settings),
+            OsString::from("'x.y'='1' 'a.b=c.d'='it'\\''s '\\!''")
+        );
+        assert_eq!(parameters(None, &settings[..0]), OsString::new());
+    }
+
+    #[test]
+    fn a_setting_wins_over_an_inherited_one_with_any_bytes() {
+        let settings = [
+            (OsString::from("x.k=e.v"), OsString::from("o'u!r\\")),
+            (OsString::from("x.y"), OsString::from("")),
+        ];
+        let out = GitRun::new()
+            .args(["config", "--get-all", "x.k=e.v"])
+            .env("GIT_CONFIG_PARAMETERS", "'x.k=e.v'='theirs'")
+            .config(&settings)
+            .output()
+            .unwrap();
+        assert_eq!(out.stdout, b"theirs\no'u!r\\\n");
+    }
+
+    #[test]
+    fn a_malformed_inherited_value_stops_git() {
+        for inherited in ["'x.y'='open", "'x.y'='v'\\", "x"] {
+            let out = GitRun::new()
+                .args(["config", "--get", "x.y"])
+                .env("GIT_CONFIG_PARAMETERS", inherited)
+                .config(&[(OsString::from("x.y"), OsString::from("ours"))])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{inherited}: {out:?}");
+        }
     }
 }

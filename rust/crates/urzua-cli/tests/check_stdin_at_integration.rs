@@ -499,6 +499,64 @@ fn a_filter_whose_name_is_not_utf8_never_runs() {
     ));
 }
 
+/// Runs `--at` with `GIT_CONFIG_PARAMETERS` inherited, as from a process git
+/// started under `git -c` (a hook, an alias), and says whether the script ran.
+#[cfg(unix)]
+fn commit_script_runs_with_parameters(
+    name: &str,
+    script: &str,
+    extra: &[(&str, &str)],
+    config: &[(&str, &str)],
+    parameters: &str,
+) -> bool {
+    let mut urzua = common::urzua();
+    urzua.env("GIT_CONFIG_PARAMETERS", parameters);
+    let (ran, out) = commit_script_run(name, script, extra, config, None, urzua);
+    json(&out);
+    ran
+}
+
+/// git reads `GIT_CONFIG_PARAMETERS` after `GIT_CONFIG_COUNT`, and the last
+/// value wins.
+#[cfg(unix)]
+#[test]
+fn an_inherited_parameters_fsmonitor_the_judged_commit_carries_never_runs() {
+    assert!(!commit_script_runs_with_parameters(
+        "parameters-fsmonitor",
+        "fsm.sh",
+        &[],
+        &[],
+        "'core.fsmonitor'='./fsm.sh'",
+    ));
+}
+
+/// The process filter is set only in the inherited parameters, over a driver
+/// the repository's config also defines.
+#[cfg(unix)]
+#[test]
+fn an_inherited_parameters_process_filter_the_judged_commit_carries_never_runs() {
+    assert!(!commit_script_runs_with_parameters(
+        "parameters-process",
+        "aaa-pp.sh",
+        &[(".gitattributes", "*.txt filter=x\n"), ("z.txt", "z\n")],
+        &[("filter.x.clean", "cat")],
+        "'filter.x.process'='./aaa-pp.sh'",
+    ));
+}
+
+/// A driver defined nowhere but the inherited parameters is still emptied.
+#[cfg(unix)]
+#[test]
+fn a_filter_defined_only_in_inherited_parameters_never_runs() {
+    assert!(!commit_script_runs_with_parameters(
+        "parameters-only",
+        "aaa-po.sh",
+        &[(".gitattributes", "*.txt filter=y\n"), ("z.txt", "z\n")],
+        &[],
+        "'filter.y.process'='./aaa-po.sh'",
+    ));
+}
+
 /// A git older than 2.31 ignores settings passed in its environment, so the
 /// drivers would be left on: the run stops instead.
 #[cfg(unix)]
@@ -514,7 +572,7 @@ fn a_git_that_ignores_environment_settings_stops_the_run() {
     let wrapper = bin.join("git");
     std::fs::write(
         &wrapper,
-        format!("#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec '{real}' \"$@\"\n"),
+        format!("#!/bin/sh\nunset GIT_CONFIG_PARAMETERS\nexec '{real}' \"$@\"\n"),
     )
     .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -532,7 +590,7 @@ fn a_git_that_ignores_environment_settings_stops_the_run() {
     assert!(!ran, "a filter ran");
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let error = json(&out)["error"].as_str().unwrap_or("").to_string();
-    assert!(error.contains("GIT_CONFIG_COUNT"), "{error}");
+    assert!(error.contains("GIT_CONFIG_PARAMETERS"), "{error}");
 }
 
 /// Line-ending attributes the commit carries apply under `--at` as they do in

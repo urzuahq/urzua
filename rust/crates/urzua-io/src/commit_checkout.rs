@@ -112,7 +112,8 @@ fn fixed_settings(no_hooks: &Path) -> Vec<Setting> {
 }
 
 /// Fails unless git reads settings passed in its environment: a git older
-/// than 2.31 ignores them, and would run every driver the settings empty.
+/// than 2.31 cannot, and would run every driver the settings empty. A
+/// malformed inherited `GIT_CONFIG_PARAMETERS` fails here too, as git words it.
 fn require_config_env(repo_root: &Path) -> Result<(), String> {
     const KEY: &str = "urzua.configenvcanary";
     let out = GitRun::new()
@@ -124,12 +125,15 @@ fn require_config_env(repo_root: &Path) -> Result<(), String> {
     if out.status.success() && out.stdout.trim_ascii() == b"read" {
         Ok(())
     } else {
-        Err(
-            "git does not read configuration from GIT_CONFIG_COUNT (git 2.31 or later is \
+        Err(format!(
+            "git does not read configuration from GIT_CONFIG_PARAMETERS (git 2.31 or later is \
              needed), so the commit's filter and diff drivers cannot be switched off and it \
-             is not checked out"
-                .to_string(),
-        )
+             is not checked out{}",
+            match stderr_text(&out) {
+                e if e.is_empty() => String::new(),
+                e => format!(": {e}"),
+            }
+        ))
     }
 }
 
