@@ -234,7 +234,7 @@ fn the_settings_command_finds_the_project_after_a_cd_into_a_nested_repository() 
 }
 
 #[test]
-fn the_settings_command_refuses_when_it_cannot_run_and_the_configuration_says_deny() {
+fn the_settings_command_reports_when_it_cannot_run_even_where_the_configuration_says_deny() {
     let dir = fixture("b1-closed", &config(""));
     install(&dir);
     let target = dir.join(".claude/settings.json");
@@ -242,15 +242,18 @@ fn the_settings_command_refuses_when_it_cannot_run_and_the_configuration_says_de
     let tools = path_with(&["sh", "git", "awk", "cat", "dirname", "tr", "wc"]);
     // No urzua on PATH: the shell fallback reads the configuration.
     let v = run_command(&dir, &dir, Some(&dir), Some(tools.path()), &payload);
-    assert_eq!(decision(&v), Some("deny"), "{v}");
-    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap();
+    // ADR-114 item 1: a hook that cannot run urzua reports and lets the edit through.
+    assert_eq!(decision(&v), None, "{v}");
+    let report: serde_json::Value =
+        serde_json::from_str(v["systemMessage"].as_str().unwrap()).unwrap();
+    assert_eq!(report["status"], "not-run", "{v}");
     assert!(
-        reason.contains("every edit is refused") && reason.contains("urzua is not on PATH"),
-        "{reason}"
+        report["error"]
+            .as_str()
+            .unwrap()
+            .contains("urzua is not on PATH"),
+        "{report}"
     );
-    assert!(reason.contains("install.md"), "names the fix: {reason}");
     // A urzua too old to have `harness hook` (its parser exits 2): the same.
     std::fs::write(
         tools.join("urzua"),
@@ -260,7 +263,7 @@ fn the_settings_command_refuses_when_it_cannot_run_and_the_configuration_says_de
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(tools.join("urzua"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let v = run_command(&dir, &dir, Some(&dir), Some(tools.path()), &payload);
-    assert_eq!(decision(&v), Some("deny"), "{v}");
+    assert_eq!(decision(&v), None, "{v}");
     assert!(v.to_string().contains("urzua exited 2"), "{v}");
 }
 

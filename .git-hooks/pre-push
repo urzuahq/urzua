@@ -20,8 +20,22 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 # The tool that governs this corpus: build the release binary and run
 # `urzua check`, exactly as CI does; non-zero exits abort the push via
 # `set -e`. Like CI, it blocks on blocking findings only.
+# ADR-114 item 1: a check that cannot get a verdict (exit 2, or no report)
+# prints the `not-run` report and does not stop the push; CI's gate still
+# fails closed. Blocking findings (exit 1) stop it.
 echo "pre-push: urzua check"
 make -C "$root" rust-build
-"$root/rust/target/release/urzua" check
+code=0
+out="$("$root/rust/target/release/urzua" check)" || code=$?
+case "$code" in
+  0) ;;
+  1) printf '%s\n' "$out"; exit 1 ;;
+  *)
+    case "$out" in
+      '{'*'"status": "not-run"'*'}') printf '%s\n' "$out" >&2 ;;
+      *) printf '{"status":"not-run","error":"pre-push: urzua check exited %s without a report, so this push was NOT checked and goes ahead; CI will check it.","error_kinds":["environment"],"next_action":null,"next_action_argv":null,"next_action_inputs":[],"next_action_reason":null,"schema_version":1}\n' "$code" >&2 ;;
+    esac
+    ;;
+esac
 
 echo "pre-push: ok"

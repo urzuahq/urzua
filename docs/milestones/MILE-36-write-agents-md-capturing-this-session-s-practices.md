@@ -5,7 +5,7 @@ Phase: '0'
 Track: roadmap-tracking
 Implements: —
 Blocked-on: —
-Realized-by: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
+Realized-by: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
 ---
 # 36 — Write AGENTS.md capturing this session's practices
 
@@ -23,12 +23,12 @@ something worth writing rather than letting it keep living nowhere.
 
 ## Done means
 
-- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
-- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
-- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
-- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
-- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
-- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:adc34a60de2b1194c46793eee3ed0bc41d1d7136ccdcd57f44614216cfca8166
+- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
+- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
+- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
+- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
+- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
+- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:ac0e00066d5c2d98b2c781d99c69bf60a9ae15df8dfbcc3155ef26d5ea24dad8
 
 > **Revision log**
 >
@@ -55,4 +55,6 @@ something worth writing rather than letting it keep living nowhere.
 > | 2026-11-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` cc82ae81f822 -> ccb2e37d572f. Reason: AGENTS.md's protected-path list gains .claude-plugin, plugins, .github/actions, .github/scripts and knope.toml, matching authority.gates in .urzua/config.yaml; no rule or other text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` ccb2e37d572f -> 99eccafe8154. Reason: decision 1064 part 2: AGENTS.md's merge step lets an agent merge its own PR once checks, garita and a fresh independent review pass (a protected path, a decided Status and a release stay the maintainer's), and its protected-path list names the paths authority.gates now gates; .urzua/config.yaml's authority path gate widens to the same list as garita's protected class and .github/CODEOWNERS; no other rule, key or section changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 99eccafe8154 -> e31db5324480. Reason: AGENTS.md: the re-pin bullet gains one parenthesis saying /repin and /reverify put each Re-pin, Pinned and Re-verified line in the pull_request_lines of harness record's JSON report (the maintainer's Apply 797ac50, MILE-366 item 5); no other line changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` e31db5324480 -> a62fd719dd41. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` e31db5324480 -> adc34a60de2b. Reason: decision 2403 (task 2442, 7e97c85): the protected-path list in AGENTS.md's 'Who accepts a record' paragraph and in .urzua/config.yaml's authority path gate shrinks from 30 entries to 25 sized by RFC-56; no other text in either file changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `AGENTS.md` (Realized-by) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 1) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 2) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 3) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 4) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 5) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c, `AGENTS.md` (Done means item 6) a62fd719dd41 and adc34a60de2b -> ac0e00066d5c; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |

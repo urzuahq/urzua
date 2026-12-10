@@ -5,25 +5,18 @@
 # reports on records changed since that commit (staged and unstaged edits included) and enforces the diff.*
 # rules, the same gate CI runs against the PR base.
 #
-# ADR-71 / MILE-179: a layer that cannot run says so; it never reads as
-# success. When the binary is absent, or `check` itself cannot run (exit 2),
-# this hook WARNS loudly and lets the commit proceed. It does not fail: git
-# cannot force a hook onto a clone, a fresh clone must still be able to commit
-# the build that creates the binary, and only CI is the guarantee. Blocking
-# findings (exit 1) do stop the commit, with the findings shown.
+# ADR-114 item 1: a hook that cannot get a verdict from urzua reports and does
+# not block. When the binary is absent, or `check` itself cannot run (any exit
+# other than 0 or 1), this hook prints the agent CLI contract's `not-run`
+# report on stderr and lets the commit proceed; CI's gate still fails closed.
+# Blocking findings (exit 1) do stop the commit, with the findings shown.
 set -u
 
 root="$(git rev-parse --show-toplevel)"
 bin="$root/rust/target/release/urzua"
 
 not_run() {
-  {
-    echo "pre-commit: ************************************************************"
-    echo "pre-commit: urzua gate NOT RUN -- $1"
-    echo "pre-commit: this commit was NOT checked locally. CI is the guarantee and"
-    echo "pre-commit: will check it; run 'make build' to enable this hook."
-    echo "pre-commit: ************************************************************"
-  } >&2
+  printf '{"status":"not-run","error":"pre-commit: %s, so this commit was NOT checked and goes ahead; CI will check it. Run make build to enable this hook.","error_kinds":["environment"],"next_action":null,"next_action_argv":null,"next_action_inputs":[],"next_action_reason":null,"schema_version":1}\n' "$1" >&2
   exit 0
 }
 
@@ -32,7 +25,6 @@ not_run() {
 # A merge is judged against the branch merged in, as CI judges a PR against main.
 base=HEAD
 git rev-parse -q --verify MERGE_HEAD >/dev/null && base=MERGE_HEAD
-echo "pre-commit: urzua check --base $base" >&2
 cd "$root"
 out="$("$bin" check --base "$base" 2>&1)"
 code=$?
@@ -44,7 +36,13 @@ case "$code" in
     exit 1
     ;;
   *)
-    printf '%s\n' "$out" >&2
-    not_run "urzua check could not run (exit $code)"
+    # urzua's own not-run report when it printed one, else ours.
+    case "$out" in
+      '{'*'"status": "not-run"'*'}' | '{'*'"status":"not-run"'*'}')
+        printf '%s\n' "$out" >&2
+        exit 0
+        ;;
+    esac
+    not_run "urzua check exited $code without a report"
     ;;
 esac

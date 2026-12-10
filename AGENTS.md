@@ -266,6 +266,13 @@ a person edits outside the agent harness. In CI `diff.decider-required` checks t
 author is the maintainer. That is **authorship, not who decided**: agents here run under the
 maintainer's token, so it cannot tell an agent from the maintainer.
 
+The edit-time refusal of protected paths is narrowed (`ADR-114` item 3): `protected-paths` names
+`refuse_at_edit`, so an agent's edit is refused only at `.github`, `.urzua/config.yaml`, the override log
+and the harness lock and cache (and the git directory). An edit to any other protected path goes through,
+and the post-command check, `check` and `diff.decider-required` report it; it is still the maintainer's
+to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
+report (`ADR-114` item 1); CI's gate still fails closed.
+
 **Accepted risk (the maintainer, 2026-11-05: "We just need to clearly document this for now and accept
 the risk"; narrowed 2026-11-06, `ADR-89`).** These routes still get past the guardrail, so the rule that you
 never accept a record or touch a guardrail rests on this file and on the person reading the diff:
@@ -291,10 +298,11 @@ never accept a record or touch a guardrail rests on this file and on the person 
   between the judgement and the write is not seen;
 - a Bash command that writes what the edit tools cannot: `.urzua/cache`, `.urzua/harness.lock`, the override
   log, `.git/hooks`, `.git/config` and `.git/urzua`. Nothing reports it;
-- without `urzua` on `PATH` (or with a release too old for `urzua harness hook`), the editor hook's command
-  reads `.urzua/config.yaml` as text and refuses every edit unless it reads with certainty that neither
-  `acceptance` nor `protected-paths` refuses an unjudged edit; an empty `.urzua/config.yaml` (only a Bash
-  write makes one, and it is reported) lets every edit through with a message;
+- an edit-tool write to a protected path `refuse_at_edit` does not name: it is reported after the edit, not
+  refused;
+- without `urzua` on `PATH` (or with a release too old for `urzua harness hook`, or one that dies without an
+  answer), the editor hook lets every edit through and a git hook lets the commit or push through, each with
+  the `not-run` report, so only CI judges that change;
 - a repository the session did not start in can add restrictions, never remove them: an edit is judged by
   the session's repository and by every governed repository that holds the file, and a deny from any wins;
 - the agent-instructions block in this file is not a protected path: an edit tool can remove it with no
@@ -385,7 +393,7 @@ The record-edit guardrails are installed in this repository. What an agent must 
 - Do not edit the harness itself: the agent's hook settings, `.git-hooks/`, `.urzua/config.yaml` and the CI workflows are protected paths, and so are the files the harness keeps for itself (`.urzua/cache`, `.urzua/harness.lock`, the override log, the whole git directory `.git` and any `.git` pointer file).
 - Write records with their drafting commands and `urzua new`, not by hand; run `urzua check` before committing.
 
-Where `authority` is declared, the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that moves a record to a status a gate names or writes a protected path (a hard link to one included), and no override lifts it; a person edits outside the agent harness. Under `in_session: ask` a move to a gated status is instead put to the person through the agent's permission prompt, or, where the host shows none, through one question urzua wrote, whose approving answer the next matching edit uses once; it is refused where the person cannot be asked. That is a guard for the normal case, not a security boundary: the host and its permission layer are trusted to report the person's answer, so a hook or host program that answers in the person's place, or a shell command that writes an approval into the git directory, gets past it. That is the whole claim. Accepted risk, documented by the maintainer on 2026-11-05 and narrowed on 2026-11-06 and 2026-11-07: a shell command that writes a status or edits a guardrail or a file the harness keeps (the post-command check reports it after the command, a gitignored protected file, a record hidden with `git update-index --assume-unchanged` and a commit the same command makes included, when that guardrail is on; it reports a repeat of a change it has already reported only once; nothing stops it), `git commit --no-verify`, a pull request that changes its own workflow, and an agent acting under the maintainer's token (CI proves who authored the pull request, not who decided) all get past it. Do none of these.
+Where `authority` is declared, the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that moves a record to a status a gate names or writes a protected path (a hard link to one included), and no override lifts it; a person edits outside the agent harness. Where `protected-paths` names `refuse_at_edit`, only the protected paths it lists and the files the harness keeps are refused, and an edit to any other protected path goes through and is reported after it; do not make one. When urzua cannot run, a hook lets the action through with a `not-run` report and only CI judges the change. Under `in_session: ask` a move to a gated status is instead put to the person through the agent's permission prompt, or, where the host shows none, through one question urzua wrote, whose approving answer the next matching edit uses once; it is refused where the person cannot be asked. That is a guard for the normal case, not a security boundary: the host and its permission layer are trusted to report the person's answer, so a hook or host program that answers in the person's place, or a shell command that writes an approval into the git directory, gets past it. That is the whole claim. Accepted risk, documented by the maintainer on 2026-11-05 and narrowed on 2026-11-06 and 2026-11-07: a shell command that writes a status or edits a guardrail or a file the harness keeps (the post-command check reports it after the command, a gitignored protected file, a record hidden with `git update-index --assume-unchanged` and a commit the same command makes included, when that guardrail is on; it reports a repeat of a change it has already reported only once; nothing stops it), `git commit --no-verify`, a pull request that changes its own workflow, and an agent acting under the maintainer's token (CI proves who authored the pull request, not who decided) all get past it. Do none of these.
 
 The editor hook judges a Write, Edit, MultiEdit or NotebookEdit of a record before it lands. It cannot see a shell command that writes a record, so run `urzua check` after one. Only the verdicts of `urzua harness run` bind; this text is advisory.
 <!-- urzua-harness:end -->

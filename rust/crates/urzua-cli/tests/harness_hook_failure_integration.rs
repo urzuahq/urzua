@@ -127,6 +127,15 @@ fn run(cmd: &str, dir: &Path, path: &Path_, envs: &[(&str, &str)]) -> Option<ser
     Some(first)
 }
 
+/// Let through with the agent CLI contract's `not-run` report (`ADR-114` item 1).
+fn reported(v: &Option<serde_json::Value>) -> bool {
+    let Some(m) = v.as_ref().and_then(|v| v["systemMessage"].as_str()) else {
+        return false;
+    };
+    let r: serde_json::Value = serde_json::from_str(m).unwrap_or_default();
+    !denied(v) && r["status"] == "not-run"
+}
+
 fn denied(v: &Option<serde_json::Value>) -> bool {
     v.as_ref()
         .is_some_and(|v| v["hookSpecificOutput"]["permissionDecision"] == "deny")
@@ -151,12 +160,12 @@ fn a_binary_that_writes_half_an_answer_and_fails_leaves_only_the_fallback() {
     let dir = repo("half", &harness(DENYING));
     let path = path_with(Some("printf '{\"systemMessage\": \"partial\"}\\n'; exit 3"));
     let v = run(&cmd, &dir, &path, &[]);
-    assert!(denied(&v), "{v:?}");
+    assert!(reported(&v), "{v:?}");
     assert!(!v.unwrap().to_string().contains("partial"));
 }
 
-/// Configurations the binary reads as refusing an unjudged edit (or cannot be
-/// sure do not) that the fallback must refuse too.
+/// Configurations the binary reads as refusing an unjudged edit, or that a
+/// text reader could not be sure of: the fallback reads none of them.
 const NOT_CERTAIN: &[(&str, &str)] = &[
     ("block", "    protected-paths:\n      enabled: true\n"),
     (
@@ -200,7 +209,7 @@ const NOT_CERTAIN: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn without_a_working_binary_every_shape_the_awk_cannot_read_with_certainty_is_refused() {
+fn without_a_working_binary_every_configuration_lets_the_edit_through_with_the_not_run_report() {
     let cmd = edit_command();
     for (binary, label) in [
         (None, "absent"),
@@ -214,11 +223,7 @@ fn without_a_working_binary_every_shape_the_awk_cannot_read_with_certainty_is_re
             let config = format!("{TYPES}harness:\n  adapters: [claude-code]\n  guardrails:\n{guardrails}{AUTHORITY}");
             let dir = repo(&format!("shape-{name}"), &config);
             let v = run(&cmd, &dir, &path, &[]);
-            assert!(denied(&v), "{label} / {name}: {v:?}");
-            assert!(
-                v.unwrap().to_string().contains("installed or upgraded"),
-                "{label} / {name}"
-            );
+            assert!(reported(&v), "{label} / {name}: {v:?}");
         }
     }
 }
@@ -240,7 +245,7 @@ fn without_a_working_binary_a_configuration_read_with_certainty_as_open_lets_the
 }
 
 #[test]
-fn without_a_working_binary_a_parents_or_an_unreadable_configuration_is_refused() {
+fn without_a_working_binary_a_parents_or_an_unreadable_configuration_reports() {
     let cmd = edit_command();
     let path = path_with(None);
     // The configuration is in a parent of the session's directory.
@@ -248,7 +253,7 @@ fn without_a_working_binary_a_parents_or_an_unreadable_configuration_is_refused(
     let sub: PathBuf = dir.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     assert!(
-        denied(&run(&cmd, &sub, &path, &[])),
+        reported(&run(&cmd, &sub, &path, &[])),
         "a parent's configuration governs"
     );
     // A configuration that cannot be read.
@@ -259,7 +264,7 @@ fn without_a_working_binary_a_parents_or_an_unreadable_configuration_is_refused(
         std::fs::set_permissions(&cfg, std::fs::Permissions::from_mode(0o000)).unwrap();
         let v = run(&cmd, &dir, &path, &[]);
         std::fs::set_permissions(&cfg, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(denied(&v), "{v:?}");
+        assert!(reported(&v), "{v:?}");
     }
 }
 

@@ -737,16 +737,16 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
     assert!(v["message"].as_str().unwrap().contains("acceptance"), "{v}");
     let (code, v) = run_edit(&dir, path, &accepted, "human", &[]);
     assert_eq!(code, 0, "{v}");
-    for path in [
-        ".claude/settings.json",
-        ".git-hooks/pre-commit",
-        ".github/workflows/ci.yml",
-        ".urzua/config.yaml",
-    ] {
+    for path in [".github/workflows/ci.yml", ".urzua/config.yaml"] {
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 1, "{path}: {v}");
         let (code, _) = run_edit(&dir, path, "x\n", "human", &[]);
         assert_eq!(code, 0, "{path}");
+    }
+    // ADR-114 item 3: protected paths outside `refuse_at_edit` are reported, not refused.
+    for path in [".claude/settings.json", ".git-hooks/pre-commit"] {
+        let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
+        assert_eq!(code, 0, "{path}: {v}");
     }
     // The maintainer, working by hand, accepts and `check --base` is satisfied by the
     // pull request author being in the group, with no other evidence.
