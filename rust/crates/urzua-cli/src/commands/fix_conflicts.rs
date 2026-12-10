@@ -11,7 +11,7 @@ use urzua_core::config::{Config, RelationRole};
 use urzua_core::conflicts::{self, Shape, Stages};
 use urzua_core::report::{
     Conflict, ConflictKind, ConflictOutcome, ConflictsReport, ConflictsStatus, CouldNotRun,
-    FixFailure,
+    Failure, FailureKind, FixFailure, NextAction,
 };
 
 use super::fix::{
@@ -42,6 +42,9 @@ fn run_checked(config_path: Option<PathBuf>, args: ConflictsArgs<'_>) -> Result<
     let ids = repo_relative_ids(&repo_root, args.ids);
     let args = ConflictsArgs { ids: &ids, ..args };
     let unmerged = unmerged_paths(&repo_root).map_err(environment_of)?;
+    if args.apply && args.ids.is_empty() && !args.force {
+        return Err(no_selection(&config, &unmerged));
+    }
     let identity = if args.apply {
         Some(resolve_attestation(args.by, args.actor, &repo_root, &config).map_err(usage_of)?)
     } else {
@@ -96,6 +99,53 @@ fn run_checked(config_path: Option<PathBuf>, args: ConflictsArgs<'_>) -> Result<
         identity: identity.as_ref().map(|i| i.report.clone()),
         notices: identity_notices(identity.as_ref()),
     }))
+}
+
+/// The refusal of `--apply` with neither `--ids` nor `--force`: it names the
+/// records git lists as unmerged and the command that resolves them.
+fn no_selection(config: &Config, unmerged: &BTreeSet<PathBuf>) -> Refusal {
+    let records: Vec<String> = unmerged
+        .iter()
+        .filter(|p| record_type(config, p).is_some())
+        .map(|p| p.display().to_string())
+        .collect();
+    let (listing, next) = if records.is_empty() {
+        (
+            "git lists no unmerged record".to_string(),
+            NextAction::runs_as_printed(
+                ["urzua", "fix", "--conflicts"],
+                "lists what a merge or rebase left unmerged",
+            ),
+        )
+    } else {
+        (
+            format!("the conflicted records are {}", records.join(", ")),
+            NextAction::runs_as_printed(
+                [
+                    "urzua".to_string(),
+                    "fix".into(),
+                    "--conflicts".into(),
+                    "--apply".into(),
+                    "--ids".into(),
+                    records.join(","),
+                    "--actor".into(),
+                    "agent".into(),
+                ],
+                if records.len() == 1 {
+                    "resolves the conflicted record"
+                } else {
+                    "resolves the conflicted records"
+                },
+            ),
+        )
+    };
+    Failure::with_next(
+        FailureKind::Usage,
+        format!(
+            "urzua fix --conflicts --apply: pass --ids <record,...> or --force (never the default); {listing}"
+        ),
+        next,
+    )
 }
 
 fn status_of(
@@ -325,7 +375,7 @@ impl Ctx<'_> {
         path: &Path,
         prepared: &conflicts::Prepared,
         heads: &Result<super::merge_pins::Heads, String>,
-    ) -> Result<Vec<(usize, String)>, Box<Conflict>> {
+    ) -> Result<Vec<conflicts::Recomputed>, Box<Conflict>> {
         let refused = |reason: String| Conflict {
             record: path.to_path_buf(),
             kind: ConflictKind::Pin,
@@ -344,7 +394,11 @@ impl Ctx<'_> {
                 continue;
             }
             match self.merged_hash(path, pin, heads) {
-                Ok(h) => recomputed.push((i, h)),
+                Ok(v) => recomputed.push(conflicts::Recomputed {
+                    index: i,
+                    hash: v.hash,
+                    by_hand: v.by_hand,
+                }),
                 Err(Unverified::Unmerged(file)) => {
                     if !waits_on.contains(&file) {
                         waits_on.push(file);
@@ -431,7 +485,7 @@ impl Ctx<'_> {
         path: &Path,
         pin: &conflicts::PinSides,
         heads: &Result<super::merge_pins::Heads, String>,
-    ) -> Result<String, Unverified> {
+    ) -> Result<super::merge_pins::Verified, Unverified> {
         let why = match heads {
             Ok(heads) => super::merge_pins::verified_hash(
                 self.repo_root,

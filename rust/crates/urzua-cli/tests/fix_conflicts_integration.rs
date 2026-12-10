@@ -93,8 +93,20 @@ fn fixture(name: &str, x_body: Option<&str>, y_body: Option<&str>) -> common::Te
 fn fixture_with(
     name: &str,
     config: &str,
+    versions: (&str, &str, &str),
+    bodies: (Option<&str>, Option<&str>),
+) -> common::TempDir {
+    fixture_edits(name, config, versions, bodies, false)
+}
+
+/// As `fixture_with`; with `y_edits_f` branch y edits the line of `f` that x
+/// edits, so git cannot merge `src/a.rs`.
+fn fixture_edits(
+    name: &str,
+    config: &str,
     (x_version, y_version, class): (&str, &str, &str),
     (x_body, y_body): (Option<&str>, Option<&str>),
+    y_edits_f: bool,
 ) -> common::TempDir {
     let dir = common::TempDir::new(&format!("urzua-conflicts-{name}"));
     for d in ["docs/adr", "src", ".urzua"] {
@@ -116,7 +128,11 @@ fn fixture_with(
     ok(&dir, &["checkout", "-q", "main"]);
     ok(&dir, &["checkout", "-q", "-b", "y"]);
     let g_edited = {
-        let at = A_RS.rfind("    1;").unwrap();
+        let at = if y_edits_f {
+            A_RS.find("    1;").unwrap()
+        } else {
+            A_RS.rfind("    1;").unwrap()
+        };
         format!("{}    3;{}", &A_RS[..at], &A_RS[at + 6..])
     };
     std::fs::write(dir.join("src/a.rs"), g_edited).unwrap();
@@ -2408,4 +2424,252 @@ fn a_resolved_pin_conflict_is_judged_against_merge_head() {
     assert_eq!(changed_paths(&v), [REC, "src/a.rs"], "{v}");
     assert!(pin_findings(&v).is_empty(), "{v}");
     assert_eq!(code, Some(0), "{v}");
+}
+
+/// MILE-342: both branches edit the same line of `src/a.rs` and re-pin it, so
+/// git cannot merge the file. `src/a.rs` and the record are both unmerged.
+fn conflicting_pair(name: &str) -> common::TempDir {
+    let dir = fixture_edits(name, CONFIG, ("2", "3", "structural"), (None, None), true);
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    let unmerged = Command::new("git")
+        .args(["ls-files", "-u"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let unmerged = String::from_utf8_lossy(&unmerged.stdout).into_owned();
+    assert!(unmerged.contains("src/a.rs"), "{unmerged}");
+    assert!(unmerged.contains(REC), "{unmerged}");
+    dir
+}
+
+const MERGED_BY_HAND: &str = "fn f() {\n    5;\n}\n\nfn spacer() {}\nfn spacer2() {}\nfn spacer3() {}\n\nfn g() {\n    1;\n}\n";
+
+fn assert_hand_merged_resolution(dir: &Path) {
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    assert!(!text.contains("<<<<<<<"), "{text}");
+    assert!(
+        text.contains(&format!("src/a.rs@sha256:{}", sha256(MERGED_BY_HAND))),
+        "{text}"
+    );
+    assert!(text.contains("Version: '3'"), "{text}");
+    let x = text.find("Re-baselined by x").expect("x's row kept");
+    let y = text.find("Re-baselined by y").expect("y's row kept");
+    let m = text.find("Pin recomputed on merge").expect("the merge row");
+    assert!(
+        x < y && y < m,
+        "main's rows, then this branch's, then the merge row: {text}"
+    );
+    let row = &text[m..];
+    assert!(row.contains("merged by hand"), "{row}");
+    assert!(row.contains("tester"), "{row}");
+}
+
+#[test]
+fn a_pinned_file_merged_by_hand_and_not_staged_is_pinned_from_the_merged_content_observed_failing()
+{
+    let dir = conflicting_pair("hand-unstaged");
+    std::fs::write(dir.join("src/a.rs"), MERGED_BY_HAND).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    assert_eq!(v["conflicts"][0]["pins"][0]["recomputed"], true, "{v}");
+    assert_hand_merged_resolution(&dir);
+    ok(&dir, &["add", "src/a.rs", REC]);
+    ok(&dir, &["commit", "-q", "--no-edit"]);
+    for args in [
+        &["check"][..],
+        &["check", "--base", "main"],
+        &["fix", "--rebaseline"],
+    ] {
+        let (code, v) = urzua(&dir, args);
+        assert_eq!(code, Some(0), "{args:?}: {v}");
+    }
+}
+
+#[test]
+fn a_pinned_file_merged_by_hand_and_staged_is_pinned_from_the_merged_content_observed_failing() {
+    let dir = conflicting_pair("hand-staged");
+    std::fs::write(dir.join("src/a.rs"), MERGED_BY_HAND).unwrap();
+    ok(&dir, &["add", "src/a.rs"]);
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    assert_hand_merged_resolution(&dir);
+    assert_clean_after_commit(&dir, &["commit", "-q", "--no-edit"]);
+}
+
+#[test]
+fn a_pinned_file_that_still_has_conflict_markers_is_refused_naming_the_file() {
+    let dir = conflicting_pair("markers");
+    let before = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    let reason = v["conflicts"][0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("src/a.rs"), "{v}");
+    assert!(reason.contains("Resolve and stage that file first"), "{v}");
+    assert_eq!(
+        v["conflicts"][0]["waits_on"],
+        serde_json::json!(["src/a.rs"]),
+        "{v}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(REC)).unwrap(), before);
+}
+
+#[test]
+fn a_staged_pinned_file_that_still_has_conflict_markers_is_refused_naming_the_file() {
+    let dir = conflicting_pair("markers-staged");
+    ok(&dir, &["add", "src/a.rs"]);
+    let before = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    let reason = v["conflicts"][0]["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("src/a.rs") && reason.contains("conflict markers"),
+        "{v}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(REC)).unwrap(), before);
+}
+
+#[test]
+fn a_hand_merged_file_one_side_changed_after_its_re_pin_is_not_laundered() {
+    let dir = fixture_edits(
+        "hand-unpinned",
+        CONFIG,
+        ("2", "3", "structural"),
+        (None, None),
+        true,
+    );
+    let mut a = std::fs::read_to_string(dir.join("src/a.rs")).unwrap();
+    a.push_str("fn unreviewed() {}\n");
+    std::fs::write(dir.join("src/a.rs"), a).unwrap();
+    commit_all(&dir, "y edits a.rs after its re-pin");
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    std::fs::write(dir.join("src/a.rs"), MERGED_BY_HAND).unwrap();
+    assert_refused_untouched(&dir, "does not hash to that side's pin");
+}
+
+#[test]
+fn a_pin_only_one_side_moved_is_taken_when_the_pinned_file_is_merged_by_hand() {
+    let dir = fixture_edits(
+        "hand-one-sided",
+        CONFIG,
+        ("2", "3", "structural"),
+        (None, None),
+        true,
+    );
+    ok(&dir, &["checkout", "-q", "y"]);
+    ok(&dir, &["checkout", "main~1", "--", REC]);
+    add_row(
+        &dir,
+        REC,
+        "1",
+        "> | 2026-03-01 | Reworded by y. | **structural** |",
+    );
+    commit_all(&dir, "y changes only a row");
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    std::fs::write(dir.join("src/a.rs"), MERGED_BY_HAND).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(
+        (code, v["status"].as_str()),
+        (Some(0), Some("resolved")),
+        "{v}"
+    );
+    assert_eq!(v["conflicts"][0]["pins"][0]["recomputed"], false, "{v}");
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let x_pin = sha256(&A_RS.replacen("    1;", "    2;", 1));
+    assert!(text.contains(&format!("src/a.rs@sha256:{x_pin}")), "{text}");
+    assert!(
+        text.contains("Re-baselined by x") && text.contains("Reworded by y"),
+        "{text}"
+    );
+    assert!(!text.contains("Pin recomputed on merge"), "{text}");
+}
+
+#[test]
+fn apply_with_no_ids_and_no_force_names_the_conflicted_records() {
+    let dir = fixture("no-ids", None, None);
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    let before = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let (code, v) = urzua(&dir, &["fix", "--conflicts", "--apply", "--actor", "agent"]);
+    assert_eq!(code, Some(2), "{v}");
+    assert_eq!(v["status"], "not-run", "{v}");
+    let error = v["error"].as_str().unwrap_or_default();
+    assert!(error.contains("--ids") && error.contains("--force"), "{v}");
+    assert!(error.contains(REC), "{v}");
+    let next = v["next_action"].as_str().unwrap_or_default();
+    assert_eq!(
+        next,
+        format!("urzua fix --conflicts --apply --ids {REC} --actor agent"),
+        "{v}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(REC)).unwrap(), before);
+}
+
+#[test]
+fn apply_with_no_ids_in_a_tree_with_nothing_unmerged_says_so() {
+    let dir = fixture("no-ids-none", None, None);
+    let (code, v) = urzua(&dir, &["fix", "--conflicts", "--apply", "--actor", "agent"]);
+    assert_eq!(code, Some(2), "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("lists no unmerged record"),
+        "{v}"
+    );
+    assert_eq!(v["next_action"], "urzua fix --conflicts", "{v}");
+}
+
+#[test]
+fn a_hand_merged_milestone_keeps_every_row_and_item_of_both_parents() {
+    let dir = mfixture(
+        "hand-milestone",
+        &[(MREC.to_string(), TWO_PINS.to_string())],
+        &|d| {
+            edit(d, "src/a.rs", 0, "2;");
+            edit(d, "src/b.rs", 0, "2;");
+            repin_all(d, MREC, "2", X_ROW);
+        },
+        &|d| {
+            edit(d, "src/a.rs", 0, "3;");
+            edit(d, "src/b.rs", 1, "3;");
+            repin_all(d, MREC, "2", Y_ROW);
+        },
+    );
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+    std::fs::write(dir.join("src/a.rs"), MERGED_BY_HAND).unwrap();
+    let v = mapply(&dir);
+    assert_eq!(v["conflicts"][0]["pins"][0]["merged_by_hand"], true, "{v}");
+    assert_milestone_resolved(&dir, MREC);
+    ok(&dir, &["add", "src/a.rs", MREC]);
+    ok(&dir, &["commit", "-q", "--no-edit"]);
+    let resolved = show(&dir, &format!("HEAD:{MREC}"));
+    for side in ["HEAD^1", "HEAD^2"] {
+        let parent = show(&dir, &format!("{side}:{MREC}"));
+        assert_eq!(
+            items_without_hashes(&resolved),
+            items_without_hashes(&parent),
+            "{side}: Done means text"
+        );
+        for row in parent.lines().filter(|l| l.starts_with("> | 20")) {
+            assert!(
+                resolved.contains(row),
+                "{side}: row lost: {row}\n{resolved}"
+            );
+        }
+    }
+    for args in [
+        &["check"][..],
+        &["check", "--base", "main"],
+        &["fix", "--rebaseline"],
+    ] {
+        let (code, v) = urzua(&dir, args);
+        assert_eq!(code, Some(0), "{args:?}: {v}");
+    }
 }
