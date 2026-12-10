@@ -707,7 +707,7 @@ pub fn pinned_row(attestation: &Attestation, pins: &[FirstPin], reason: &str) ->
     let file_level = pins.iter().filter(|p| !p.scoped).count();
     let evidence = pins
         .iter()
-        .map(|p| format!("{}@sha256:{}", p.display, short(&p.hash)))
+        .map(|p| format!("{}:{}@sha256:{}", p.category, p.display, short(&p.hash)))
         .collect::<Vec<_>>()
         .join(", ");
     format!(
