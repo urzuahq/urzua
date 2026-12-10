@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:4ef37910a5fcb80344ce29b1359670b8d21ed051a744721d261dd8c2652ad7ee, code:.github/workflows/checks.yml@sha256:409e401e950154466a298eae08b11e50e5fec2d14e060b921fee4d7b06b24ce8, code:.github/workflows/prepare-release.yml@sha256:65ffb0718664ea33f102096de82bd4558385fcd5e13a04910d07d4a7ebb29bdf, code:.github/workflows/publish-release.yml@sha256:4fae5fc9402e12e3003acce62cfad237493debca196c4bede4ac07369a10385c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
+Realized-by: code:.github/workflows/ci.yml@sha256:675acc9288eed97483072bc0c5b5ac4bf383759f9c9e7eb1c8e5595092e92eb9, code:.github/workflows/checks.yml@sha256:5346fe7fe610b11d7e288f93b962ddbdf099f34933284cdea60a09100349b096, code:.github/workflows/prepare-release.yml@sha256:65ffb0718664ea33f102096de82bd4558385fcd5e13a04910d07d4a7ebb29bdf, code:.github/workflows/publish-release.yml@sha256:4fae5fc9402e12e3003acce62cfad237493debca196c4bede4ac07369a10385c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:8fc2b5758338aef9953492f6d1977d9799c662f05589bf1d9064e6e5129b1381, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:38574e3fdf95e8b75f90a66b4854d7ec45cc41787f4e51fda4aed044cb8f7bae, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.31'
+Version: '0.32'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -32,19 +32,31 @@ no run and neither does a base-branch change (push a commit to re-check), and th
 run on a PR branch lands in its own concurrency group and can post a green `ci` over a failed changeset
 gate (`BUG-223`). It is deliberately unfiltered (no
 `branches:`/`paths:` restriction) — a filtered required check can fail to report on a PR that doesn't
-touch the filtered paths, deadlocking a merge that requires it. Its concurrency group is per ref on a pull request
-and per commit on a push to `main`, so a push queued behind two others cannot replace a waiting run and
-leave a `main` commit with no result. Only a new commit on a pull request (`synchronize`) cancels the run in it, so a second event for the same
-commit, such as a label, never cancels a correct run (`BUG-222`); a push to `main` is never cancelled, so
-its run always finishes.
+touch the filtered paths, deadlocking a merge that requires it. Concurrency is per job, not per workflow:
+each job's group is the workflow, the job, its matrix index and the pull request number (the commit off a
+pull request), so a push to `main` or a merge-queue entry gets its own groups and one run never holds the
+`ci` job behind another. Only a new commit on a pull request (`synchronize`) cancels a job in progress, so a
+second event for the same commit, such as a label, never cancels a correct run (`BUG-222`); a push to `main`
+and a merge-queue run are never cancelled, so they always finish.
+
+Lanes (RFC-1 R13). A `changes` job runs platform's `changes` unit over a full-history checkout. A pull
+request takes the fast lane: the rust tests run only over the workspace packages it touches. The unit
+falls back to the full lane for `Cargo.lock`, the toolchain, `.github/**`, shared configuration, a package
+other members depend on, a deletion or rename, or more than thirty files; `ci.yml` adds one more fallback,
+any changed path outside `rust/crates/<package>/`, because the rust tests read the records, the
+configuration and the release tree. The merge queue and a push to `main` always take the full lane. The
+other jobs run in both lanes. **`full.yml`** runs every check except `changeset` and `authority-base`, with
+the rust tests on `ubuntu-latest` and `macos-latest`, nightly and on `workflow_dispatch`; its aggregate job
+is `full`, never `ci`, so it never satisfies the required check.
 
 The required check is the aggregate job **`ci`**. It `needs` every other job, runs `if: always()`, and
 runs platform's `ci-gate` unit, which fails when any of them failed, was cancelled or was skipped; the one
-allowed skips are `changeset` outside a pull request and `authority-base` on a push to `main`. It is the only name a ruleset should require; the jobs
+allowed skips are `changeset` outside a pull request and `authority-base` on a push to `main`; `changes`
+is a need like any other. It is the only name a ruleset should require; the jobs
 nested inside a called workflow have unstable names (`ADR-95`).
 
 Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope install are the
-org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.6.0`, `21886db0`);
+org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.11.0`, `736dd7eb`);
 the nextest, cargo-deny and cargo-machete installs are pinned inside platform's reusable `rust.yml`
 (below), which this repository pins by its own sha. Their own tests (the gate's planted-violation cases and
 the one-place tool pins) run in that repository's CI; this one trusts the pinned shas, and a bump is a
@@ -59,7 +71,7 @@ workflow file.
 `fetch-depth: 0` (`embodiment.consistency`'s drift check
   (`ADR-32`) reads git blame/log history on locators, and a shallow checkout makes it silently unable to
   detect anything, not an error):
-  - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha (`v0.9.0`, `206fff26`), which
+  - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha (`v0.11.0`, `736dd7eb`), which
     runs its own lint and test jobs. Lint: `cargo fmt --check`, `cargo clippy -- -D warnings`, and
     `cargo machete` and `cargo deny check` as pinned prebuilt binaries verified by checksum. Build:
     `cargo build --workspace --locked`. Test: the
@@ -387,3 +399,5 @@ replays the original payload.
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/publish-release.yml` 65c8a4f2489d -> 4fae5fc9402e, `scripts/install.sh` beaaf0ac9f23 -> bdf702391dd9. Reason: publish-release.yml: the x86_64 Linux build runs in a rust:1.87.0-bullseye container pinned by digest (glibc 2.31) and a guard step fails the job when the binary needs a glibc newer than 2.31 or no versioned symbol is found; install.sh: the stated glibc minimum is 2.31; nothing else in either file changed (BUG-259) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Bumped to `0.31`. The Linux release binary builds in a digest-pinned Debian bullseye container (glibc 2.31) and a step after the build fails if it needs a newer `GLIBC_` symbol version. **Why:** `BUG-259`; the maintainer's answer to decision 1265 (2026-12-07): "b: glibc built in an older Debian container (glibc 2.31; same speed; not RHEL 8 or Alpine)". | **substantive** |
 > | 2026-12-08 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.31 by this merge, the next number above the higher side's 0.30, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.30, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-10 | Bumped to `0.32`. `ci.yml` and `checks.yml` move to platform `v0.11.0` (`736dd7eb`) and its merge-queue model: a `changes` job picks the fast lane on a pull request (rust tests over the touched packages, full when a path lies outside `rust/crates/<package>/`) and the full lane in the queue and on `main`; concurrency is per job, cancelled only by a new commit on a pull request; `full.yml` runs every check with macOS tests nightly and on demand under the aggregate `full`. The `labeled`/`unlabeled` triggers stay (`BUG-15`). **Why:** PR #800, MILE-5's apply of platform v0.11.0. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 4ef37910a5fc -> 675acc9288ee, `.github/workflows/checks.yml` 409e401e9501 -> 5346fe7fe610. Reason: checks.yml (platform v0.11.0, 736dd7eb): rust.yml, install-knope and ci-gate move from v0.9.0/v0.6.0 to v0.11.0; the workflow takes mode, packages and os inputs passed to rust.yml (fast runs the touched packages' tests on ubuntu as one shard, full is the default and unchanged); the scripts, build, acceptance and acceptance-coverage jobs gain a per-job concurrency group cancelled only by a new pull-request commit; every step, the records gate, the acceptance shards and the result aggregate are otherwise unchanged and run in both lanes; ci.yml (platform v0.11.0, 736dd7eb): the workflow-level concurrency group becomes a per-job group (workflow, job, matrix index, pull request number or commit) still cancelled only by a pull-request synchronize; a changes job (platform changes unit, full history, plus a step that forces the full lane for any path outside rust/crates/<package>/) feeds checks.yml's mode and packages and is a need of ci; changeset and workflow-lint use the v0.11.0 units; the triggers (opened, synchronize, reopened, labeled, unlabeled, merge_group, push to main, no workflow_dispatch), the changeset gate's live label read, authority-base and the ci aggregate's allow-skipped are unchanged. The claim this record pins still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
