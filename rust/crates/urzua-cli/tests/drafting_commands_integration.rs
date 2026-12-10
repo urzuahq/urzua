@@ -532,6 +532,112 @@ fn a_milestone_draft_carries_the_required_section_and_check_refuses_one_without_
     );
 }
 
+#[test]
+fn finishing_twice_with_nothing_changed_succeeds_both_times() {
+    let (dir, record, s) = scaffold("milestone.md", "Throwaway twice record");
+    fill(&dir.join(&record));
+    let pinned = pinned_bin(&dir);
+    for round in 1..=2 {
+        let out = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+        assert!(out.status.success(), "run {round}: {}", record_report(&out));
+    }
+}
+
+#[test]
+fn a_scaffolded_value_changed_between_two_finishes_is_refused_like_the_first_time() {
+    let (dir, record, s) = scaffold("milestone.md", "Throwaway changed between record");
+    let path = dir.join(&record);
+    fill(&path);
+    let pinned = pinned_bin(&dir);
+    let first = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    assert!(first.status.success(), "{}", record_report(&first));
+
+    let scaffolded = status_line(&path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replacen(&scaffolded, "Status: Done", 1)).unwrap();
+    let out = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    let text = refusal(&out);
+    assert!(text.contains("refusing"), "{text}");
+    assert!(text.contains("scaffolded value of Status"), "{text}");
+}
+
+#[test]
+fn a_finish_run_again_after_findings_and_a_correction_stages_and_reports_the_count() {
+    let (dir, record, s) = scaffold("milestone.md", "Throwaway rerun record");
+    let path = dir.join(&record);
+    fill(&path);
+    let complete = std::fs::read_to_string(&path).unwrap();
+    let without = complete.replace(
+        "## Done means\n\n- A concrete criterion drafted from the conversation.\n\n",
+        "",
+    );
+    assert_ne!(complete, without);
+    std::fs::write(&path, without).unwrap();
+
+    let pinned = pinned_bin(&dir);
+    let first = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    assert!(!first.status.success(), "{}", record_report(&first));
+    assert!(String::from_utf8_lossy(&first.stdout).contains("section.required"));
+
+    git(&dir, &["reset", "-q"]);
+    std::fs::write(&path, complete).unwrap();
+    let second = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    let step = record_report(&second);
+    assert!(second.status.success(), "{step}");
+    assert!(
+        step["message"]
+            .as_str()
+            .unwrap()
+            .contains("examined 1 record"),
+        "{step}"
+    );
+    let staged = git(&dir, &["diff", "--cached", "--name-only"]);
+    assert!(staged.lines().any(|l| l == record), "{staged}");
+}
+
+#[test]
+fn an_adr_finish_run_again_after_findings_regenerates_and_stages_the_index() {
+    let (dir, record, s) = scaffold("adr.md", "Throwaway rerun index record");
+    let path = dir.join(&record);
+    fill(&path);
+    let complete = std::fs::read_to_string(&path).unwrap();
+    let broken = complete.replace(
+        "## Decision\n\nA concrete sentence drafted from the conversation.\n\n",
+        "",
+    );
+    assert_ne!(complete, broken);
+    std::fs::write(&path, broken).unwrap();
+
+    let pinned = pinned_bin(&dir);
+    let first = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    assert!(!first.status.success(), "{}", record_report(&first));
+
+    git(&dir, &["reset", "-q"]);
+    std::fs::write(&path, complete).unwrap();
+    let second = run_step_with_bin(&dir, &s[1], "", &record, &pinned);
+    let step = record_report(&second);
+    assert!(second.status.success(), "{step}");
+    assert!(
+        step["message"]
+            .as_str()
+            .unwrap()
+            .contains("examined 1 record"),
+        "{step}"
+    );
+    let staged = git(&dir, &["diff", "--cached", "--name-only"]);
+    assert!(staged.lines().any(|l| l == record), "{staged}");
+    assert!(staged.lines().any(|l| l.ends_with("README.md")), "{staged}");
+}
+
+#[test]
+fn a_file_urzua_never_scaffolded_is_refused_as_not_scaffolded() {
+    let (dir, scaffolded, s) = scaffold("milestone.md", "Throwaway other record");
+    let other = "docs/milestones/MILE-9999-handwritten.md";
+    std::fs::copy(dir.join(&scaffolded), dir.join(other)).unwrap();
+    let out = run_step(&dir, &s[1], "", other);
+    assert!(refusal(&out).contains("was not scaffolded"));
+}
+
 /// MILE-204: this repository runs on the installed bundle. Every drafting command in
 /// `.claude/commands/` is the one `urzua harness install` generates for its record type
 /// (so `harness status` reports no drift and the lock names it), and the hand-wired

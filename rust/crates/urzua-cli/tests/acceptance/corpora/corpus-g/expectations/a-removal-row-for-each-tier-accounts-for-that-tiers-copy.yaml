@@ -1,0 +1,19 @@
+id: a-removal-row-for-each-tier-accounts-for-that-tiers-copy
+corpus: corpus-g
+bugs: [BUG-229]
+# The base cites src/cache.rs as code and as test at one hash; the head drops both with
+# one tool-shaped removal row per tier. Each row accounts for its own tier's copy, so
+# nothing is reported.
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nfail_on: warning\nrecord_types:\n  adr:\n    dir: records\n    prefix: ADR\n    required_fields: [Status, Embodiment, Realized-by]\n    header_shape: yaml-frontmatter\nrules:\n  diff.pin-changed-unattested: off\n  embodiment.consistency: warn\n  embodiment.locator-exists: error\n  embodiment.back-pointer-resolution:\n    level: error\n    back_pointer_paths: [src]\n  code.dangling-bug-reference:\n    level: error\n    back_pointer_paths: [src]\n    extensions: [rs]\n"
+      records/ADR-0018-removal-row-for-each-tier.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/cache.rs@sha256:2222222222222222222222222222222222222222222222222222222222222222, test:src/cache.rs@sha256:2222222222222222222222222222222222222222222222222222222222222222\n---\n# ADR-0018 \u2014 Removal row for each tier\n\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nfail_on: warning\nrecord_types:\n  adr:\n    dir: records\n    prefix: ADR\n    required_fields: [Status, Embodiment, Realized-by]\n    header_shape: yaml-frontmatter\nrules:\n  diff.pin-changed-unattested: error\n  embodiment.consistency: warn\n  embodiment.locator-exists: error\n  embodiment.back-pointer-resolution:\n    level: error\n    back_pointer_paths: [src]\n  code.dangling-bug-reference:\n    level: error\n    back_pointer_paths: [src]\n    extensions: [rs]\n"
+      records/ADR-0018-removal-row-for-each-tier.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/queue.rs\n---\n# ADR-0018 \u2014 Removal row for each tier\n\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n> | 2026-01-02 | Pinned locator removed (attested by ana, identity: asserted, actor: agent): `code:src/cache.rs`@sha256:2222222222222222222222222222222222222222222222222222222222222222. Reason: the code tier no longer cites cache.rs. **Why:** w | **structural** |\n> | 2026-01-03 | Pinned locator removed (attested by ana, identity: asserted, actor: agent): `test:src/cache.rs`@sha256:2222222222222222222222222222222222222222222222222222222222222222. Reason: the test tier no longer cites cache.rs. **Why:** w | **structural** |\n"
+invocation: [check, --base, HEAD~1]
+expect_exit: 0
+expect_rules_ran: [diff.pin-changed-unattested]
+expect_no_findings:
+  - rule: diff.pin-changed-unattested
+    file: records/ADR-0018-removal-row-for-each-tier.md

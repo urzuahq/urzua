@@ -12,16 +12,17 @@ use std::process::ExitCode;
 
 use urzua_core::report::FailingAs;
 use urzua_core::report::{
-    DetailValue, ExportReport, Failure, FindingSeverity, Notice, NoticeSeverity, ReadStamp, Report,
-    ReportStatus,
+    DetailValue, ExportReport, Failure, FindingSeverity, Notice, NoticeSeverity, ReadAt, ReadStamp,
+    Report, ReportStatus,
 };
 
+use super::at_ref;
 use super::board_declared::{declared, prompt};
 use super::board_page::{progress_gap_sentence, progress_gaps, render, CheckLine, CheckNote};
 use super::check::{self, CheckArgs};
 use super::export::{self, ExportOptions, RecordFilter};
 use crate::emit;
-use crate::session::{emit_or_not_run, Session, Workspace};
+use crate::session::{emit_or_not_run, Workspace};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How long the last `GET /check` took, in seconds; 0 until one has run. The
@@ -33,6 +34,7 @@ pub(super) static LAST_CHECK_SECS: AtomicU64 = AtomicU64::new(0);
 const DEFAULT_FILE: &str = ".urzua/cache/board.html";
 
 pub struct BoardArgs {
+    pub at: Option<String>,
     pub out: Option<PathBuf>,
     pub serve: bool,
     pub port: u16,
@@ -48,6 +50,8 @@ struct BoardReport {
     bytes: usize,
     record_count: usize,
     read: ReadStamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_at: Option<ReadAt>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notices: Vec<Notice>,
 }
@@ -68,6 +72,8 @@ pub(super) struct Listening {
     pub(super) listening: String,
     pub(super) address: String,
     pub(super) port: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) read_at: Option<ReadAt>,
 }
 
 impl Report for Listening {
@@ -112,16 +118,23 @@ pub fn run(config_path: Option<PathBuf>, args: BoardArgs) -> ExitCode {
             super::board_server::Page::Board,
             config_path,
             Vec::new(),
+            args.at,
             args.port,
             args.allowed_hosts,
         )
     } else {
-        write_file(config_path, args.out)
+        write_file(config_path, args.at.as_deref(), args.out)
     })
 }
 
-pub(super) fn check_line(config_path: &Option<PathBuf>) -> Option<CheckLine> {
-    let report = check::execute(config_path.clone(), CheckArgs::default()).ok()?;
+pub(super) fn check_line(config_path: &Option<PathBuf>, rev: Option<&str>) -> Option<CheckLine> {
+    let report = match rev {
+        Some(rev) => {
+            let at = at_ref::AtRef::open(rev, config_path).ok()?;
+            check::execute_on(at.session().ok()?).ok()?
+        }
+        None => check::execute(config_path.clone(), CheckArgs::default()).ok()?,
+    };
     Some(line_of(&report))
 }
 
@@ -156,13 +169,14 @@ fn line_of(report: &urzua_core::report::CheckReport) -> CheckLine {
 /// while it builds shows as a difference at the next poll).
 pub(super) fn build_page(
     config_path: &Option<PathBuf>,
+    rev: Option<&str>,
     served_at: Option<&str>,
-) -> Result<(String, ExportReport), Failure> {
+) -> Result<(String, ExportReport, Option<ReadAt>), Failure> {
     let options = ExportOptions {
         section_text: false,
         ..ExportOptions::default()
     };
-    let session = Session::open(config_path.clone())?;
+    let (session, at) = at_ref::open_session(rev, config_path)?;
     let export = export::build_from(&session, &RecordFilter::default(), &options);
     #[cfg(feature = "test-seams")]
     super::board_server::test_delay("URZUA_BOARD_TEST_BUILD_DELAY_MS");
@@ -180,7 +194,7 @@ pub(super) fn build_page(
         (None, None) => CheckNote::Unavailable,
     };
     let page = render(&export, &note, served_at, &declared);
-    Ok((page, export))
+    Ok((page, export, at.map(|a| a.read_at.clone())))
 }
 
 /// What `GET /stamp` answers: where the working tree is, and a digest that
@@ -219,8 +233,23 @@ fn file_line(shown: &str, path: &Path) -> String {
 /// modification time of every file in a record directory and of the
 /// configuration. It opens no record, runs no rule and builds no export, so
 /// it costs two `git` calls and a directory listing.
-pub(super) fn stamp(config_path: &Option<PathBuf>) -> Result<Stamp, Failure> {
-    stamp_in(&[], config_path)
+pub(super) fn stamp(config_path: &Option<PathBuf>, rev: Option<&str>) -> Result<Stamp, Failure> {
+    match rev {
+        Some(rev) => {
+            if config_path.is_some() {
+                return Err(Failure::usage(
+                    "--ref reads the configuration at the revision, so --config cannot be given with it",
+                ));
+            }
+            let commit = at_ref::resolve(rev)?;
+            Ok(Stamp {
+                digest: urzua_io::sha256_hex_of_str(&commit),
+                commit: Some(commit),
+                branch: None,
+            })
+        }
+        None => stamp_in(&[], config_path),
+    }
 }
 
 /// `stamp` of the repository `root_hint` locates.
@@ -257,14 +286,18 @@ pub(super) fn stamp_in(
     })
 }
 
-fn write_file(config_path: Option<PathBuf>, out: Option<PathBuf>) -> Result<ExitCode, Failure> {
+fn write_file(
+    config_path: Option<PathBuf>,
+    rev: Option<&str>,
+    out: Option<PathBuf>,
+) -> Result<ExitCode, Failure> {
     let target = match out {
         Some(path) => path,
         None => Workspace::open(&[], config_path.clone())?
             .repo_root
             .join(DEFAULT_FILE),
     };
-    let (page, export) = build_page(&config_path, None)?;
+    let (page, export, read_at) = build_page(&config_path, rev, None)?;
     let mut notices = progress_notices(&export);
     notices.extend(export.notices);
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -281,6 +314,7 @@ fn write_file(config_path: Option<PathBuf>, out: Option<PathBuf>) -> Result<Exit
         bytes: page.len(),
         record_count: export.record_count,
         read: export.read,
+        read_at,
         notices,
     }))
 }
