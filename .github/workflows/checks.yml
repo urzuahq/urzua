@@ -83,7 +83,7 @@ jobs:
       contents: read
     concurrency:
       group: ${{ github.workflow }}-checks-scripts-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +125,7 @@ jobs:
       pull-requests: write
     concurrency:
       group: ${{ github.workflow }}-checks-build-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: rust
@@ -238,7 +238,7 @@ jobs:
       contents: read
     concurrency:
       group: ${{ github.workflow }}-checks-acceptance-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -280,7 +280,7 @@ jobs:
       contents: read
     concurrency:
       group: ${{ github.workflow }}-checks-acceptance-gate-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:

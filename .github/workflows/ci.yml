@@ -4,12 +4,11 @@ name: ci
 # Deliberately unfiltered: no `branches:` restriction and no workflow-level
 # `paths:` filter. A filtered required check can fail to report on a PR that
 # doesn't touch the filtered paths, which deadlocks a merge that requires it.
-# `labeled`/`unlabeled` added to the default [opened, synchronize, reopened]
-# set (BUG-0015): the `changeset` job reads its label live (BUG-0034), but only
-# a `labeled` event starts the run that sees a label applied after a run began.
-# `edited` is not listed: a title or body edit changes nothing this workflow
-# checks. Only a new commit cancels a job in progress, so a label event never
-# cancels a correct run on the same commit (BUG-222).
+# No label types and no `edited` (RFC-1 R2, enforced by workflow-lint): a label
+# or title event never starts a run, so it never cancels a correct run on the
+# same commit (BUG-222). The `changeset` job reads its label live (BUG-0034); a
+# label applied after a run started takes effect on a re-run or the next push,
+# which replaces BUG-0015's `labeled` trigger.
 # There is no `workflow_dispatch`: a manual run on a PR branch can post a green
 # `ci` over a failed changeset gate (BUG-223); `full.yml` is the manual and
 # nightly run, and its aggregate job is `full`, never `ci`.
@@ -20,7 +19,7 @@ name: ci
 # `ci` job behind another, and a push to main or a queue entry gets its own run.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   merge_group:
   push:
     branches: [main]
@@ -84,7 +83,7 @@ jobs:
       pull-requests: read
     concurrency:
       group: ${{ github.workflow }}-changeset-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,7 +101,7 @@ jobs:
     timeout-minutes: 2
     concurrency:
       group: ${{ github.workflow }}-release-invariants-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       # Full history and tags: the guard compares the manifest version against
       # the newest tag, and a shallow checkout has neither.
@@ -129,7 +128,7 @@ jobs:
     timeout-minutes: 5
     concurrency:
       group: ${{ github.workflow }}-gate-action-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,7 +143,7 @@ jobs:
       contents: read
     concurrency:
       group: ${{ github.workflow }}-install-script-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,7 +164,7 @@ jobs:
       attestations: read
     concurrency:
       group: ${{ github.workflow }}-gate-released-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +201,7 @@ jobs:
       pull-requests: read
     concurrency:
       group: ${{ github.workflow }}-authority-base-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -276,7 +275,7 @@ jobs:
       contents: read
     concurrency:
       group: ${{ github.workflow }}-workflow-lint-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
