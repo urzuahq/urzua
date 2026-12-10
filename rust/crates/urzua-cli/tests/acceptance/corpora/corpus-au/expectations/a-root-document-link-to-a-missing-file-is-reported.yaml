@@ -1,0 +1,15 @@
+id: a-root-document-link-to-a-missing-file-is-reported
+corpus: corpus-au
+# MILE-37: README.md is a declared root document; its link to a renamed record file resolves to
+# nothing, while its link to ADR-1-kept.md resolves.
+invocation: [check]
+expect_exit: 1
+expect_rules_ran:
+  - document.resolution
+expect_findings:
+  - rule: document.resolution
+    file: README.md
+    severity: error
+    message_contains: "ADR-2-renamed.md"
+expect_no_findings:
+  - {rule: document.resolution, message_contains: "ADR-1-kept.md"}

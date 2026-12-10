@@ -1,0 +1,19 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  document.resolution:
+    level: error
+    documents: [README.md]
+record_types:
+  adr:
+    dir: "docs/adr"
+    prefix: ADR
+    required_fields: [Status]
+    known_fields: []
+    header_shape: yaml-frontmatter
+    pointer_fields: []
+    narrative_fields: []
+    statuses:
+      values: [Accepted, Superseded]
+      success: [Accepted]
+      failure: [Superseded]
