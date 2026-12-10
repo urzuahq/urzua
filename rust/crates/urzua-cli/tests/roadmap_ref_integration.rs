@@ -136,15 +136,34 @@ fn a_revision_that_does_not_resolve_is_an_error_naming_it() {
 #[test]
 fn a_config_file_cannot_be_given_with_ref() {
     let (dir, _, _) = repo("config-flag");
-    for command in ["roadmap", "board"] {
-        let out = run(
-            &dir,
-            &[command, "--ref", "follow", "--config", ".urzua/config.yaml"],
-        );
-        assert_eq!(out.status.code(), Some(2), "{command}");
+    let mut failures = Vec::new();
+    for args in [
+        &[
+            "roadmap",
+            "--ref",
+            "follow",
+            "--config",
+            ".urzua/config.yaml",
+        ][..],
+        &["board", "--ref", "follow", "--config", ".urzua/config.yaml"],
+        &[
+            "board",
+            "--serve",
+            "--port",
+            "0",
+            "--ref",
+            "follow",
+            "--config",
+            ".urzua/config.yaml",
+        ],
+    ] {
+        let out = run(&dir, args);
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(text.contains("--config"), "{command}: {text}");
+        if out.status.code() != Some(2) || !text.contains("--config") {
+            failures.push(format!("{args:?}: {:?} {text}", out.status.code()));
+        }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -272,6 +291,13 @@ fn a_served_roadmap_resolves_the_revision_again_on_every_request() {
 #[test]
 fn a_served_board_answers_check_at_the_revision() {
     let (dir, _, _) = repo("serve-check");
+    std::fs::write(
+        dir.join("docs/milestones/MILE-1-m.md"),
+        "---\nDepends-on: MILE-1\n---\n# 1 — Record 1\n",
+    )
+    .unwrap();
+    let worktree = run(&dir, &["check", "docs/"]);
+    assert_ne!(worktree.status.code(), Some(0), "{worktree:?}");
     let server = Server::start(&dir, &["board"]);
     let response = server.get("/check");
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
