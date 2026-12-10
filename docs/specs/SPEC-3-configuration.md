@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.192'
+Version: '0.193'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:918d45fd8d06fd2bf197700bb81d0c65464ccc7f873b734a382c192eecccdec7, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:503724c87d6a83307c8c5b1914384c7b55bf3bd8fa8986285c53fab6b9e5d957, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1228,7 +1228,7 @@ harness:
   with one question urzua wrote for the agent's question tool; an approving answer, read by the hooks `urzua harness
   install` adds on that tool, is kept for five minutes in `<git common dir>/urzua/approvals` and lets the next edit making
   the same move with the same proposed content in the same session through once, with its receipt row. Where the person
-  cannot be asked at all, the edit is answered as without the mode or refused with what to do. With `ask`, under `require_evidence` and with no `--actors` file, `urzua check` reports a gated
+  cannot be asked at all, the edit is answered as without the mode or refused with what to do. With `ask`, where `require_evidence` requires evidence on the run (`true`, or `expected` on a run marked `--actors-expected`) and with no `--actors` file, `urzua check` reports a gated
   move whose record carries a receipt row for that move at `info`, as unverified; nothing else in the check changes, and
   CI never reads the row. A receipt row for a gated move is a row of the record's declared revision log, read as that log with its date and class columns, that is in the head copy and not in the base copy the check compares against (the record at the merge base), whose narrative begins "Recorded as approved in an agent session, not verified" followed by this record's id, the status the move leaves and the status it enters (`<id> <field> moved from '<from>' to '<to>'`), and whose date is the date the check reads for that row's change: the day of the commit that added it (the later of its author and committer days), or the evaluation date while it is uncommitted. The row is text and unverified: the name in it is not checked. Approving writes the file with the row; declining writes nothing; the person's own edits
   and the commit check behave as without the mode except for that row under a local `require_evidence`: accepted by the
@@ -3355,3 +3355,5 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.192`. `diff.decider-required`'s `require_evidence` takes `expected` as well as `true` and `false`: an error with no actors file only on a run marked `--actors-expected`. **Why:** `MILE-375`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 503724c87d6a. Reason: MILE-375 only, config.rs differs from main's pinned copy in two ways: it adds the RequireEvidence enum (Never, Expected, Always; its required(actors_expected) method; a serde form that reads and writes true, false or 'expected'), and RuleSetting.require_evidence is Option<RequireEvidence> instead of Option<bool>, its doc comment naming 'expected'. MILE-346's newer_urzua_hint and the changed ConfigError::Parse message are already on main and accounted for by its own re-pin row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.193`. The `in_session: ask` receipt-row paragraph says the row is read where `require_evidence` requires evidence on the run: `true`, or `expected` on a run marked `--actors-expected`. **Why:** review of `MILE-375`'s pull request; the text named `require_evidence` only as on or off. | **substantive** |

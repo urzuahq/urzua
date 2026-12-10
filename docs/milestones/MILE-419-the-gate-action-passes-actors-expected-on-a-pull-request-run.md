@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Implements:
+Depends-on: MILE-375
 Blocked-on: —
 ---
 # 419 — The gate action passes --actors-expected on a pull-request run
@@ -26,3 +27,4 @@ MILE-375 added `require_evidence: expected` and the `--actors-expected` flag to 
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-10 | Filed as Planned: the gate-action half of MILE-375, which is a protected path. | **structural** |
+> | 2026-12-10 | `Depends-on: MILE-375`: the action can pass only the flag the engine has (review of PR #821). | **structural** |
