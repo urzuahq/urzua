@@ -938,6 +938,36 @@ fn status_entries(
         };
         run.mark("entry", &e.file, Some(&e.key()), state);
     }
+    status_unlisted_entries(env, lock, want, &mut cache, run)
+}
+
+/// An entry the bundle wants that the lock does not list (a release added it
+/// after the install): missing when settings do not wire it, modified when they
+/// wire a body other than the one the bundle renders. A settings file that is
+/// absent adds nothing: the locked entries of that file already say so.
+fn status_unlisted_entries(
+    env: &Env,
+    lock: &Lock,
+    want: &Desired,
+    cache: &mut BTreeMap<String, Option<J>>,
+    run: &mut StatusRun,
+) -> Result<(), String> {
+    for (file, w) in &want.entries {
+        if lock.entries.iter().any(|e| same(e, file, w)) {
+            continue;
+        }
+        if !cache.contains_key(file) {
+            let s = load_settings(&env.root, file)?;
+            cache.insert(file.clone(), s.text.map(|_| s.doc));
+        }
+        let Some(doc) = &cache[file] else { continue };
+        let state = match settings::find(doc, &w.event, &w.matcher, &w.handler) {
+            None => "missing",
+            Some(h) if lock::hash(&h.compact()) != w.hash() => "modified",
+            Some(_) => continue,
+        };
+        run.mark("entry", file, Some(&w.key()), state);
+    }
     Ok(())
 }
 
