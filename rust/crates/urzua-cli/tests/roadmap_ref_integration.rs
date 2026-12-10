@@ -134,6 +134,37 @@ fn a_revision_that_does_not_resolve_is_an_error_naming_it() {
 }
 
 #[test]
+fn a_config_file_cannot_be_given_with_ref() {
+    let (dir, _, _) = repo("config-flag");
+    for command in ["roadmap", "board"] {
+        let out = run(
+            &dir,
+            &[command, "--ref", "follow", "--config", ".urzua/config.yaml"],
+        );
+        assert_eq!(out.status.code(), Some(2), "{command}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("--config"), "{command}: {text}");
+    }
+}
+
+#[test]
+fn a_revision_without_a_config_names_the_revision() {
+    let dir = common::TempDir::new("urzua-roadmap-ref-no-config");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    common::git(&dir, &["init", "-q"]);
+    std::fs::write(dir.join("docs/a.md"), "a\n").unwrap();
+    common::commit_all(&dir, 1);
+    let out = run(&dir, &["roadmap", "--ref", "HEAD"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("revision HEAD has no .urzua/config.yaml"),
+        "{text}"
+    );
+    assert!(!text.contains("/tree/"), "{text}");
+}
+
+#[test]
 fn board_and_the_roadmap_page_written_at_a_revision_hold_its_records() {
     let (dir, first, _) = repo("files");
     let board = dir.join("board.html");
@@ -236,6 +267,16 @@ fn a_served_roadmap_resolves_the_revision_again_on_every_request() {
     let (dir, _, second) = repo("serve-roadmap");
     let server = Server::start(&dir, &["roadmap", "--format", "html"]);
     moves_between_requests(&dir, &second, &server);
+}
+
+#[test]
+fn a_served_board_answers_check_at_the_revision() {
+    let (dir, _, _) = repo("serve-check");
+    let server = Server::start(&dir, &["board"]);
+    let response = server.get("/check");
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let body = response.rsplit("\r\n\r\n").next().unwrap();
+    assert!(body.starts_with("urzua check: ok"), "{body}");
 }
 
 #[test]
