@@ -116,6 +116,8 @@
   reason: "the question hooks looking a challenge up in the session's repository instead of the one that issued it; only an agent host's hook payloads for a session in one directory editing a record in another reach it, which no urzua command run over a corpus sends, so harness_ask_question_integration is the evidence"
 - bug: BUG-256
   reason: "a second wall-clock read in the scope cache's source; a property of the source text, which no urzua command run over a corpus reads, so the_wall_clock_is_read_in_one_place is the evidence"
+- bug: BUG-257
+  reason: "harness record done reporting an unmatched record id as missing evidence; the step runs only under urzua harness record, which no check, new, init, fix or doctor corpus run reaches, so harness_hardening_integration runs the step and asserts its report"
 - bug: BUG-259
   reason: "the released Linux binary needing a newer glibc than an adopter's system has; a property of the release workflow's build host, which no urzua command run over a corpus reaches, so publish-release.yml is the evidence"
 - bug: BUG-260
