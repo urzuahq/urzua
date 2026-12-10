@@ -208,6 +208,14 @@ const ENV: &[(&str, &str)] = &[
         "GIT_CONFIG_PARAMETERS",
         "Kept for every git run, with the settings `check --at` gives git in its checkout appended last.",
     ),
+    (
+        "GIT_DIR",
+        "Names the repository `check --at` and `--ref` check a commit out from, as in a git hook; removed, with GIT_WORK_TREE, GIT_INDEX_FILE and the other variables `git rev-parse --local-env-vars` lists, from every git run in the checkout.",
+    ),
+    (
+        "GIT_NO_LAZY_FETCH",
+        "Set to 1 for every git run in the `check --at` checkout, with GIT_ALLOW_PROTOCOL empty, so a partial clone fetches no missing object there.",
+    ),
 ];
 
 #[derive(Serialize)]

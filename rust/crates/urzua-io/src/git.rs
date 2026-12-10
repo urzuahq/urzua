@@ -93,6 +93,14 @@ impl GitRun {
         self
     }
 
+    /// Removes every variable in [`REPOSITORY_ENV`], so the directory git runs
+    /// in (or `--git-dir`) alone names the repository, work tree and index.
+    pub fn without_repository_env(mut self) -> Self {
+        self.unset_env
+            .extend(REPOSITORY_ENV.iter().map(|v| v.to_string()));
+        self
+    }
+
     /// Gives this run the `settings`, passed as [`confine`] passes them.
     pub(crate) fn config(mut self, settings: &[Setting]) -> Self {
         self.config.extend_from_slice(settings);
@@ -140,7 +148,15 @@ impl GitRun {
             cmd.env_remove(key);
         }
         let mut settings = self.config.clone();
-        settings.extend(confined_settings(self.target()));
+        if let Some(confined) = confined_settings(self.target()) {
+            settings.extend(confined);
+            for key in REPOSITORY_ENV {
+                cmd.env_remove(key);
+            }
+            for (key, value) in CONFINED_ENV {
+                cmd.env(key, value);
+            }
+        }
         add_config_env(&mut cmd, &settings);
         #[cfg(unix)]
         if self.own_group {
@@ -238,17 +254,50 @@ pub(crate) fn release(tree: &Path) {
     confined.retain(|(t, _)| t != tree);
 }
 
-fn confined_settings(target: Option<PathBuf>) -> Vec<Setting> {
-    let Some(target) = target else {
-        return Vec::new();
-    };
+/// The settings for a run inside a confined tree, `None` when the run is in
+/// none.
+fn confined_settings(target: Option<PathBuf>) -> Option<Vec<Setting>> {
+    let target = target?;
     let confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
-    confined
-        .iter()
-        .filter(|(tree, _)| target.starts_with(tree))
-        .flat_map(|(_, settings)| settings.iter().cloned())
-        .collect()
+    let mut hit = false;
+    let mut settings = Vec::new();
+    for (tree, own) in confined.iter() {
+        if target.starts_with(tree) {
+            hit = true;
+            settings.extend(own.iter().cloned());
+        }
+    }
+    hit.then_some(settings)
 }
+
+/// The variables that point git at a repository, work tree, index or object
+/// store other than the one its directory names: what `git rev-parse
+/// --local-env-vars` lists, less the configuration variables, plus
+/// `GIT_NAMESPACE`. A git hook inherits several (`GIT_DIR`, `GIT_INDEX_FILE`,
+/// `GIT_WORK_TREE` under `git --work-tree`), and a run in a confined tree that
+/// kept them would read or write the caller's repository (BUG-255).
+pub const REPOSITORY_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+];
+
+/// Set for every run in a confined tree: a missing object is not fetched,
+/// since a fetch runs the remote's upload-pack or ssh command with the tree as
+/// its working directory, where a relative one is a file the commit carries.
+/// `GIT_NO_LAZY_FETCH` needs git 2.45; an empty `GIT_ALLOW_PROTOCOL` refuses
+/// every transport on any older git.
+const CONFINED_ENV: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")];
 
 const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
 

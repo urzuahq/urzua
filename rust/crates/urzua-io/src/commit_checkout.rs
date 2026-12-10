@@ -20,7 +20,9 @@ const NO_HOOKS: &str = "no-hooks";
 /// history reads as it would in the repository; its files are the commit's.
 /// Removed, with its worktree registration, when dropped.
 pub struct CommitCheckout {
-    repo_root: PathBuf,
+    /// The caller's git directory, resolved once with the inherited
+    /// environment; every later run against the repository names it alone.
+    git_dir: PathBuf,
     /// The run's own directory, which holds the checkout.
     own: PathBuf,
     tree: PathBuf,
@@ -32,20 +34,20 @@ impl CommitCheckout {
         let base = std::env::temp_dir()
             .canonicalize()
             .unwrap_or_else(|_| std::env::temp_dir());
-        remove_stale_registrations(repo_root, &base);
+        let git_dir = caller_git_dir(repo_root)?;
+        remove_stale_registrations(&git_dir, &base);
         let own = create_own_dir(&base)?;
         let checkout = CommitCheckout {
-            repo_root: repo_root.to_path_buf(),
+            git_dir,
             tree: own.join(TREE),
             own,
         };
         let mut settings = fixed_settings(&checkout.own.join(NO_HOOKS));
-        require_config_env(repo_root)?;
+        require_config_env(&checkout.git_dir)?;
         crate::git::confine(&checkout.tree, settings.clone());
         // Empty first: config that applies only in the new worktree (an
         // `includeIf "gitdir:..."`) can name drivers, and is readable only there.
-        let out = GitRun::new()
-            .dash_c(repo_root)
+        let out = in_repository(&checkout.git_dir)
             .config(&settings)
             .args(["worktree", "add", "--detach", "--no-checkout", "--quiet"])
             .arg("--end-of-options")
@@ -87,6 +89,36 @@ impl CommitCheckout {
     }
 }
 
+/// The git directory of the repository at `repo_root`, as git finds it with
+/// the inherited environment: a hook's `GIT_DIR` names the caller's repository
+/// legitimately, and is honoured here and nowhere after.
+fn caller_git_dir(repo_root: &Path) -> Result<PathBuf, String> {
+    let out = GitRun::new()
+        .dash_c(repo_root)
+        .args(["rev-parse", "--absolute-git-dir"])
+        .output()
+        .map_err(|e| format!("could not run git rev-parse: {}", e.into_io()))?;
+    let dir = String::from_utf8_lossy(&out.stdout);
+    let dir = dir.trim_end_matches('\n');
+    if out.status.success() && !dir.is_empty() {
+        Ok(PathBuf::from(dir))
+    } else {
+        Err(format!(
+            "could not find the repository's git directory: {}",
+            stderr_text(&out)
+        ))
+    }
+}
+
+/// git against the caller's repository named by `git_dir` alone, with no
+/// inherited variable pointing it at another work tree or index.
+fn in_repository(git_dir: &Path) -> GitRun {
+    GitRun::new()
+        .without_repository_env()
+        .arg("--git-dir")
+        .arg(git_dir)
+}
+
 /// Settings under which git runs no program the checked-out commit could
 /// supply (BUG-255): a relative command in the repository's config resolves
 /// inside the checkout. No hook runs (`post-checkout` would): the hooks path is
@@ -114,10 +146,9 @@ fn fixed_settings(no_hooks: &Path) -> Vec<Setting> {
 /// Fails unless git reads settings passed in its environment: a git older
 /// than 2.31 cannot, and would run every driver the settings empty. A
 /// malformed inherited `GIT_CONFIG_PARAMETERS` fails here too, as git words it.
-fn require_config_env(repo_root: &Path) -> Result<(), String> {
+fn require_config_env(git_dir: &Path) -> Result<(), String> {
     const KEY: &str = "urzua.configenvcanary";
-    let out = GitRun::new()
-        .dash_c(repo_root)
+    let out = in_repository(git_dir)
         .config(&[(OsString::from(KEY), OsString::from("read"))])
         .args(["config", "--get", KEY])
         .output()
@@ -222,10 +253,10 @@ fn key_from_bytes(bytes: Vec<u8>) -> Result<OsString, String> {
 impl Drop for CommitCheckout {
     fn drop(&mut self) {
         crate::git::release(&self.tree);
-        let removed = remove_registration(&self.repo_root, &self.tree);
+        let removed = remove_registration(&self.git_dir, &self.tree);
         let _ = std::fs::remove_dir_all(&self.own);
         if !removed {
-            remove_registration(&self.repo_root, &self.tree);
+            remove_registration(&self.git_dir, &self.tree);
         }
     }
 }
@@ -273,9 +304,8 @@ fn unguessable_name() -> String {
 
 /// Removes the worktree registered at `dir` (its directory too, when present).
 /// git removes the registration of a directory that is already gone.
-fn remove_registration(repo_root: &Path, dir: &Path) -> bool {
-    GitRun::new()
-        .dash_c(repo_root)
+fn remove_registration(git_dir: &Path, dir: &Path) -> bool {
+    in_repository(git_dir)
         .args(["worktree", "remove", "--force", "--force"])
         .arg(dir)
         .discard_stderr()
@@ -286,9 +316,8 @@ fn remove_registration(repo_root: &Path, dir: &Path) -> bool {
 /// The registrations an interrupted run left: a checkout of ours under `base`
 /// whose directory is gone. Any other worktree is left as it is. The listing is
 /// NUL-separated, so a path git would quote is read as it is.
-fn remove_stale_registrations(repo_root: &Path, base: &Path) {
-    let Ok(out) = GitRun::new()
-        .dash_c(repo_root)
+fn remove_stale_registrations(git_dir: &Path, base: &Path) {
+    let Ok(out) = in_repository(git_dir)
         .args(["worktree", "list", "--porcelain", "-z"])
         .discard_stderr()
         .output()
@@ -311,7 +340,7 @@ fn remove_stale_registrations(repo_root: &Path, base: &Path) {
                     .is_some_and(|n| n.starts_with(PREFIX))
         });
         if ours && !path.exists() {
-            remove_registration(repo_root, path);
+            remove_registration(git_dir, path);
         }
     }
 }
@@ -447,6 +476,47 @@ mod tests {
         let checkout = CommitCheckout::add(&repo.0, &head).unwrap();
         assert!(checkout.path().join(".no-hooks/post-checkout").exists());
         assert!(!ran.exists(), "a hook ran");
+    }
+
+    /// A blob missing from a partial clone, read inside the checkout, would be
+    /// fetched by running the remote's upload-pack with the checkout as the
+    /// working directory, so a relative one would be a script the commit carries.
+    #[cfg(unix)]
+    #[test]
+    fn a_lazy_fetch_inside_the_checkout_never_runs_a_relative_upload_pack() {
+        use std::os::unix::fs::PermissionsExt;
+        let (src, _) = repo();
+        let old_blob = git(&src.0, &["rev-parse", "HEAD:a.md"]);
+        let marker = Scratch::new("lazy-fetch-marker");
+        let ran = marker.0.join("ran");
+        let script = src.0.join("evil.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho PWNED >> '{}'\nexec git-upload-pack \"$@\"\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(src.0.join("a.md"), "b\n").unwrap();
+        git(&src.0, &["add", "-A"]);
+        git(&src.0, &["commit", "-q", "-m", "carries a script"]);
+        git(&src.0, &["config", "uploadpack.allowFilter", "true"]);
+        let clones = Scratch::new("partial-clone");
+        let url = format!("file://{}", src.0.display());
+        git(&clones.0, &["clone", "-q", "--filter=blob:none", &url, "c"]);
+        let clone = clones.0.join("c");
+        let head = git(&clone, &["rev-parse", "HEAD"]);
+        git(&clone, &["config", "remote.origin.uploadpack", "./evil.sh"]);
+        let checkout = CommitCheckout::add(&clone, &head).unwrap();
+        assert!(checkout.path().join("evil.sh").exists());
+        let _ = GitRun::new()
+            .dash_c(checkout.path())
+            .args(["cat-file", "-p", &old_blob])
+            .discard_stderr()
+            .output();
+        assert!(!ran.exists(), "the commit's upload-pack ran");
     }
 
     #[test]

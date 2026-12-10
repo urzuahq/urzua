@@ -632,3 +632,102 @@ fn line_endings_under_at_are_the_ones_a_plain_check_sees() {
     assert!(!plain.is_empty(), "the zero pin is stale");
     assert_eq!(plain, at);
 }
+
+/// What a run inside a git hook must leave as it found it: the index, the
+/// status, and the work tree's dirty files, ADR-1's deletion included.
+#[derive(Debug, PartialEq)]
+struct CallerState {
+    index: String,
+    status: String,
+    files: Vec<Option<String>>,
+}
+
+fn caller_state(work_tree: &Path) -> CallerState {
+    CallerState {
+        index: git(work_tree, &["ls-files", "--stage"]),
+        status: git(work_tree, &["status", "--porcelain"]),
+        files: [".urzua/config.yaml", ADR_1, ADR_2]
+            .iter()
+            .map(|p| std::fs::read_to_string(work_tree.join(p)).ok())
+            .collect(),
+    }
+}
+
+/// The fixture with ADR-2's work-tree copy staged and ADR-1 deleted from the
+/// work tree only, so a write to the index or the work tree shows.
+fn hook_fixture(name: &str) -> (common::TempDir, String) {
+    let (dir, base, _) = fixture(name);
+    git(&dir, &["add", ADR_2]);
+    std::fs::remove_file(dir.join(ADR_1)).unwrap();
+    (dir, base)
+}
+
+/// BUG-255: `--at base` run in `work_tree` with `env` inherited, as git sets it
+/// for a hook. The caller's index and work tree are unchanged and `base` is
+/// the commit judged.
+fn judged_under_hook_env(work_tree: &Path, env: &[(&str, &Path)], base: &str) {
+    let before = caller_state(work_tree);
+    let mut urzua = common::urzua();
+    for (k, v) in env {
+        urzua.env(k, v);
+    }
+    let out = run_stdin_with(
+        urzua,
+        work_tree,
+        &["check", "--stdin-path", ADR_2, "--at", base],
+        &proposal(),
+    );
+    let v = json(&out);
+    assert_eq!(caller_state(work_tree), before, "{out:?}");
+    assert_eq!(v["scope"]["at"], base, "{v}");
+    let found = findings(&v);
+    assert!(has(&found, "header.required-fields", "'Date'"), "{found:?}");
+}
+
+#[test]
+fn an_inherited_work_tree_is_never_written_by_the_checkout() {
+    let (dir, base) = hook_fixture("env-work-tree");
+    judged_under_hook_env(&dir, &[("GIT_WORK_TREE", &dir)], &base);
+}
+
+#[test]
+fn an_inherited_git_dir_leaves_the_callers_index_alone_and_the_commit_is_judged() {
+    let (dir, base) = hook_fixture("env-git-dir");
+    judged_under_hook_env(&dir, &[("GIT_DIR", &dir.join(".git"))], &base);
+}
+
+#[test]
+fn an_inherited_index_file_is_never_written_by_the_checkout() {
+    let (dir, base) = hook_fixture("env-index");
+    judged_under_hook_env(&dir, &[("GIT_INDEX_FILE", &dir.join(".git/index"))], &base);
+}
+
+/// A hook in a linked worktree gets an absolute `GIT_DIR` and `GIT_INDEX_FILE`.
+#[test]
+fn a_hook_in_a_linked_worktree_judges_the_commit_and_leaves_its_index_alone() {
+    let (dir, base, _) = fixture("env-linked");
+    let linked = common::TempDir::new("urzua-check-stdin-at-env-linked-wt");
+    std::fs::remove_dir_all(&*linked).unwrap();
+    git(
+        &dir,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    let git_dir = std::path::PathBuf::from(git(&linked, &["rev-parse", "--absolute-git-dir"]));
+    std::fs::write(linked.join(ADR_2), adr(2, "Proposed", "")).unwrap();
+    git(&linked, &["add", ADR_2]);
+    std::fs::remove_file(linked.join(ADR_1)).unwrap();
+    judged_under_hook_env(
+        &linked,
+        &[
+            ("GIT_DIR", &git_dir),
+            ("GIT_INDEX_FILE", &git_dir.join("index")),
+        ],
+        &base,
+    );
+}
