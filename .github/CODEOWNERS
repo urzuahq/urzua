@@ -1,36 +1,15 @@
-# Only the protected paths have an owner: a change to one needs the maintainer's
-# review. Every other path is unowned, so a change to it merges once its checks,
-# garita and an independent review pass (decision 1064). This list matches
-# `protected` in .garita/config.yaml and the path gates in .urzua/config.yaml.
-/.claude/                       @beauwilliams
-/.claude-plugin/                @beauwilliams
-/plugins/                       @beauwilliams
-/.git-hooks/                    @beauwilliams
-/.github/                       @beauwilliams
+# Only the paths a person merges have an owner: the maintainer's always-them list of
+# decision 2607. Every other path merges once its checks pass and a second agent has
+# reviewed the exact head with nothing blocking. This list matches `protected` in
+# .garita/config.yaml and the path gate in .urzua/config.yaml.
+/.github/workflows/             @beauwilliams
+/.github/actions/               @beauwilliams
 /knope.toml                     @beauwilliams
-/.urzua/config.yaml             @beauwilliams
-/.urzua/templates/              @beauwilliams
-/.urzua/override-log.md         @beauwilliams
-/.urzua/harness.lock            @beauwilliams
-/rust/Cargo.toml                @beauwilliams
-/rust/Cargo.lock                @beauwilliams
 /rust/release.toml              @beauwilliams
-/CHANGELOG.md                   @beauwilliams
-/scripts/install.sh             @beauwilliams
-/scripts/install-test.sh        @beauwilliams
-/rust/deny.toml                 @beauwilliams
-/rust/rust-toolchain.toml       @beauwilliams
-/rust/crates/*/Cargo.toml       @beauwilliams
+/.claude-plugin/                @beauwilliams
+/plugins/*/.claude-plugin/      @beauwilliams
 .env                            @beauwilliams
 .env.*                          @beauwilliams
 *.pem                           @beauwilliams
 *.key                           @beauwilliams
 /.gitignore                     @beauwilliams
-/.coderabbit.yaml               @beauwilliams
-/.garita/                       @beauwilliams
-/.orch/                         @beauwilliams
-/AGENTS.md                      @beauwilliams
-*.tla                           @beauwilliams
-*.TLA                           @beauwilliams
-*.qnt                           @beauwilliams
-*.QNT                           @beauwilliams
