@@ -7,7 +7,9 @@
 
 urzua is an ADR tool and a policy gate in one, but general-purpose. You define your record types (decisions, specs, incidents, a backlog) as files in your repo. urzua validates them, and fails a pull request when a decision or evidence your rules require is missing. It runs as a CLI, a git hook and a CI check, and returns JSON an agent can act on.
 
-Two words carry most of the weight. A record is **accepted** when its `Status` reaches a value your configuration names as decided (for an ADR, `Accepted`), and your configuration names who may move it there. **Evidence** is what shows the work exists: locators in a record's `Realized-by` field (`code:path`, `test:path#name`), optionally pinned to the file's hash with `@sha256:`; a change to the cited code is noticed from the pin or from git history. urzua checks that evidence exists and is linked, not that the code is right.
+The governance engine for coding agents: decisions, who accepted them and their evidence are records in your repository, checked against the rules you declared, with the same answer for the same records. It checks that a change's evidence exists and is linked, not that the code is right.
+
+Two words carry most of the weight. A record is **accepted** when its `Status` reaches a value your configuration names as decided (for an ADR, `Accepted`), and your configuration names who may move it there. **Evidence** is what shows the work exists: locators in a record's `Realized-by` field (`code:path`, `test:path#name`), optionally pinned to the file's hash with `@sha256:`; a change to the cited code is noticed from the pin or from git history.
 
 ## A failing pull request
 
