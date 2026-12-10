@@ -2,7 +2,7 @@
 Stable-Id: 01M98CX8BNYVZQCYM8AGGXV9ZE
 Status: Fixed
 Found-in: 'closing MILE-381 with urzua 0.4.19 (2026-12-07)'
-Realized-by: test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs#record_done_given_a_record_id_says_it_matched_no_record@sha256:9d16060e7823371aa2860adc3625a3a95f3fdb3143a32263e123f880eb683378
+Realized-by: test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs#record_done_given_a_record_id_says_it_matched_no_record@sha256:9d16060e7823371aa2860adc3625a3a95f3fdb3143a32263e123f880eb683378, test:rust/crates/urzua-cli/tests/acceptance/corpora/corpus-v/expectations/harness-record-done-given-an-id-says-it-matched-no-record.yaml
 ---
 # 257 — harness record done given a record id reports that the engine computed no value
 
