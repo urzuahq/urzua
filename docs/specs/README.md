@@ -24,7 +24,7 @@ regenerates the list below from the records.
 - [SPEC-10](SPEC-10-the-waiver-record-type.md) — Shipped, 2026-09-07
   The `waiver` record type
 - [SPEC-11](SPEC-11-urzua-audit.md) — Shipped, 2026-09-07
-  `urzua audit`
+  `urzua audit` (removed; see `check`)
 - [SPEC-12](SPEC-12-urzua-new.md) — Shipped, 2026-09-07
   `urzua new`
 - [SPEC-13](SPEC-13-urzua-explain-and-urzua-graph.md) — Shipped, 2026-09-07

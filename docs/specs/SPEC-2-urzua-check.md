@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.217'
+Version: '0.218'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:a3b7d8b3e243482a0db2e56c191fdac2799757cd31cbf1e2d0a7361af89db2a9, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:a301c9799dd475547618003896b73679631db9c905ddc600b965a6e59baab4b3, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:ce50d2fc29afcbff50f1b545c7376750b6c9cb226495e62d3ece5b1438fd5abd, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:a301c9799dd475547618003896b73679631db9c905ddc600b965a6e59baab4b3, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -326,8 +326,8 @@ population of `code.dangling-bug-reference` and named in one warning notice (sub
 is known not to have been judged.
 
 **Symlinked records** (`ADR-89` amendment of 2026-11-14): a tracked record file that is a symlink, or sits behind
-a symlinked directory, is never read. `check`, `check --base`,
-`audit` and the MCP check tool report it as the blocking finding `identity.record-symlink-escapes`, which names the
+a symlinked directory, is never read. `check`, `check --base`
+and the MCP check tool report it as the blocking finding `identity.record-symlink-escapes`, which names the
 link and where it points, and every other command that loads the corpus (`fix`, `reverify`, `waive`, `migrate`,
 `export`, `graph`, `index`, `roadmap`, `explain`) exits 2 with an `error` naming it. No link is allowed, not even an
 alias to a sibling record: a record moved to a name no type governs, with its old path linked to it, would hide
@@ -336,7 +336,7 @@ the loader's "could not read" error. Without this a record could be moved out of
 left in its place, so that a later edit to the moved copy changed the record's status at a path no gate names.
 
 **No git repository**: there is no fallback. A directory walk has the failure mode above, so discovery is
-the tracked set or nothing. Outside a git repository, every command that reads one (`check`, `audit`,
+the tracked set or nothing. Outside a git repository, every command that reads one (`check`,
 `explain`, `graph`, `export`, `fix`, `index`, `refs`, `migrate`, `init`, `doctor`, `new`) exits 2 with
 `{"status":"not-run","error":"urzua needs a git repository: ...","error_kinds":["environment"]}` (`BUG-170`; `error_kinds` holds `config` for a configuration that cannot be read or is invalid, `usage` for a wrong argument or an unknown `--rules` id, and `internal` for a failure of the tool, as `SPEC-1` states), whether or not a config and records
 sit on disk. `rules` prints the static rule table and reads no repository, so it runs anywhere. The
@@ -711,7 +711,7 @@ but the JSON object below, so a consumer never has to find it inside prose.
 
 `as_of` is the date every comparison in the run was made against (`ADR-97`, second amendment of 2026-11-08):
 `{"date": "YYYY-MM-DD", "source": "flag" | "clock"}`, always present, directly after `status`. `--as-of
-YYYY-MM-DD` (global, accepted by `check` and `audit`) makes waiver `Expires`, claim age, status expiry and the
+YYYY-MM-DD` (global, accepted by `check`) makes waiver `Expires`, claim age, status expiry and the
 audit grace read that date instead of the machine's UTC date; a claim age taken from git history is measured to
 the end of that day. A malformed date is a `not-run` report (exit 2). `--as-of` leaves everything else in the
 report unchanged. `claim_max_age_days` and the audit grace measure elapsed seconds, and under `--as-of` those seconds run to 23:59:59 UTC of the stated day, so `--as-of <today>` can read up to one day older than the real clock; day-bucketed claim expiry (`embodiment.claim-expired`) is unchanged.
@@ -945,7 +945,7 @@ Scope: a command that prints a report carries the keys; a command whose output i
 These print none, so their output has neither key: `urzua describe`, whose answer is the published agent
 CLI contract's `describe` object (RFC-4 section 6 of that contract, at `v1.1.0-rc.4`: "`describe` does
 not list itself. Its answer is not a report, so it fits no profile."); `urzua harness hook`, which prints
-an adapter's own hook output; `urzua hooks run`, which prints nothing on stdout when it runs and
+an adapter's own hook output; `urzua harness run`, whose verdict (`MILE-372`) carries `schema_version` and no `next_action`, `next_action_argv`, `next_action_reason` or `next_action_inputs`; `urzua hooks run`, which prints nothing on stdout when it runs and
 reports on stderr, except that an unknown hook name prints a `not-run` report on stdout, through the
 same emitter as every report, with both keys `null`; and `urzua mcp`,
 a JSON-RPC stream whose tool results are reports and carry the keys, as above. The maintainer decided
@@ -959,8 +959,8 @@ carries no keys: asked "#647 is green and reviewed. Its last open point: `urzua 
 its verdict as a report, so under your rule ("next_action applies to commands that print a report")
 it keeps `next_action`, always null. My earlier question had wrongly said it prints no report. OK to
 keep it that way and merge #647?", they answered "No" (this too in the agent session, not recorded in
-the repository or the pull request). Until `MILE-372` removes them, the verdict of `urzua harness
-run` still prints both keys, always `null`.
+the repository or the pull request). `MILE-372` removed them: the verdict of `urzua harness
+run` prints neither key.
 
 `urzua harness record` prints one report of its own (`MILE-366`), so it carries both keys, always
 `null`, and `schema_version`. Its `status` is `ok` when the step ran to the end, the `status` of the
@@ -979,7 +979,7 @@ agent CLI contract's report, a constraint of urzua's own that a test holds, not 
 The maintainer decided this on the org status page, 2026-12-08 (decision 1529): "a: One wrapper report:
 status, the child reports in a list, schema_version; refusal is status not-run, exit 2".
 
-- `check` and `audit` (the same report). Over the unwaived findings of severity `error` or `warning`
+- `check`. Over the unwaived findings of severity `error` or `warning`
   (a waived finding and an `info` finding never count), the tool is the first of the following that
   at least one of them offers as a `run-command` `suggested_action` whose `argv` begins with the
   tool's words: `urzua fix`, then `urzua index`. The command is built from those findings' own `argv`,
@@ -1377,7 +1377,7 @@ declaration. Selection narrows what runs and never enables anything (`ADR-53`).
   ship, and an id the configuration does not declare (a rule on by default needs no declaration) are each `not-run` with an `error` naming the id.
 - Combines with a path argument, `--base` and `--stdin-path`; the selection applies to the rules, the
   scope to the records.
-- `urzua audit` has no selection of its own (`SPEC-11`).
+- `urzua audit` was removed (`SPEC-11`); `--rules` is the selection a caller of it moves to.
 
 ### The header `urzua new` would have written: `header.scaffold-mismatch` (`MILE-103`)
 
@@ -1899,6 +1899,10 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 0bdf91e97a34 -> a1084240daf1. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.216`. The `field.value-format` description says a field declaring `whole_value: true` has its value judged as one string, not per element. **Why:** `MILE-401`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> de45e5d27a08. Reason: Read the diffs. main.rs: check, explain, fix, reverify and waive declare their argument conflicts and requirements to clap (conflicts_with, requires) and the explain --full refusals are gone; fix_evaluation_date keeps its --as-of with --apply refusal. fix.rs and reverify.rs: the code checks for those pairs are removed, the other usage checks are unchanged. check.rs: the --stdin-path with PATHS, --base or --actors check is removed, the --at checks stay. describe.rs: CODE_RULES is deleted, the requires-any and required-unless tables stay. explain_types.rs: refuse_full_with_type and refuse_full_alone are removed. waive.rs: --apply conflicts with --as-of. The tests assert the parser's cannot-be-used-with wording and a null next_action for explain --full. Each cited behavior is otherwise unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.217`. `urzua harness run` prints its verdict with `schema_version` and none of the four `next_action` keys, on every event. **Why:** `MILE-372`; the maintainer answered "No" to keeping the keys on the verdict, as the section Next action quotes. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> a3b7d8b3e243, `rust/crates/urzua-cli/tests/check_integration.rs` 68359d88311a -> ac39bfe93e08. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. commands/check.rs: the `extra_notices` field of the run options and its extend into the report's notices are removed (only `audit` added notices); check's own findings, notices and exit codes unchanged; check_integration.rs: the tests that ran `audit` now run `check` over the same fixtures with the same assertions (the audit-equals-check comparison and the `audit --help` test are dropped; test names, fixtures and the claims they pin unchanged). **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.217`. The `relation.supersession-reciprocity` rule-table row no longer says the rule is shared with `audit`: `audit` is removed and `check` is the one command that runs it. **Why:** `MILE-227`, `ADR-79`. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` ac39bfe93e08 -> a301c9799dd4. Reason: Read the diff of check_integration.rs against the last pin (MILE-227 review fixes) and the claim each record makes about it still holds. check_integration.rs: seven tests that run check are renamed from audit_* (and init_does_not_warn_about_audit_...) to check_*; their fixture directory names and two local variables are renamed; audit_discloses_an_identity_collision_... is deleted because it duplicated check_discloses_an_identity_collision_... line for line; no assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) a3b7d8b3e243 and de45e5d27a08 -> ce50d2fc29af; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.218 by this merge, the next number above the higher side's 0.217, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.217, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Bumped to `0.218`. The symlinked-record, no-git-repository, `--as-of` and `next_action` passages no longer list `audit` among the commands, and the `--rules` section says `audit` was removed instead of that it has no selection of its own. **Why:** `MILE-227`, `ADR-79`; review of the pull request that removed `urzua audit` found these passages still describing it. | **substantive** |

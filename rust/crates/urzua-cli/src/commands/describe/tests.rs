@@ -149,10 +149,168 @@ fn relations_refused_in_code_are_declared_on_both_arguments() {
     );
 }
 
+/// Every conflict and requirement `describe` stated for these commands before
+/// their refusals moved from the commands' code into clap:
+/// `(command, argument, conflicts_with, requires)`, sorted.
+const STATED_RELATIONS: &[(&str, &str, &[&str], &[&str])] = &[
+    ("waive", "--apply", &["--as-of"], &[]),
+    ("waive", "--as-of", &["--apply"], &[]),
+    ("check", "--base", &["--stdin-path"], &[]),
+    (
+        "check",
+        "--stdin-path",
+        &["--actors", "--base", "paths"],
+        &[],
+    ),
+    ("check", "--actors", &["--stdin-path"], &[]),
+    ("check", "paths", &["--stdin-path"], &[]),
+    (
+        "explain",
+        "path",
+        &["--full", "--rule", "--type", "--types"],
+        &[],
+    ),
+    (
+        "explain",
+        "--rule",
+        &["--full", "--type", "--types", "path"],
+        &[],
+    ),
+    ("explain", "--types", &["--rule", "--type", "path"], &[]),
+    (
+        "explain",
+        "--full",
+        &["--rule", "--type", "path"],
+        &["--types"],
+    ),
+    (
+        "explain",
+        "--type",
+        &["--full", "--rule", "--types", "path"],
+        &[],
+    ),
+    (
+        "fix",
+        "paths",
+        &["--conflicts", "--pin", "--stdin-path"],
+        &[],
+    ),
+    (
+        "fix",
+        "--stdin-path",
+        &[
+            "--apply",
+            "--by",
+            "--conflicts",
+            "--force",
+            "--ids",
+            "--pin",
+            "--rebaseline",
+            "paths",
+        ],
+        &[],
+    ),
+    ("fix", "--apply", &["--as-of", "--stdin-path"], &[]),
+    ("fix", "--ids", &["--stdin-path"], &[]),
+    ("fix", "--by", &["--stdin-path"], &["--apply"]),
+    ("fix", "--actor", &[], &["--apply"]),
+    ("fix", "--force", &["--pin", "--stdin-path"], &["--apply"]),
+    (
+        "fix",
+        "--rebaseline",
+        &["--conflicts", "--pin", "--stdin-path"],
+        &[],
+    ),
+    (
+        "fix",
+        "--conflicts",
+        &["--pin", "--reason", "--rebaseline", "--stdin-path", "paths"],
+        &[],
+    ),
+    ("fix", "--reason", &["--conflicts"], &[]),
+    (
+        "fix",
+        "--pin",
+        &[
+            "--conflicts",
+            "--force",
+            "--rebaseline",
+            "--stdin-path",
+            "paths",
+        ],
+        &[],
+    ),
+    ("fix", "--replace", &[], &["--pin"]),
+    ("fix", "--remove", &[], &["--pin"]),
+    ("fix", "--as-of", &["--apply"], &[]),
+    ("reverify", "--apply", &["--as-of"], &[]),
+    ("reverify", "--by", &[], &["--apply"]),
+    ("reverify", "--actor", &[], &["--apply"]),
+    ("reverify", "--force", &[], &["--apply"]),
+    ("reverify", "--reason", &[], &["--apply"]),
+    ("reverify", "--as-of", &["--apply"], &[]),
+];
+
 #[test]
-fn a_code_rule_naming_no_argument_is_refused() {
+fn the_relations_clap_declares_are_the_ones_describe_stated_before() {
+    let d = describe(urzua()).unwrap();
+    let mut read = Vec::new();
+    for c in d
+        .commands
+        .iter()
+        .filter(|c| ["check", "explain", "fix", "reverify", "waive"].contains(&c.name.as_str()))
+    {
+        for a in &c.args {
+            let (mut conflicts, mut requires) = (a.conflicts_with.clone(), a.requires.clone());
+            conflicts.sort();
+            requires.sort();
+            if !conflicts.is_empty() || !requires.is_empty() {
+                read.push((c.name.clone(), a.name.clone(), conflicts, requires));
+            }
+        }
+    }
+    let stated: Vec<_> = STATED_RELATIONS
+        .iter()
+        .map(|(c, a, x, r)| {
+            (
+                c.to_string(),
+                a.to_string(),
+                x.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                r.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(read, stated);
+}
+
+#[test]
+fn a_conflict_declared_to_clap_is_stated_without_a_table_entry() {
+    let planted = urzua().mut_subcommand("graph", |g| {
+        g.arg(
+            Arg::new("a")
+                .long("a")
+                .action(ArgAction::SetTrue)
+                .help("A.")
+                .conflicts_with("b"),
+        )
+        .arg(
+            Arg::new("b")
+                .long("b")
+                .action(ArgAction::SetTrue)
+                .help("B."),
+        )
+    });
+    let d = describe(planted).unwrap();
+    let graph = find(&d, "graph");
+    let of = |n: &str| graph.args.iter().find(|a| a.name == n).unwrap();
+    assert_eq!(of("--a").conflicts_with, ["--b"]);
+    assert_eq!(of("--b").conflicts_with, ["--a"]);
+}
+
+#[test]
+fn a_code_relation_naming_no_argument_is_refused() {
     let mut args = Vec::new();
-    assert!(apply_code_rules("check", &mut args).is_err());
+    assert!(apply_code_relations("fix", &mut args).is_err());
 }
 
 #[test]

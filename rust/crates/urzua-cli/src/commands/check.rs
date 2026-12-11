@@ -600,16 +600,6 @@ fn reject_flag_conflicts(args: &CheckArgs, config_path: Option<&Path>) -> Result
             "urzua check --at reads the configuration from that commit: it cannot be combined with --config",
         ));
     }
-    if args.stdin_path.is_some() && (!args.paths.is_empty() || args.base.is_some()) {
-        return Err(Failure::usage(
-            "urzua check --stdin-path judges one record's proposed content and reports on it alone: it cannot be combined with PATHS or --base",
-        ));
-    }
-    if args.stdin_path.is_some() && args.actors.is_some() {
-        return Err(Failure::usage(
-            "urzua check --actors names who made a --base change: it cannot be combined with --stdin-path",
-        ));
-    }
     Ok(())
 }
 

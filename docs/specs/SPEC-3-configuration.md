@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.191'
+Version: '0.192'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9a5a7334b723f8bcbae441d6da60915e9e3916e09dd35e81b528a1c5a9cd07e5, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1102,8 +1102,7 @@ see and correct; a default applied silently at read time is a fact nobody review
 
 ## Exit threshold: `fail_on`
 
-A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` and
-`urzua audit` (an alias of `check`, `ADR-79`) exit 1 (`MILE-145`):
+A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` exit 1 (`MILE-145`):
 
 ```yaml
 fail_on: warning   # error (default) | warning
@@ -1566,7 +1565,7 @@ hooks:
 
 - **Absent means the defaults above**, and any key left out takes its default. `pre-commit` checks the records
   changed since `HEAD`, staged or not, with the diff rules; `pre-push` checks the whole tree, as CI does.
-- **Only a read-only check.** Each list starts with `check` (or its deprecated alias `audit`) followed by its flags,
+- **Only a read-only check.** Each list starts with `check` followed by its flags,
   except `--config`, `--stdin-path` and `--actors`, which make it read another file whose contents an error could
   print. The flags that narrow or widen what is checked (paths, `--base`, `--rules`, `--fail-on`) are allowed, and so
   can weaken the hook, which is why `.urzua/config.yaml` is a protected path in a repository that gates it.
@@ -3353,3 +3352,4 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 9a5a7334b723. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. config.rs: a configured hook argument vector must start with `check` (the `audit` alias is no longer accepted) and the error message no longer mentions the alias; every other key and error unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.192`. `fail_on` and the hook argument-vector section name only `check`: `audit` is removed, so neither says `check` has an alias. **Why:** `MILE-227`, `ADR-79`; review of the pull request that removed `urzua audit` found both passages still describing the command. | **substantive** |

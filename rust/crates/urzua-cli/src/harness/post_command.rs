@@ -52,7 +52,7 @@ use urzua_io::git::GitRun;
 use super::gate::GateEvent;
 use super::run::{key, live, to_json};
 use crate::commands::check::{check_paths, judge_proposed};
-use crate::emit;
+use crate::emit_verdict;
 use crate::session::Workspace;
 
 const GUARDRAIL: &str = "post-command";
@@ -265,7 +265,7 @@ impl Report for PostVerdict {
 }
 
 pub fn run_post_command(config: Option<PathBuf>) -> ExitCode {
-    emit(&judge(config))
+    emit_verdict(&judge(config))
 }
 
 fn judge(config: Option<PathBuf>) -> PostVerdict {
