@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5E1D23JRXBPTP54NSG
-Version: '0.43'
+Version: '0.44'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -254,3 +254,4 @@ The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names o
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/doctor.rs` a7086bbb07f7 -> aef3d4e287b8. Reason: doctor.rs: run gains the symlink-refusal-gate check; the existing checks are unchanged. The claim holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/doctor.rs` aef3d4e287b8 -> a69a6ea30174. Reason: doctor.rs: cargo fmt rewrapped the symlink-refusal-gate check added in this pull request (line wrapping only); the existing checks are unchanged. The claim holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/doctor.rs` a69a6ea30174 -> aed73e7e8013. Reason: doctor.rs: the symlink-refusal-gate check matches the configuration file against path gates case-sensitively, as CI's diff.decider-required does, instead of with case folding; the other checks are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.44`. Correction: the row "Bumped to `0.43`" and the re-baseline row re-pinning `rust/crates/urzua-cli/src/commands/doctor.rs` a69a6ea30174 -> aed73e7e8013, both dated 2026-12-10, were committed on 2026-12-11 (commit 27e19010); the rows are left as written. **Why:** the review of pull request 836 found the dates one day early. | **structural** |

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.219'
+Version: '0.220'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:e56361b2b310c4837ce2fb669d2ac171469560e6c455c20197043fc626d3c7e6, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -351,9 +351,11 @@ sit on disk. `rules` prints the static rule table and reads no repository, so it
 
 **Symlinked record folders, and the editor hook** (`MILE-236`): the mode-120000 entry above is refused whether the
 checkout holds it as a plain file because `core.symlinks` is false or because a file replaced the link and is not yet
-staged. The same finding names a tracked link beneath a directory of a type declared `recursive` or `layout: folder`,
+staged, a record directory or a directory above one included, and the finding names the target git's index records
+for it. The same finding names a tracked link beneath a directory of a type declared `recursive` or `layout: folder`,
 where a folder of records could sit: git tracks the link and none of the records behind it, and the link's own path is
-no record's path. On `check --stdin-path` it also judges a proposed path that is a link git does not track. This
+no record's path. Such a link is refused whatever it points to, a file included, and the finding says whether its
+target is a folder or a file. On `check --stdin-path` it also judges a proposed path that is a link git does not track. This
 narrows the `ADR-89` amendment of 2026-11-07, which judges an edit with symlinks followed to the end, for governed
 paths: while the rule is not `off`, the record gates judge an edit at a governed path where it is written, and the
 protected-path gates still judge the link's target (`ADR-89` amendment of 2026-12-11). The editor hook reports; CI refuses (maintainer decision,
@@ -1921,3 +1923,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-10 | Bumped to `0.219`. The symlink refusal also names a tracked link beneath a `recursive` or `layout: folder` type's directory, and a mode-120000 entry held as a plain file whatever the cause; the text states that it narrows the `ADR-89` amendment of 2026-11-07 for governed paths and that the editor hook reports while CI refuses, the maintainer's decision of 2026-12-10. **Why:** the review of pull request 836 reproduced records behind a symlinked folder of a recursive type dropping out unreported, and the maintainer decided the hook policy on 2026-12-10. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> 627fc2e807a9. Reason: check.rs: a --stdin-path proposal keeps a finding on a directory that holds it and checks an untracked proposed path for a link; nothing else changed. The claim holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 627fc2e807a9 and de45e5d27a08 -> e56361b2b310; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.219 by this merge, the next number above the higher side's 0.218, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.218 and 0.217, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Correction: the row "Bumped to `0.219`" (written as `0.218` and renumbered above main's `0.217` on merge), dated 2026-12-10, was committed on 2026-12-11 (commit 27e19010); the row is left as written. **Why:** the review of pull request 836 found the date one day early. | **structural** |
+> | 2026-12-11 | Bumped to `0.220`. The symlink refusal names a record directory, or a directory above one, that git records as a symlink where the checkout holds a plain file, with the target git's index records; a link beneath a `recursive` or `layout: folder` type's directory is refused whatever it points to, and the finding says whether the target is a folder or a file. **Why:** the review of pull request 836 at 27e19010 reproduced a symlinked type directory in a `core.symlinks` false clone reported as `not-run` with nothing examined, and found the folder-link message wrong for a file link. | **substantive** |

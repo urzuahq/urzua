@@ -806,6 +806,16 @@ pub fn markdown_files_containing_at(repo_root: &Path, rev: &str, text: &str) -> 
         .collect()
 }
 
+/// The text of the symbolic link git's index records at `path` (mode 120000),
+/// read from the index: a checkout with `core.symlinks` false holds a plain
+/// file there whose content may since have changed.
+pub fn index_link_text(repo_root: &Path, path: &Path) -> Result<String, DiscoveryError> {
+    run_git(
+        repo_root,
+        &["cat-file", "blob", &format!(":0:{}", path.display())],
+    )
+}
+
 /// A file as it was at `commit`: how a deleted record is read once it is
 /// gone from the tree.
 pub fn read_at_commit(

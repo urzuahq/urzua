@@ -219,7 +219,7 @@ pub(crate) fn escaping_records(
         real.strip_prefix(&root)
             .map_or_else(|_| real.display().to_string(), |r| r.display().to_string())
     };
-    let mut out = linked_record_dirs(&root, config, &shown);
+    let mut out = linked_record_dirs(&root, index_symlinks, config, &shown);
     for rel in paths {
         if !is_governed(config, rel) {
             continue;
@@ -259,7 +259,8 @@ pub(crate) fn escaping_records(
 /// directory of a type that walks beneath its directories (`recursive`, or
 /// `layout: folder`): git tracks the link and none of the records behind it,
 /// and the link's own path is no record's path, so without this they would
-/// leave the corpus with nothing reported.
+/// leave the corpus with nothing reported. A link to a file there is refused
+/// too, so no link can sit where a folder of records is read.
 fn linked_folders_beneath(
     repo_root: &Path,
     index_symlinks: &HashSet<PathBuf>,
@@ -281,19 +282,98 @@ fn linked_folders_beneath(
     found
         .into_iter()
         .map(|rel| {
-            let target = repo_root
-                .join(rel)
-                .canonicalize()
-                .map_or_else(|_| "a path that does not resolve here".to_string(), |r| shown(&r));
+            let link = link_target(repo_root, rel, shown);
+            let reason = if link.folder {
+                format!(
+                    "to {}{}, and it sits where records are read beneath a record directory: every record behind it is read through the link or not at all, where no gate on {} looks (a record is read where it is tracked, never through a link)",
+                    link.shown,
+                    link.held_as_file,
+                    rel.display()
+                )
+            } else {
+                format!(
+                    "to {}{}{}, and it sits beneath a record directory whose type reads the folders under it (`recursive` or `layout: folder`): a link there is refused whatever it points to, because one pointing to a folder would carry records past every gate on {} (a record is read where it is tracked, never through a link)",
+                    link.shown,
+                    if link.file { ", a file" } else { "" },
+                    link.held_as_file,
+                    rel.display()
+                )
+            };
             urzua_core::rules::EscapingRecord {
                 path: rel.clone(),
-                reason: format!(
-                    "to {target}, and it sits where records are read beneath a record directory: every record behind it is read through the link or not at all, where no gate on {} looks (a record is read where it is tracked, never through a link)",
-                    rel.display()
-                ),
+                reason,
             }
         })
         .collect()
+}
+
+/// Where a tracked link points, as a finding names it.
+struct LinkTarget {
+    /// Repository-relative where it resolves inside, else the path as resolved.
+    shown: String,
+    folder: bool,
+    file: bool,
+    /// Empty, or the note that this checkout holds the link as a plain file.
+    held_as_file: &'static str,
+}
+
+/// Where the link at `rel` points: read from the link itself, or, where this
+/// checkout holds a plain file in its place, from the link text git's index
+/// records (so the finding never names the plain file as its own target).
+fn link_target(repo_root: &Path, rel: &Path, shown: &dyn Fn(&Path) -> String) -> LinkTarget {
+    let unresolved = |text: String| LinkTarget {
+        shown: text,
+        folder: false,
+        file: false,
+        held_as_file: "",
+    };
+    let at = repo_root.join(rel);
+    let (resolved, held_as_file) = if is_link(&at) {
+        (at, "")
+    } else {
+        let note = " (a symlink git records, mode 120000, checked out here as a plain file)";
+        let Ok(text) = urzua_io::index_link_text(repo_root, rel) else {
+            return LinkTarget {
+                held_as_file: note,
+                ..unresolved("a target git's index could not give".to_string())
+            };
+        };
+        let text = text.trim_end_matches('\n');
+        let mut lexical = repo_root.join(rel.parent().unwrap_or(Path::new("")));
+        for part in Path::new(text).components() {
+            match part {
+                std::path::Component::ParentDir => {
+                    lexical.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => lexical.push(other),
+            }
+        }
+        match lexical.canonicalize() {
+            Ok(_) => (lexical, note),
+            Err(_) => {
+                let rel_text = lexical
+                    .strip_prefix(repo_root)
+                    .map_or_else(|_| text.to_string(), |r| r.display().to_string());
+                return LinkTarget {
+                    held_as_file: note,
+                    ..unresolved(format!("{rel_text}, a path that does not resolve here"))
+                };
+            }
+        }
+    };
+    match resolved.canonicalize() {
+        Ok(real) => LinkTarget {
+            shown: shown(&real),
+            folder: real.is_dir(),
+            file: real.is_file(),
+            held_as_file,
+        },
+        Err(_) => LinkTarget {
+            held_as_file,
+            ..unresolved("a path that does not resolve here".to_string())
+        },
+    }
 }
 
 /// Whether `path` itself is a symbolic link, read without following it.
@@ -302,11 +382,13 @@ fn is_link(path: &Path) -> bool {
 }
 
 /// Each declared record directory, or directory above one inside the
-/// repository, that is a symlink, once each: git tracks the link and none of
-/// the records behind it, so without this they would leave the corpus with
-/// nothing reported.
+/// repository, that is a symlink, on disk or in git's index (a checkout with
+/// `core.symlinks` false holds a plain file there), once each: git tracks the
+/// link and none of the records behind it, so without this they would leave
+/// the corpus with nothing reported.
 fn linked_record_dirs(
     root: &Path,
+    index_symlinks: &HashSet<PathBuf>,
     config: &Config,
     shown: &dyn Fn(&Path) -> String,
 ) -> Vec<urzua_core::rules::EscapingRecord> {
@@ -318,7 +400,7 @@ fn linked_record_dirs(
                 break;
             };
             prefix.push(part);
-            if is_link(&root.join(&prefix)) {
+            if is_link(&root.join(&prefix)) || index_symlinks.contains(&prefix) {
                 if !linked.contains(&prefix) {
                     linked.push(prefix.clone());
                 }
@@ -330,13 +412,12 @@ fn linked_record_dirs(
     linked
         .into_iter()
         .map(|rel| {
-            let target = root
-                .join(&rel)
-                .canonicalize()
-                .map_or_else(|_| "a path that does not resolve".to_string(), |r| shown(&r));
+            let link = link_target(root, &rel, shown);
             urzua_core::rules::EscapingRecord {
                 reason: format!(
-                    "to {target}, and it is a record directory or holds one: every record under it is read through the link, where no gate on {} looks (a record is read where it is tracked, never through a link)",
+                    "to {}{}, and it is a record directory or holds one: every record under it is read through the link or not at all, where no gate on {} looks (a record is read where it is tracked, never through a link)",
+                    link.shown,
+                    link.held_as_file,
                     rel.display()
                 ),
                 path: rel,
