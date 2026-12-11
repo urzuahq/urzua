@@ -275,6 +275,11 @@ enum Command {
         /// --stdin-path.
         #[arg(long, value_name = "FILE")]
         actors: Option<PathBuf>,
+        /// Marks a --base run that should have an actors file (a pull-request
+        /// run): under `require_evidence: expected` a gated change with no
+        /// --actors file is then reported at the rule's level, not as info.
+        #[arg(long)]
+        actors_expected: bool,
         /// Record files or directories to check; with none, every governed record.
         paths: Vec<PathBuf>,
     },
@@ -951,6 +956,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             at,
             rules,
             actors,
+            actors_expected,
             paths,
         } => commands::check::run(
             config,
@@ -962,6 +968,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
                 at,
                 rules,
                 actors,
+                actors_expected,
                 ..Default::default()
             },
         ),
