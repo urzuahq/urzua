@@ -19,3 +19,5 @@ fixtures:
     irregularity: a config for a field in both pointer_fields and narrative_fields; not a record.
   - path: .urzua/scope.yaml
     irregularity: a config whose declared note directory holds only a file the prefix does not match; not a record.
+  - path: .urzua/section-shape.yaml
+    irregularity: a config enabling section.shape whose required section declares no shape; not a record.

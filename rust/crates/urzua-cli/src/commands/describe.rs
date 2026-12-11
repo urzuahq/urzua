@@ -83,12 +83,6 @@ const COMMANDS: &[Entry] = &[
     ),
     base("board", false),
     base("roadmap", true),
-    Entry {
-        profile: "gate",
-        kind: Some("records"),
-        metrics: &["files"],
-        ..base("audit", true)
-    },
     base("migrate ids", false),
     base("migrate filenames", false),
     base("migrate config", false),
@@ -203,6 +197,18 @@ const ENV: &[(&str, &str)] = &[
     (
         "GH_TOKEN",
         "Read as GITHUB_TOKEN when GITHUB_TOKEN is unset.",
+    ),
+    (
+        "GIT_CONFIG_PARAMETERS",
+        "Kept for every git run, with the settings `check --at` gives git in its checkout appended last.",
+    ),
+    (
+        "GIT_DIR",
+        "Names the repository `check --at` and `--ref` check a commit out from, as in a git hook; removed, with GIT_WORK_TREE, GIT_INDEX_FILE and the other variables `git rev-parse --local-env-vars` lists, from every git run in the checkout.",
+    ),
+    (
+        "GIT_NO_LAZY_FETCH",
+        "Set to 1 for every git run in the `check --at` checkout, with GIT_ALLOW_PROTOCOL empty, so a partial clone fetches no missing object there.",
     ),
 ];
 
@@ -361,7 +367,7 @@ fn command_decl(path: &str, command: &Command) -> Result<CommandDecl, String> {
         .filter(|a| !is_builtin(a) && (!a.is_global_set() || global_applies(&name_of(a), path)))
         .collect();
     let mut args = args_of(command, &own);
-    apply_code_rules(path, &mut args)?;
+    apply_code_relations(path, &mut args)?;
     Ok(CommandDecl {
         name: path.to_string(),
         profile: entry.profile,
@@ -380,7 +386,7 @@ fn command_decl(path: &str, command: &Command) -> Result<CommandDecl, String> {
 
 /// The commands that accept `--as-of`, as `fix_evaluation_date` in `main.rs`
 /// admits them; every other command refuses it.
-const AS_OF_COMMANDS: &[&str] = &["check", "audit", "fix", "reverify", "waive"];
+const AS_OF_COMMANDS: &[&str] = &["check", "fix", "reverify", "waive"];
 
 /// The commands that never read `--config`: `rules` reads no configuration,
 /// `import` is not built, and the harness's adapter list, hook and drafting
@@ -403,59 +409,6 @@ fn global_applies(name: &str, path: &str) -> bool {
     }
 }
 
-/// `(command, argument, conflicts_with, requires)`: the relations a command
-/// refuses in its own code rather than through clap. A conflict is declared on
-/// both arguments.
-type CodeRule = (
-    &'static str,
-    &'static str,
-    &'static [&'static str],
-    &'static [&'static str],
-);
-
-const CODE_RULES: &[CodeRule] = &[
-    ("check", "--stdin-path", &["paths", "--base"], &[]),
-    ("check", "--actors", &["--stdin-path"], &[]),
-    ("explain", "--full", &["--type"], &["--types"]),
-    (
-        "fix",
-        "--pin",
-        &[
-            "--rebaseline",
-            "--conflicts",
-            "--stdin-path",
-            "--force",
-            "paths",
-        ],
-        &[],
-    ),
-    ("fix", "--replace", &[], &["--pin"]),
-    ("fix", "--remove", &[], &["--pin"]),
-    ("fix", "--force", &[], &["--apply"]),
-    ("fix", "--by", &[], &["--apply"]),
-    ("fix", "--actor", &[], &["--apply"]),
-    (
-        "fix",
-        "--conflicts",
-        &["--rebaseline", "--stdin-path", "--reason", "paths"],
-        &[],
-    ),
-    ("fix", "--rebaseline", &["--stdin-path"], &[]),
-    (
-        "fix",
-        "--stdin-path",
-        &["paths", "--apply", "--ids", "--by", "--force"],
-        &[],
-    ),
-    ("fix", "--as-of", &["--apply"], &[]),
-    ("reverify", "--force", &[], &["--apply"]),
-    ("reverify", "--by", &[], &["--apply"]),
-    ("reverify", "--actor", &[], &["--apply"]),
-    ("reverify", "--reason", &[], &["--apply"]),
-    ("reverify", "--as-of", &["--apply"], &[]),
-    ("waive", "--as-of", &["--apply"], &[]),
-];
-
 /// `(command, argument, names)`: an argument that needs at least one of
 /// `names` given with it, refused in the command's code.
 const CODE_REQUIRES_ANY: &[(&str, &str, &[&str])] = &[
@@ -471,24 +424,12 @@ const CODE_REQUIRED_UNLESS: &[(&str, &str, &[&str])] = &[(
     &["--rule", "--types", "--type", "--full"],
 )];
 
-fn apply_code_rules(path: &str, args: &mut [ArgDecl]) -> Result<(), String> {
+fn apply_code_relations(path: &str, args: &mut [ArgDecl]) -> Result<(), String> {
     let index = |args: &[ArgDecl], name: &str| {
         args.iter().position(|a| a.name == name).ok_or_else(|| {
-            format!("describe's code rules name `{path} {name}`, which is not an argument")
+            format!("describe's code relations name `{path} {name}`, which is not an argument")
         })
     };
-    for &(_, name, conflicts, requires) in CODE_RULES.iter().filter(|r| r.0 == path) {
-        let at = index(args, name)?;
-        for &other in conflicts {
-            let there = index(args, other)?;
-            add(&mut args[at].conflicts_with, other);
-            add(&mut args[there].conflicts_with, name);
-        }
-        for &other in requires {
-            index(args, other)?;
-            add(&mut args[at].requires, other);
-        }
-    }
     let tables = [(CODE_REQUIRES_ANY, true), (CODE_REQUIRED_UNLESS, false)];
     for (table, any) in tables {
         for &(_, name, names) in table.iter().filter(|r| r.0 == path) {

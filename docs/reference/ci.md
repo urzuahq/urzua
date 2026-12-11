@@ -37,6 +37,20 @@ itself, so the same `base-ref` line works on both events. That needs the action 
 pinned at an earlier commit, it runs no `--base` check in a queue. A queue run has no pull request number, so it posts no
 comment and writes no actors file.
 
+**Failing closed when the actors file is missing.** With `actors: "true"`, a GitHub API failure while
+writing the actors file leaves a pull-request run without one. Under `diff.decider-required`'s
+`require_evidence`:
+
+| Setting | Pull-request run, no actors file | Merge-queue run | Local `check --base`, pre-commit hook |
+|---|---|---|---|
+| `false` (default) | `info` | `info` | `info` |
+| `expected` | error, when `check` is given `--actors-expected` | `info` | `info` |
+| `true` | error | error | error |
+
+`expected` needs the caller to say which run expected an actors file: pass `--actors-expected` to `check
+--base` on a run that has a pull request number. The gate action does not pass it yet (`MILE-419`), so
+under the action `expected` behaves as `false`; a workflow that runs `check --base` itself can pass it.
+
 **Which version.** `version` must name a release that ships every rule and config key your config
 uses. A config written from these pages can be ahead of the latest release (see [Install](install.md));
 the run then reports `not-run` naming the rule or key the release does not know. Until a release has

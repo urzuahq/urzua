@@ -1,0 +1,9 @@
+id: harness-record-done-given-an-id-says-it-matched-no-record
+corpus: corpus-v
+bugs: [BUG-257]
+invocation: [harness, record, done, MILE-2]
+# The step takes a record's repo-relative path; an id matches none, and the
+# report says so instead of sending the caller to add evidence already there.
+expect_exit: 2
+expect_stdout_contains: ["matched no record"]
+mutation_exempt: harness record is a step that runs fix, not a rule, so there is no rule to switch off.
