@@ -717,6 +717,9 @@ authority:
               ".claude-plugin", "plugins/*/.claude-plugin/**",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore"]
       by: maintainers
+    # Gated for the decider (ADR-89 amendment 2026-12-11); deliberately not in decision 2607's list above.
+    - paths: [".urzua/config.yaml"]
+      by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records
 # (ADR-82, ADR-83). The derived blocked value reads these and no other acyclic
