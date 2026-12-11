@@ -129,10 +129,12 @@ pub fn folder_entry_missing(config: &Config, live: &[PathBuf]) -> (RuleExecution
             ));
         }
     }
-    (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
-        findings,
-    )
+    let examined: Vec<PathBuf> = folders
+        .iter()
+        .filter(|(_, (is_record, _))| *is_record)
+        .map(|(folder, (_, entry))| folder.join(entry))
+        .collect();
+    (RuleExecution::ran(RULE_ID, population, examined), findings)
 }
 
 /// One folder record's attachments and the references its markdown files
@@ -263,7 +265,7 @@ pub fn folder_attachment_missing(
         }
     }
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, with_attachments(&candidates)),
         findings,
     )
 }
@@ -310,9 +312,19 @@ pub fn folder_attachment_unreferenced(
         }
     }
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, with_attachments(&candidates)),
         findings,
     )
+}
+
+/// The folder records that hold at least one attachment: the records the
+/// attachment rules examined.
+fn with_attachments(records: &[&FolderRecord<'_>]) -> Vec<PathBuf> {
+    records
+        .iter()
+        .filter(|r| !r.attachments.is_empty())
+        .map(|r| r.record.path.clone())
+        .collect()
 }
 
 /// Every attachment of every folder record, the population of the
