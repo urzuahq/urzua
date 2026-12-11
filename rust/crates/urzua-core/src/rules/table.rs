@@ -694,7 +694,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_RELATION_SUPERSESSION_RECIPROCITY,
-        description: "If A supersedes B, B points back; status-aware (a claim only binds once the claiming record is itself terminal-accepted). Shared with `audit` (ADR-30) — `check` runs it too, not only `audit`.",
+        description: "If A supersedes B, B points back; status-aware (a claim only binds once the claiming record is itself terminal-accepted).",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::CrossRecord,

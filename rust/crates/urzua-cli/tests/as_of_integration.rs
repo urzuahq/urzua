@@ -120,8 +120,8 @@ fn every_dated_report_echoes_as_of_with_its_source() {
     let waivers = waiver_corpus("echo", &day(30));
     let claims = claim_corpus("echo");
     let today = day(0);
-    for args in [vec!["check"], vec!["audit"], vec!["fix"], vec!["reverify"]] {
-        let dir = if args[0] == "check" || args[0] == "audit" {
+    for args in [vec!["check"], vec!["fix"], vec!["reverify"]] {
+        let dir = if args[0] == "check" {
             &waivers
         } else {
             &claims
