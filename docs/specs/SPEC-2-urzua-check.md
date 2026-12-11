@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.223'
+Version: '0.224'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:9ae161f97b000dcf6485d9576aa319efc0378fa42813bc84a49121b4448ec8d8, code:rust/crates/urzua-core/src/rules.rs@sha256:3d40e71911d5498a1faafc28097621a31c9e5032a2c89b47084d557049d506f4, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:a301c9799dd475547618003896b73679631db9c905ddc600b965a6e59baab4b3, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:c62c55c22bb845d74b7750ce894ec2774347ef0d59e8c0008d2e041a2718cbe3, code:rust/crates/urzua-core/src/rules.rs@sha256:5534261ce0d086da0b3d3e29e64707e62af670100b5b3dbc9e61f674ebce3c33, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:a301c9799dd475547618003896b73679631db9c905ddc600b965a6e59baab4b3, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -272,7 +272,10 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   record the other side deleted is judged. A merge head that is an annotated tag is compared as the
   commit it tags. Any other `<ref>` during a merge keeps the rule above.
 - The **examined set** is the changed records plus their dependents, and `files_examined`,
-  `records_read_by_any_rule` and the findings are limited to it. A dependent is an unchanged record
+  `records_read_by_any_rule` and the findings are limited to it. `files_examined` also counts each
+  changed path a diff rule (population unit `changed-path`, status `ran`) judged, once, so a diff
+  that changes only a gated path is not reported as examining nothing (`ADR-106` amendment of
+  2026-12-11); `records_read_by_any_rule` stays a count of records. A dependent is an unchanged record
   that (a) names a changed or deleted record's id in any header field (a pointer, narrative or
   relation field), (b) shares a changed record's id, or (c) cites changed or deleted evidence in
   its `Realized-by` (a glob locator such as `src/**/*.rs` counts as citing every changed file it
@@ -302,8 +305,8 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   deletions included), `dependents` (the unchanged records pulled in) and `whole_corpus_reason`
   (`null` unless the configuration changed). These fields appear only on `git-diff` runs.
 - Path arguments still apply and narrow the examined set further.
-- A diff with no changed record and no configuration change examines nothing and reports `ok`
-  (exit 0, `files_examined: 0`), not `not-run`, provided some rule is enabled and looked at
+- A diff with no changed record and no configuration change examines no record and reports `ok`
+  (exit 0, `files_examined: 0` unless a diff rule judged a changed path, which it then counts), not `not-run`, provided some rule is enabled and looked at
   anything (a configuration with no rule enabled is `not-run` here exactly as in a full run): the question asked had the answer "nothing to
   judge". It is told apart from a whole-corpus pass by an info `notice` and by `scope`
   (`changed_paths` is empty, or holds no record), and a blocking finding that survives the scope
@@ -753,8 +756,9 @@ report unchanged. `claim_max_age_days` and the audit grace measure elapsed secon
 ```
 
 `examined` is an object of per-unit counts of what the run examined, under the unit names a consuming gate shares
-(`ADR-106`, `MILE-358`). `check` counts one unit, `files`, and `examined.files` always equals `files_examined`: the same
-record files, over the same scope. It is added beside `files_examined`, which stays; neither key is renamed or removed,
+(`ADR-106`, `MILE-358`). `check` counts one unit, `files`, and `examined.files` always equals `files_examined`: every distinct
+file the run examined over the same scope, the record files loaded and the changed paths a diff rule judged, a
+record that is also a changed path counted once (`ADR-106` amendment of 2026-12-11). It is added beside `files_examined`, which stays; neither key is renamed or removed,
 because consumers read the existing one (`ADR-46` rejects a shared envelope, `RFC-3` §3 a shared status enum). A unit
 `check` does not count is absent from the object rather than `0`. A report whose `status` is `not-run` and that could not start (it carries `error`) prints neither key; one that started and selected nothing prints both at `0`.
 The report validates against the published agent CLI contract's gate-report schema, a vendored copy of which
@@ -1926,3 +1930,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 8b3b9292650e -> 0b48707af865, `rust/crates/urzua-cli/tests/check_integration.rs` 68359d88311a -> a301c9799dd4. Reason: Merged origin/main (MILE-227, urzua audit removed). Read the diff of each re-pinned file against origin/main: check.rs differs only by the removed extra_notices field and its unpacking; report.rs only by a doc comment that no longer names audit; check_integration.rs only by the audit_* tests renamed to check_* and one deleted duplicate. The claim each record makes about the file still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.220 by this merge, the next number above the higher side's 0.219, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.219, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 0b48707af865 and 14e8104f8815 -> 9ae161f97b00; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.223 by this merge, the next number above the higher side's 0.222, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.220 and 0.222, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Bumped to `0.224`. On a `--base` run `files_examined` and `examined.files` also count each changed path a `changed-path` rule that ran judged, a record that is also such a path once; `records_read_by_any_rule` stays a count of records. **Why:** `BUG-277`: a diff changing only a gated path reported `examined.files: 0` though `diff.decider-required` ran on it; `ADR-106` amendment of 2026-12-11. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 9ae161f97b00 -> c62c55c22bb8, `rust/crates/urzua-core/src/rules.rs` 3d40e71911d5 -> 5534261ce0d0. Reason: Read the diff of each re-pinned file: RuleExecution gains a serde-skipped examined_paths field (set to empty in every struct literal in rules.rs, runner.rs, type_scope.rs, waiver.rs and gate.rs) and report.rs adds census_paths and with_examined_paths and rewords the Examined, records_read_by_any_rule and records_read_by_any_rule_within doc comments; decider.rs and diff_gate.rs's two changed-path rules call census_paths and record the paths they judged, with the same populations and findings; check.rs counts files_examined as the union of in-scope records and those judged paths and words the empty-diff notice by it. The claim each record makes about the file still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

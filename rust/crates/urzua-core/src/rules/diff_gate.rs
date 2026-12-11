@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::config::RelationRole;
-use crate::report::{census, Outcome};
+use crate::report::{census_paths, Outcome};
 use std::path::Path;
 
 /// Whether `path` is a governed record: a record-shaped file directly in a
@@ -150,7 +150,7 @@ pub fn source_requires_record(
         None => paths.iter().any(|p| is_governed_record(p, config)),
     };
     let mut findings = Vec::new();
-    let population = census(PopulationUnit::ChangedPath, paths, |path| {
+    let (population, examined) = census_paths(paths, |path| {
         if is_governed_record(path, config) {
             return Outcome::Examined;
         }
@@ -182,7 +182,7 @@ pub fn source_requires_record(
         Outcome::Examined
     });
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, Vec::new()).with_examined_paths(examined),
         findings,
     )
 }
@@ -265,7 +265,7 @@ pub fn source_and_records_mixed(
             ActionSource::new("source-and-records-mixed"),
         ));
     }
-    let population = census(PopulationUnit::ChangedPath, paths, |path| {
+    let (population, examined) = census_paths(paths, |path| {
         if is_governed_record(path, config) || is_application(path) {
             Outcome::Examined
         } else {
@@ -273,7 +273,7 @@ pub fn source_and_records_mixed(
         }
     });
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, Vec::new()).with_examined_paths(examined),
         findings,
     )
 }

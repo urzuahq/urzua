@@ -614,6 +614,41 @@ fn a_changed_protected_path_needs_the_group_too() {
     assert_eq!(code, 0, "{v}");
 }
 
+fn examined_files(v: &serde_json::Value) -> u64 {
+    let files = v["examined"]["files"].as_u64().unwrap();
+    assert_eq!(v["files_examined"].as_u64(), Some(files), "{v}");
+    files
+}
+
+#[test]
+fn a_diff_changing_only_a_gated_path_reports_the_path_as_examined() {
+    let dir = fixture("path-only-examined", &config());
+    std::fs::write(dir.join(".claude/settings.json"), "{\"a\": 1}\n").unwrap();
+    let good = write_actors(&dir, serde_json::json!({"schema": 1, "pr_author": "Alice"}));
+    let (code, v) = check_base(&dir, &["--actors", &good]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(decider_status(&v), "ran");
+    assert_eq!(examined_files(&v), 1, "{v}");
+    assert_eq!(v["records_read_by_any_rule"], 0, "{v}");
+    let notices = v["notices"].to_string();
+    assert!(
+        notices.contains("a diff rule judged 1 changed path(s)")
+            && !notices.contains("nothing was examined"),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_diff_changing_a_gated_record_and_a_gated_path_counts_each_file_once() {
+    let dir = fixture("record-and-path-examined", &config());
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    std::fs::write(dir.join(".claude/settings.json"), "{\"a\": 1}\n").unwrap();
+    let good = write_actors(&dir, serde_json::json!({"schema": 1, "pr_author": "Alice"}));
+    let (code, v) = check_base(&dir, &["--actors", &good]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(examined_files(&v), 2, "{v}");
+}
+
 #[test]
 fn a_change_that_is_not_gated_is_not_judged() {
     let dir = fixture("not-gated", &config());
