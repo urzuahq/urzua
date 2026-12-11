@@ -34,6 +34,8 @@ fn lifecycle_spec_agrees_with_config() {
     .expect("the gated fixture config loads");
     let problems = fixture_gate_disagreements(&tla, &gated);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+    let problems = gate_names_disagreements(&tla);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
     let tables = config_tables(&repo_config());
     let types = &tables["Values"];
     assert_eq!(types.len(), 6, "types compared: {:?}", types.keys());
@@ -88,6 +90,14 @@ fn lifecycle_agreement_reports_a_planted_disagreement() {
         "{found:?}"
     );
     assert!(!fixture_gate_disagreements(&tla, &repo_config()).is_empty());
+
+    let names = "t = \"adr\" /\\ s \\in {\"Accepted\", \"Rejected\", \"Superseded\", \"Retired\"}";
+    assert!(tla.contains(names), "the GateNames adr line moved");
+    let found = gate_names_disagreements(&tla.replace(names, &names.replace(", \"Retired\"", "")));
+    assert!(
+        found.iter().any(|p| p.starts_with("GateNames[adr]")),
+        "{found:?}"
+    );
 
     let forgotten = tla.replacen(", \"Not a bug\", \"Rejected\"},", ", \"Rejected\"},", 1);
     assert_ne!(forgotten, tla);

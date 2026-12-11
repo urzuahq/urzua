@@ -39,6 +39,7 @@ pub const SCOPES: &[&str] = &[
     "blocked-work",
     "adr-gated",
     "rfc-gated",
+    "blocked-decisions-gated",
 ];
 
 /// The type gates the fixture declares (`FixtureGated` in the spec). This
@@ -98,6 +99,37 @@ pub fn fixture_gate_disagreements(tla: &str, config: &urzua_core::config::Config
             problems.push(format!(
                 "FixtureGated[{ty}]: the fixture declares {entries:?}, the spec {modelled:?}"
             ));
+        }
+    }
+    problems
+}
+
+/// Every disagreement between the literals `GateNames` spells out and the
+/// spec's own `FixtureGated`, which the agreement test ties to the fixture.
+pub fn gate_names_disagreements(tla: &str) -> Vec<String> {
+    let mut named = Table::new();
+    for line in tla
+        .lines()
+        .skip_while(|l| !l.starts_with("GateNames(t, s) =="))
+        .skip(1)
+        .take_while(|l| !l.trim().is_empty())
+        .filter(|l| l.contains("t = \""))
+    {
+        let mut literals = string_literals(line);
+        let ty = literals.remove(0);
+        named.insert(ty, literals);
+    }
+    let mut fixture = declared_table(tla, "FixtureGated");
+    fixture.retain(|_, statuses| !statuses.is_empty());
+    let mut problems = Vec::new();
+    if named.is_empty() {
+        problems.push("GateNames names no type".to_string());
+    }
+    for ty in named.keys().chain(fixture.keys()).collect::<BTreeSet<_>>() {
+        let a: BTreeSet<&String> = named.get(ty).into_iter().flatten().collect();
+        let b: BTreeSet<&String> = fixture.get(ty).into_iter().flatten().collect();
+        if a != b {
+            problems.push(format!("GateNames[{ty}] names {a:?}, FixtureGated {b:?}"));
         }
     }
     problems

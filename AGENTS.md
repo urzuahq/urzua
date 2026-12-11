@@ -277,8 +277,8 @@ An ADR or RFC moving to a decided status is not gated (the maintainer, 2026-12-1
 remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11): an agent
 may make that move when the maintainer has asked for it, and the `acceptance` guardrail is off. The
 protected paths, a release, the repository's host settings and any action that cannot be undone stay the
-maintainer's. Until the maintainer applies that change to `.urzua/config.yaml`, the type gates and the
-guardrail still refuse or ask, as before.
+maintainer's. This repository's `.urzua/config.yaml` declares no type gate for `adr` or `rfc`, and its
+`acceptance` guardrail is off; its `authority` gates only the protected paths.
 
 **Accepted risk (the maintainer, 2026-11-05: "We just need to clearly document this for now and accept
 the risk"; narrowed 2026-11-06, `ADR-89`).** These routes still get past the guardrail, so the rule that you
