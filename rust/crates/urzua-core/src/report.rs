@@ -1132,7 +1132,7 @@ pub trait Report: serde::Serialize {
     fn notices(&self) -> &[Notice];
     fn exit_code(&self) -> ExitCode;
     /// The one command worth running next, given the whole report (`MILE-72`).
-    /// `check`/`audit`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
+    /// `check`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
     /// could-not-run with a known remedy derive one; every other report has none.
     fn next_action(&self) -> Option<NextAction> {
         None

@@ -162,7 +162,6 @@ const CASES: &[(&str, &[&str])] = &[
         "check-rules",
         &["check", "--rules", "header.required-fields"],
     ),
-    ("audit", &["audit"]),
     ("doctor", &["doctor"]),
     ("explain-path", &["explain", "src/a.rs"]),
     ("export-json", &["export", "--format", "json"]),

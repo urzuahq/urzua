@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.27'
+Version: '0.28'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
@@ -94,7 +94,7 @@ are not an acceptance case at all; those say so.
 |---|---|
 | Blank-field misdetection | `corpus-d/blank-field-is-not-absent` |
 | Provisional-status misclassification | `corpus-d/pending-field-is-not-blank` and `corpus-d/accepted-requires-its-declared-fields` (the nearest cases) |
-| Reciprocity-checker data loss | `corpus-d/one-sided-supersession-is-reported`; `corpus-b/audit-reports-one-sided-supersession` holds the bare-number variant, which `audit` answers with rename guidance |
+| Reciprocity-checker data loss | `corpus-d/one-sided-supersession-is-reported`; `corpus-b/check-reports-one-sided-supersession` holds the bare-number variant, which `check` answers with rename guidance |
 | Decoy-corpus silent no-op | `corpus-d/mistyped-dir-beside-a-working-type-is-reported`, `record-in-a-subdirectory-is-not-silently-ungoverned`, `all-rules-run-over-a-real-population` |
 | Regex invalidated by realistic corpus variance | `corpus-d/wrapped-field-value-is-read-whole`, `lower-case-key-is-a-case-mismatch`, `untrimmed-value-is-reported` |
 | Filename/title mismatch | `corpus-d/filename-and-title-number-must-agree` |
@@ -360,7 +360,7 @@ built, and where it differs from the sketch:
   has no roadmap.
 - **`corpus-a`, `corpus-b`, `corpus-c`.** The bold-list and blockquote header shapes were removed (`MILE-85`),
   so `corpus-a` now holds the cases that name the removed form: `check` and `init` say so, and a
-  configuration that declares it is rejected at load. `corpus-b` holds the rename guidance `audit` gives a
+  configuration that declares it is rejected at load. `corpus-b` holds the rename guidance `check` gives a
   bare-numbered corpus. `corpus-c` is the clean YAML frontmatter positive control.
 
 Not built: mutation of a defect reintroduced into the source rather than a rule switched off, and the
@@ -434,7 +434,7 @@ is a flaky test by this repository's own definition. Each such case therefore st
 with the global `--as-of 2026-11-09`, a date inside the validity window of every claim and one past which no
 record is dated that `check` would read as an error. The same date is `OWN_CORPUS_AS_OF` in
 `tests/common/mod.rs` for the integration tests that judge the repository root, and
-`every_own_corpus_acceptance_case_pins_the_evaluation_date` in `audit_fold_integration.rs` fails when an
+`every_own_corpus_acceptance_case_pins_the_evaluation_date` in `check_rules_selection_integration.rs` fails when an
 own-corpus case lacks the flag. A case over a fixture corpus needs none.
 
 ## Success criteria
@@ -503,3 +503,4 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 5e48c899ec5f -> 64fb50b17a24. Reason: acceptance.rs: Commit gained an optional branch (checked out from the base tag before the commit) and Case an optional merge (a branch merged into the checked-out one after the commits, an error when it does not stop on a conflict); how a case is run, mutation-proven, sharded or gated is otherwise unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-20 | Bumped to `0.27`. A case's `merge` is an error unless git lists an unmerged file afterwards (not any non-zero exit), and is refused beside `shallow`. **Why:** review of the pull request: a merge that failed for another reason would have passed as the expected conflict. | **structural** |
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 64fb50b17a24 -> 455eee13210d. Reason: acceptance.rs: a case's merge now errors unless git ls-files -u lists an unmerged file afterwards (it accepted any failed merge), and a case with both merge and shallow errors; how a case is run, mutation-proven, sharded or gated is otherwise unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.28`. The reciprocity bug-class row names `corpus-b/check-reports-one-sided-supersession` and says `check` answers the bare-number variant with rename guidance; the own-corpus evaluation-date test is named in `check_rules_selection_integration.rs`; the `corpus-a`/`corpus-b` bullet says `check`, not `audit`, gives the rename guidance. **Why:** `MILE-227` removes `audit`; the acceptance case it ran now runs `check` and the test file that held the date guard is renamed. | **substantive** |

@@ -204,7 +204,7 @@ fn hooks_may_run_only_a_read_only_check() {
         assert_eq!(code, 2, "{bad}: {report}");
         assert!(report.to_string().contains("'pre-commit'"), "{report}");
     }
-    for good in ["[check]", "[check, --base, HEAD]", "[audit]"] {
+    for good in ["[check]", "[check, --base, HEAD]"] {
         std::fs::write(
             dir.join(".urzua/config.yaml"),
             format!("{CONFIG}hooks:\n  pre-commit: {good}\n"),
