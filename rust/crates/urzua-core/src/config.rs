@@ -738,6 +738,66 @@ pub struct DriftBaseline {
     pub git_ref: String,
 }
 
+/// `diff.decider-required`'s `require_evidence`: on which runs a gated change
+/// with no actors file is an error (`MILE-375`). Ordered weakest first, so the
+/// stricter of two settings is the greater.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RequireEvidence {
+    /// `false`: never; the finding is `info`.
+    Never,
+    /// `expected`: only on a run marked `--actors-expected`.
+    Expected,
+    /// `true`: on every `--base` run.
+    Always,
+}
+
+impl RequireEvidence {
+    /// Whether a run with no actors file reports a gated change at the rule's level.
+    pub fn required(self, actors_expected: bool) -> bool {
+        match self {
+            RequireEvidence::Never => false,
+            RequireEvidence::Expected => actors_expected,
+            RequireEvidence::Always => true,
+        }
+    }
+}
+
+impl Serialize for RequireEvidence {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            RequireEvidence::Never => s.serialize_bool(false),
+            RequireEvidence::Always => s.serialize_bool(true),
+            RequireEvidence::Expected => s.serialize_str("expected"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RequireEvidence {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = RequireEvidence;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("true, false or 'expected'")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(if v {
+                    RequireEvidence::Always
+                } else {
+                    RequireEvidence::Never
+                })
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                match v {
+                    "expected" => Ok(RequireEvidence::Expected),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Str(v), &self)),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// What a repository declared about one rule. Written either as a bare level
 /// (`field.quality: error`) or as a table when a rule takes options.
 ///
@@ -795,10 +855,11 @@ pub struct RuleSetting {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verb_claims: Option<bool>,
     /// `true` makes a gated move or change with no `--actors` file an error
-    /// where a local run reports it as `info` (`ADR-89` section 4, `MILE-200`).
+    /// where a local run reports it as `info` (`ADR-89` section 4, `MILE-200`);
+    /// `expected` does so only on a run marked `--actors-expected` (`MILE-375`).
     /// Only meaningful to `diff.decider-required`, and `false` by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub require_evidence: Option<bool>,
+    pub require_evidence: Option<RequireEvidence>,
     /// Statuses that mean a referenced record's work is over. Only meaningful
     /// to `narrative-field.stale`. Declared per repository rather than compiled
     /// in: a built-in table keyed on this repository's own type names is how the

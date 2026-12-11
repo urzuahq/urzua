@@ -39,7 +39,7 @@ built-in profiles instead, and `init` writes them into the config with a starter
 urzua init --types adr,rfc,spec --dir docs
 ```
 
-`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `skill` and `command`; `--dir` is the layout root (default `docs`),
+`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `milestone`, `skill` and `command`; `--dir` is the layout root (default `docs`),
 so each type lives in `docs/<type>`. `init` creates each directory with an empty `.gitkeep` so it exists
 in a fresh clone; on a repository with no record yet, `urzua doctor` and `urzua check` then pass (`check`
 is `ok` with an `empty-corpus` notice, since no record was examined).
