@@ -31,8 +31,8 @@ struct FilenamesReport {
     unrewritten: Vec<Unrewritten>,
     stale_pins: Vec<StalePin>,
     skipped: Vec<Skipped>,
-    /// Tracked files over `migrate.max_scanned_bytes`: not read, so a citation in one
-    /// is neither rewritten nor listed under `unrewritten`.
+    /// Every tracked file the run did not search, each with why: a citation in one is
+    /// neither rewritten nor listed under `unrewritten`.
     unscanned: Vec<Unscanned>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     results: Vec<WriteResult>,
@@ -42,9 +42,34 @@ struct FilenamesReport {
 
 #[derive(Debug, serde::Serialize)]
 struct Unscanned {
-    path: PathBuf,
-    size: u64,
+    file: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
+    reason: UnscannedReason,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum UnscannedReason {
+    OverLimit,
+    Unreadable,
+    NotUtf8,
+    NotAFile,
+}
+
+impl UnscannedReason {
+    fn label(self) -> &'static str {
+        match self {
+            Self::OverLimit => "over-limit",
+            Self::Unreadable => "unreadable",
+            Self::NotUtf8 => "not-utf8",
+            Self::NotAFile => "not-a-file",
+        }
+    }
+}
+
+/// How many files the notice names; the report lists them all.
+const NOTICE_FILES: usize = 5;
 
 /// `partial-failure` when any write failed, so the report and the exit code agree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -152,8 +177,9 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
 }
 
 /// The tracked texts to scan for citations: records and other markdown files are
-/// rewritten, any other readable text file is only reported. A regular file over
-/// `migrate.max_scanned_bytes` is not read and comes back in the third list.
+/// rewritten, any other readable text file is only reported. A tracked file that is not
+/// read (over `migrate.max_scanned_bytes`, unreadable, not UTF-8, not a regular file)
+/// comes back in the third list with its reason; a path no longer on disk is not one.
 fn scanned_texts(
     session: &Session,
 ) -> (
@@ -169,21 +195,39 @@ fn scanned_texts(
             continue;
         }
         let full = session.repo_root.join(path);
-        let Some(meta) = std::fs::symlink_metadata(&full)
-            .ok()
-            .filter(|m| m.file_type().is_file())
-        else {
-            continue;
+        let skipped = |size, reason| Unscanned {
+            file: path.clone(),
+            size,
+            reason,
         };
-        if meta.len() > session.config.migrate.max_scanned_bytes {
-            unscanned.push(Unscanned {
-                path: path.clone(),
-                size: meta.len(),
-            });
+        let meta = match std::fs::symlink_metadata(&full) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                unscanned.push(skipped(None, UnscannedReason::Unreadable));
+                continue;
+            }
+        };
+        if !meta.file_type().is_file() {
+            unscanned.push(skipped(None, UnscannedReason::NotAFile));
             continue;
         }
-        let Some(text) = urzua_io::read_to_string(&full).ok() else {
+        let size = Some(meta.len());
+        if meta.len() > session.config.migrate.max_scanned_bytes {
+            unscanned.push(skipped(size, UnscannedReason::OverLimit));
             continue;
+        }
+        let text = match urzua_io::read_to_string(&full) {
+            Ok(text) => text,
+            Err(e) => {
+                let reason = if e.kind() == std::io::ErrorKind::InvalidData {
+                    UnscannedReason::NotUtf8
+                } else {
+                    UnscannedReason::Unreadable
+                };
+                unscanned.push(skipped(size, reason));
+                continue;
+            }
         };
         let markdown = path
             .extension()
@@ -194,7 +238,7 @@ fn scanned_texts(
             report_only.insert(path.clone(), text);
         }
     }
-    unscanned.sort_by(|a, b| a.path.cmp(&b.path));
+    unscanned.sort_by(|a, b| a.file.cmp(&b.file));
     (rewritable, report_only, unscanned)
 }
 
@@ -205,28 +249,43 @@ fn notices_for(planned: &FilenamePlan, unscanned: &[Unscanned], apply: bool) -> 
     notices
 }
 
-/// A file too large to read may cite a record this run renames. It is not a floor (it
-/// only bounds which files a person-run command searches), so the run goes on, and
+/// A file the run did not read may cite a record it renames. That is not a floor (the
+/// bound only limits which files a person-run command searches), so the run goes on, and
 /// says what it did not read.
 fn unscanned_notice(planned: &FilenamePlan, unscanned: &[Unscanned], apply: bool) -> Vec<Notice> {
     if unscanned.is_empty() {
         return Vec::new();
     }
-    let files = unscanned
+    let mut files = unscanned
         .iter()
-        .map(|u| format!("{} ({} bytes)", u.path.display(), u.size))
+        .take(NOTICE_FILES)
+        .map(|u| match u.size {
+            Some(size) => format!("{} ({}, {size} bytes)", u.file.display(), u.reason.label()),
+            None => format!("{} ({})", u.file.display(), u.reason.label()),
+        })
         .collect::<Vec<_>>()
         .join(", ");
+    if unscanned.len() > NOTICE_FILES {
+        files.push_str(&format!(", and {} more", unscanned.len() - NOTICE_FILES));
+    }
     let consequence = match (apply, planned.renames.is_empty()) {
         (true, false) => "the renamed records may still be cited from them, and those citations now dangle",
         (false, false) => "the records this run would rename may be cited from them, and those citations would dangle",
         (_, true) => "a record renamed later may be cited from them",
     };
+    let raise = if unscanned
+        .iter()
+        .any(|u| u.reason == UnscannedReason::OverLimit)
+    {
+        "; raise `migrate.max_scanned_bytes` to read the files over it"
+    } else {
+        ""
+    };
     vec![Notice {
         severity: NoticeSeverity::Warning,
         subject: "unscanned".to_string(),
         message: format!(
-            "{} tracked file(s) over migrate.max_scanned_bytes were not read for citations (see `unscanned`); {consequence}; raise `migrate.max_scanned_bytes` to read them: {files}",
+            "{} tracked file(s) were not read for citations (see `unscanned`); {consequence}{raise}: {files}",
             unscanned.len()
         ),
         detail: None,

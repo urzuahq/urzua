@@ -1303,7 +1303,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
 }
 
 /// What the edit leaves standing: the history note, the errors the record on
-/// disk already has, and the warnings.
+/// disk already has, the warnings, and the info findings under their own heading.
 fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> String {
     let mut note = histnote.to_string();
     if !existing.is_empty() {
@@ -1312,10 +1312,20 @@ fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> 
             describe(existing, true)
         ));
     }
-    if !others.is_empty() {
+    let (info, warnings): (Vec<&Finding>, Vec<&Finding>) = others
+        .iter()
+        .copied()
+        .partition(|f| f.severity == FindingSeverity::Info);
+    if !warnings.is_empty() {
         note.push_str(&format!(
             "\nWarnings (shown, not blocking):\n{}",
-            describe(others, true)
+            describe(&warnings, true)
+        ));
+    }
+    if !info.is_empty() {
+        note.push_str(&format!(
+            "\nInfo (reported, never blocking):\n{}",
+            describe(&info, true)
         ));
     }
     note

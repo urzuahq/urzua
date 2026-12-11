@@ -1,9 +1,10 @@
 ---
 Stable-Id: 01M8J8JZ27C10GQABK3V87ZS0P
-Status: Planned
+Status: Done
 Phase: '1'
 Track: accountability-identity
 Blocked-on: —
+Realized-by: test:rust/crates/urzua-cli/tests/authority_integration.rs#require_evidence_expected_fails_closed_only_where_an_actors_file_was_expected@sha256:6f8c1c042e2d2b69ff900a8564389a9c87039091827af0ae0d5f14aceeb9c18d, test:rust/crates/urzua-cli/tests/decider_table_integration.rs#the_pull_request_cannot_weaken_require_evidence_to_or_from_expected@sha256:c00be62f6c40620f02c5b57d177aabdbc68bbb722b4cc01865e2a194980c919f, code:rust/crates/urzua-core/src/config.rs#RequireEvidence@sha256:276469bd9efd4b80886049aae8ab5391c6373f3222f39c1ca63b45d62b1b2b48
 ---
 # 375 — require_evidence is scoped to the runs that should have an actors file
 
@@ -23,11 +24,17 @@ The case arose on 2026-11-28 while reviewing the org's setup prompt, where a rev
 
 ## Done means
 
-- A configuration exists that makes a pull-request run with `--actors` expected but absent report a gated change at the rule's level, while a `merge_group` run and a local `urzua check --base` with no actors file still report it as `info`. Integration tests in `rust/crates/urzua-cli/tests/` show all three runs.
-- `docs/reference/ci.md` and SPEC-2's `diff.decider-required` row state which runs fail closed under the new setting and which do not.
+- A configuration exists that makes a pull-request run with `--actors` expected but absent report a gated change at the rule's level, while a `merge_group` run and a local `urzua check --base` with no actors file still report it as `info`. Integration tests in `rust/crates/urzua-cli/tests/` show all three runs. — evidence: test:rust/crates/urzua-cli/tests/authority_integration.rs#require_evidence_expected_fails_closed_only_where_an_actors_file_was_expected@sha256:6f8c1c042e2d2b69ff900a8564389a9c87039091827af0ae0d5f14aceeb9c18d, test:rust/crates/urzua-cli/tests/decider_table_integration.rs#the_pull_request_cannot_weaken_require_evidence_to_or_from_expected@sha256:c00be62f6c40620f02c5b57d177aabdbc68bbb722b4cc01865e2a194980c919f
+- `docs/reference/ci.md` and SPEC-2's `diff.decider-required` row state which runs fail closed under the new setting and which do not. — evidence: spec:docs/reference/ci.md, spec:docs/specs/SPEC-2-urzua-check.md
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-28 | Filed as Planned. | **structural** |
+> | 2026-12-10 | Built: `require_evidence: expected` with `check --actors-expected`, which only a run marked by its caller fails closed under; merge-queue, local and pre-commit runs pass no flag and stay `info`. `docs/reference/ci.md` and SPEC-2 state which runs fail closed. The gate action passing the flag is a protected path and is filed as `MILE-419`. | **structural** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 0 file-level, 3 scoped. Evidence: rust/crates/urzua-cli/tests/authority_integration.rs#require_evidence_expected_fails_closed_only_where_an_actors_file_was_expected@sha256:6f8c1c042e2d, rust/crates/urzua-cli/tests/decider_table_integration.rs#the_pull_request_cannot_weaken_require_evidence_to_or_from_expected@sha256:e3b2e80ac507, rust/crates/urzua-core/src/config.rs#RequireEvidence@sha256:276469bd9efd Reason: Pins the evidence MILE-375 is built on **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 0 file-level, 2 scoped. Evidence: rust/crates/urzua-cli/tests/authority_integration.rs#require_evidence_expected_fails_closed_only_where_an_actors_file_was_expected@sha256:6f8c1c042e2d, rust/crates/urzua-cli/tests/decider_table_integration.rs#the_pull_request_cannot_weaken_require_evidence_to_or_from_expected@sha256:e3b2e80ac507 Reason: Pins the Done-means evidence MILE-375 is built on **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 2 items resolved) computes to Specified` -- stated `Planned` disagreed with the computed value `Done`. | **structural** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/decider_table_integration.rs#the_pull_request_cannot_weaken_require_evidence_to_or_from_expected` (lines 641-671) e3b2e80ac507 -> c00be62f6c40. Reason: the_pull_request_cannot_weaken_require_evidence_to_or_from_expected also asserts the base-stricter notice, through a stricter_evidence_notice helper added beside it (review finding on PR #821); its fixtures and other assertions are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | The second Done-means item names `docs/reference/ci.md` as evidence beside SPEC-2: this PR adds its "Failing closed when the actors file is missing" table (review of PR #821). | **structural** |

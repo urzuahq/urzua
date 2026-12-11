@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5EEDKBJSNGJHTYE0QZ
-Version: '0.30'
+Version: '0.31'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/migrate.rs@sha256:7c3ec1b36d69a01ca50dc094552f6e12761247fb37410ad9a46e97da7e944acc, code:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, code:rust/crates/urzua-cli/src/commands/migrate_filenames.rs@sha256:381231bd6bc03953fc1407ce9031b502cc5f10e9157378eabbd6bbd05ab04193, code:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs@sha256:836683c13b0d35c37674ae440ca3548c4d27e6e9188c0bf5711632c7e97c413a
+Realized-by: code:rust/crates/urzua-cli/src/commands/migrate.rs@sha256:7c3ec1b36d69a01ca50dc094552f6e12761247fb37410ad9a46e97da7e944acc, code:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, code:rust/crates/urzua-cli/src/commands/migrate_filenames.rs@sha256:184b22a32149e301ce89da209ce8b6294f85464cb925406d69e07fb201f522bf, code:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs@sha256:01268b37e162301893b268033444a65ffcf051cf47391ccc7a7fec358a98bed5
 Author: beauwilliams
 Subject: '`urzua migrate ids`/`urzua migrate filenames`/`urzua migrate schema`/`urzua migrate config` -- backfilling stable IDs, renaming record files to the declared filename convention, previewing schema changes and rewriting a config to the current schema version.'
 Implements: ADR-21, ADR-22, ADR-77
@@ -92,12 +92,15 @@ renamed rather than tolerated, `ADR-36`). Dry-run by default; `--apply` writes, 
   or a root path (`/docs/adr/x.md`); one that leads to a renamed file has its file name replaced and
   nothing else (a `#anchor`, the directory part and the surrounding text stay). A same-named file in
   another directory is not a citation. A citation in a tracked file that is not markdown (code,
-  configuration, text) is not edited: it is reported in `unrewritten`. A tracked file larger than
-  `migrate.max_scanned_bytes` (default 2 MiB; configurable, see `SPEC-3`) is not read, so a citation in it is
-  neither rewritten nor listed under `unrewritten`. The report names each such file in `unscanned` (`path`,
-  `size`) with an `unscanned` warning notice; with `--apply` the notice says the renamed records may still be
-  cited from those files. This bound is not a security floor: it only limits which files a command a person
-  runs searches, and what it skips is reported.
+  configuration, text) is not edited: it is reported in `unrewritten`. A tracked file the run does not read is
+  neither rewritten nor listed under `unrewritten`, so each is listed in `unscanned` (`file`, `size` when the file is
+  a regular file, `reason`) with an `unscanned` warning notice; with `--apply` the notice says the renamed records may
+  still be cited from those files. The `reason` is `over-limit` (larger than `migrate.max_scanned_bytes`, default
+  2 MiB; configurable, see `SPEC-3`), `unreadable` (the file cannot be opened or read), `not-utf8` (its bytes are not
+  UTF-8 text) or `not-a-file` (a symlink or another entry that is not a regular file). A tracked path that is no
+  longer on disk is not listed, since there is nothing to read. The notice names the first five files and how many
+  more there are; `unscanned` lists all of them. The `max_scanned_bytes` bound is not a security floor: it only
+  limits which files a command a person runs searches, and what it skips is reported.
 - **Skipped, never overwritten.** A file with no leading number, a number too large to read, a name the
   declared pattern rejects, a new name that is already a file or another rename's new name, and a
   number that is already another record's of the type or that two renames would both take (`5-x.md` and
@@ -138,7 +141,8 @@ renamed rather than tolerated, `ADR-36`). Dry-run by default; `--apply` writes, 
     { "from": "docs/adr/README.md", "reason": "no-number", "message": "..." }
   ],
   "unscanned": [
-    { "path": "docs/export.md", "size": 3145728 }
+    { "file": "docs/export.md", "size": 3145728, "reason": "over-limit" },
+    { "file": "docs/legacy.txt", "size": 412, "reason": "not-utf8" }
   ],
   "results": [
     { "path": "docs/adr/ADR-0002-second.md", "action": "rewrite", "outcome": "applied" },
@@ -290,3 +294,5 @@ path of a rename or a move; `value` is what an added or changed key now holds; `
 > | 2026-12-10 | Bumped to `0.29`. States that `migrate filenames` does not read a tracked file larger than `migrate.max_scanned_bytes`, default 2 MiB as it was, and that the key is configurable (`SPEC-3`). **Why:** `MILE-234`: the bound was a constant in the command and the spec did not state it. | **substantive** |
 > | 2026-12-11 | Bumped to `0.30`. `migrate filenames` reports each tracked file larger than `migrate.max_scanned_bytes` in `unscanned` and an `unscanned` notice, and says under `--apply` that the renamed records may still be cited from them; the claim that such a file is neither read nor reported is removed. **Why:** `MILE-234`: a file skipped without a word left dangling citations unreported. | **substantive** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/migrate_filenames.rs` c02d5021068c -> 381231bd6bc0, `rust/crates/urzua-cli/tests/migrate_filenames_integration.rs` a7bd1d9b3e0e -> 836683c13b0d. Reason: MILE-234 read the diff of migrate_filenames.rs and its test: the report gains unscanned and an unscanned notice, which this spec now states **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.31`. `unscanned` lists every tracked file the run did not search, each with a `reason` (`over-limit`, `unreadable`, `not-utf8`, `not-a-file`) and the key `file`, not only the files over `migrate.max_scanned_bytes`; the notice names the first five and how many more. **Why:** `MILE-234` review: an unreadable file, a file that is not UTF-8 and a symlink were still skipped without a word. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/migrate_filenames.rs` 381231bd6bc0 -> 184b22a32149, `rust/crates/urzua-cli/tests/migrate_filenames_integration.rs` 836683c13b0d -> 01268b37e162. Reason: MILE-234 read the diff of each pinned file: migrate_filenames.rs lists every tracked file it did not search under unscanned with a reason (over-limit, unreadable, not-utf8, not-a-file) and caps the notice at five files; migrate_filenames_integration.rs gained tests for each reason, the scan-limit boundary and the notice cap, and reads the file key; SPEC-14 states it **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
