@@ -23,7 +23,7 @@ invalid), `environment` (something outside the tool is missing: a repository, a 
 below were written from that output.
 
 Every report also carries `next_action`, `next_action_argv`, `next_action_reason` and `next_action_inputs`, on every command and on a `not-run`
-report. `next_action` is one command to run next, as a string quoted for a POSIX shell such as
+report, except the verdict of `urzua harness run`, which prints none of the four (nor do `urzua describe` and `urzua harness hook`). `next_action` is one command to run next, as a string quoted for a POSIX shell such as
 `urzua fix --apply --ids <record> --actor agent`, or `null` when nothing is better than reading the
 findings; `next_action_argv` is the same command as an array of words with no quoting, `null` exactly
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
