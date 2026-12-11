@@ -312,7 +312,7 @@ The chain above is one path through this repo's own graph, documented here becau
 | `check` | Real: full rule set above, always JSON on stdout (ADR-23) |
 | `explain <path>` | Real: every record whose `Realized-by` names this file as evidence (ADR-24) |
 | `graph` | Real: the full `Implements`/`Derives-from`/`Supersedes` relationship graph, as data, dangling edges flagged (ADR-24) |
-| `init` | Real: adopt mode proposes config from an existing corpus and never moves files; greenfield mode (`--types adr,rfc,spec,prd`, `--dir`) writes built-in profiles into the config with a starter template each |
+| `init` | Real: adopt mode proposes config from an existing corpus and never moves files; greenfield mode (`--types adr,rfc,spec,prd,milestone,skill,command`, `--dir`) writes built-in profiles into the config with a starter template each |
 | `fix` | Detect mode (Embodiment, Tier 1) and apply mode, both real |
 | `migrate ids` | Real: backfills a collision-free stable ID ([ULID](docs/adr/ADR-21-ulid-as-the-stable-id-encoding.md)) into every record lacking one |
 | `migrate filenames` | Real: renames record files to the filename convention the type declares and rewrites citations of the renamed paths; dry-run unless `--apply` |
