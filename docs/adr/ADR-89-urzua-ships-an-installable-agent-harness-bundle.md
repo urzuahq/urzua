@@ -1224,10 +1224,12 @@ review of pull request 836 and is reviewed in that pull request. It settles the 
 - **The editor hook reports; CI refuses.** Maintainer decision, 2026-12-10: a record that is a link, already tracked
   or not yet tracked, is reported by the editor hook as a warning and the edit is not refused for it; CI's `check`
   blocks it, and no waiver excuses it.
-- **This repository's configuration file is gated.** Maintainer decision, 2026-12-10: `.urzua/config.yaml` joins this
-  repository's path gate under `authority.gates`, so lowering `identity.record-symlink-escapes` here needs a decider.
-  The file is protected, so the maintainer applies that change in the same pull request; the "This repository" item
-  of the amendment of 2026-12-10 is superseded by this one.
+- **This repository's configuration file is gated.** Maintainer decision, 2026-12-10: `.urzua/config.yaml` is gated
+  for the decider under `authority.gates`, so lowering `identity.record-symlink-escapes` here needs a decider. It is
+  its own path-gate entry (`by: maintainers`), not added to the shared entry that matches the always-them list of
+  decision 2607, which the protected paths in `.garita/config.yaml`, `.github/CODEOWNERS` and `AGENTS.md` repeat and
+  which stays unchanged. The file is protected, so the maintainer applies that change in the same pull request; the
+  "This repository" item of the amendment of 2026-12-10 is superseded by this one.
 - **It narrows the amendment of 2026-11-07 for governed paths.** That amendment judges an edit "with symlinks followed
   to the end". Where `identity.record-symlink-escapes` is not `off`, an edit at a path a record type governs is judged
   for the record gates at the path it is written at, not at the link's target, so the symlink finding is reported
