@@ -714,6 +714,7 @@ mod tests {
             &config(),
             &BaseHistory {
                 committed: Some(&committed(CommittedStatus::Status("Proposed".into()))),
+                headers: None,
                 deleted: &[],
             },
             DeciderEvidence {
@@ -828,6 +829,7 @@ mod tests {
                 DeciderEvidence {
                     actors: Some(&actors(who)),
                     receipts: None,
+                    actors_expected: false,
                 },
                 &BaseAuthority::Absent,
                 &DeciderRequiredOpts::default(),
