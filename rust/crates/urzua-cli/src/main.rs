@@ -458,7 +458,7 @@ enum Command {
     /// prints the config the real run would write. Stable-ID backfill is a separate
     /// step: `migrate ids`.
     ///
-    /// With no records yet, `--types adr,rfc,spec,prd` selects built-in profiles
+    /// With no records yet, `--types adr,rfc,spec,prd,milestone` selects built-in profiles
     /// (written out as visible config, with a starter template each) instead of
     /// adopting; `--dir` sets the layout root (default `docs`). In a repository with
     /// no record directory, `init` without `--types` refuses and suggests it.
@@ -466,7 +466,7 @@ enum Command {
         /// Print the configuration the run would write, and write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Record types to govern from built-in profiles: adr, rfc, spec, prd.
+        /// Record types to govern from built-in profiles: adr, rfc, spec, prd, milestone, skill, command.
         #[arg(long, value_delimiter = ',')]
         types: Vec<String>,
         /// Layout root for `--types`: each type lives in `<dir>/<type>`.
