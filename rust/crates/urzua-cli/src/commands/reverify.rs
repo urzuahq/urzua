@@ -322,16 +322,6 @@ fn check_usage(args: &ReverifyArgs) -> Result<String, Refusal> {
             "urzua reverify --apply: pass --ids <record,...> or --force (never the default)",
         ));
     }
-    if !args.apply
-        && (args.force
-            || args.by.is_some()
-            || args.reason.is_some()
-            || args.actor != ActorKind::Unspecified)
-    {
-        return Err(refuse_usage(
-            "urzua reverify --force, --by, --actor and --reason belong to --apply: without it nothing is written, so they would be ignored (--ids alone narrows the review)",
-        ));
-    }
     validate_reason(
         args.apply,
         args.reason.as_deref(),
