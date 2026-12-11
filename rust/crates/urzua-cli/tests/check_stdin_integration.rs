@@ -163,7 +163,7 @@ fn it_is_refused_with_paths_or_base() {
         assert_eq!(v["status"], "not-run", "{args:?}: {v}");
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(
-            v["error"].as_str().unwrap().contains("cannot be combined"),
+            v["error"].as_str().unwrap().contains("cannot be used with"),
             "{args:?}: {v}"
         );
     }
