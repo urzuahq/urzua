@@ -650,6 +650,9 @@ pub enum CommittedStatus {
     Status(String),
     /// The base has the record but no readable status.
     Unreadable,
+    /// The base has the record, and its type declares no statuses, so there is
+    /// none to read: a creation gate reads it as not new.
+    Present,
 }
 
 /// A changed record whose `Status` moved along an edge its type's declared
@@ -701,7 +704,9 @@ pub fn status_transition_allowed(
                 return Outcome::Absent;
             }
             let message = match before {
-                CommittedStatus::Unreadable => return Outcome::Unreadable,
+                CommittedStatus::Unreadable | CommittedStatus::Present => {
+                    return Outcome::Unreadable
+                }
                 CommittedStatus::New if decl.is_initial(status) => None,
                 CommittedStatus::New => Some(format!(
                     "a new record starts at {status_field} '{status}', which is not an initial status (initial: {})",

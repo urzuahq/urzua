@@ -47,8 +47,20 @@ pub fn is_path_glob(entry: &str) -> bool {
 /// class. The match covers the path itself and anything below it, so a glob
 /// naming a directory (`crates/*/tests`) covers its files, as a prefix does.
 pub fn path_glob_regex(entry: &str) -> Result<regex::Regex, String> {
+    let re = format!("^(?:{})(?:/.*)?$", glob_body(entry)?);
+    regex::Regex::new(&re).map_err(|e| format!("is not a valid glob: {e}"))
+}
+
+/// The anchored regex for a glob that must match a whole value, not a path
+/// and what is below it: `*` within one component, `**` across them.
+pub fn whole_glob_regex(entry: &str) -> Result<regex::Regex, String> {
+    let re = format!("^(?:{})$", glob_body(entry)?);
+    regex::Regex::new(&re).map_err(|e| format!("is not a valid glob: {e}"))
+}
+
+fn glob_body(entry: &str) -> Result<String, String> {
     let chars: Vec<char> = entry.chars().collect();
-    let mut re = String::from("^(?:");
+    let mut re = String::new();
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -90,8 +102,7 @@ pub fn path_glob_regex(entry: &str) -> Result<regex::Regex, String> {
         }
         i += 1;
     }
-    re.push_str(")(?:/.*)?$");
-    regex::Regex::new(&re).map_err(|e| format!("is not a valid glob: {e}"))
+    Ok(re)
 }
 
 /// Whether `path` is covered by a diff-rule path option entry (`MILE-158`): a
