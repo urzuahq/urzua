@@ -467,3 +467,52 @@ fn a_repository_path_with_a_quote_can_be_approved() {
     );
     assert_eq!(decision(&edit(&dir)).0, "allow");
 }
+
+/// MILE-372: the verdict of a real question and its answer carries no
+/// `next_action` key.
+#[test]
+fn run_question_and_answer_verdicts_for_an_issued_challenge_carry_no_next_action_keys() {
+    use std::io::Write;
+    let dir = repo("q-no-next-action", &config(ASK));
+    let input = refused_with_question(&dir);
+    let approve = approve_label(&input);
+    let run = |event: &str, request: serde_json::Value| -> serde_json::Value {
+        let mut child = common::urzua()
+            .args(["harness", "run", event])
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"))
+    };
+    let request = serde_json::json!({
+        "session": "s-1", "call": "toolu_q", "subagent": false,
+        "questions": [{"question": text(&input), "labels": [approve, "Decline"], "multi": false}],
+    });
+    let mut answered = request.clone();
+    answered["answers"] = serde_json::json!({ text(&input): approve });
+    let asked = run("question", request);
+    let said = run("answer", answered);
+    assert!(
+        said.to_string().contains("recorded the person's approval"),
+        "{said}"
+    );
+    for v in [asked, said] {
+        for key in [
+            "next_action",
+            "next_action_argv",
+            "next_action_reason",
+            "next_action_inputs",
+        ] {
+            assert!(v.get(key).is_none(), "`{key}` must be absent: {v}");
+        }
+    }
+}

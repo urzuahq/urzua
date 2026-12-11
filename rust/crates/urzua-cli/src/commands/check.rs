@@ -113,6 +113,8 @@ struct Context<'a> {
     /// The changed records carrying a receipt row, read only on a run with no
     /// actors file (`ADR-102`).
     session_receipts: Option<HashSet<PathBuf>>,
+    /// `--actors-expected` (`MILE-375`).
+    actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`).
     base_authority: urzua_core::authority::BaseAuthority,
     /// The checkout's config with the base revision's stricter decider-gate
@@ -403,6 +405,7 @@ impl<'a> Context<'a> {
             deleted_records: &self.deleted_records,
             actors: self.actors.as_ref(),
             session_receipts: self.session_receipts.as_ref(),
+            actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
@@ -420,11 +423,16 @@ impl<'a> Context<'a> {
 
 /// The actors file's identities; a run with one never reads the receipt rows
 /// (`ADR-102`).
-fn attach_actors(context: &mut Context<'_>, actors: Option<urzua_core::authority::Actors>) {
+fn attach_actors(
+    context: &mut Context<'_>,
+    actors: Option<urzua_core::authority::Actors>,
+    actors_expected: bool,
+) {
     if actors.is_some() {
         context.session_receipts = None;
     }
     context.actors = actors;
+    context.actors_expected = actors_expected;
 }
 
 /// `rule`'s setting, only when the rule is enabled.
@@ -447,6 +455,8 @@ pub struct CheckArgs {
     pub rules: Vec<String>,
     /// `--actors`: the file the gate action writes (`MILE-200`).
     pub actors: Option<PathBuf>,
+    /// `--actors-expected`: this run should have an actors file (`MILE-375`).
+    pub actors_expected: bool,
     /// `--at`: the revision a `--stdin-path` proposal is judged against
     /// (`MILE-399`); `None` judges it against the work tree.
     pub at: Option<String>,
@@ -604,14 +614,9 @@ fn reject_flag_conflicts(args: &CheckArgs, config_path: Option<&Path>) -> Result
             "urzua check --at reads the configuration from that commit: it cannot be combined with --config",
         ));
     }
-    if args.stdin_path.is_some() && (!args.paths.is_empty() || args.base.is_some()) {
+    if args.actors_expected && args.base.is_none() {
         return Err(Failure::usage(
-            "urzua check --stdin-path judges one record's proposed content and reports on it alone: it cannot be combined with PATHS or --base",
-        ));
-    }
-    if args.stdin_path.is_some() && args.actors.is_some() {
-        return Err(Failure::usage(
-            "urzua check --actors names who made a --base change: it cannot be combined with --stdin-path",
+            "urzua check --actors-expected marks a --base run that should have an actors file: it needs --base",
         ));
     }
     Ok(())
@@ -758,6 +763,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         fail_on,
         rules: requested_rules,
         actors: actors_path,
+        actors_expected,
         extra_notices,
         added_records,
         at,
@@ -784,7 +790,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         &scope,
         (&mut context, &mut notices),
     );
-    attach_actors(&mut context, actors);
+    attach_actors(&mut context, actors, actors_expected);
     if let Some(commit) = &at {
         context.tree = format!("commit {commit}");
     }
@@ -2556,14 +2562,14 @@ fn decider_gate_notices(
 }
 
 /// Whether a `diff.decider-required` setting asks for evidence.
-fn wants_evidence(setting: &urzua_core::config::RuleSetting) -> bool {
+fn evidence_of(setting: &urzua_core::config::RuleSetting) -> urzua_core::config::RequireEvidence {
     use urzua_core::config::RuleOpts;
     urzua_core::rules::DeciderRequiredOpts::from_setting(setting).require_evidence
 }
 
 /// The stricter of the head's and the base's `diff.decider-required` setting,
 /// level and option by option: the higher level (with the setting that holds it),
-/// and `require_evidence` when either side sets it, the rule's only option.
+/// and the stricter `require_evidence` of the two, the rule's only option.
 fn stricter_decider_setting(
     head: Option<&urzua_core::config::RuleSetting>,
     base: &urzua_core::config::RuleSetting,
@@ -2574,8 +2580,11 @@ fn stricter_decider_setting(
     } else {
         head.cloned().unwrap_or_default()
     };
-    if wants_evidence(base) || head.is_some_and(wants_evidence) {
-        merged.require_evidence = Some(true);
+    let strictest = head
+        .map_or(urzua_core::config::RequireEvidence::Never, evidence_of)
+        .max(evidence_of(base));
+    if strictest != urzua_core::config::RequireEvidence::Never {
+        merged.require_evidence = Some(strictest);
     }
     merged
 }
@@ -2641,6 +2650,8 @@ fn apply_base_gate(
     let head_level = head_setting.map_or(RuleLevel::Off, |s| s.level);
     if let Some(base_rule) = base.rule.as_ref() {
         let merged = stricter_decider_setting(head_setting, base_rule);
+        let base_evidence_stricter = evidence_of(base_rule)
+            > head_setting.map_or(urzua_core::config::RequireEvidence::Never, evidence_of);
         if head_setting != Some(&merged) {
             adjusted.rules.insert(rule.clone(), merged);
             changed = true;
@@ -2651,9 +2662,9 @@ fn apply_base_gate(
                     head_level.as_str()
                 )));
             }
-            if wants_evidence(base_rule) && !head_setting.is_some_and(wants_evidence) {
+            if base_evidence_stricter {
                 notices.push(note(format!(
-                    "{rule} sets require_evidence at the base revision and not here: the base's stricter option applies"
+                    "{rule} sets a stricter require_evidence at the base revision than here: the base's stricter option applies"
                 )));
             }
         }
@@ -2782,6 +2793,7 @@ fn load_context<'a>(
             deleted_records: diff.deleted_records,
             actors: None,
             session_receipts: diff.receipts,
+            actors_expected: false,
             base_authority: diff.base_authority,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,

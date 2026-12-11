@@ -167,6 +167,9 @@ pub struct RuleCtx<'a> {
     /// make, read only where the configuration asks the person in the agent
     /// session and there is no actors file (`ADR-102`).
     pub session_receipts: Option<&'a HashSet<PathBuf>>,
+    /// The run is one that should have an actors file (`--actors-expected`,
+    /// `MILE-375`).
+    pub actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`);
     /// `Absent` on a run with no `--base`.
     pub base_authority: &'a crate::authority::BaseAuthority,

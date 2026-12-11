@@ -65,6 +65,9 @@ fn kinds_text(authority: &AuthorityDecl) -> String {
 pub struct DeciderEvidence<'a> {
     pub actors: Option<&'a Actors>,
     pub receipts: Option<&'a HashSet<PathBuf>>,
+    /// The caller marked this a run that should have an actors file
+    /// (`--actors-expected`, `MILE-375`).
+    pub actors_expected: bool,
 }
 
 /// One gated change found in the diff.
@@ -378,7 +381,8 @@ fn finding_for(
     g: &Gated<'_>,
     judged: &Judged<'_>,
     actors: Option<&Actors>,
-    opts: &DeciderRequiredOpts,
+    required: bool,
+    unmarked_expected: bool,
     receipt: bool,
 ) -> Option<Finding> {
     let group = &g.gate.by;
@@ -386,10 +390,8 @@ fn finding_for(
         Some(label) => format!("{}, in {label}", g.gate.describe()),
         None => g.gate.describe(),
     };
-    let receipt = receipt
-        && actors.is_none()
-        && opts.require_evidence
-        && g.variant == "gated-move-without-decider";
+    let receipt =
+        receipt && actors.is_none() && required && g.variant == "gated-move-without-decider";
     let (message, declared_severity) = match (actors, receipt) {
         (Some(actors), _) if judged.table.satisfied(g.gate, actors) => return None,
         (None, true) => (
@@ -412,11 +414,16 @@ fn finding_for(
         ),
         (None, _) => (
             format!(
-                "{}: {} (gate: {gate_text}), but no --actors file was given, so who made it is not known and the decider group '{group}' cannot be checked; run `urzua check --base REF --actors FILE` (the gate action writes FILE)",
+                "{}: {} (gate: {gate_text}), but no --actors file was given, so who made it is not known and the decider group '{group}' cannot be checked; run `urzua check --base REF --actors FILE` (the gate action writes FILE){}",
                 g.path.display(),
                 g.what,
+                if unmarked_expected {
+                    "; require_evidence is 'expected' and this run was not marked --actors-expected, so the missing file is not held against it (a pull-request run of the gate action marks it)"
+                } else {
+                    ""
+                },
             ),
-            (!opts.require_evidence).then_some(FindingSeverity::Info),
+            (!required).then_some(FindingSeverity::Info),
         ),
     };
     Some(
@@ -452,7 +459,14 @@ pub fn decider_required(
     base: &BaseAuthority,
     opts: &DeciderRequiredOpts,
 ) -> (RuleExecution, Vec<Finding>) {
-    let DeciderEvidence { actors, receipts } = evidence;
+    let DeciderEvidence {
+        actors,
+        receipts,
+        actors_expected,
+    } = evidence;
+    let required = opts.require_evidence.required(actors_expected);
+    let unmarked_expected =
+        opts.require_evidence == crate::config::RequireEvidence::Expected && !actors_expected;
     const RULE_ID: &str = RULE_DIFF_DECIDER_REQUIRED;
     let (Some(changed), Some(head)) = (changed, config.authority.as_ref()) else {
         return not_applicable(RULE_ID);
@@ -472,7 +486,14 @@ pub fn decider_required(
         for g in &gated {
             gated_paths.insert(g.path);
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
-            findings.extend(finding_for(g, &judged, actors, opts, receipt));
+            findings.extend(finding_for(
+                g,
+                &judged,
+                actors,
+                required,
+                unmarked_expected,
+                receipt,
+            ));
         }
     }
     let population = census(PopulationUnit::ChangedPath, paths, |path| {
@@ -538,10 +559,15 @@ mod tests {
             DeciderEvidence {
                 actors: who,
                 receipts: None,
+                actors_expected: false,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts {
-                require_evidence: require,
+                require_evidence: if require {
+                    crate::config::RequireEvidence::Always
+                } else {
+                    crate::config::RequireEvidence::Never
+                },
             },
         )
     }
@@ -677,6 +703,57 @@ mod tests {
         assert_eq!(f[0].declared_severity, None);
     }
 
+    fn run_evidence(
+        require_evidence: crate::config::RequireEvidence,
+        actors_expected: bool,
+    ) -> Vec<Finding> {
+        let changed = [PathBuf::from(REC)];
+        decider_required(
+            Some(&changed),
+            &[adr("Accepted")],
+            &config(),
+            &BaseHistory {
+                committed: Some(&committed(CommittedStatus::Status("Proposed".into()))),
+                deleted: &[],
+            },
+            DeciderEvidence {
+                actors: None,
+                receipts: None,
+                actors_expected,
+            },
+            &BaseAuthority::Absent,
+            &DeciderRequiredOpts { require_evidence },
+        )
+        .1
+    }
+
+    #[test]
+    fn an_unmarked_run_under_expected_says_the_rule_is_expected() {
+        use crate::config::RequireEvidence;
+        let f = run_evidence(RequireEvidence::Expected, false);
+        assert_eq!(f[0].declared_severity, Some(FindingSeverity::Info));
+        assert!(
+            f[0].message.contains("require_evidence is 'expected'")
+                && f[0].message.contains("not marked --actors-expected"),
+            "{}",
+            f[0].message
+        );
+        let f = run_evidence(RequireEvidence::Expected, true);
+        assert_eq!(f[0].declared_severity, None);
+        assert!(
+            !f[0].message.contains("require_evidence is"),
+            "{}",
+            f[0].message
+        );
+        let f = run_evidence(RequireEvidence::Never, false);
+        assert_eq!(f[0].declared_severity, Some(FindingSeverity::Info));
+        assert!(
+            !f[0].message.contains("require_evidence is"),
+            "{}",
+            f[0].message
+        );
+    }
+
     fn deleted(status: Option<&str>) -> Vec<DeletedRecord> {
         vec![DeletedRecord {
             path: PathBuf::from(REC),
@@ -698,6 +775,7 @@ mod tests {
             DeciderEvidence {
                 actors: Some(who),
                 receipts: None,
+                actors_expected: false,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts::default(),

@@ -23,7 +23,7 @@ invalid), `environment` (something outside the tool is missing: a repository, a 
 below were written from that output.
 
 Every report also carries `next_action`, `next_action_argv`, `next_action_reason` and `next_action_inputs`, on every command and on a `not-run`
-report. `next_action` is one command to run next, as a string quoted for a POSIX shell such as
+report, except the verdict of `urzua harness run`, which prints none of the four (nor do `urzua describe` and `urzua harness hook`). `next_action` is one command to run next, as a string quoted for a POSIX shell such as
 `urzua fix --apply --ids <record> --actor agent`, or `null` when nothing is better than reading the
 findings; `next_action_argv` is the same command as an array of words with no quoting, `null` exactly
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
@@ -89,7 +89,7 @@ urzua init [--dry-run] [--types <name>,...] [--dir <dir>] [--config <path>]
 Two modes. **Adopt** (the default) proposes one record type per directory of numbered records and
 writes `.urzua/config.yaml`. It never moves or rewrites a record. **Greenfield**, for a repository with
 no records yet, is selected by `--types`: a comma-separated list of built-in profiles (`adr`, `rfc`,
-`spec`, `prd`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
+`spec`, `prd`, `milestone`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
 its statuses and required fields, plus a starter template at `.urzua/templates/<type>.md` that `new`
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
@@ -114,7 +114,7 @@ ids`](#migrate). See [Adopt an existing corpus](adopt.md).
 
 ```text
 urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--rules <id>,...]
-            [--stdin-path <path> [--at <rev>]] [--actors <file>]
+            [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
 ```
 
 Validates the records. Exits 1 when a finding blocks. Every flag and every output field is described
@@ -594,13 +594,13 @@ which is most of an export's size (this repository's 22 MB export is about 3.6 M
 about 1.3 of the export's 1.7 seconds here (release build), and leaves `items` out of the sections. Defaults are unchanged; the board reads
 `raw_text` and the items, and not the sections' `content`.
 
-`state` is one of `finished`, `dropped`, `under-way`, `not-started`, `open` or `none`, read from the type's
-`statuses.success`, `failure` and `progress` lists, and `state_decided_by` names the declaration that
+`state` is one of `finished`, `dropped`, `under-way`, `not-started`, `paused`, `open` or `none`, read from the type's
+`statuses.success`, `failure`, `paused` and `progress` lists, and `state_decided_by` names the declaration that
 decided it. A type that declares no `statuses.progress` cannot say work has begun, so its records that are neither
 finished nor dropped are `open`; `not-started` needs a declared progress set the status is not in. `waiting_on` is separate from it: a record can be under way and waiting. A record whose header cannot be read has
 state `none` (`state_decided_by` `header-unreadable`), is never ready and has no tree.
 `ready` means work someone can pick up: a record of a work type that has not begun (`not-started` or `open`), whose type
-declares statuses, and that waits on nothing. It is not `roadmap.ready`, which lists the open work records the declared pairs
+declares statuses, and that waits on nothing. A `paused` record is a status a person wrote to park the work (`statuses.paused`): it is never ready, and `children_by_state` counts it under `paused`, a key present only when some record type declares `statuses.paused`. `statuses.blocked` is not read here: `state` and `ready` come from the lists above and `roadmap.pairs`. It is not `roadmap.ready`, which lists the open work records the declared pairs
 reach that sit in the first wave with every dependency finished: that includes records already under way and leaves out
 records no pair reaches; the export's `ready` leaves out the former and includes the latter. Neither counts a free-text
 wait (a narrative field naming a record), only the declared pairs. The board lists the ready records that have no children.
