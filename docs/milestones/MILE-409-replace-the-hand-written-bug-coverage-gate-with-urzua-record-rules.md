@@ -4,7 +4,6 @@ Status: Planned
 Phase: '1'
 Track: engine-extensibility
 Implements: ADR-113
-Blocked-on: ADR-113
 ---
 # 409 — Replace the hand-written bug coverage gate with urzua record rules
 
@@ -29,3 +28,4 @@ Decision 1930 (2026-12-09), the maintainer relayed by central: "we should be dog
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Initial record, `Status: Planned`. **Why:** decision 1930 (2026-12-09), the maintainer relayed by central: "So, I approve all this"; `ADR-113` records the decision. | **structural** |
+> | 2026-12-10 | `Blocked-on: ADR-113` removed: the maintainer accepted `ADR-113` in a71af2c, so nothing blocks the work. | **structural** |

@@ -272,8 +272,17 @@ pub struct RoadmapNote {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Standing {
     Open,
+    /// Open, parked on purpose by a status its type declares `paused`: still
+    /// work in its waves, still waited on by its dependents, never ready.
+    Paused,
     Success,
     Failure,
+}
+
+impl Standing {
+    fn is_open(self) -> bool {
+        matches!(self, Standing::Open | Standing::Paused)
+    }
 }
 
 fn empty_roadmap(pairs: &[String]) -> Roadmap {
@@ -457,6 +466,7 @@ fn standing_of(
         (Some(_), None) => (status, Standing::Open, Some("states no Status")),
         (Some(d), Some(s)) if d.success.iter().any(|v| v == s) => (status, Standing::Success, None),
         (Some(d), Some(s)) if d.failure.iter().any(|v| v == s) => (status, Standing::Failure, None),
+        (Some(d), Some(s)) if d.is_paused_status(s) => (status, Standing::Paused, None),
         _ => (status, Standing::Open, None),
     }
 }
@@ -534,7 +544,7 @@ impl Order {
         let scope: BTreeSet<RecordId> = standing.keys().cloned().collect();
         let open: BTreeSet<RecordId> = scope
             .iter()
-            .filter(|id| standing.get(*id).copied().unwrap_or(Standing::Success) == Standing::Open)
+            .filter(|id| standing.get(*id).is_some_and(|s| s.is_open()))
             .cloned()
             .collect();
         let mut order = Order {
@@ -721,7 +731,7 @@ impl Order {
                 let open_deps: Vec<RecordId> = self
                     .work_deps_of(id)
                     .into_iter()
-                    .filter(|d| self.state(d) == Standing::Open && included.contains(d))
+                    .filter(|d| self.state(d).is_open() && included.contains(d))
                     .collect();
                 if open_deps.iter().all(|d| wave.contains_key(d)) {
                     let w = open_deps.iter().map(|d| wave[d] + 1).max().unwrap_or(0);
@@ -792,7 +802,10 @@ impl Order {
             // Ready is wave 0 and unblocked. With every type work that is just
             // unblocked; a work record behind open work through a finished
             // non-work record is unblocked but in a later wave, so not ready.
-            let is_ready = included.contains(id) && !blocked && wave.get(id) == Some(&0);
+            let is_ready = included.contains(id)
+                && !blocked
+                && wave.get(id) == Some(&0)
+                && self.state(id) != Standing::Paused;
             if is_ready {
                 ready.push(id.as_str().to_string());
             }

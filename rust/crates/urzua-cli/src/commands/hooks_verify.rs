@@ -153,10 +153,15 @@ impl VerifyReport {
     }
 }
 
+fn off_note(hook: &str) -> String {
+    format!("{hook} is declared off (hooks.{hook}: off): it was not run and is not expected to reach urzua")
+}
+
 fn managed_word(m: HookManaged) -> &'static str {
     match m {
         HookManaged::Block => "block",
         HookManaged::Declared => "declared",
+        HookManaged::Off => "off",
     }
 }
 
@@ -231,20 +236,26 @@ pub fn run_verify(
 fn explain(report: &mut VerifyReport, ws: &Workspace, hooks: &[&str], dir: &Path) {
     report.status = "explained";
     for hook in hooks {
+        let managed = ws.config.hooks.managed(hook);
+        let note = if managed == HookManaged::Off {
+            off_note(hook)
+        } else {
+            format!(
+                "with --run: runs {} once from {}, as git would, and reports whether it reaches urzua",
+                dir.join(hook).display(),
+                ws.repo_root.display()
+            )
+        };
         report.hooks.push(HookRun {
             hook: hook.to_string(),
             path: dir.join(hook).display().to_string(),
-            managed: managed_word(ws.config.hooks.managed(hook)),
+            managed: managed_word(managed),
             reached: None,
             exit_code: None,
             timed_out: false,
             invocation: String::new(),
             urzua_output: Vec::new(),
-            note: format!(
-                "with --run: runs {} once from {}, as git would, and reports whether it reaches urzua",
-                dir.join(hook).display(),
-                ws.repo_root.display()
-            ),
+            note,
         });
     }
     report.notice(
@@ -328,6 +339,20 @@ fn run_all(
     let timeout = Duration::from_secs(ws.config.hooks.verify_timeout_seconds);
     for hook in hooks {
         let managed = ws.config.hooks.managed(hook);
+        if managed == HookManaged::Off {
+            report.hooks.push(HookRun {
+                hook: hook.to_string(),
+                path: hooks_dir.join(hook).display().to_string(),
+                managed: managed_word(managed),
+                reached: None,
+                exit_code: None,
+                timed_out: false,
+                invocation: String::new(),
+                urzua_output: Vec::new(),
+                note: off_note(hook),
+            });
+            continue;
+        }
         let target = Target {
             root: &ws.repo_root,
             hook_path: hooks_dir.join(hook),
