@@ -100,6 +100,7 @@ fn state_word(state: StateCategory) -> &'static str {
         StateCategory::Dropped => "dropped",
         StateCategory::UnderWay => "under way",
         StateCategory::NotStarted => "not started",
+        StateCategory::Paused => "paused",
         StateCategory::Open => "open",
         StateCategory::NoStatuses => "no status",
     }
@@ -111,6 +112,7 @@ fn state_key(state: StateCategory) -> &'static str {
         StateCategory::Dropped => "dropped",
         StateCategory::UnderWay => "under-way",
         StateCategory::NotStarted => "not-started",
+        StateCategory::Paused => "paused",
         StateCategory::Open => "open",
         StateCategory::NoStatuses => "none",
     }
@@ -818,6 +820,9 @@ fn attention(page: &Page<'_>) -> String {
         .filter(|&i| page.record(i).view.state == StateCategory::UnderWay)
         .collect();
     let ready: Vec<usize> = all().filter(|&i| ready_leaf(page.record(i))).collect();
+    let paused: Vec<usize> = all()
+        .filter(|&i| page.record(i).view.state == StateCategory::Paused)
+        .collect();
     let mut out = String::new();
     let notes = no_transitions_note(page);
     let needs_right = |r: &ExportedRecord| {
@@ -861,6 +866,17 @@ fn attention(page: &Page<'_>) -> String {
         "ready",
         "No record is ready.",
     ));
+    if !paused.is_empty() {
+        out.push_str(&section_or(
+            "Paused",
+            &paused.len().to_string(),
+            false,
+            "",
+            &brief_rows(page, "paused", &paused, &by_status),
+            "paused",
+            "No record is paused.",
+        ));
+    }
     out
 }
 
