@@ -153,6 +153,7 @@ fn views(e: &ExportReport) -> Vec<(&'static str, &'static str, usize)> {
             "Not started",
             count(&state(StateCategory::NotStarted)),
         ),
+        ("paused", "Paused", count(&state(StateCategory::Paused))),
         ("open", "Open", count(&state(StateCategory::Open))),
     ];
     all.into_iter()
@@ -271,7 +272,7 @@ fn how_it_follows(e: &ExportReport, types: &[TypeFacts]) -> String {
     let _ = write!(out, "<dt>Work</dt><dd>The records of the types in <code>roadmap.work_types</code> (every type when it is not declared): {}. {tree}</dd>", esc(&list_or(&work, "none")));
     let _ = write!(out, "<dt>Under way</dt><dd>A record is under way when its status is in its type's <code>statuses.progress</code>. Types that declare one: {}. Without one a record that is neither finished nor dropped is open.</dd>", esc(&list_or(&with_progress, "none")));
     let _ = write!(out, "<dt>Needs you</dt><dd>A record appears when its status has a declared transition (<code>statuses.transitions</code>) to a status an <code>authority.gates</code> entry for its type reserves for a group. Types with such a gate: {}.</dd>", esc(&list_or(&gated, "none")));
-    out.push_str("<dt>Ready</dt><dd>A record with no children, of a work type that declares statuses, that has not begun and waits on nothing through the pairs in <code>roadmap.pairs</code>. A record under way is never ready.</dd>");
+    out.push_str("<dt>Ready</dt><dd>A record with no children, of a work type that declares statuses, that has not begun and waits on nothing through the pairs in <code>roadmap.pairs</code>. A record under way, or paused by a status in its type's <code>statuses.paused</code>, is never ready.</dd>");
     out.push_str("<dt>Finished, dropped</dt><dd>A status in the type's <code>statuses.success</code> is finished; one in <code>statuses.failure</code> is dropped.</dd></dl>");
     out
 }
