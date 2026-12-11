@@ -711,7 +711,7 @@ fn own_config() -> String {
 }
 
 #[test]
-fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person_free() {
+fn this_repositorys_own_authority_lets_an_agent_accept_and_still_denies_it_the_workflows() {
     let dir = common::TempDir::new("urzua-authority-own");
     for d in ["docs/adr", ".urzua", ".claude", "docs/rfc"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -732,11 +732,13 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
             "Deciders: beauwilliams\nAccepted-on: 2026-11-06",
         );
     let path = "docs/adr/ADR-1-t.md";
-    let (code, v) = run_edit(&dir, path, &accepted, "agent", &[]);
-    assert_eq!(code, 1, "{v}");
-    assert!(v["message"].as_str().unwrap().contains("acceptance"), "{v}");
-    let (code, v) = run_edit(&dir, path, &accepted, "human", &[]);
-    assert_eq!(code, 0, "{v}");
+    // The maintainer, 2026-12-11: agents may move an ADR or RFC to a decided status (PR #840).
+    // The engine's refusal of a gated move is covered against a fixture gate above.
+    for actor in ["agent", "human"] {
+        let (code, v) = run_edit(&dir, path, &accepted, actor, &[]);
+        assert_eq!(code, 0, "{actor}: {v}");
+        assert_ne!(v["verdict"], "block", "{actor}: {v}");
+    }
     for path in [
         ".github/workflows/ci.yml",
         ".github/actions/urzua-gate/action.yml",
@@ -755,8 +757,7 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 0, "{path}: {v}");
     }
-    // The maintainer, working by hand, accepts and `check --base` is satisfied by the
-    // pull request author being in the group, with no other evidence.
+    // No type gate is declared, so an acceptance needs no decider evidence from `check --base`.
     std::fs::write(dir.join("docs/adr/ADR-1-t.md"), &accepted).unwrap();
     let actors = write_actors(
         &dir,
