@@ -246,6 +246,31 @@ fn every_item_resolved_computes_delivered_and_fix_writes_done() {
 }
 
 #[test]
+fn a_status_row_names_the_lowest_evidence_tier_and_not_a_second_computed_value() {
+    let dir = repo(
+        "rowwording",
+        &config(ITEMS, "error"),
+        &[(1, milestone("Planned", "", BOTH_EVIDENCED))],
+    );
+    let out = run(
+        &dir,
+        &[
+            "fix",
+            "--apply",
+            "--ids",
+            "docs/milestones/MILE-1-m.md",
+            "--by",
+            "tester",
+        ],
+    );
+    assert!(out.status.success());
+    let text = std::fs::read_to_string(dir.join("docs/milestones/MILE-1-m.md")).unwrap();
+    assert!(text.contains("Status: Done"), "{text}");
+    assert!(!text.contains("computes to"), "{text}");
+    assert!(text.contains("lowest evidence tier"), "{text}");
+}
+
+#[test]
 fn some_items_resolved_is_partial_under_planned_and_fix_writes_in_progress() {
     let dir = repo(
         "partial-planned",
