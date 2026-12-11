@@ -240,11 +240,11 @@ an agent that can edit the plugin's hooks file can change what the next install 
 Install the plugin once per machine, at the release tag of the `urzua` you installed:
 
 ```sh
-claude plugin marketplace add urzuahq/urzua@v0.4.21
+claude plugin marketplace add urzuahq/urzua@v0.4.22
 claude plugin install urzua@urzua            # user scope; --scope project writes enabledPlugins in .claude/settings.json
 ```
 
-In a session, `/plugin marketplace add urzuahq/urzua@v0.4.21` then `/plugin install urzua@urzua` does the same.
+In a session, `/plugin marketplace add urzuahq/urzua@v0.4.22` then `/plugin install urzua@urzua` does the same.
 
 The tag shown is the release this page documents. Replace it with the tag your binary reports
 (`urzua --version` prints `urzua X.Y.Z` for the tag `vX.Y.Z`). Without a tag the plugin comes from the default branch,
