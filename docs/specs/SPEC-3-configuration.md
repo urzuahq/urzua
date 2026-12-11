@@ -1724,10 +1724,12 @@ migrate:
 
 - **`title_max_chars`** is a whole number from 1 to 200. A title is cut to it and then reduced to ASCII letters,
   digits and hyphens, one byte each, so the file name is the prefix, the number, two hyphens, `.md` and at most that
-  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest, enough for a type
-  prefix under 38 bytes, with the number, two hyphens and `.md` taking the rest; a longer prefix can still overflow
-  at the write. A larger value is refused at load because it would fail there for every prefix, after the run had
-  numbered its drafts.
+  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest. For the
+  default `PREFIX-N-slug.md` name that is enough for a type prefix of 40 bytes or less, since the number (up to 10
+  digits), two hyphens and `.md` take 15 of the 55; a longer prefix can still overflow at the write, and a declared
+  `identity` pattern is not covered. The ceiling is conservative, not a guarantee for every prefix. A larger value
+  is refused at load, with an error that names the bound, so a run does not number its drafts and only then
+  fail at the write.
 - **`max_scanned_bytes`** is a whole number, at least 1. It is not a security floor (see Format invariants and
   security floors): the floors bound input an agent hook reads before it judges an edit, where a lower value
   would let edits pass unjudged. This bound only chooses which of the repository's own tracked files

@@ -450,8 +450,10 @@ impl WaiveDecl {
 }
 
 /// A title is slugged to ASCII, one byte a character, so this leaves 55 of a
-/// file system's 255 bytes for the prefix, the number and the extension: enough for a
-/// type prefix under 38 bytes, a longer prefix can still pass the ceiling and overflow.
+/// file system's 255 bytes for the rest of the name. For the default
+/// `PREFIX-N-slug.md` name that holds a prefix of 40 bytes or less (the number,
+/// two hyphens and `.md` take 15); a longer prefix, or a declared `identity`
+/// pattern, can still overflow.
 const WAIVE_TITLE_MAX_CHARS_CEILING: usize = 200;
 
 impl Default for WaiveDecl {
