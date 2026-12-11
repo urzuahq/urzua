@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.195'
+Version: '0.198'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:45a63273ed5bb34c55cb4b0df4a6feb35fdc9e32085cea77b6aa44a00233d6d6, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1475,7 +1475,25 @@ authority:
   error. The configuration file is protected only if a gate lists `.urzua/config.yaml`; `urzua doctor` warns
   (`authority-config-gated`) when gates are declared and none does.
 - **`gates`** is a list. `{type, to, by}` gates a move of a record of that type to one of those statuses;
-  `{paths, by}` gates a change under those paths (a prefix or a glob, as in `diff.source-requires-record`).
+  `{paths, by}` gates a change under those paths (a prefix or a glob, as in `diff.source-requires-record`);
+  `{type, created, by}` gates a record of that type the pull request adds, or changes so it matches or while it
+  matches, whose every field named in `created` holds a value one of its patterns matches (`ADR-113` item 3, `MILE-409`), for example
+  `{type: waiver, created: {Rule: status.delivery-agreement, Scope: ["docs/bugs/**", "*"]}, by: maintainers}`.
+  A pattern is the whole value, or a glob (`*`, `?`, `[`) matched against the whole value, `*` within one
+  path component and `**` across them. So the pattern `*` is a glob matching any value without a `/`, not only
+  a literal `*`, which gates more waivers than the literal would and never fewer. A field is read without case, and every header field of that name in
+  any case is tried: the gate matches when any of them holds a matching value, so it sees the field a
+  waiver's loader reads (the first of that name without case) and the exactly spelled one alike. A record
+  the merge base holds (in place, or as a rename paired by `Stable-Id`) is gated whenever the head's copy
+  matches, whether the base's did or not: an edit that moves it into a match, and an edit of one that
+  already matched (extending a waiver's `Expires`, a reworded reason, a body or revision-log edit), alike.
+  A base copy that cannot be read is treated as new. A record the pull request deletes is not gated:
+  deleting a waiver brings its finding back. `diff.decider-required` reports, in an `info` notice per
+  creation-gated type, how many new or changed records it examined, how many matched and how many were
+  gated, as new, changed into a match or changed while matching. Only `diff.decider-required` reads a creation gate: the
+  editor hook's `acceptance` guardrail reads gates by status and does not refuse a new record. A creation
+  gate that names a field its type's closed field set does not declare, has no `type`, an empty `created`
+  or an empty pattern list, or also names `to` or `paths`, is a load error naming `authority.gates[N]`.
   `by` names a declared group. A gate that names a type no record type declares, a status that type does not
   declare (or a type that declares no statuses), a group `deciders` does not declare, or that mixes the two
   forms, is a load error naming `authority.gates[N]`. A key that is present but empty is refused, not read
@@ -3386,3 +3404,7 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | The `managed` bullet now says `declared` means the repository maintains the hook file itself and asserts that the file runs urzua, replacing an unclear sentence; the meaning is unchanged. **Why:** review of PR #828. | **structural** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> e012b6ea8d68. Reason: config.rs: HookManaged gains Off, HookDecl reads the bare word off, and validate_hooks skips an off hook's command check and rejects off with a command; every other key, default and validation the record cites is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and e012b6ea8d68 -> 45a63273ed5b; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.195 by this merge, the next number above the higher side's 0.194, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.194, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.195`. Adds the creation gate `{type, created, by}` to `authority.gates`: a record the pull request adds whose fields match is a gated change for `diff.decider-required` (variant `gated-creation-without-decider`); an edit in place or a rename is not, an unreadable base copy is treated as new, and the editor hook does not read it. **Why:** `ADR-113` item 3 makes a new waiver of `status.delivery-agreement` on a bug the maintainer's act, and its Consequences plan the engine work in `MILE-409`, which builds it first. | **substantive** |
+> | 2026-12-10 | Bumped to `0.196`. A creation gate also gates a record the merge base holds, in place or renamed, whose head copy matches when its base copy did not (an unreadable base copy counts as not matching); an edit of a record that already matched is not gated. A field is matched against every header field of its name in any case, not the exact spelling first, so the gate and a waiver's loader cannot read two different values; the earlier text said it was read "as a waiver's reserved fields are", which was not what the code did. `diff.decider-required` notes, per creation-gated type, how many records it examined and how many matched. **Why:** review of the `MILE-409` pull request: a waiver edited or renamed into a bug delivery-agreement waiver was not gated, and a waiver carrying `rule:` and `Rule:` waived one rule while the gate read the other. | **substantive** |
+> | 2026-12-10 | Bumped to `0.197`. A creation gate gates every change to a record whose head copy matches it: added, edited or renamed, whether or not its base copy matched, so extending a gated waiver's `Expires` or rewording its `Reason` needs a decider; a deleted record is not gated. The `info` notice counts the gated records as new, changed into a match or changed while matching. **Why:** the maintainer, 2026-12-10, relayed by the central session, answering the recommendation to gate edits to existing bug waivers: "Yes to all recommendations". | **substantive** |
+> | 2026-12-10 | Bumped to `0.198`. The creation gate's description says a record added or changed to match, or changed while it matches, is gated, as `0.197` made it, where it said only a record the pull request adds; and states that the pattern `*` is a glob matching any value without a `/`, not only a literal `*`. No behaviour change. **Why:** the review of pull request 830 found the gate's message and description still said only a new record was gated, and the pattern's reach unstated. | **substantive** |
