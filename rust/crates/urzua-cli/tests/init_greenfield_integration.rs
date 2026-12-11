@@ -765,3 +765,33 @@ fn a_milestone_filed_done_is_allowed_and_a_done_milestone_cannot_move_to_wontdo(
         .collect();
     assert!(on_second.is_empty(), "{checked}");
 }
+
+/// A rule a profile turns on that no type of the profile declares a key for
+/// examines nothing, which `check` reports as `config.scope-matches-nothing`.
+#[test]
+fn no_profile_enables_a_rule_that_examines_no_record_it_declares() {
+    for profile in [
+        "adr",
+        "rfc",
+        "spec",
+        "prd",
+        "milestone",
+        "skill",
+        "command",
+        "adr,rfc,spec,prd,milestone,skill,command",
+    ] {
+        let dir = repo(&format!("scope-{}", profile.replace(',', "-")));
+        let (code, report, _) = run(dir.path(), &["init", "--types", profile]);
+        assert_eq!(code, Some(0), "{profile}: {report}");
+        common::git(&dir, &["add", "-A"]);
+        let (_, checked, _) = run(dir.path(), &["check"]);
+        let idle: Vec<&str> = checked["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "config.scope-matches-nothing")
+            .filter_map(|f| f["message"].as_str())
+            .collect();
+        assert!(idle.is_empty(), "{profile}: {idle:?}\n{checked}");
+    }
+}
