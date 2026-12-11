@@ -1,0 +1,9 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under, declaring which statuses are decided, which headings are amendments and the dated form an amendment heading takes; not a record.
+  - path: docs/adr/ADR-1-undated.md
+    irregularity: an Accepted ADR with an amendment heading that carries no date, already in the corpus at its only commit.
+  - path: docs/adr/ADR-2-dated.md
+    irregularity: none -- an Accepted ADR whose amendment heading is dated in the declared form.
+  - path: docs/adr/ADR-3-proposed.md
+    irregularity: none -- the same undated heading on a Proposed ADR, which is not decided.

@@ -552,6 +552,13 @@ record_types:
           - {name: behaviour-preserving-refactor}
           - {name: unreachable-failure}
         cite_field: Justified-by
+      # A dated amendment in a decided record whose heading punctuation differs
+      # from the declared form. The heading cannot be renamed while the record is
+      # decided (section.decided-body-changed), so the cause does not change.
+      - rule: section.amendment-dated
+        reason_field: Category
+        categories:
+          - {name: decided-heading-punctuation}
   # A fact nobody builds (RFC-48, MILE-187): an open question or an observed
   # signal that a Depends-on can point at. Declared from configuration alone, with
   # primitives that already exist: a directory, a prefix and a padded identity, a
@@ -756,6 +763,11 @@ rules:
   section.decided-body-changed:
     level: error
     decision_types: {adr: [Accepted, Rejected, Superseded, Retired], rfc: [Accepted, Rejected, Superseded]}
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired], rfc: [Accepted, Rejected, Superseded]}
+    amendment_marker: ['^Amendment\b']
     appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
   header.required-fields: error
   # A condition's own extension prefix (MILE-141): `ext-` keys pass the closed

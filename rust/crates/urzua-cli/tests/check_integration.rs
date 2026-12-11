@@ -3499,6 +3499,9 @@ fn every_header_reading_rule_reports_a_header_none_type_as_out_of_scope() {
             "section.decided-body-changed" => format!(
                 "{id}: {{level: error, decision_types: {{note: [Done]}}, appendable_sections: [\"^Amendment\"]}}"
             ),
+            "section.amendment-dated" => format!(
+                "{id}: {{level: error, decision_types: {{note: [Done]}}, amendment_marker: [\"^Amendment\"], appendable_sections: [\"^Amendment \\\\(\\\\d{{4}}\"]}}"
+            ),
             "date.field-order" => {
                 format!("{id}: {{level: error, date_order: [{{earlier: Date, later: Accepted-on}}]}}")
             }
