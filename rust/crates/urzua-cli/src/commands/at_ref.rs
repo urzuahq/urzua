@@ -40,7 +40,19 @@ impl AtRef {
         })
     }
 
+    fn require_config(&self) -> Result<(), Failure> {
+        let config = crate::discovery::default_config_path(self.checkout.path());
+        if config.is_file() {
+            return Ok(());
+        }
+        Err(Failure::usage(format!(
+            "revision {} has no .urzua/config.yaml",
+            self.read_at.rev
+        )))
+    }
+
     pub(super) fn session(&self) -> Result<Session, Failure> {
+        self.require_config()?;
         Session::open_with(
             &[self.checkout.path().to_path_buf()],
             None,
