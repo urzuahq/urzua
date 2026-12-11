@@ -1,67 +1,57 @@
 ---
 Stable-Id: 01M6R3NK5C6BXVCRM0Y2JS1DT5
-Version: '0.20'
+Version: '0.21'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/audit.rs@sha256:7f54effa99c27c74c39869d05b39f69b13b2c030c24d2bd56db72fde59e86817, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:a14861923fda51f2326c7c96fb758953e56cf04a2d0ad64c90e30a25737a9e5d
+Realized-by: test:rust/crates/urzua-cli/tests/audit_removed_integration.rs@sha256:e777d59bbe6336d334ac0800e7d81129cabad507fd611dc1bd72c93856d34625
 Author: beauwilliams
-Subject: '`urzua audit` -- a deprecated alias of `urzua check` over the configured rules, with no rule set of its own.'
+Subject: '`urzua audit` -- removed; `urzua check` is the one read-only validator, and the replacement a caller moves to.'
 Implements: ADR-30
 Parent: SPEC-1
 ---
-# SPEC-11 — `urzua audit`
+# SPEC-11 — `urzua audit` (removed; see `check`)
 
 ## Purpose
 
-`urzua audit` was cross-record reconciliation kept apart from `check`: supersession reciprocity and
-dangling cross-references. It ran two rule functions `check` already runs, over the same corpus,
-producing the same report and exit codes (`RFC-38`). `ADR-53` made every rule a declared, opt-in
-policy, so a rule set hardcoded inside the tool overrides the adopter's declaration; that ownership was
-the root of `BUG-42`, `BUG-84` and `BUG-99`.
+`urzua audit` no longer exists. It was cross-record reconciliation kept apart from `check`: supersession
+reciprocity and dangling cross-references, over two rule functions `check` already runs (`RFC-38`).
+`ADR-53` made every rule a declared, opt-in policy, so a rule set hardcoded inside the tool overrode the
+adopter's declaration; that ownership was the root of `BUG-42`, `BUG-84` and `BUG-99`.
 
-`ADR-79` folds it into `check`. Today `audit` is a **deprecated alias** and owns no rule set. It is
-removed the release after.
+`ADR-79` folded it into `check`, kept it for one release as a deprecated alias that owned no rule set,
+and removed it. This spec is what remains of it: the statement of what a caller of `audit` does now.
 
-## What it does
+## What a caller does now
 
-`urzua audit` runs `check`'s engine over the rules the repository's configuration declares and enables,
-with no rule selection of its own, so its report **is** `check`'s: the same `status`, `findings`,
-`rules_executed`, `rules_selected` (`null`), `notices` and exit codes (`SPEC-2`). It cannot disagree with
-`check`, and it cannot exit 2 on a configuration `check` accepts. A corpus whose configuration declares
-neither of the two rules `audit` used to run, such as the one `init` writes for a corpus with no type
-prefix (`BUG-99`), is judged by whatever it does declare.
+`urzua check` is the replacement. It runs the rules the repository's configuration declares and enables,
+and its report is the report the alias gave: the same `status`, `findings`, `rules_executed` and exit
+codes (`SPEC-2`). For the narrower report `audit` gave before the alias,
+`urzua check --rules pointer.resolution,relation.supersession-reciprocity` (a rule the configuration does
+not declare is an error there, exit 2, rather than a silent empty run).
 
-It takes no arguments beyond the global `--config`. A consumer migrating to `urzua check` changes the
-invocation and nothing in the shape of what comes back; for the narrower report `audit` used to give,
-`urzua check --rules pointer.resolution,relation.supersession-reciprocity` (a rule the configuration
-does not declare is an error there, exit 2, rather than a silent empty run).
-
-## The deprecation notice
-
-Every report carries one `Notice` with `subject: "audit"` and severity `warning` naming the replacement,
-`urzua check`. A `Notice` never moves the exit code (`ADR-46`), so no adopter's build breaks on the
-warning. The only difference between an `audit` report and the `check` report is that notice.
+`urzua audit` is an unknown command: it exits 2 with the report every unknown command gets, whose `error`
+adds that `audit` was removed and to run `urzua check`. `urzua describe` and `urzua --help` list no
+`audit`, and `hooks.pre-commit` and `hooks.pre-push` may name only `check`.
 
 ## What's deliberately not built
 
-- **Writing.** Permanently out of scope. The reciprocity checker must never write; repair is `fix`
-  (`SPEC-8`), gated hard.
+- **Writing.** Permanently out of scope. The reciprocity checker never wrote; repair is `fix` (`SPEC-8`),
+  gated hard.
 - **A rule set, a path scope or a flag of its own.** Anything `audit` could be asked for is a `check`
   invocation.
-- **Removal.** The release after the deprecation release removes the command, with a clear message for a
-  caller that still invokes it. Re-adding it afterwards would cost a deprecation cycle of its own
-  (`ADR-79`).
+- **Another alias.** Re-adding the name would cost a deprecation cycle of its own (`ADR-79`).
 
 ## References
 
 - ADR-79 — the decision: fold `audit` into `check`, and keep one read-only validator.
-- RFC-38 — the proposal (sections 1 to 3 are built here).
-- ADR-30 — the earlier decision that `audit` reuse `check`'s rule functions, which this supersedes in
-  effect: it no longer calls them itself.
+- RFC-38 — the proposal (sections 1 to 3 are built).
+- ADR-30 — the earlier decision that `audit` reuse `check`'s rule functions, which `ADR-79` superseded in
+  effect.
 - ADR-53 — every rule is a declared policy.
 - BUG-42, BUG-84, BUG-99 — the bugs rooted in `audit` owning a rule set.
 - SPEC-2 — `check`, including `--rules` and `rules_selected`.
+- MILE-227 — the removal.
 
 > **Revision log**
 >
@@ -115,4 +105,9 @@ warning. The only difference between an `audit` report and the `check` report is
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` bd7f50b0aefb -> 0bdf91e97a34. Reason: check_integration.rs: the header-none census fixture's note type also declares `schedule: {target: Date}` so schedule.past-target is held to the out-of-scope census (MILE-410); no other test changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 0bdf91e97a34 -> a1084240daf1. Reason: ADR-114 (#795, Apply cards 2484 and 2507): .git-hooks pre-commit and pre-push print the not-run report and let the action through; .urzua/config.yaml sets protected-paths on_unjudged allow and refuse_at_edit; .claude/settings.json and the harness lock regenerated; AGENTS.md describes the narrowed refusal; check_integration.rs hook tests rewritten to the report-only hooks **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.21`. `urzua audit` is removed and is an unknown command; the spec now states the replacement, `urzua check`, and `Realized-by` names the test that shows the removal. The heading says `audit` is removed and points to `check`, so the specs index no longer lists it as a working command. **Why:** `MILE-227`; `ADR-79` decided the removal the release after the deprecation. | **substantive** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: test:rust/crates/urzua-cli/tests/audit_removed_integration.rs@sha256:e777d59bbe63 Reason: Pinned the replacement evidence after reading each file: audit_removed_integration.rs (new; asserts audit is an unknown command that names check, a hook running audit is refused, describe and help list no audit); check_rules_selection_integration.rs (the check --rules and own-corpus tests of the deleted audit_fold_integration.rs with the audit assertions dropped, bodies otherwise unchanged); the renamed corpus-b case check-reports-one-sided-supersession.yaml (same corpus, invocation is check). **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Pinned locator removed (attested by beauwilliams, identity: gh-verified, actor: agent): `code:rust/crates/urzua-cli/src/commands/audit.rs`@sha256:7f54effa99c27c74c39869d05b39f69b13b2c030c24d2bd56db72fde59e86817. Reason: Removed the pinned locator because MILE-227 removes `urzua audit`: the file or test it names is deleted or renamed, and its claim is carried by `check` (replacement evidence is pinned in this record or the item is waived under ADR-96 as superseded-by-decision (ADR-79) on the maintainer decision of 2026-12-10). **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Pinned locator removed (attested by beauwilliams, identity: gh-verified, actor: agent): `test:rust/crates/urzua-cli/tests/check_integration.rs`@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa. Reason: Removed the pinned locator because MILE-227 removes `urzua audit`: SPEC-11 now states the removal and rests on the test that shows it (audit_removed_integration.rs); the other file it pinned is no longer evidence for it. **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Pinned locator removed (attested by beauwilliams, identity: gh-verified, actor: agent): `test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs`@sha256:c54ac806e2c9b2f02f51bb222849fabc30ad3f80affb2d15bfd653064798688c. Reason: Removed the pinned locator because MILE-227 removes `urzua audit`: SPEC-11 now states the removal and rests on the test that shows it (audit_removed_integration.rs); the other file it pinned is no longer evidence for it. **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 68359d88311a -> a14861923fda. Reason: check_integration.rs: the header_none all-rules fixture gains a section.amendment-dated arm (decision_types, amendment_marker, appendable_sections) so the rule loads; suggested_action_integration.rs: the shipped-rule count goes from 87 to 88; no other assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

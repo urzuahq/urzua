@@ -70,10 +70,12 @@ jobs:
         with:
           workspaces: rust
 
+      # The release App's identity needs its token, which this job must not hold; the publish
+      # job re-authors the commit as the App's bot before pushing it.
       - name: configure git identity for the release-prep commit
         run: |
-          git config user.name "urzua-release-bot"
-          git config user.email "urzua-release-bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       # Deliberately not `continue-on-error`, which swallowed a six-day
       # release outage once (BUG-0027). This tolerates exactly one documented
@@ -168,6 +170,34 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      # A commit authored by an address no account owns is unattributed, and main's ruleset holds
+      # the release PR for an extra approval. Derived here, never hard-coded, so a renamed or
+      # replaced App cannot leave a stale identity behind.
+      - name: author the release commit as the App's bot
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          [ -n "$APP_SLUG" ] || { echo "::error::the token action returned no app-slug"; exit 1; }
+          APP_BOT_ID=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          case "$APP_BOT_ID" in
+            ''|*[!0-9]*) echo "::error::could not read the numeric id of ${APP_SLUG}[bot]"; exit 1 ;;
+          esac
+          tree=$(git rev-parse 'HEAD^{tree}')
+          parent=$(git rev-parse 'HEAD^')
+          message=$(git log -1 --format=%B)
+          git -c core.hooksPath=/dev/null \
+            -c user.name="${APP_SLUG}[bot]" \
+            -c user.email="${APP_BOT_ID}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit -q --amend --no-edit --reset-author
+          # The commit was checked above; the amend may change who made it and nothing else.
+          if [ "$(git rev-parse 'HEAD^{tree}')" != "$tree" ] || [ "$(git rev-parse 'HEAD^')" != "$parent" ] \
+            || [ "$(git log -1 --format=%B)" != "$message" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse release)" ]; then
+            echo "::error::re-authoring the release commit changed more than its author"
+            exit 1
+          fi
+          git log -1 --format='release commit authored by %an <%ae>, committed by %cn <%ce>'
       - name: push the release branch
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}

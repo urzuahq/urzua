@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use urzua_core::config::{Config, RecordTypeConfig, RelationRole};
+use urzua_core::header::Header;
 use urzua_core::record::Record;
 use urzua_core::report::{DiffScope, Notice, NoticeSeverity};
-use urzua_core::rules::{self, CommittedStatus};
+use urzua_core::rules::{self, CommittedHeaders, CommittedStatus};
 
 /// The examined set and the account of how it was reached.
 pub(crate) struct DiffExamination {
@@ -163,8 +164,8 @@ type DeletedCopy = (PathBuf, Option<Identity>, Option<String>);
 /// A deleted record as the merge base held it.
 type DeletedRecord = (PathBuf, Record);
 
-/// The statuses of the deleted base copies, by pairing identity.
-type DeletedByIdentity = HashMap<Identity, Vec<Option<String>>>;
+/// The statuses and headers of the deleted base copies, by pairing identity.
+type DeletedByIdentity = HashMap<Identity, Vec<(Option<String>, Header)>>;
 
 /// The merge-base path `record`, added by the diff, was renamed from, paired
 /// in order by: the same non-empty `Stable-Id`; the same record id (type and
@@ -244,19 +245,20 @@ fn deleted_by_stable_id(
     warned: &mut HashSet<PathBuf>,
 ) -> DeletedByIdentity {
     let mut out = DeletedByIdentity::new();
-    for (_, identity, status) in deleted_copies(
+    for (_, old) in deleted_records(
         repo_root,
         config,
         None,
         type_name,
-        status_field,
         changes,
         UnreadableCopy::RenamePairing,
         notices,
         warned,
     ) {
-        if let Some(identity) = identity {
-            out.entry(identity).or_default().push(status);
+        if let Some(identity) = rules::rename_identity(&old) {
+            let status =
+                urzua_core::authority::gate_status(&old.header, status_field).map(str::to_string);
+            out.entry(identity).or_default().push((status, old.header));
         }
     }
     out
@@ -417,8 +419,9 @@ pub(crate) fn committed_statuses(
     also: &std::collections::BTreeSet<&str>,
     notices: &mut Vec<Notice>,
     warned: &mut HashSet<PathBuf>,
-) -> HashMap<PathBuf, CommittedStatus> {
+) -> (HashMap<PathBuf, CommittedStatus>, CommittedHeaders) {
     let mut out = HashMap::new();
+    let mut headers = CommittedHeaders::new();
     // The deleted records' Stable-Ids, read once per type and only when a
     // changed record has no copy at its own path.
     let mut renamed_from: HashMap<String, DeletedByIdentity> = HashMap::new();
@@ -469,12 +472,16 @@ pub(crate) fn committed_statuses(
                             warned,
                         )
                     });
-                let matches: &[Option<String>] = rules::rename_identity(record)
+                let matches: &[(Option<String>, Header)] = rules::rename_identity(record)
                     .and_then(|identity| deleted.get(&identity))
                     .map_or(&[], Vec::as_slice);
+                if let [(_, header)] = matches {
+                    headers.insert(record.path.clone(), header.clone());
+                }
                 match matches {
                     [] => CommittedStatus::New,
-                    [Some(status)] => CommittedStatus::Status(status.clone()),
+                    [(Some(status), _)] => CommittedStatus::Status(status.clone()),
+                    [(None, _)] if type_config.status_decl().is_none() => CommittedStatus::Present,
                     _ => CommittedStatus::Unreadable,
                 }
             }
@@ -487,15 +494,18 @@ pub(crate) fn committed_statuses(
                 );
                 let field =
                     rules::relation_field_name(config, &record.record_type, RelationRole::Status);
-                match urzua_core::authority::gate_status(&old.header, field) {
+                let status = match urzua_core::authority::gate_status(&old.header, field) {
                     Some(v) => CommittedStatus::Status(v.to_string()),
+                    None if type_config.status_decl().is_none() => CommittedStatus::Present,
                     None => CommittedStatus::Unreadable,
-                }
+                };
+                headers.insert(record.path.clone(), old.header);
+                status
             }
         };
         out.insert(record.path.clone(), committed);
     }
-    out
+    (out, headers)
 }
 
 /// The config file's path as the diff names it, when the diff changed it.

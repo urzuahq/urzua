@@ -154,6 +154,9 @@ pub struct RuleCtx<'a> {
     /// Each changed record's `Status` at the merge base, for the types that
     /// declare `transitions`; `None` on a run with no `--base` (`ADR-72`).
     pub committed_statuses: Option<&'a HashMap<PathBuf, CommittedStatus>>,
+    /// The merge base's header of each changed record `committed_statuses`
+    /// covers, where it could be read; `None` on a run with no `--base`.
+    pub committed_headers: Option<&'a super::CommittedHeaders>,
     /// The records the diff deletes that are not a rename, for the types an
     /// authority status gate names (`diff.decider-required`).
     pub deleted_records: &'a [DeletedRecord],
@@ -227,8 +230,8 @@ pub struct StalePinScan {
 /// severity the rule body chose: the severity is the repository's call, not the
 /// rule's (`MILE-80`).
 ///
-/// Shared rather than owned by `check`: `audit` ran two rules directly and so
-/// could not be declined by any configuration (`BUG-42`).
+/// Shared rather than owned by `check`, so no command runs a rule the
+/// configuration declined (`BUG-42`).
 pub fn gate_and_run(
     config: &Config,
     id: &str,
@@ -444,6 +447,7 @@ mod tests {
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 
