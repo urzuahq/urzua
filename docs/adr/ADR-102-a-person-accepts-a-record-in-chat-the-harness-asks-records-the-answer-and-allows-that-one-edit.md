@@ -179,6 +179,19 @@ party is trusted, and the receipt row records the route and the host. The mainta
 picking "Trust them (Recommended)" when asked through AskUserQuestion. The Decision and the other amendments are
 unchanged; the host's prompt stays the first mechanism where it is shown.
 
+## Amendment (2026-12-11): agents may move an ADR or RFC to a decided status
+
+The maintainer decided on 2026-12-11, in their chat with the orchestrator: "Yeah can we just remove the
+agents can't move an ADR or RFC". This repository removes its `adr` and `rfc` type gates from `authority`
+(`ADR-89`, amendment of the same date) and turns the `acceptance` guardrail off, since with no type gate it
+has nothing to ask about. An agent's edit that moves an ADR or RFC to a decided status, made when the
+maintainer has asked for it, is no longer put to the person through the host's prompt or urzua's question,
+and no receipt row is written for it.
+
+The Decision and the earlier amendments are unchanged and stay what the engine offers: a repository that
+gates status moves can still set `in_session: ask` (`SPEC-3`). The change takes effect when the maintainer
+applies it to `.urzua/config.yaml`, a protected path.
+
 ## Reversibility
 
 Easy to walk back: the mode is opt-in, and removing it returns every repository to refuse. The cost of getting it wrong is an
@@ -214,3 +227,4 @@ Receipts already written stay valid records of what happened.
 > | 2026-11-17 | Amendment added: the host asks the person about the edit itself as the first mechanism, a typed harness command as the second, and no accept command in the engine. **Why:** Asked on 2026-11-17 to confirm that the host asks about the edit, with no accept command, and that this record be amended, the maintainer answered "I'm happy for you to amend ADR 102. I'll give you my acceptance."; the amendment marks what he said, what was relayed, and what the orchestrator specified pending his review. An adopting repository had met the refusal on a record its maintainer had approved in chat. Recorded by an agent through the shell at the maintainer's instruction. | **substantive** |
 > | 2026-11-18 | Amendment added: for the host's prompt, the receipt row is written in the approved write, nothing is stored, the pull request check does not read the row and locally it is honoured only under `require_evidence`, as unverified; the typed command and its stored approval are not built. **Why:** the maintainer answered "I accept." on 2026-11-17 to a description of that shape; the amendment of 2026-11-17 still described a following write read by CI. | **substantive** |
 > | 2026-11-20 | Amendment added: cross-reference to `ADR-105`, which adds the question route where no prompt is shown and narrows the limit of 2026-11-16 on hooks and host programs. **Why:** the maintainer said on 2026-11-20 "we should support both ... the current way is not working for any of the repos I work on" and chose "Trust them (Recommended)". | **substantive** |
+> | 2026-12-11 | Amendment added: this repository turns the `acceptance` guardrail off, so an agent's move of an ADR or RFC to a decided status is no longer put to the person; the mechanism stays in the engine. Decision text unchanged. **Why:** the maintainer, in their chat with the orchestrator on 2026-12-11: "Yeah can we just remove the agents can't move an ADR or RFC". | **substantive** |
