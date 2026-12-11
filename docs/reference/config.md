@@ -98,10 +98,11 @@ children and a reference against its target whatever their type. Omitted, the ru
 name that is not a declared type is a load error naming the rule and the type, and so is an empty list. A
 rule that judges the configuration, files that are not records, a diff's changed paths, the run itself or
 a type's directory does not take the key (`rule '<id>' does not take the option 'types'`, with the
-reason). A listed type the rule can never judge (a `header_shape: none` type for a rule that reads a
-header, a type no `part_of: true` field targets for `status.children-agreement`, a type without the
-`sections` key a section rule reads) loads, and `check` names every such entry in one
-`rule-types-never-judged` warning notice. `types` holds the same way on `check --base`, the editor hook's
+reason). A listed type the rule never judges, by the rule's own answer to which types it judges (what
+`urzua explain --type <name>` lists), loads, and `check` names every such entry in one
+`rule-types-never-judged` warning notice, as `<rule> lists '<type>', but none of the declarations it reads
+is on that type, so none of its records is judged`. The reason is the same for every entry, whether the type
+has no header, is no `part_of: true` target or lacks the `sections` key the rule reads. `types` holds the same way on `check --base`, the editor hook's
 `check --stdin-path` and `fix`, composes with `scope: changed` and the rule's other options, and
 `urzua explain --rule <id>` shows the declared list.
 
@@ -122,6 +123,22 @@ rules:
   section.decided-body-changed:
     level: error
     decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
+```
+
+### Dated amendments
+
+The opt-in rule `section.amendment-dated` reports a decided record whose `##` heading matches an
+`amendment_marker` pattern but no `appendable_sections` pattern, so an undated amendment is found in a
+whole-corpus run with no `--base`. `decision_types`, `amendment_marker` and `appendable_sections` are
+required. See `SPEC-3`, "Amendments are dated".
+
+```yaml
+rules:
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    amendment_marker: ['^Amendment\b']
     appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
 ```
 

@@ -1,5 +1,4 @@
 use super::*;
-use crate::config::RecordTypeConfig;
 
 /// Why `rule` refuses the `types:` option, or `None` when it takes it. Decided
 /// by what the rule judges, never per rule: a rule whose findings sit on a
@@ -25,9 +24,10 @@ pub fn types_refusal(rule: &str) -> Option<&'static str> {
 pub const NOTICE_RULE_TYPES_NEVER_JUDGED: &str = "rule-types-never-judged";
 
 /// Each enabled rule's `types:` entries that name a type the rule can never
-/// judge however its records are edited, with why. Read from the type's own
-/// declaration, so an entry whose type has no records yet is not reported: a
-/// corpus that has not written one is not a configuration that cannot.
+/// judge however its records are edited, with why. Read from the rule's own
+/// answer to which types it judges (`RuleDef::judged_types`), so an entry whose
+/// type has no records yet is not reported: a corpus that has not written one
+/// is not a configuration that cannot.
 pub fn rule_types_never_judged(config: &Config) -> Vec<(&'static str, String, &'static str)> {
     let mut out = Vec::new();
     for (rule, setting) in &config.rules {
@@ -37,63 +37,19 @@ pub fn rule_types_never_judged(config: &Config) -> Vec<(&'static str, String, &'
         if effective_level(config, def.id) == crate::config::RuleLevel::Off {
             continue;
         }
+        let judged = (def.judged_types)(config);
         for name in types {
-            let Some(rt) = config.record_types.get(name) else {
-                continue;
-            };
-            if let Some(why) = never_judges(def, name, rt, config) {
-                out.push((def.id, name.clone(), why));
+            if config.record_types.contains_key(name)
+                && !judged.iter().any(|j| &j.record_type == name)
+            {
+                out.push((def.id, name.clone(), NEVER_JUDGED_REASON));
             }
         }
     }
     out
 }
 
-fn never_judges(
-    def: &RuleDef,
-    name: &str,
-    rt: &RecordTypeConfig,
-    config: &Config,
-) -> Option<&'static str> {
-    if rt.has_no_header() && def.header_none == HeaderNone::OutOfScope {
-        return Some("it declares `header_shape: none` and the rule reads a header");
-    }
-    let sections = || {
-        crate::document_model::declared_model(name, rt)
-            .ok()
-            .flatten()
-            .and_then(|m| m.sections)
-    };
-    match def.reads_declaration? {
-        Declaration::PartOf => (!may_be_a_parent(config, name))
-            .then_some("no `part_of: true` pointer field names it as a target, so none of its records is a parent"),
-        Declaration::SectionsRequired => sections()
-            .is_none_or(|s| s.required.is_empty())
-            .then_some("it declares no `sections.required`"),
-        Declaration::UniqueHeadings => sections()
-            .is_none_or(|s| !s.unique_headings)
-            .then_some("it does not declare `sections.unique_headings`"),
-        Declaration::NoSkippedLevels => sections()
-            .is_none_or(|s| !s.no_skipped_levels)
-            .then_some("it does not declare `sections.no_skipped_levels`"),
-        Declaration::SectionOrder => sections()
-            .is_none_or(|s| s.order.is_none())
-            .then_some("it does not declare `sections.order`"),
-        _ => None,
-    }
-}
-
-/// Whether a record of `name` can be a parent: some `part_of` field may point
-/// at it (it names `name` among its targets, or constrains no target type).
-fn may_be_a_parent(config: &Config, name: &str) -> bool {
-    config.part_of.iter().any(|(record_type, field)| {
-        config
-            .pointer_targets
-            .get(record_type)
-            .and_then(|fields| fields.get(field))
-            .is_none_or(|targets| targets.is_empty() || targets.iter().any(|t| t == name))
-    })
-}
+const NEVER_JUDGED_REASON: &str = "none of the declarations it reads is on that type, so none of its records is judged (`urzua explain --type` lists the rules that judge a type)";
 
 /// One warning naming every `types:` entry that can never be judged, so the
 /// setting is never silently a no-op; nothing when there is none.

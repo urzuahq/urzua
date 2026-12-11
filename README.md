@@ -113,7 +113,7 @@ Even Google's own [AIP process](https://google.aip.dev/1) (200+ API decisions th
 Real rules, running against this repository's own `docs/` in CI on every commit. See [status](#status) for what's implemented versus designed but not yet built.
 
 <!-- readme-rules:start -->
-This build ships 87 rules in 26 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
+This build ships 88 rules in 26 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
 
 | Family | Rules | Rule ids |
 |---|---|---|
@@ -138,7 +138,7 @@ This build ships 87 rules in 26 families. A rule's id starts with its family. Ea
 | `relation` | 4 | `relation.cross-type-disallowed`, `relation.pair-reciprocity`, `relation.supersession-reciprocity`, `relation.target-status-undeclared` |
 | `revision-log` | 2 | `revision-log.change-class-required`, `revision-log.version-bump-required` |
 | `schedule` | 1 | `schedule.past-target` |
-| `section` | 6 | `section.decided-body-changed`, `section.duplicate`, `section.level-skipped`, `section.order`, `section.required`, `section.shape` |
+| `section` | 7 | `section.amendment-dated`, `section.decided-body-changed`, `section.duplicate`, `section.level-skipped`, `section.order`, `section.required`, `section.shape` |
 | `sequence` | 3 | `sequence.cycle`, `sequence.status-agreement`, `sequence.unresolved-blocker` |
 | `status` | 9 | `status.children-agreement`, `status.delivery-agreement`, `status.done-items-shape`, `status.forbidden-field-present`, `status.required-field-missing`, `status.transition-allowed`, `status.undeclared-value`, `status.unreachable-state`, `status.waived-item-stale` |
 | `type` | 3 | `type.dir-matches-nothing`, `type.no-declared-spec`, `type.record-outside-declared-dir` |

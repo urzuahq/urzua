@@ -2903,11 +2903,19 @@ fn load_stale_pins(session: &Session, selection: Option<&[String]>) -> rules::St
     let read = |locator: &urzua_core::locator::Locator| {
         crate::pins::read_pin(&session.repo_root, &session.config, &texts, locator)
     };
-    let (population, found, _failed_pins) =
-        urzua_core::fix::detect_rebaselines(&session.records, &session.config, &read);
+    let detect =
+        || urzua_core::fix::detect_rebaselines_examined(&session.records, &session.config, &read);
+    // The scan runs before the rule does, so the rule's `types:` is applied
+    // here: its population and examined set must agree with what it reports.
+    let (population, found, _failed_pins, examined) =
+        match rules::records_outside_types(&session.config, id, &session.records) {
+            Some(excluded) => urzua_core::report::with_records_outside_types(excluded, detect),
+            None => detect(),
+        };
     rules::StalePinScan {
         population: Some(population),
         found,
+        examined,
     }
 }
 
@@ -3269,6 +3277,7 @@ fn execution_notices(
 ) -> Vec<Notice> {
     let mut notices = excused_line_notices(executions);
     notices.extend(unread_marker_notices(executions));
+    notices.extend(unmatched_marker_notices(executions));
     notices.extend(executions.iter().flat_map(|e| {
         e.info_notes.iter().map(|line| Notice {
             severity: NoticeSeverity::Info,
@@ -3279,6 +3288,28 @@ fn execution_notices(
     }));
     notices.extend(undeclared_section_key_notices(config, executions));
     notices
+}
+
+/// One warning per rule that read decided records and matched none of their
+/// headings against its `amendment_marker`: a mistyped marker looks the same as
+/// a corpus with no amendment (`MILE-88`, `ADR-101`).
+fn unmatched_marker_notices(executions: &[RuleExecution]) -> Vec<Notice> {
+    executions
+        .iter()
+        .filter_map(|e| {
+            let population = e.population.as_ref()?;
+            let examined = population.examined();
+            (population.matched_headings() == Some(0) && examined > 0).then(|| Notice {
+                severity: NoticeSeverity::Warning,
+                subject: e.rule.clone(),
+                message: format!(
+                    "amendment_marker -- matched no heading in the {examined} decided record{} examined, so none was judged; check the pattern",
+                    if examined == 1 { "" } else { "s" }
+                ),
+                detail: None,
+            })
+        })
+        .collect()
 }
 
 /// A section rule enabled with no type declaring the key it reads passes

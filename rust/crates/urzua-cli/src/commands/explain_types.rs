@@ -56,7 +56,9 @@ const STATUS_RENDERED: &[&str] = &[
 
 const REPOSITORY_EXCLUDED: &[&str] = &["record_types", "rules"];
 
-const ENFORCEMENT_NOTE: &str = "Whether a declared condition or field rule is enforced is answered by the rules set in the configuration (`urzua explain --types --full`) and by `urzua check`.";
+const RULES_JUDGING_NOTE: &str = "The enabled rules that judge records of this type under this configuration, each from the rule's own answer: `declared_by` names the keys that bring the type in. A rule with `only_under_base` judges its records only on `urzua check --base`. A rule's `types:` setting narrows it and is named in `declared_by`.";
+
+const ENFORCEMENT_NOTE: &str = "Whether a declared condition or field rule is enforced is answered by the rules set in the configuration (`urzua explain --types --full`), by `rules_judging` in `urzua explain --type <name>` and by `urzua check`.";
 
 const SUMMARY_NOTE: &str = "These are declarations: whether a gate or a condition is acted on depends on what the configuration enables, which `urzua explain --types --full` and `urzua check` show, and `urzua explain --type <name>` says what counts as a missing value for a condition.";
 
@@ -153,6 +155,7 @@ pub(crate) fn build(
         lines: &lines,
         raw: &raw,
         repo_root: &ws.repo_root,
+        with_rules: only.is_some(),
     };
     let selected = ws
         .config
@@ -216,6 +219,8 @@ struct Ctx<'a> {
     lines: &'a ConfigLines,
     raw: &'a yaml_serde::Value,
     repo_root: &'a Path,
+    /// `--type`: each type also lists the rules that judge it.
+    with_rules: bool,
 }
 
 fn base(name: &str) -> String {
@@ -343,6 +348,9 @@ impl Ctx<'_> {
             out.push(("checklist", self.checklist(name, d)));
         }
         out.push(("gates", Value::from(self.gates(name))));
+        if self.with_rules {
+            out.push(("rules_judging", self.rules_judging(name)));
+        }
         let aliases: Vec<Value> = self
             .lines
             .aliases_under(&b)
@@ -353,6 +361,41 @@ impl Ctx<'_> {
         let raw = raw_get(self.raw, &["record_types", name]);
         out.extend(self.raw_rest(raw, &b, TYPE_RENDERED));
         obj(out)
+    }
+
+    /// The enabled rules that judge records of the type, each with its level as
+    /// set or defaulted and the key paths that bring the type in: taken from
+    /// each rule's own answer (`RuleDef::judged_types`), never worked out here.
+    fn rules_judging(&self, name: &str) -> Value {
+        let rules: Vec<Value> = urzua_core::rules::RULE_TABLE
+            .iter()
+            .filter_map(|def| {
+                let level = urzua_core::rules::effective_level(self.config, def.id);
+                if level == urzua_core::config::RuleLevel::Off {
+                    return None;
+                }
+                let judged = urzua_core::rules::judged_types(self.config, def)
+                    .into_iter()
+                    .find(|t| t.record_type == name)?;
+                let set = self.config.rules.contains_key(def.id);
+                let rule_key = key("rules", def.id);
+                let level_at = if set { self.at(&rule_key) } else { Value::Null };
+                let declared_by: Vec<Value> = judged
+                    .declared_by
+                    .iter()
+                    .map(|path| json!({"key_path": path, "at": self.at(path)}))
+                    .collect();
+                Some(json!({
+                    "id": def.id,
+                    "level": level.as_str(),
+                    "level_source": if set { "set" } else { "default" },
+                    "level_at": level_at,
+                    "declared_by": declared_by,
+                    "only_under_base": judged.only_under_base,
+                }))
+            })
+            .collect();
+        json!({"rules": rules, "note": RULES_JUDGING_NOTE})
     }
 
     fn summary(&self, name: &str, t: &RecordTypeConfig) -> Value {
