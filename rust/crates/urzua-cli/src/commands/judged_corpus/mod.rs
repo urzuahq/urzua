@@ -303,6 +303,7 @@ mod tests {
             "evidence.accepted-uncited" => "{level: warn, tiers: [test]}",
             "embodiment.claim-expired" => "{level: warn, anchor_field: Date, periods: [{type: known, days: 30}]}",
             "section.decided-body-changed" => "{level: warn, decision_types: {known: [Done]}, appendable_sections: [\"^Amendment\"]}",
+            "section.amendment-dated" => "{level: warn, decision_types: {known: [Done]}, amendment_marker: [\"^Amendment\"], appendable_sections: [\"^Amendment\"]}",
             "date.field-order" => "{level: warn, date_order: [{earlier: Date, later: Accepted-on}]}",
             "citation.path-exists" => "{level: warn, reference_sections: [\"References\"]}",
             "citation.issue-exists" => "{level: warn, reference_sections: [\"References\"], issue_refs: {snapshot: \".urzua/known-refs.json\", repository: \"o/r\", forms: [number]}}",
