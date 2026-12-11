@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M8J9BDJW3G7Q9M7RV4J47FBS
-Status: Open
+Status: Fixed
 Found-in: "urzua 0.4.15, the editor hook on a Write of a bug record filed Fixed with its fix (pull request 665), 2026-11-28"
-Realized-by:
+Realized-by: test:rust/crates/urzua-cli/tests/record_edit_hook_integration.rs#an_info_finding_is_listed_under_its_own_heading_not_as_a_warning@sha256:d5b8a7671583987976fb18f2397c82a7bed807c48166c96e96490473b2430670
 ---
 # 240 — The editor hook lists info findings under Warnings, so a deliberately non-gating finding reads as one to act on
 
@@ -16,9 +16,9 @@ There is no conflict. `.urzua/config.yaml` keeps `header.scaffold-mismatch` at `
 
 No test asserts how the hook's note labels an `info` finding beside a `warning`. The two levels were collapsed under one label: the distinct-states shape this project tracks (`BUG-125`).
 
-## Open question
+## Fix
 
-Whether the hook should show `info` findings under their own heading or not show them at all. Each choice decides what an agent sees on an edit, so it is left for when this is fixed.
+The hook shows `info` findings under their own heading, "Info (reported, never blocking)", apart from "Warnings (shown, not blocking)". The verdict stays `allow-with-warnings` whenever anything is shown, so the adapter relays info findings to the agent instead of staying quiet.
 
 ## References
 
@@ -29,3 +29,8 @@ Whether the hook should show `info` findings under their own heading or not show
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-28 | Filed as Open for the backlog. | **structural** |
+| 2026-12-10 | Fixed: the hook lists `info` findings under their own heading and no longer labels them as warnings. | **structural** |
+| 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: rust/crates/urzua-cli/tests/record_edit_hook_integration.rs#an_info_finding_is_not_listed_as_a_warning@sha256:af8c5808b7c7 Reason: an info-level section.required finding appears under an Info heading, not Warnings, and the verdict is allow **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+| 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
+| 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: rust/crates/urzua-cli/tests/record_edit_hook_integration.rs#an_info_finding_is_listed_under_its_own_heading_not_as_a_warning@sha256:d5b8a7671583 Reason: an info finding shows under an Info heading, apart from a warning in a mixed edit, and the adapter relays it **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+| 2026-12-10 | Pin moved to another locator (attested by beauwilliams, identity: gh-verified, actor: agent): `rust/crates/urzua-cli/tests/record_edit_hook_integration.rs#an_info_finding_is_not_listed_as_a_warning`@sha256:af8c5808b7c7f6d76dd60745650ce64b722f0d26bb104a5441dfaef6821ea861 -> `rust/crates/urzua-cli/tests/record_edit_hook_integration.rs#an_info_finding_is_listed_under_its_own_heading_not_as_a_warning`@sha256:d5b8a7671583987976fb18f2397c82a7bed807c48166c96e96490473b2430670. Reason: the test now also covers a mixed warning and info edit under one heading split, and the adapter test covers the relay **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
