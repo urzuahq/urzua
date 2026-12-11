@@ -550,9 +550,13 @@ enum Command {
     },
 
     /// Detect fields whose stated value disagrees with what the tool
-    /// computes (ADR-0015). Read-only by default. Tier 1 (Embodiment) is the
-    /// only drift tier implemented: any other `--tier` exits 2. `--rebaseline`
-    /// instead re-pins stale evidence pins.
+    /// computes from evidence (ADR-0015), and write the computed value back
+    /// with --apply. Read-only by default. It repairs `Embodiment` (tier 1),
+    /// the `Status` the delivery evidence implies, and the missing inverse of
+    /// a relation (tier 2); `--tier` accepts only 1. Other modes: `--rebaseline`
+    /// re-pins stale evidence pins, `--pin` pins evidence with an attributed
+    /// row, `--conflicts` resolves records a merge left unmerged, and
+    /// `--from-commit` adds the evidence a commit's closing trailers imply.
     Fix {
         /// Examine and repair only these records: a record file, or a
         /// directory holding records. A path that matches no record is
@@ -568,7 +572,8 @@ enum Command {
             conflicts_with_all = ["paths", "apply", "ids", "by", "force"]
         )]
         stdin_path: Option<PathBuf>,
-        /// The drift tier to compute; only tier 1 (Embodiment) exists.
+        /// The drift tier to compute; only 1 is accepted. The one built tier-2
+        /// repair, the missing inverse of a relation, runs in every run.
         #[arg(long, default_value_t = 1)]
         tier: u8,
         /// Write the computed values back. Requires --ids or --force, and
@@ -592,8 +597,8 @@ enum Command {
         /// default.
         #[arg(long, requires = "apply")]
         force: bool,
-        /// Re-pin stale `@sha256:` evidence pins instead of repairing
-        /// Embodiment (`MILE-181`). Without --apply it lists each stale pin
+        /// Re-pin stale `@sha256:` evidence pins instead of the repairs
+        /// above (`MILE-181`). Without --apply it lists each stale pin
         /// with its recorded and current hash; with --apply and --ids (or
         /// --force), --by and --reason it rewrites those records' pins and
         /// appends an attributed revision row.
