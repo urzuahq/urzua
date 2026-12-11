@@ -68,11 +68,8 @@ jobs:
       # The pin and its checksum live in one place, the platform install-knope unit.
       - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
 
-      - name: configure git identity for the release tag
-        run: |
-          git config user.name "urzua-release-bot"
-          git config user.email "urzua-release-bot@users.noreply.github.com"
-
+      # No local git identity: with knope.toml's [github] table, Release creates the tag through
+      # the Releases API as the token's owner, so a step that tried to commit here would fail.
       - name: tag and create the GitHub Release (ADR-0045)
         run: knope release --verbose
         env:
