@@ -44,6 +44,7 @@ pub struct GitRun {
     cwd: Option<PathBuf>,
     set_env: Vec<(String, String)>,
     unset_env: Vec<String>,
+    config: Vec<Setting>,
     stdin: Option<Vec<u8>>,
     discard_stderr: bool,
     own_group: bool,
@@ -92,6 +93,20 @@ impl GitRun {
         self
     }
 
+    /// Removes every variable in [`REPOSITORY_ENV`], so the directory git runs
+    /// in (or `--git-dir`) alone names the repository, work tree and index.
+    pub fn without_repository_env(mut self) -> Self {
+        self.unset_env
+            .extend(REPOSITORY_ENV.iter().map(|v| v.to_string()));
+        self
+    }
+
+    /// Gives this run the `settings`, passed as [`confine`] passes them.
+    pub(crate) fn config(mut self, settings: &[Setting]) -> Self {
+        self.config.extend_from_slice(settings);
+        self
+    }
+
     /// Feeds `bytes` on git's stdin (it is closed when they are written). Without
     /// this, stdin is `/dev/null`, as for `Command::output`.
     pub fn stdin(mut self, bytes: &[u8]) -> Self {
@@ -132,12 +147,41 @@ impl GitRun {
         for key in &self.unset_env {
             cmd.env_remove(key);
         }
+        let mut settings = self.config.clone();
+        if let Some(confined) = confined_settings(self.target()) {
+            settings.extend(confined);
+            for key in REPOSITORY_ENV {
+                cmd.env_remove(key);
+            }
+            for (key, value) in CONFINED_ENV {
+                cmd.env(key, value);
+            }
+        }
+        add_config_env(&mut cmd, &settings);
         #[cfg(unix)]
         if self.own_group {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
         cmd
+    }
+
+    /// The directory git runs in: each `-C` among git's own options, before
+    /// the subcommand, joined onto the working directory. A `-C` after the
+    /// subcommand is that command's argument.
+    fn target(&self) -> Option<PathBuf> {
+        let mut dir = self.cwd.clone().or_else(|| std::env::current_dir().ok())?;
+        let mut args = self.args.iter();
+        while let Some(arg) = args.next() {
+            if arg == "-C" {
+                dir = dir.join(args.next()?);
+            } else if TAKES_VALUE.iter().any(|o| arg == *o) {
+                args.next();
+            } else if !arg.as_encoded_bytes().starts_with(b"-") {
+                break;
+            }
+        }
+        Some(dir)
     }
 
     /// Runs git to completion and collects its stdout and stderr. The stdin
@@ -177,6 +221,160 @@ impl GitRun {
         cmd.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
         cmd.spawn()
     }
+}
+
+/// git's own options, other than `-C`, whose value is the next argument.
+const TAKES_VALUE: &[&str] = &[
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+    "--attr-source",
+];
+
+/// One configuration setting, key and value kept apart and as bytes, so a key
+/// holding `=` or bytes that are not UTF-8 reaches git exactly.
+pub(crate) type Setting = (OsString, OsString);
+
+/// Trees whose content is untrusted (a commit checked out to be judged), each
+/// with the settings every git run inside it gets, so no command the
+/// repository's config names by a path relative to that tree runs (BUG-255).
+static CONFINED: std::sync::Mutex<Vec<(PathBuf, Vec<Setting>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Gives every later git run inside `tree` the `settings`.
+pub(crate) fn confine(tree: &Path, settings: Vec<Setting>) {
+    let mut confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    confined.push((tree.to_path_buf(), settings));
+}
+
+/// Undoes [`confine`] for `tree`.
+pub(crate) fn release(tree: &Path) {
+    let mut confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    confined.retain(|(t, _)| t != tree);
+}
+
+/// The settings for a run inside a confined tree, `None` when the run is in
+/// none.
+fn confined_settings(target: Option<PathBuf>) -> Option<Vec<Setting>> {
+    let target = target?;
+    let confined = CONFINED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut hit = false;
+    let mut settings = Vec::new();
+    for (tree, own) in confined.iter() {
+        if target.starts_with(tree) {
+            hit = true;
+            settings.extend(own.iter().cloned());
+        }
+    }
+    hit.then_some(settings)
+}
+
+/// The variables that point git at a repository, work tree, index or object
+/// store other than the one its directory names: what `git rev-parse
+/// --local-env-vars` lists, less the configuration variables, plus
+/// `GIT_NAMESPACE`. A git hook inherits several (`GIT_DIR`, `GIT_INDEX_FILE`,
+/// `GIT_WORK_TREE` under `git --work-tree`), and a run in a confined tree that
+/// kept them would read or write the caller's repository (BUG-255).
+pub const REPOSITORY_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+];
+
+/// Set for every run in a confined tree: a missing object is not fetched,
+/// since a fetch runs the remote's upload-pack or ssh command with the tree as
+/// its working directory, where a relative one is a file the commit carries.
+/// `GIT_NO_LAZY_FETCH` needs git 2.45; an empty `GIT_ALLOW_PROTOCOL` refuses
+/// every transport on any older git.
+const CONFINED_ENV: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")];
+
+const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
+
+/// Appends `settings` to `GIT_CONFIG_PARAMETERS` as `'key'='value'` pairs (the
+/// form git 2.31 and later read, a key passed whole even when it holds `=`).
+/// git reads that variable last, after `GIT_CONFIG_COUNT` and every file, so
+/// these settings win over any inherited from a `git -c` parent (a hook or an
+/// alias). A part that cannot be encoded exactly leaves a value git refuses.
+fn add_config_env(cmd: &mut Command, settings: &[Setting]) {
+    if settings.is_empty() {
+        return;
+    }
+    let inherited = match cmd.get_envs().find(|(k, _)| *k == OsStr::new(PARAMETERS)) {
+        Some((_, value)) => value.map(OsStr::to_os_string),
+        None => std::env::var_os(PARAMETERS),
+    };
+    cmd.env(PARAMETERS, parameters(inherited.as_deref(), settings));
+}
+
+fn parameters(inherited: Option<&OsStr>, settings: &[Setting]) -> OsString {
+    // An unterminated quote: git stops with "bogus format" and runs nothing.
+    const REFUSED: &str = "'";
+    let Some(mut out) = inherited.map_or(Some(Vec::new()), os_bytes) else {
+        return OsString::from(REFUSED);
+    };
+    for (key, value) in settings {
+        let (Some(key), Some(value)) = (os_bytes(key), os_bytes(value)) else {
+            return OsString::from(REFUSED);
+        };
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        sq_quote(&mut out, &key);
+        out.push(b'=');
+        sq_quote(&mut out, &value);
+    }
+    bytes_os(out).unwrap_or_else(|| OsString::from(REFUSED))
+}
+
+/// git's `sq_quote_buf`: single-quoted, with `'` and `!` written as `'\''`
+/// and `'\!'`, which is what its parser undoes.
+fn sq_quote(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'\'');
+    for &b in bytes {
+        if b == b'\'' || b == b'!' {
+            out.extend_from_slice(b"'\\");
+            out.push(b);
+            out.push(b'\'');
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(b'\'');
+}
+
+#[cfg(unix)]
+fn os_bytes(s: &OsStr) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(s.as_bytes().to_vec())
+}
+
+#[cfg(unix)]
+fn bytes_os(bytes: Vec<u8>) -> Option<OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    Some(OsString::from_vec(bytes))
+}
+
+/// Off Unix an environment value is not arbitrary bytes: only UTF-8 is
+/// encoded, anything else is refused.
+#[cfg(not(unix))]
+fn os_bytes(s: &OsStr) -> Option<Vec<u8>> {
+    s.to_str().map(|s| s.as_bytes().to_vec())
+}
+
+#[cfg(not(unix))]
+fn bytes_os(bytes: Vec<u8>) -> Option<OsString> {
+    String::from_utf8(bytes).ok().map(OsString::from)
 }
 
 /// git's stderr, lossily decoded and trimmed: the text callers put after
@@ -273,5 +471,56 @@ mod tests {
         assert!(e.starts_with("git rev-parse failed: "), "{e}");
         assert!(e.contains("absent"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn target_follows_only_a_dash_c_before_the_subcommand() {
+        let base = std::env::temp_dir();
+        let run = |args: &[&str]| GitRun::new().cwd(&base).args(args).target().unwrap();
+        assert_eq!(run(&["-C", "a", "-C", "b", "status"]), base.join("a/b"));
+        assert_eq!(
+            run(&["-c", "x.y=z", "--git-dir", "g", "-C", "a", "log"]),
+            base.join("a")
+        );
+        assert_eq!(run(&["-c", "-C", "log"]), base);
+        assert_eq!(run(&["grep", "-C", "3", "x"]), base);
+        assert_eq!(run(&["-C", "a", "grep", "-C", "3", "x"]), base.join("a"));
+    }
+
+    #[test]
+    fn a_setting_is_quoted_as_git_quotes_it() {
+        let settings = [(OsString::from("a.b=c.d"), OsString::from("it's !"))];
+        assert_eq!(
+            parameters(Some(OsStr::new("'x.y'='1'")), &settings),
+            OsString::from("'x.y'='1' 'a.b=c.d'='it'\\''s '\\!''")
+        );
+        assert_eq!(parameters(None, &settings[..0]), OsString::new());
+    }
+
+    #[test]
+    fn a_setting_wins_over_an_inherited_one_with_any_bytes() {
+        let settings = [
+            (OsString::from("x.k=e.v"), OsString::from("o'u!r\\")),
+            (OsString::from("x.y"), OsString::from("")),
+        ];
+        let out = GitRun::new()
+            .args(["config", "--get-all", "x.k=e.v"])
+            .env("GIT_CONFIG_PARAMETERS", "'x.k=e.v'='theirs'")
+            .config(&settings)
+            .output()
+            .unwrap();
+        assert_eq!(out.stdout, b"theirs\no'u!r\\\n");
+    }
+
+    #[test]
+    fn a_malformed_inherited_value_stops_git() {
+        for inherited in ["'x.y'='open", "'x.y'='v'\\", "x"] {
+            let out = GitRun::new()
+                .args(["config", "--get", "x.y"])
+                .env("GIT_CONFIG_PARAMETERS", inherited)
+                .config(&[(OsString::from("x.y"), OsString::from("ours"))])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{inherited}: {out:?}");
+        }
     }
 }

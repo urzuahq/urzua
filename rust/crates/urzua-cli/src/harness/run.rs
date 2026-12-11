@@ -31,7 +31,7 @@ use super::gate;
 use super::lock;
 use super::settings;
 use crate::commands::check::judge_proposed;
-use crate::emit;
+use crate::emit_verdict;
 use crate::session::Workspace;
 
 mod ask;
@@ -364,7 +364,7 @@ pub fn run_edit(config: Option<PathBuf>) -> ExitCode {
         Ok(request) => judge_edit(config, request),
         Err(why) => cannot_place(config.as_deref(), Actor::Agent, &why),
     };
-    emit(&verdict)
+    emit_verdict(&verdict)
 }
 
 /// The verdict for an edit whose request cannot be placed in a repository (it
@@ -1303,7 +1303,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
 }
 
 /// What the edit leaves standing: the history note, the errors the record on
-/// disk already has, and the warnings.
+/// disk already has, the warnings, and the info findings under their own heading.
 fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> String {
     let mut note = histnote.to_string();
     if !existing.is_empty() {
@@ -1312,10 +1312,20 @@ fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> 
             describe(existing, true)
         ));
     }
-    if !others.is_empty() {
+    let (info, warnings): (Vec<&Finding>, Vec<&Finding>) = others
+        .iter()
+        .copied()
+        .partition(|f| f.severity == FindingSeverity::Info);
+    if !warnings.is_empty() {
         note.push_str(&format!(
             "\nWarnings (shown, not blocking):\n{}",
-            describe(others, true)
+            describe(&warnings, true)
+        ));
+    }
+    if !info.is_empty() {
+        note.push_str(&format!(
+            "\nInfo (reported, never blocking):\n{}",
+            describe(&info, true)
         ));
     }
     note
@@ -1683,12 +1693,12 @@ pub fn run_session_start(config: Option<PathBuf>) -> ExitCode {
         let _ = std::env::set_current_dir(cwd);
     }
     if config.is_none() && ungoverned(request.project_dir.as_deref(), &[]) {
-        return emit(&Verdict::new("allow", None, String::new()));
+        return emit_verdict(&Verdict::new("allow", None, String::new()));
     }
     if config.is_none() {
         enter_governed_cwd(request.project_dir.as_deref());
     }
-    emit(&session_start(config))
+    emit_verdict(&session_start(config))
 }
 
 /// The settings files read so far, `None` when absent or unreadable.

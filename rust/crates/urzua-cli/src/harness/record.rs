@@ -467,6 +467,9 @@ fn reverify(run: &mut Run, path: &str, reason: &str) -> Outcome {
 }
 
 fn done(run: &mut Run, path: &str) -> Outcome {
+    if !Path::new(path).exists() {
+        return Err(refuse("usage", format!("{path} matched no record (an argument is a record's repo-relative path, not its id)")));
+    }
     let by = identity_or("this")?;
     let (rc, out) = run
         .urzua(&[

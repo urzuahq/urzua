@@ -23,7 +23,7 @@ invalid), `environment` (something outside the tool is missing: a repository, a 
 below were written from that output.
 
 Every report also carries `next_action`, `next_action_argv`, `next_action_reason` and `next_action_inputs`, on every command and on a `not-run`
-report. `next_action` is one command to run next, as a string quoted for a POSIX shell such as
+report, except the verdict of `urzua harness run`, which prints none of the four (nor do `urzua describe` and `urzua harness hook`). `next_action` is one command to run next, as a string quoted for a POSIX shell such as
 `urzua fix --apply --ids <record> --actor agent`, or `null` when nothing is better than reading the
 findings; `next_action_argv` is the same command as an array of words with no quoting, `null` exactly
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
@@ -89,7 +89,7 @@ urzua init [--dry-run] [--types <name>,...] [--dir <dir>] [--config <path>]
 Two modes. **Adopt** (the default) proposes one record type per directory of numbered records and
 writes `.urzua/config.yaml`. It never moves or rewrites a record. **Greenfield**, for a repository with
 no records yet, is selected by `--types`: a comma-separated list of built-in profiles (`adr`, `rfc`,
-`spec`, `prd`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
+`spec`, `prd`, `milestone`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
 its statuses and required fields, plus a starter template at `.urzua/templates/<type>.md` that `new`
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
@@ -114,7 +114,7 @@ ids`](#migrate). See [Adopt an existing corpus](adopt.md).
 
 ```text
 urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--rules <id>,...]
-            [--stdin-path <path> [--at <rev>]] [--actors <file>]
+            [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
 ```
 
 Validates the records. Exits 1 when a finding blocks. Every flag and every output field is described
@@ -466,7 +466,7 @@ working tree (the same checkout `check --at` uses): a record changed only in the
 appear. The output gains `read_at` with the `rev` as given and the full `commit` it resolved to. A
 `<rev>` that does not name a commit is a usage error naming it, never an empty roadmap. With `--serve`
 the revision is resolved again on every request, so the page follows a ref that moves. `--ref`
-excludes `--repo` and `-c`, because the configuration is the revision's. urzua never fetches: to follow
+excludes `--repo` and `--config`, because the configuration is the revision's. urzua never fetches: to follow
 a remote, run `git fetch` outside it, on a schedule, and serve a remote-tracking ref:
 
 ```text
