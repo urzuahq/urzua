@@ -2230,3 +2230,21 @@ fn without_refuse_at_edit_every_protected_path_is_refused_at_edit() {
         assert_eq!(v["verdict"], "block", "{path}: {v}");
     }
 }
+
+#[test]
+fn record_done_given_a_record_id_says_it_matched_no_record() {
+    let dir = fixture("done-by-id", &config(""));
+    let out = common::urzua()
+        .args(["harness", "record", "done", "ADR-1"])
+        .current_dir(&dir)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", common::stub_gh_dir().display()),
+        )
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(text.contains("matched no record"), "{text}");
+    assert!(!text.contains("add the evidence first"), "{text}");
+}
