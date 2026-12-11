@@ -325,10 +325,15 @@ fn symlink_refusal_gate_check(
     let rel = crate::discovery::relative_to_root(repo_root, config_path)
         .unwrap_or_else(|_| config_path.to_path_buf());
     let shown = rel.display();
-    let gated = config
-        .authority
-        .as_ref()
-        .is_some_and(|a| a.protects_path(&rel));
+    // CI's matcher (`diff.decider-required`), not the editor hook's case-folding
+    // one: only a gate CI enforces makes lowering the refusal need a decider.
+    let gated = config.authority.as_ref().is_some_and(|a| {
+        a.gates.iter().filter(|g| g.is_path_gate()).any(|g| {
+            g.paths
+                .iter()
+                .any(|e| urzua_core::rules::path_matches_entry(&rel, e))
+        })
+    });
     Some(if gated {
         DoctorCheck::new(
             "symlink-refusal-gate",

@@ -498,3 +498,71 @@ fn a_waiver_does_not_suppress_the_finding() {
     assert_eq!(report["blocking"], true, "{stdout}");
     assert_eq!(code, 1, "{stdout}");
 }
+
+#[test]
+fn a_symlinked_folder_beneath_a_recursive_type_directory_is_a_blocking_finding_naming_it() {
+    let dir = fixture("recursive-sub");
+    let recursive = CONFIG.replace(
+        "dir: \"docs/adr\"\n",
+        "dir: \"docs/adr\"\n    recursive: true\n",
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), recursive).unwrap();
+    std::fs::create_dir_all(dir.join("docs/adr/sub")).unwrap();
+    std::fs::write(dir.join("docs/adr/sub/ADR-5-e.md"), PROPOSED).unwrap();
+    commit_all(&dir, "nested record");
+    git(&dir, &["tag", "nested"]);
+    link_directory(&dir, "docs/adr/sub", "notes/sub", "../../notes/sub");
+    std::fs::write(dir.join("notes/sub/ADR-5-e.md"), ACCEPTED).unwrap();
+    commit_all(&dir, "flip behind the link");
+    let mallory = actors(&dir, "mallory");
+    for args in [
+        &["check"][..],
+        &["check", "--base", "nested", "--actors", &mallory][..],
+    ] {
+        let (code, report, stdout) = run(&dir, args);
+        let found = escapes(&report);
+        assert_eq!(found.len(), 1, "{args:?}: {stdout}");
+        assert_eq!(found[0]["file"], "docs/adr/sub", "{args:?}: {stdout}");
+        assert!(
+            found[0]["message"].as_str().unwrap().contains("notes/sub"),
+            "{args:?}: {stdout}"
+        );
+        assert_eq!(report["blocking"], true, "{args:?}: {stdout}");
+        assert_eq!(code, 1, "{args:?}: {stdout}");
+    }
+}
+
+#[test]
+fn a_symlinked_record_folder_of_a_folder_layout_type_is_a_blocking_finding_naming_it() {
+    let dir = fixture("folder-layout");
+    let folder = CONFIG.replace(
+        "dir: \"docs/adr\"\n",
+        "dir: \"docs/adr\"\n    layout: folder\n    entry: README.md\n",
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), folder).unwrap();
+    git(&dir, &["rm", "-q", PATH_1]);
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::create_dir_all(dir.join("notes/ADR-6-f")).unwrap();
+    std::fs::write(dir.join("notes/ADR-6-f/README.md"), PROPOSED).unwrap();
+    std::os::unix::fs::symlink("../../notes/ADR-6-f", dir.join("docs/adr/ADR-6-f")).unwrap();
+    commit_all(&dir, "linked record folder");
+    let (code, report, stdout) = run(&dir, &["check"]);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr/ADR-6-f", "{stdout}");
+    assert_eq!(code, 1, "{stdout}");
+}
+
+#[test]
+fn check_stdin_path_on_an_untracked_link_at_a_governed_path_reports_it() {
+    let dir = fixture("stdin-untracked");
+    std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();
+    commit_all(&dir, "target");
+    // Not added: git does not track the link, so only the proposal names it.
+    std::os::unix::fs::symlink("../../notes/y.md", dir.join("docs/adr/ADR-2-b.md")).unwrap();
+    let (code, report, stdout) = check_stdin(&dir, "docs/adr/ADR-2-b.md", PROPOSED);
+    let found = escapes(&report);
+    assert_eq!(found.len(), 1, "{stdout}");
+    assert_eq!(found[0]["file"], "docs/adr/ADR-2-b.md", "{stdout}");
+    assert_eq!(code, 1, "{stdout}");
+}

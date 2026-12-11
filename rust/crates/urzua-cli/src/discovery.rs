@@ -228,7 +228,7 @@ pub(crate) fn escaping_records(
         if index_symlinks.contains(rel) && !on_disk_link {
             out.push(urzua_core::rules::EscapingRecord {
                 path: rel.clone(),
-                reason: "that git records as a symbolic link (mode 120000), checked out here as a plain file holding the link's target because core.symlinks is false (a record is read where it is tracked, never through a link)".to_string(),
+                reason: "that git records as a symbolic link (mode 120000), but is a plain file here holding the link's target (core.symlinks is false, or the link was replaced by a file not yet staged) (a record is read where it is tracked, never through a link)".to_string(),
             });
             continue;
         }
@@ -246,7 +246,54 @@ pub(crate) fn escaping_records(
             ),
         });
     }
+    out.extend(linked_folders_beneath(
+        repo_root,
+        index_symlinks,
+        config,
+        &shown,
+    ));
     out
+}
+
+/// Each tracked link that sits where a record folder could be, beneath a
+/// directory of a type that walks beneath its directories (`recursive`, or
+/// `layout: folder`): git tracks the link and none of the records behind it,
+/// and the link's own path is no record's path, so without this they would
+/// leave the corpus with nothing reported.
+fn linked_folders_beneath(
+    repo_root: &Path,
+    index_symlinks: &HashSet<PathBuf>,
+    config: &Config,
+    shown: &dyn Fn(&Path) -> String,
+) -> Vec<urzua_core::rules::EscapingRecord> {
+    let mut found: Vec<&PathBuf> = index_symlinks
+        .iter()
+        .filter(|rel| {
+            !is_governed(config, rel)
+                && config
+                    .record_types
+                    .values()
+                    .any(|t| t.walks_beneath() && t.owns_dir(rel.parent()))
+                && std::fs::symlink_metadata(repo_root.join(rel)).is_ok()
+        })
+        .collect();
+    found.sort();
+    found
+        .into_iter()
+        .map(|rel| {
+            let target = repo_root
+                .join(rel)
+                .canonicalize()
+                .map_or_else(|_| "a path that does not resolve here".to_string(), |r| shown(&r));
+            urzua_core::rules::EscapingRecord {
+                path: rel.clone(),
+                reason: format!(
+                    "to {target}, and it sits where records are read beneath a record directory: every record behind it is read through the link or not at all, where no gate on {} looks (a record is read where it is tracked, never through a link)",
+                    rel.display()
+                ),
+            }
+        })
+        .collect()
 }
 
 /// Whether `path` itself is a symbolic link, read without following it.

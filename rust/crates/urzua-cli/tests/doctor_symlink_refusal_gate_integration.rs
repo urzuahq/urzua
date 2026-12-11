@@ -12,6 +12,7 @@ use std::process::Command;
 const RULE: &str = "identity.record-symlink-escapes";
 const CHECK: &str = "symlink-refusal-gate";
 const GATED: &str = "authority:\n  deciders:\n    maintainers: {logins: [alice]}\n  gates:\n    - {paths: [\".urzua/config.yaml\"], by: maintainers}\n";
+const CASE_GATE: &str = "authority:\n  deciders:\n    maintainers: {logins: [alice]}\n  gates:\n    - {paths: [\".URZUA/config.yaml\"], by: maintainers}\n";
 const OTHER_GATE: &str = "authority:\n  deciders:\n    maintainers: {logins: [alice]}\n  gates:\n    - {paths: [\".github/workflows\"], by: maintainers}\n";
 
 fn repo(name: &str, level: Option<&str>, authority: &str) -> common::TempDir {
@@ -58,6 +59,9 @@ fn a_lowered_refusal_in_an_ungated_configuration_is_a_warning_naming_both() {
         ("warn-none", "warn", ""),
         ("off-none", "off", ""),
         ("info-other", "info", OTHER_GATE),
+        // CI's `diff.decider-required` matches a path gate case-sensitively, so
+        // a gate spelled in another case requires no decider for this file.
+        ("off-case", "off", CASE_GATE),
     ] {
         let dir = repo(name, Some(level), authority);
         let (report, found) = checks(&dir);

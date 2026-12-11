@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.217'
+Version: '0.218'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:627fc2e807a9b859efc8de8d1ad6739047756df6cc6fce8fbebed2c563ff5bea, code:rust/crates/urzua-core/src/rules.rs@sha256:23051f56d419ae62bc443e07a7ed4a172e9701703470bb966b507844b4ce7d2c, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:68359d88311ab185c5be57212a9248266392faa368d11aedf26015c4ab7497fa, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -348,6 +348,17 @@ sit on disk. `rules` prints the static rule table and reads no repository, so it
 `scope.source` table has no directory-walk value for the same reason.
 
 `fix` exits as `check` does when the configuration fails to load or the repository cannot be read: `not-run`, exit 2, in every mode (`SPEC-8` states the rest of its exit codes).
+
+**Symlinked record folders, and the editor hook** (`MILE-236`): the mode-120000 entry above is refused whether the
+checkout holds it as a plain file because `core.symlinks` is false or because a file replaced the link and is not yet
+staged. The same finding names a tracked link beneath a directory of a type declared `recursive` or `layout: folder`,
+where a folder of records could sit: git tracks the link and none of the records behind it, and the link's own path is
+no record's path. On `check --stdin-path` it also judges a proposed path that is a link git does not track. This
+narrows the `ADR-89` amendment of 2026-11-07, which judges an edit with symlinks followed to the end, for governed
+paths: while the rule is not `off`, the record gates judge an edit at a governed path where it is written, and the
+protected-path gates still judge the link's target (`ADR-89` amendment of 2026-12-11). The editor hook reports; CI refuses (maintainer decision,
+2026-12-10: "Yes to both."): a record that is a link, already tracked or not yet tracked, is a warning at the editor
+hook and the edit is not refused for it, while CI's `check` blocks it and no waiver excuses it.
 
 ## Rules
 
@@ -1905,4 +1916,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` a1084240daf1 -> 68359d88311a. Reason: cargo fmt on check_integration.rs: the hook tests Apply 2484 rewrote are reformatted (line wrapping only, no assertion changed) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.216`. The `field.value-format` description says a field declaring `whole_value: true` has its value judged as one string, not per element. **Why:** `MILE-401`. | **substantive** |
 > | 2026-12-10 | Bumped to `0.217`. The symlink refusal also names a symlinked record directory or a directory above one, and a tracked entry git records as a symlink (mode 120000) that a `core.symlinks` false checkout holds as a plain file; it runs on `check --stdin-path` and reports a finding on the proposed path or a directory holding it. **Why:** `MILE-236`: the review of 2026-11-15 reproduced these cases the rule missed. | **substantive** |
+> | 2026-12-10 | Bumped to `0.218`. The symlink refusal also names a tracked link beneath a `recursive` or `layout: folder` type's directory, and a mode-120000 entry held as a plain file whatever the cause; the text states that it narrows the `ADR-89` amendment of 2026-11-07 for governed paths and that the editor hook reports while CI refuses, the maintainer's decision of 2026-12-10. **Why:** the review of pull request 836 reproduced records behind a symlinked folder of a recursive type dropping out unreported, and the maintainer decided the hook policy on 2026-12-10. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` aa5586af9a2b -> 627fc2e807a9. Reason: check.rs: a --stdin-path proposal keeps a finding on a directory that holds it and checks an untracked proposed path for a link; nothing else changed. The claim holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
