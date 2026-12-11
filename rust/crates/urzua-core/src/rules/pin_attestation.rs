@@ -474,7 +474,7 @@ pub fn diff_pin_changed_unattested(
     };
     let changed: HashSet<&PathBuf> = changed.iter().collect();
     let mut findings = Vec::new();
-    let (population, _) = census_records(
+    let (population, examined) = census_records(
         PopulationUnit::Record,
         records.iter().collect(),
         |record| record.path.clone(),
@@ -521,10 +521,7 @@ pub fn diff_pin_changed_unattested(
             Outcome::Examined
         },
     );
-    (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
-        findings,
-    )
+    (RuleExecution::ran(RULE_ID, population, examined), findings)
 }
 
 #[cfg(test)]
