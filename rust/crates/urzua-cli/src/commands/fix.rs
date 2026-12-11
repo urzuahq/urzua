@@ -307,7 +307,7 @@ fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
     }
     if !args.rebaseline && args.reason.is_some() {
         return Err(refuse_usage(
-            "urzua fix --reason belongs to --rebaseline: a Tier 1 repair records its computation, not a reason",
+            "urzua fix --reason belongs to --rebaseline, --pin and --from-commit: a repair of Embodiment, a Status or a missing inverse records its computation, not a reason",
         ));
     }
     let reason = validate_reason(
