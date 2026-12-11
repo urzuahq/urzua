@@ -102,8 +102,10 @@ pub enum Declaration {
     NoSkippedLevels,
     /// `sections.order` (`MILE-104`).
     SectionOrder,
-    /// `sections.required`, read by `section.required` and `section.shape`.
+    /// `sections.required`, read by `section.required`.
     SectionsRequired,
+    /// A `sections.required` entry that declares a `shape`, read by `section.shape`.
+    SectionShape,
     /// `required_fields` or `known_fields`: the declared fields the
     /// field-hygiene rules read (`BUG-73`).
     DeclaredFields,
@@ -157,6 +159,7 @@ impl Declaration {
             Declaration::NoSkippedLevels => "sections.no_skipped_levels",
             Declaration::SectionOrder => "sections.order",
             Declaration::SectionsRequired => "sections.required",
+            Declaration::SectionShape => "a sections.required entry with a shape",
             Declaration::DeclaredFields => "required_fields or known_fields",
             Declaration::PointerOrNarrativeFields => "pointer_fields or narrative_fields",
             Declaration::SupersessionField => "a supersession field in known_fields",
@@ -2270,7 +2273,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_STATUS_CHILDREN_AGREEMENT,
-        description: "A record's `Status` contradicts the records that are part of it, through a `pointer_fields` entry declared `part_of: true`. Reports, on the parent's file, a parent that is not started (a status outside its type's `statuses.progress`, which that type must declare) while a child is under way or finished, and a parent that is finished (`statuses.success`) while a child is neither finished nor dropped; the message names the parent, its status, the children by state and up to five of the children that make it disagree. A parent whose children are all finished and which is still under way is not reported: finishing it is a judgement its own checklist governs. A dropped parent is not reported, nor is one whose type declares no `statuses.progress` and is not finished, nor one whose header cannot be read, nor one whose `Status` its type does not declare, nor a child whose `part_of` field names several records. The states are the ones `urzua export` computes, so the finding is `state_disagrees_with_children`. On a not-started parent whose type declares exactly one progress status, no gate reserves the move and the type's transitions lead there, the suggested action sets the parent's `Status` to it; otherwise the finding says who may make the move or that the type names no single status to move to. Opt-in, off by default, no options. Enabled with no `part_of` field declared, or with a parent type that declares no `statuses.progress`, it says so in one notice. On a `--base` run a change to a child that is new, or whose `Status` or `part_of` value differs from the merge base's, brings its parent into the examined set, so the parent's finding is reported at the pull request that caused it.",
+        description: "A record's `Status` contradicts the records that are part of it, through a `pointer_fields` entry declared `part_of: true`. Reports, on the parent's file, a parent that is not started (a status outside its type's `statuses.progress`, which that type must declare) while a child is under way or finished, and a parent that is finished (`statuses.success`) while a child is neither finished nor dropped; the message names the parent, its status, the children by state and up to five of the children that make it disagree. A parent whose children are all finished and which is still under way is not reported: finishing it is a judgement its own checklist governs. A dropped parent is not reported, nor is a paused one (a status its type lists in `statuses.paused`), nor is one whose type declares no `statuses.progress` and is not finished, nor one whose header cannot be read, nor one whose `Status` its type does not declare, nor a child whose `part_of` field names several records. The states are the ones `urzua export` computes, so the finding is `state_disagrees_with_children`. On a not-started parent whose type declares exactly one progress status, no gate reserves the move and the type's transitions lead there, the suggested action sets the parent's `Status` to it; otherwise the finding says who may make the move or that the type names no single status to move to. Opt-in, off by default, no options. Enabled with no `part_of` field declared, or with a parent type that declares no `statuses.progress`, it says so in one notice. On a `--base` run a change to a child that is new, or whose `Status` or `part_of` value differs from the merge base's, brings its parent into the examined set, so the parent's finding is reported at the pull request that caused it.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::CrossRecord,
@@ -2541,7 +2544,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_SECTION_SHAPE,
-        description: "A required section that declares a `shape` has that shape (`MILE-5`, `MILE-121`): `y-statement` needs its TL;DR block to carry the five phrases `In the context of`, `facing`, `we decided`, `to achieve`, `accepting`, word-boundary matched, and reports a marker with no block as its own error; `table-min-rows` needs a table with at least `min_rows` data rows. A section found under an alias is checked too, and a `preamble: true` Y-statement is judged from the text before the first `##`. A missing section is `section.required`'s to report, not this rule's. Shape only, never meaning. Enabled with no type declaring `sections.required`, it is disclosed like `section.required`. Sections are read as `section.required` reads them: a heading inside a fenced code block or an HTML comment is not one.",
+        description: "A required section that declares a `shape` has that shape (`MILE-5`, `MILE-121`): `y-statement` needs its TL;DR block to carry the five phrases `In the context of`, `facing`, `we decided`, `to achieve`, `accepting`, word-boundary matched, and reports a marker with no block as its own error; `table-min-rows` needs a table with at least `min_rows` data rows. A section found under an alias is checked too, and a `preamble: true` Y-statement is judged from the text before the first `##`. A missing section is `section.required`'s to report, not this rule's. Shape only, never meaning. Enabled with no type declaring a `sections.required` entry with a `shape`, it is disclosed like `section.required`. Sections are read as `section.required` reads them: a heading inside a fenced code block or an HTML comment is not one.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::OneRecord,
@@ -2550,7 +2553,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_acyclic_pair: false,
         requires_override_log: false,
         requires_authority: false,
-        reads_declaration: Some(Declaration::SectionsRequired),
+        reads_declaration: Some(Declaration::SectionShape),
         header_none: HeaderNone::Exempt("reads body sections, as section.required does"),
         judged_types: judges_sections_shape,
         options: &[],
@@ -3136,7 +3139,7 @@ mod tests {
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
                 (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
-                (RULE_SECTION_SHAPE, Declaration::SectionsRequired),
+                (RULE_SECTION_SHAPE, Declaration::SectionShape),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),
                 (RULE_SECTION_LEVEL_SKIPPED, Declaration::NoSkippedLevels),
                 (RULE_SECTION_ORDER, Declaration::SectionOrder),

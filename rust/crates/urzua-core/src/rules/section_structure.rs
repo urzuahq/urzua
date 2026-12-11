@@ -200,6 +200,7 @@ pub fn section_rules_reading_nothing_declared(
             matches!(
                 declaration,
                 Declaration::SectionsRequired
+                    | Declaration::SectionShape
                     | Declaration::UniqueHeadings
                     | Declaration::NoSkippedLevels
                     | Declaration::SectionOrder

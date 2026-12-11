@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.193'
+Version: '0.195'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:503724c87d6a83307c8c5b1914384c7b55bf3bd8fa8986285c53fab6b9e5d957, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:45a63273ed5bb34c55cb4b0df4a6feb35fdc9e32085cea77b6aa44a00233d6d6, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -542,6 +542,7 @@ Two details carry weight:
         failure: [WontFix]                # terminal, it ended without being done
         implementable: [Open]             # statuses at which code may implement the record
         claim_retained: []                # statuses that may keep an Implemented/Verified claim
+        paused: []                        # non-terminal statuses a person writes to park work on purpose
         initial: [Open]                   # where a new record may start (with transitions)
         transitions:                      # which statuses may follow each status
           Open: [Fixed, WontFix]
@@ -682,6 +683,18 @@ Two details carry weight:
   `failure` and `progress`. `RFC-48` computes `blocked` and never writes it, so a repository that
   follows it declares `progress` and no `blocked`, and no record states a waiting status; a type that
   still writes one declares `blocked` to have it checked both ways.
+
+  `paused` (optional, `MILE-360`) names the non-terminal statuses a person writes to park work on
+  purpose, for example `Paused`; it must be a subset of `values`, deduplicated, and disjoint from
+  `success`, `failure`, `progress` and `blocked`, and each violation is a load error that names the
+  status. It is the opposite of `blocked`: nothing blocks a paused record, a person stopped it. A
+  record in a paused status exports `state: paused` and `ready: false`, is left off `urzua roadmap`'s
+  `ready` list and the board's Ready column (it stays in its wave, and a record that depends on it
+  still waits), and as a parent is not reported by `state_disagrees_with_children` or
+  `status.children-agreement` for finished or started children, while a paused child under a
+  finished parent still counts as open. The export's `state` and `ready` do not read `blocked`: a
+  status declared only in `blocked` is `not-started` or `open` there, and `blocked` is read by
+  `sequence.status-agreement` alone. A type that declares no `paused` is exported as before.
 
   With a sequencing relation declared in `roadmap.pairs` (below), a record is blocked when any record it
   depends on, in either field of a declared pair (a written `Blocks` counts), is not in a status its own
@@ -1508,12 +1521,13 @@ authority:
 
 A top-level `hooks` key names what the git hooks `urzua hooks install` wires run (`ADR-71`, amendment of
 2026-11-16; `MILE-220`; `SPEC-15`). Each hook is the urzua arguments it runs, written as a list, or a map with
-`command` (those arguments) and `managed`:
+`command` (those arguments) and `managed`, or the word `off`:
 
 ```yaml
 hooks:
   pre-commit: [check, --base, HEAD]   # the default
   pre-push: {command: [check], managed: block}   # the same as [check], the default
+  # pre-push: off                     # or: the repository wires no pre-push hook
   on_not_run: warn                    # the default; or block
   verify_timeout_seconds: 600         # the default
   path: .git-hooks                    # absent by default
@@ -1555,8 +1569,17 @@ hooks:
   everything it started and reports it `timed_out` (`SPEC-15`). At least 1; default 600, enough for a pre-push hook
   that builds.
 
+- **`off`** (`pre-push: off`, the same as `{managed: off}`) declares that the repository does not wire that hook, for
+  either hook. `doctor`, `urzua hooks status` and the session-start check report it `ok` with the state `off` and
+  never warn that it is missing, so a repository that wires only pre-commit gets no pre-push warning; `urzua hooks
+  install` writes nothing for it (item state `off`, also left out of the pre-commit framework stanza) and `urzua
+  hooks verify --run` does not run it and says it is off; `urzua hooks run <hook>` prints
+  `<hook> is declared off (hooks.<hook>: off); nothing was checked` on stderr and exits 0, so an invocation is never a
+  silent no-op. An off hook that also names a `command` is a load error, and any other bare word is one too. An absent
+  key is not `off`: it takes the default above.
+
 - **`managed`** is `block` (the default: `urzua hooks install` writes and maintains a marked block at the top of the
-  hook) or `declared`: the repository maintains the hook file itself and asserts that it runs urzua. `install` then
+  hook), `declared` or `off`. `declared` means the repository maintains the hook file itself and asserts that the file runs urzua. `install` then
   writes nothing to that hook, and `doctor`, `urzua hooks status` and the session-start check report it `ok`
   (`declared`) while the file exists, is executable and mentions urzua, and warn (`declared-missing`,
   `declared-not-executable`, `declared-no-call`) when the declaration is plainly false. A declared hook missing
@@ -3357,3 +3380,9 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.192`. `diff.decider-required`'s `require_evidence` takes `expected` as well as `true` and `false`: an error with no actors file only on a run marked `--actors-expected`. **Why:** `MILE-375`. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 503724c87d6a. Reason: MILE-375 only, config.rs differs from main's pinned copy in two ways: it adds the RequireEvidence enum (Never, Expected, Always; its required(actors_expected) method; a serde form that reads and writes true, false or 'expected'), and RuleSetting.require_evidence is Option<RequireEvidence> instead of Option<bool>, its doc comment naming 'expected'. MILE-346's newer_urzua_hint and the changed ConfigError::Parse message are already on main and accounted for by its own re-pin row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.193`. The `in_session: ask` receipt-row paragraph says the row is read where `require_evidence` requires evidence on the run: `true`, or `expected` on a run marked `--actors-expected`. **Why:** review of `MILE-375`'s pull request; the text named `require_evidence` only as on or off. | **substantive** |
+> | 2026-12-10 | Bumped to `0.192`. A type's `statuses` declaration gains `paused`: the non-terminal statuses a person writes to park work, a subset of `values` disjoint from `success`, `failure`, `progress` and `blocked`, with each violation a load error naming the status. A paused record exports `state: paused` and is not ready, is left off the roadmap's ready list and the board's Ready column, and as a parent does not disagree with finished or started children. States that the export's `state` and `ready` do not read `statuses.blocked`. **Why:** `MILE-360`: with the parked status in `values` and no role, the export gave the record `not-started` and `ready: true`, and `blocked` does not fit work nothing blocks. | **substantive** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.194 by this merge, the next number above the higher side's 0.193, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.193, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. `hooks.<hook>` may be `off` (or `{managed: off}`): the repository does not wire that hook, `doctor` does not warn for it, `hooks install` writes nothing for it, `hooks verify` does not run it and `hooks run` says it is off. **Why:** `MILE-211`; the maintainer's decision of 2026-12-10: "Yeah, we should add a pre-push-off setting and then I think we should waive the item as superseded by that amendment." | **substantive** |
+> | 2026-12-10 | The `managed` bullet now says `declared` means the repository maintains the hook file itself and asserts that the file runs urzua, replacing an unclear sentence; the meaning is unchanged. **Why:** review of PR #828. | **structural** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> e012b6ea8d68. Reason: config.rs: HookManaged gains Off, HookDecl reads the bare word off, and validate_hooks skips an off hook's command check and rejects off with a command; every other key, default and validation the record cites is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and e012b6ea8d68 -> 45a63273ed5b; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.195 by this merge, the next number above the higher side's 0.194, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.194, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |

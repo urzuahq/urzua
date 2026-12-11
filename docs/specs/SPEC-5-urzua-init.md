@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.37'
+Version: '0.38'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:eb6b27973e041a6cda8d0334af3084e22899a233d9ffc2df26376c439c0c8a69, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:e4f6e92a173b18a55d8e9b40948e09e7f0590df6a0bee50c4ed02ab6c07a4ea7, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:a4476f68fb6ebe7907d8ea5f88850c3048047b227dcefa3819bd48f582cc3a2c, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:7bd89c84b8a3886f06ee24baea7d362bd16db15a44a5ef1ba121de5322f1595b
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:eb6b27973e041a6cda8d0334af3084e22899a233d9ffc2df26376c439c0c8a69, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:a4476f68fb6ebe7907d8ea5f88850c3048047b227dcefa3819bd48f582cc3a2c, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:6ff2926393328042c4d24bedf3b8d7fc9217d2b8921d6ba7e6c29a2432b913c4
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -239,7 +239,9 @@ exists yet; the notice names it, and the rule is enabled once a type declares `s
 (severity `info`) lists the withheld rules, grouped by declaration, so the adopter knows what to declare on
 a record type before enabling the rule. Adopt writes `sections.required` only for a headerless type, so
 then it proposes `section.required` and still withholds `section.shape`, which judges only an entry with
-a `shape`; further `rule-applicability` notices name `section.shape`, the prefix-reading rules and the
+a `shape` (the rule table gives it its own declaration, `a sections.required entry with a shape`, so a
+selection that writes `sections.required` without a `shape`, such as greenfield's `milestone` profile,
+does not enable it and `check` raises no `config.scope-matches-nothing` for it); further `rule-applicability` notices name `section.shape`, the prefix-reading rules and the
 header-reading rules it withheld for those reasons. Adopt also withholds
 `config.known-fields-declaration-missing`, which asks every headed type to declare `known_fields` and so
 would warn about the config adopt just wrote; a notice names it. The first `check` after `init` reports
@@ -441,3 +443,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 28b45a516107 -> 336a3d5d15f5, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 4d1d998ef0e5 -> 2c86ef3a46e1. Reason: init_greenfield.rs gained a milestone profile and a Structure of optional declarations (relation fields, required sections, an unversioned revision log) plus an id_prefix; the greenfield behaviour the record cites is unchanged for the other profiles **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.37`. The profile table lists `milestone`, with its lifecycle and the declarations it writes beyond a header: the relationship fields, a required `Done means` section, a revision log, `progress` and `initial` as `SPEC-6` sets them, and the sequencing pair with its three rules. **Why:** `MILE-376`; the table named every profile but this one, and a review found the pair and the lifecycle missing from what the profile declares. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 336a3d5d15f5 -> a4476f68fb6e, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 2c86ef3a46e1 -> 7bd89c84b8a3. Reason: init_greenfield.rs: the milestone profile now also declares progress and initial (Planned, Done) as SPEC-6 sets them and writes the sequencing pair under relation_pairs and roadmap with the three sequence rules; other profiles are written exactly as before; also init_greenfield_integration.rs: tests added for the sequence rules, the lifecycle and the revision log, none removed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.38`. States that `section.shape` reads its own declaration (`a sections.required entry with a shape`), so a selection that writes `sections.required` with no `shape`, greenfield's `milestone` profile among them, does not enable it and `check` raises no `config.scope-matches-nothing` for it. **Why:** `MILE-341`: `check` now reports an enabled rule that judges no record, and the `milestone` profile enabled `section.shape` through the shared `sections.required` declaration. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/init_adopt_integration.rs` e4f6e92a173b -> 66737645d683, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 7bd89c84b8a3 -> 6ff292639332. Reason: init_greenfield_integration.rs: a test runs init for every profile and then check, and fails on a config.scope-matches-nothing finding; init_adopt_integration.rs: the withheld-rule notice assertion for section.shape names the new declaration key; no test removed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
