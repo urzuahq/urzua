@@ -404,7 +404,7 @@ fn adopt_withholds_the_section_structure_rules_and_names_the_key_each_needs() {
         ("section.level-skipped", "sections.no_skipped_levels"),
         ("section.order", "sections.order"),
         ("section.required", "sections.required"),
-        ("section.shape", "sections.required"),
+        ("section.shape", "a sections.required entry with a shape"),
     ] {
         assert!(!written.contains(rule), "{rule} is not written: {written}");
         assert!(notice.contains(rule) && notice.contains(key), "{notice}");

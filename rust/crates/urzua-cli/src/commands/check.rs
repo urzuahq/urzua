@@ -2903,11 +2903,19 @@ fn load_stale_pins(session: &Session, selection: Option<&[String]>) -> rules::St
     let read = |locator: &urzua_core::locator::Locator| {
         crate::pins::read_pin(&session.repo_root, &session.config, &texts, locator)
     };
-    let (population, found, _failed_pins) =
-        urzua_core::fix::detect_rebaselines(&session.records, &session.config, &read);
+    let detect =
+        || urzua_core::fix::detect_rebaselines_examined(&session.records, &session.config, &read);
+    // The scan runs before the rule does, so the rule's `types:` is applied
+    // here: its population and examined set must agree with what it reports.
+    let (population, found, _failed_pins, examined) =
+        match rules::records_outside_types(&session.config, id, &session.records) {
+            Some(excluded) => urzua_core::report::with_records_outside_types(excluded, detect),
+            None => detect(),
+        };
     rules::StalePinScan {
         population: Some(population),
         found,
+        examined,
     }
 }
 

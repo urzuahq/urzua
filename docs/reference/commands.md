@@ -338,6 +338,13 @@ With `--rule`: what the rule is. Its `rule` object has `id`, `description`, `sco
 `population_unit`, `spec`, the `level` your config sets, `waivable`, its `options` with their current
 values and its `actions`.
 
+With `--type <name>`: the type's declarations in full (see `--types --full`) and `rules_judging`, the enabled rules
+that judge records of the type. Each entry has the rule's `id`, its `level`, `level_source` (`set` by the
+configuration, with its line in `level_at`, or `default` for a rule that is on without an entry), `declared_by`
+(each key path that brings the type in, with its line in `at`) and `only_under_base`, true for a rule that reads
+the type's records only on `urzua check --base`. The answer comes from each rule's own code, so a rule that reads a
+type is never missing from it and none is listed that does not.
+
 With `--types`: a summary, one compact entry per declared record type in name order (`name`, `at`,
 `prefix`, `dirs`, `cannot_create` when `urzua new` refuses the type, `required` and `optional` field
 names, `states`, `references` with `"any"` for an unconstrained field and `none` when no type
