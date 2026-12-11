@@ -3914,10 +3914,10 @@ fn validate_hooks(hooks: &HooksDecl) -> Result<(), ConfigError> {
             continue;
         }
         let args = hooks.args(name).unwrap_or_default();
-        if !matches!(args.first().map(String::as_str), Some("check" | "audit")) {
+        if !matches!(args.first().map(String::as_str), Some("check")) {
             return Err(ConfigError::InvalidHooks {
                 reason: format!(
-                    "'{name}' must run `check` (or its alias `audit`) with its flags, for example [check, --base, HEAD]; got [{}]",
+                    "'{name}' must run `check` with its flags, for example [check, --base, HEAD]; got [{}]",
                     args.join(", ")
                 ),
             });
