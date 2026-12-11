@@ -1,0 +1,11 @@
+id: a-status-repair-names-the-lowest-evidence-tier
+corpus: corpus-v
+bugs: [BUG-242]
+invocation: [fix]
+# The repair writes Done; the evidence names the items' lowest evidence tier and does
+# not say the items compute to a second value beside it.
+expect_exit: 0
+expect_json:
+  - {at: /repairs/0/computed_value, equals: Done}
+expect_stdout_contains: ["lowest evidence tier"]
+mutation_exempt: the rule cannot be switched off under a config that declares delivery.items (the config is refused at load), so the mutation proves nothing; the repair text is asserted by value.

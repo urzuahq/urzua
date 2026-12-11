@@ -4,7 +4,6 @@ Status: Planned
 Phase: '1'
 Track: engine-extensibility
 Implements: ADR-113
-Blocked-on: ADR-113
 ---
 # 409 — Replace the hand-written bug coverage gate with urzua record rules
 
@@ -29,3 +28,7 @@ Decision 1930 (2026-12-09), the maintainer relayed by central: "we should be dog
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Initial record, `Status: Planned`. **Why:** decision 1930 (2026-12-09), the maintainer relayed by central: "So, I approve all this"; `ADR-113` records the decision. | **structural** |
+> | 2026-12-10 | Partly delivered: the engine capability of the fourth item (a creation gate, `{type, created, by}` in `authority.gates`, read by `diff.decider-required`), with its own test. Remaining: the `acceptance` evidence tier and the bug type's `delivered_tiers`, the acceptance-case citations, the ledger and gap waivers, the creation gate for bug waivers in `.urzua/config.yaml`, and removing the hand-written gate and its lists. **Why:** `ADR-113`'s Consequences: where `diff.decider-required` does not treat a new waiver as a gated move, that engine work comes first. | **structural** |
+> | 2026-12-10 | Review round on the part-one pull request: the creation gate also gates a waiver edited in place, or renamed by `Stable-Id`, so that it newly matches, reads every spelling of a field name the waiver loader could read, and notes how many records it examined. Open question, awaiting the maintainer's decision: whether an edit to a waiver that already matched at the merge base (extending its `Expires`, for one) is gated too; it is not gated today. The remaining items are as in the row above. **Why:** review findings on the pull request; the open question is a policy choice `ADR-113` does not settle. | **structural** |
+> | 2026-12-10 | The open question in the row above is decided: every change to a waiver whose head copy matches the creation gate is gated, an edit of one that already matched included (extending its `Expires`, rewording its `Reason`); deleting one is not gated, since that brings the finding back. The part-one pull request builds it. The remaining items are as in the second row. **Why:** the maintainer, 2026-12-10, relayed by the central session, answering the recommendation to gate edits to existing bug waivers: "Yes to all recommendations". | **structural** |
+> | 2026-12-10 | `Blocked-on: ADR-113` removed: the maintainer accepted `ADR-113` in a71af2c, so nothing blocks the work. | **structural** |

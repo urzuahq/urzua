@@ -4,6 +4,17 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.22 (2026-12-10)
+
+### Fixes
+
+- `urzua doctor` now warns when a workflow opens pull requests under an App token or the workflow's own token while `authority` declares gates and `evidence` accepts only `pr-author`. A gated change in such a pull request can never be cleared by a decider's approval. The warning names the workflow file, job and step, and both remedies: add `pr-approver` to `evidence`, or open those pull requests under a person's identity. It reads only files in the repository.
+- A `field_formats` entry can declare `whole_value: true` to judge the field's value as one string instead of each comma-separated element, so a `max_length` on a prose `description` counts the whole text and a `pattern` is not broken by the part after a comma. Fields without it keep per-element judging.
+- `urzua roadmap` and `urzua board` take `--ref <rev>`: they read the records and the configuration from git objects at that revision instead of the working tree, and under `--serve` they resolve the revision again on every request. The JSON names the revision and the commit it resolved to (`read_at`); a revision that does not resolve is an error naming it. urzua never fetches, so to follow a remote, run `git fetch` on a schedule outside it and serve `--ref origin/main`.
+- The rows `urzua fix --pin` writes (`Pinned`, `--replace` and `--remove`) now name each locator with its tier, such as `code:src/a.rs`, and `diff.pin-changed-unattested` matches the tier. A record that cites the same file as `code:` and `test:` evidence now needs a row for each tier's removal, addition or replacement instead of one row covering both. A row written without a tier, by an older release, still covers every tier.
+- `urzua harness record finish` can now be run again on the same record. It used to forget the scaffold after `check` ran, so the second run, which the drafting commands tell you to make after fixing findings, was refused as "not scaffolded". The second run now goes through the same refusal of changed scaffold values, staging, index regeneration and `check` as the first.
+- An unknown key in `.urzua/config.yaml` now says that a newer urzua may understand it, names the running version, and says how to see the installed version and where releases are listed. A repository whose config is a release ahead of one person's or one CI job's binary can now tell that from a misspelt key; the key's line and the expected-fields list are still shown.
+
 ## 0.4.21 (2026-12-10)
 
 ### Features

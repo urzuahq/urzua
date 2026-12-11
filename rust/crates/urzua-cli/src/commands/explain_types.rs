@@ -48,6 +48,7 @@ const STATUS_RENDERED: &[&str] = &[
     "claim_retained",
     "blocked",
     "progress",
+    "paused",
     "transitions",
     "require",
     "forbid",
@@ -107,30 +108,6 @@ pub fn run(config_path: Option<PathBuf>, mode: Mode) -> ExitCode {
             }
         },
     ))
-}
-
-/// `--full` with `--type`: the one-type report is already the full one.
-pub fn refuse_full_with_type(name: &str) -> ExitCode {
-    let argv = ["urzua", "explain", "--type", name];
-    let command = urzua_core::report::shell_command(&argv);
-    emit_or_not_run(Err(Failure::with_next(
-        FailureKind::Usage,
-        format!("--full goes with --types; `{command}` already prints the full detail of one type"),
-        NextAction::runs_as_printed(argv, "the full detail of one type"),
-    )))
-}
-
-/// `--full` with neither `--types` nor `--type`.
-pub fn refuse_full_alone() -> ExitCode {
-    let argv = ["urzua", "explain", "--types", "--full"];
-    emit_or_not_run(Err(Failure::with_next(
-        FailureKind::Usage,
-        format!(
-            "--full goes with --types: `{}`",
-            urzua_core::report::shell_command(&argv)
-        ),
-        NextAction::runs_as_printed(argv, "every declaration of every type"),
-    )))
 }
 
 fn detail_action() -> NextAction {
@@ -679,6 +656,7 @@ impl Ctx<'_> {
             ("claim_retained", list("claim_retained", &d.claim_retained)),
             ("blocked", list("blocked", &d.blocked)),
             ("progress", list("progress", &d.progress)),
+            ("paused", list("paused", &d.paused)),
             ("transitions", Value::from(transitions)),
             ("expiry", self.expiry(name)),
         ];

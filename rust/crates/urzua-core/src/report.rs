@@ -359,6 +359,11 @@ pub struct RuleExecution {
     /// serialized: `check` turns it into one info notice.
     #[serde(skip)]
     pub unread_markers: Vec<String>,
+    /// What the rule examined that its population's unit cannot show, each
+    /// line one `info` notice under the rule's name (`SPEC-1`: a check that
+    /// found nothing must be told from one that ran on nothing). Not serialized.
+    #[serde(skip)]
+    pub info_notes: Vec<String>,
 }
 
 impl RuleExecution {
@@ -375,12 +380,19 @@ impl RuleExecution {
             status: RuleStatus::Ran,
             examined_records,
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 
     /// This execution with the marker lines it reported as a notice.
     pub fn with_unread_markers(mut self, lines: Vec<String>) -> Self {
         self.unread_markers = lines;
+        self
+    }
+
+    /// This execution with lines `check` reports as `info` notices.
+    pub fn with_info_notes(mut self, lines: Vec<String>) -> Self {
+        self.info_notes = lines;
         self
     }
 
@@ -401,6 +413,7 @@ impl RuleExecution {
             status,
             examined_records: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 }
@@ -1119,7 +1132,7 @@ pub trait Report: serde::Serialize {
     fn notices(&self) -> &[Notice];
     fn exit_code(&self) -> ExitCode;
     /// The one command worth running next, given the whole report (`MILE-72`).
-    /// `check`/`audit`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
+    /// `check`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
     /// could-not-run with a known remedy derive one; every other report has none.
     fn next_action(&self) -> Option<NextAction> {
         None
@@ -1687,6 +1700,13 @@ impl Report for GraphReport {
     }
 }
 
+/// The revision a read was made at (`--ref`) and the commit it resolved to.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReadAt {
+    pub rev: String,
+    pub commit: String,
+}
+
 /// `urzua roadmap`'s report (`ADR-82`): the computed order of work, read-only
 /// like `GraphReport`. The roadmap's own notes carry what could not be read;
 /// the exit code is 0 whenever it could be computed.
@@ -1694,6 +1714,8 @@ impl Report for GraphReport {
 pub struct RoadmapReport {
     pub status: ReportStatus,
     pub roadmap: crate::rules::Roadmap,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<ReadAt>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<Notice>,
 }
@@ -2393,6 +2415,7 @@ mod tests {
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
             RuleExecution {
                 rule: "identity.collision".to_string(),
@@ -2400,6 +2423,7 @@ mod tests {
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
             RuleExecution {
                 rule: "type.no-declared-spec".to_string(),
@@ -2407,6 +2431,7 @@ mod tests {
                 status: RuleStatus::Ran,
                 examined_records: vec![],
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
         ];
 
@@ -2485,6 +2510,7 @@ mod tests {
             status: RuleStatus::NotEnabled,
             examined_records: vec![std::path::PathBuf::from("a.md")],
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }];
         assert_eq!(records_read_by_any_rule(&executed), 0);
     }
