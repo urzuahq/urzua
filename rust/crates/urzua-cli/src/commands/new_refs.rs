@@ -359,4 +359,38 @@ mod tests {
         assert!(!lock.exists());
         assert!(!dir.join(".git/urzua-new.lock.reap").exists());
     }
+
+    fn aged(path: &Path, seconds: u64) {
+        std::fs::write(path, "").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(seconds))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_reaper_guard_is_cleared_only_once_older_than_the_declared_stale_age() {
+        let scratch =
+            Scratch(std::env::temp_dir().join(format!("urzua-guard-{}", std::process::id())));
+        let dir = scratch.0.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = dir.join("urzua-new.lock");
+        let guard = dir.join("urzua-new.lock.reap");
+
+        aged(&lock, 0);
+        aged(&guard, 100);
+        remove_if_stale(&lock, None, Duration::from_secs(10_000));
+        assert!(lock.exists(), "a guard younger than the stale age is kept");
+        assert!(guard.exists());
+
+        remove_if_stale(&lock, None, Duration::from_secs(10));
+        assert!(
+            !lock.exists(),
+            "a guard older than the stale age is cleared"
+        );
+        assert!(!guard.exists());
+    }
 }

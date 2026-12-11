@@ -48,7 +48,7 @@ pub struct WaiveArgs {
     #[arg(long)]
     by: Option<String>,
     /// Write the drafts. Without it nothing is written.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "as_of")]
     pub apply: bool,
 }
 

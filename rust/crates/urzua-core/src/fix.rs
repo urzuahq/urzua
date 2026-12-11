@@ -233,7 +233,16 @@ impl RepairScan<'_> {
             current_value: judged.status.clone(),
             computed_value: set_status,
             tier: 1,
-            evidence: format!("{} computes to {}", judged.evidence, judged.tier),
+            evidence: format!(
+                "{}, {} {}",
+                judged.evidence,
+                if judged.items.is_some() {
+                    "lowest evidence tier"
+                } else {
+                    "evidence tier"
+                },
+                judged.tier
+            ),
             inverse: None,
         });
         (Outcome::Examined, repair)

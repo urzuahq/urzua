@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.193'
+Version: '0.194'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:04e8ccbd5a87161b55aae3aa1ac98ae2493cada82c71da21665aee05f805ee9b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:887626256b2671dc52dbdbda6e292e76903069513606d190d250eadd1fb118ec, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1694,19 +1694,23 @@ waive:
   retakes: 5                  # the default: how often a run takes a number again after another file claimed it
   findings_heading: Findings  # the default: the heading over the findings in a draft's body
 migrate:
-  max_scanned_bytes: 2097152  # the default (2 MiB): a larger file is not read for citations of a renamed record
+  max_scanned_bytes: 2097152  # the default (2 MiB): a larger file is not read for citations of a renamed record, and is listed
 ```
 
 - **`title_max_chars`** is a whole number from 1 to 200. A title is cut to it and then reduced to ASCII letters,
   digits and hyphens, one byte each, so the file name is the prefix, the number, two hyphens, `.md` and at most that
-  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest, and a larger
-  value is refused at load because it would fail at the write, after the run had numbered its drafts.
+  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest, enough for a type
+  prefix under 38 bytes, with the number, two hyphens and `.md` taking the rest; a longer prefix can still overflow
+  at the write. A larger value is refused at load because it would fail there for every prefix, after the run had
+  numbered its drafts.
 - **`max_scanned_bytes`** is a whole number, at least 1. It is not a security floor (see Format invariants and
   security floors): the floors bound input an agent hook reads before it judges an edit, where a lower value
   would let edits pass unjudged. This bound only chooses which of the repository's own tracked files
   `migrate filenames` searches for citations of a record it renames, a command a person runs that lists every
-  citation it will rewrite before `--apply` writes anything. A lower value searches fewer files; a file above it
-  is not read, and a citation in it is neither rewritten nor listed.
+  citation it will rewrite before `--apply` writes anything. A lower value searches fewer files. It is not a floor because it only limits which files a command a person
+  runs searches, and what it skips is reported, never silent: a file above it is not read, so a citation in it is
+  neither rewritten nor listed under `unrewritten`, and the report lists the file under `unscanned` with a notice
+  (`SPEC-14`).
 - **`retakes`** is a whole number: how many times a run takes a number again after another file claimed the one it
   had picked. 0 takes none, so a lost race stops the run at once with the file's "already exists" error and the
   drafts not yet written stay `written: false`; the default 5 is the value the run had.
@@ -3399,3 +3403,5 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.193`. `waive.title_max_chars` is 1 to 200, the file-name ceiling, and a larger value is a load error; `retakes: 0` is stated to take no number again; `new.stale_lock_seconds` names the two files it guards (the numbering lock with no pid written and the reaper guard) and what a small value risks; `migrate.max_scanned_bytes` is stated not to be a security floor, with the reason. **Why:** `MILE-234` review: a title cut the file system cannot hold failed at the write, and the lock and scan-size text left the effect of a small value and the floor question unstated. | **substantive** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 5dca4eb6a2a6. Reason: MILE-234 read the diff of each pinned file: config.rs: gained the WaiveDecl and MigrateDecl keys, new.stale_lock_seconds, their load checks and tests; no existing key changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 5dca4eb6a2a6 -> 04e8ccbd5a87. Reason: MILE-234 read the diff of config.rs since the previous pin: a ceiling of 200 on waive.title_max_chars (WAIVE_TITLE_MAX_CHARS_CEILING), its load error and test; the merge of main brought no change to the file; no existing key changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.194`. `migrate.max_scanned_bytes` is stated to list each file it skips (`unscanned`, `SPEC-14`), and the `waive.title_max_chars` ceiling is stated as sound for a type prefix under 38 bytes. **Why:** `MILE-234`: a file skipped without a word, and a ceiling stated as if it held for any prefix. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 04e8ccbd5a87 -> 887626256b26. Reason: MILE-234 read the diff of config.rs: a comment on the title ceiling only; no code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

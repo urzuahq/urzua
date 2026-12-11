@@ -31,10 +31,19 @@ struct FilenamesReport {
     unrewritten: Vec<Unrewritten>,
     stale_pins: Vec<StalePin>,
     skipped: Vec<Skipped>,
+    /// Tracked files over `migrate.max_scanned_bytes`: not read, so a citation in one
+    /// is neither rewritten nor listed under `unrewritten`.
+    unscanned: Vec<Unscanned>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     results: Vec<WriteResult>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notices: Vec<Notice>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Unscanned {
+    path: PathBuf,
+    size: u64,
 }
 
 /// `partial-failure` when any write failed, so the report and the exit code agree.
@@ -85,7 +94,7 @@ pub fn run(config_path: Option<PathBuf>, apply: bool) -> ExitCode {
 
 fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Failure> {
     let session = Session::open(config_path)?;
-    let (rewritable, report_only) = scanned_texts(&session);
+    let (rewritable, report_only, unscanned) = scanned_texts(&session);
     let existing: HashSet<PathBuf> = session
         .discovered
         .paths
@@ -105,7 +114,7 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
         session.records.iter().collect(),
         |_| Examined::Examined,
     );
-    let notices = notices_for(&planned, apply);
+    let notices = notices_for(&planned, &unscanned, apply);
     let results = if apply && !planned.renames.is_empty() {
         let _lock = urzua_io::FixLock::acquire(&session.repo_root)
             .failing(urzua_core::report::FailureKind::Environment)?;
@@ -136,28 +145,44 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
         unrewritten,
         stale_pins,
         skipped,
+        unscanned,
         results,
         notices,
     }))
 }
 
 /// The tracked texts to scan for citations: records and other markdown files are
-/// rewritten, any other readable text file is only reported.
-fn scanned_texts(session: &Session) -> (HashMap<PathBuf, String>, HashMap<PathBuf, String>) {
+/// rewritten, any other readable text file is only reported. A regular file over
+/// `migrate.max_scanned_bytes` is not read and comes back in the third list.
+fn scanned_texts(
+    session: &Session,
+) -> (
+    HashMap<PathBuf, String>,
+    HashMap<PathBuf, String>,
+    Vec<Unscanned>,
+) {
     let mut rewritable = session.full_text.clone();
     let mut report_only = HashMap::new();
+    let mut unscanned = Vec::new();
     for path in &session.discovered.paths {
         if rewritable.contains_key(path) || session.discovered.staged_deletions.contains(path) {
             continue;
         }
         let full = session.repo_root.join(path);
-        let small = std::fs::symlink_metadata(&full).is_ok_and(|m| {
-            m.file_type().is_file() && m.len() <= session.config.migrate.max_scanned_bytes
-        });
-        let Some(text) = small
-            .then(|| urzua_io::read_to_string(&full).ok())
-            .flatten()
+        let Some(meta) = std::fs::symlink_metadata(&full)
+            .ok()
+            .filter(|m| m.file_type().is_file())
         else {
+            continue;
+        };
+        if meta.len() > session.config.migrate.max_scanned_bytes {
+            unscanned.push(Unscanned {
+                path: path.clone(),
+                size: meta.len(),
+            });
+            continue;
+        }
+        let Some(text) = urzua_io::read_to_string(&full).ok() else {
             continue;
         };
         let markdown = path
@@ -169,13 +194,43 @@ fn scanned_texts(session: &Session) -> (HashMap<PathBuf, String>, HashMap<PathBu
             report_only.insert(path.clone(), text);
         }
     }
-    (rewritable, report_only)
+    unscanned.sort_by(|a, b| a.path.cmp(&b.path));
+    (rewritable, report_only, unscanned)
 }
 
-fn notices_for(planned: &FilenamePlan, apply: bool) -> Vec<Notice> {
+fn notices_for(planned: &FilenamePlan, unscanned: &[Unscanned], apply: bool) -> Vec<Notice> {
     let mut notices = pin_notice(planned, apply);
     notices.extend(stable_id_notice(planned));
+    notices.extend(unscanned_notice(planned, unscanned, apply));
     notices
+}
+
+/// A file too large to read may cite a record this run renames. It is not a floor (it
+/// only bounds which files a person-run command searches), so the run goes on, and
+/// says what it did not read.
+fn unscanned_notice(planned: &FilenamePlan, unscanned: &[Unscanned], apply: bool) -> Vec<Notice> {
+    if unscanned.is_empty() {
+        return Vec::new();
+    }
+    let files = unscanned
+        .iter()
+        .map(|u| format!("{} ({} bytes)", u.path.display(), u.size))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let consequence = match (apply, planned.renames.is_empty()) {
+        (true, false) => "the renamed records may still be cited from them, and those citations now dangle",
+        (false, false) => "the records this run would rename may be cited from them, and those citations would dangle",
+        (_, true) => "a record renamed later may be cited from them",
+    };
+    vec![Notice {
+        severity: NoticeSeverity::Warning,
+        subject: "unscanned".to_string(),
+        message: format!(
+            "{} tracked file(s) over migrate.max_scanned_bytes were not read for citations (see `unscanned`); {consequence}; raise `migrate.max_scanned_bytes` to read them: {files}",
+            unscanned.len()
+        ),
+        detail: None,
+    }]
 }
 
 /// Rewriting a pinned file's text changes its hash. The tool does not re-pin: a re-pin

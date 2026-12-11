@@ -438,7 +438,7 @@ fn a_rename_under_a_path_gate_writes_nothing() {
 }
 
 #[test]
-fn a_file_over_the_declared_scan_size_is_not_read_for_citations() {
+fn a_file_over_the_declared_scan_size_is_not_read_but_is_reported() {
     let dir = fixture("scan-size", Some(PATTERN));
     bare_corpus(&dir);
     let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
@@ -453,6 +453,34 @@ fn a_file_over_the_declared_scan_size_is_not_read_for_citations() {
     let unrewritten = report["unrewritten"].as_array().unwrap();
     assert!(
         !unrewritten.iter().any(|u| u["file"] == "notes.txt"),
+        "{report}"
+    );
+    let unscanned = report["unscanned"].as_array().unwrap();
+    let notes = unscanned
+        .iter()
+        .find(|u| u["path"] == "notes.txt")
+        .unwrap_or_else(|| panic!("notes.txt is named as unscanned: {report}"));
+    assert!(notes["size"].as_u64().unwrap() > 10, "{report}");
+    let notices = report["notices"].to_string();
+    assert!(notices.contains("unscanned"), "{report}");
+    assert!(notices.contains("max_scanned_bytes"), "{report}");
+}
+
+#[test]
+fn an_apply_that_skipped_a_large_file_says_the_renamed_records_may_still_be_cited_there() {
+    let dir = fixture("scan-size-apply", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 10\n"),
+    )
+    .unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames", "--apply"]);
+    assert_eq!(code, Some(0), "{report}");
+    assert!(
+        report["notices"].to_string().contains("may still be cited"),
         "{report}"
     );
 }

@@ -437,7 +437,8 @@ impl WaiveDecl {
 }
 
 /// A title is slugged to ASCII, one byte a character, so this leaves 55 of a
-/// file system's 255 bytes for the prefix, the number and the extension.
+/// file system's 255 bytes for the prefix, the number and the extension: enough for a
+/// type prefix under 38 bytes, a longer prefix can still pass the ceiling and overflow.
 const WAIVE_TITLE_MAX_CHARS_CEILING: usize = 200;
 
 impl Default for WaiveDecl {
