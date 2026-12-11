@@ -106,6 +106,7 @@ struct Context<'a> {
     /// (`identity.open-pr-collision`); empty unless that rule is enabled.
     pull_ref_claims: rules::PullRefClaims,
     committed_statuses: Option<HashMap<PathBuf, rules::CommittedStatus>>,
+    committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     /// The identities from `--actors` (`MILE-200`).
     actors: Option<urzua_core::authority::Actors>,
@@ -400,6 +401,7 @@ impl<'a> Context<'a> {
             renamed_paths: &self.renamed_paths,
             pull_ref_claims: &self.pull_ref_claims,
             committed_statuses: self.committed_statuses.as_ref(),
+            committed_headers: self.committed_headers.as_ref(),
             deleted_records: &self.deleted_records,
             actors: self.actors.as_ref(),
             session_receipts: self.session_receipts.as_ref(),
@@ -458,8 +460,6 @@ pub struct CheckArgs {
     /// `--at`: the revision a `--stdin-path` proposal is judged against
     /// (`MILE-399`); `None` judges it against the work tree.
     pub at: Option<String>,
-    /// Notices the invoking command adds to the report (`audit`'s deprecation).
-    pub extra_notices: Vec<Notice>,
     /// Records that exist only in memory, as `(path, content)`, added to the
     /// whole-corpus run as if written (`waive --from-report` judges the tree
     /// with its drafts). Unlike `stdin_path`, the run still reports on every record.
@@ -762,7 +762,6 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         rules: requested_rules,
         actors: actors_path,
         actors_expected,
-        extra_notices,
         added_records,
         at,
         ..
@@ -798,7 +797,6 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         &context,
         (base.is_some(), selection.as_deref()),
     ));
-    notices.extend(extra_notices);
     let unmatched = unmatched_path_notices(session, &scope);
     let (mut executions, mut findings) = run_rules(&context);
     notices.extend(scope_changed_notices(
@@ -2105,6 +2103,7 @@ struct DiffInputs {
     template_texts: HashMap<String, String>,
     changed_paths: Option<Vec<PathBuf>>,
     committed_statuses: Option<HashMap<PathBuf, rules::CommittedStatus>>,
+    committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
     gate_config: Option<Config>,
@@ -2240,8 +2239,8 @@ fn load_added_row_days(
     out
 }
 
-/// The types an authority status gate names (the head's and the base
-/// revision's), read only when `diff.decider-required` will use them.
+/// The types an authority status or creation gate names (the head's and the
+/// base revision's), read only when `diff.decider-required` will use them.
 fn gated_type_names<'a>(
     rule_config: &'a Config,
     base_authority: &'a urzua_core::authority::BaseAuthority,
@@ -2252,10 +2251,15 @@ fn gated_type_names<'a>(
     let mut types = rule_config
         .authority
         .as_ref()
-        .map(|a| a.gated_types())
+        .map(|a| {
+            let mut t = a.gated_types();
+            t.extend(a.creation_gated_types());
+            t
+        })
         .unwrap_or_default();
     if let Some(base) = base_authority.declared() {
         types.extend(base.gated_types());
+        types.extend(base.creation_gated_types());
     }
     types
 }
@@ -2348,17 +2352,19 @@ fn read_diff_inputs(
         notices,
         &mut warned,
     );
-    let committed_statuses = changes.map(|c| {
-        crate::diff_scope::committed_statuses(
-            repo_root,
-            &session.config,
-            &session.records,
-            c,
-            &gated_types,
-            notices,
-            &mut warned,
-        )
-    });
+    let (committed_statuses, committed_headers) = changes
+        .map(|c| {
+            crate::diff_scope::committed_statuses(
+                repo_root,
+                &session.config,
+                &session.records,
+                c,
+                &gated_types,
+                notices,
+                &mut warned,
+            )
+        })
+        .map_or((None, None), |(s, h)| (Some(s), Some(h)));
     Ok(DiffInputs {
         receipts: crate::harness::receipt::for_check(session, changes),
         base_text,
@@ -2371,6 +2377,7 @@ fn read_diff_inputs(
         template_texts,
         changed_paths,
         committed_statuses,
+        committed_headers,
         deleted_records,
         base_authority,
         gate_config,
@@ -2778,6 +2785,7 @@ fn load_context<'a>(
             renamed_paths: diff.renamed_paths,
             pull_ref_claims: diff.pull_ref_claims,
             committed_statuses: diff.committed_statuses,
+            committed_headers: diff.committed_headers,
             deleted_records: diff.deleted_records,
             actors: None,
             session_receipts: diff.receipts,
@@ -3253,13 +3261,22 @@ fn run_after_scoping(
 }
 
 /// What the rules' own executions say beyond their findings: the lines an
-/// `ignore_marker` excused, and a section rule that reads a key no type declares.
+/// `ignore_marker` excused, a rule's own `info_notes`, and a section rule that
+/// reads a key no type declares.
 fn execution_notices(
     config: &urzua_core::config::Config,
     executions: &[RuleExecution],
 ) -> Vec<Notice> {
     let mut notices = excused_line_notices(executions);
     notices.extend(unread_marker_notices(executions));
+    notices.extend(executions.iter().flat_map(|e| {
+        e.info_notes.iter().map(|line| Notice {
+            severity: NoticeSeverity::Info,
+            subject: e.rule.clone(),
+            message: line.clone(),
+            detail: None,
+        })
+    }));
     notices.extend(undeclared_section_key_notices(config, executions));
     notices
 }

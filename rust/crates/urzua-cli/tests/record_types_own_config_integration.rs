@@ -334,10 +334,10 @@ fn an_rfc_amending_another_must_be_echoed_by_the_amended_rfc() {
     );
 }
 
-// ---- SPEC-11: audit
+// ---- supersession reciprocity
 
 #[test]
-fn audit_reports_a_one_directional_supersession_and_passes_a_reciprocated_one() {
+fn check_reports_a_one_directional_supersession_and_passes_a_reciprocated_one() {
     let old = adr(
         "Superseded",
         "Deciders: a\nSupersedes / Superseded-by: ADR-2\n",
@@ -348,13 +348,13 @@ fn audit_reports_a_one_directional_supersession_and_passes_a_reciprocated_one() 
         "Deciders: a\nSupersedes / Superseded-by: ADR-1\n",
     );
     let bad = repo(
-        "audit-bad",
+        "reciprocity-bad",
         &[
             ("docs/adr/ADR-1-a-decision.md", &old),
             ("docs/adr/ADR-2-a-decision.md", &n2(new_oneway.clone())),
         ],
     );
-    let out = urzua(&bad, &["audit"]);
+    let out = urzua(&bad, &["check"]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -363,17 +363,16 @@ fn audit_reports_a_one_directional_supersession_and_passes_a_reciprocated_one() 
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("relation.supersession-reciprocity"));
     let good = repo(
-        "audit-good",
+        "reciprocity-good",
         &[
             ("docs/adr/ADR-1-a-decision.md", &old),
             ("docs/adr/ADR-2-a-decision.md", &n2(new_both)),
         ],
     );
-    // `audit` is `check` over every declared rule now (ADR-79), so a fixture
-    // repo that lacks this repository's source directories reports other
+    // A fixture repo that lacks this repository's source directories reports other
     // rules; what this test pins is that a reciprocated supersession is not
     // reported.
-    let out = urzua(&good, &["audit"]);
+    let out = urzua(&good, &["check"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         !json(&out)["findings"]

@@ -97,17 +97,6 @@ fn a_clean_check_has_a_null_pair() {
 }
 
 #[test]
-fn audit_derives_the_same_action_as_check() {
-    let dir = fixture("audit", true, true);
-    let v = run(&dir, &["audit"]);
-    assert_eq!(
-        pair(&v).0,
-        "urzua fix --apply --ids docs/adr/ADR-1-first.md --actor agent",
-        "{v}"
-    );
-}
-
-#[test]
 fn fix_suggests_applying_then_checking() {
     let dir = fixture("fix", true, false);
     let detect = run(&dir, &["fix"]);
@@ -176,7 +165,6 @@ fn every_report_prints_each_next_action_key_exactly_once() {
     let dir = fixture("once", true, true);
     let runs: &[&[&str]] = &[
         &["check"],
-        &["audit"],
         &["fix"],
         &["fix", "--rebaseline"],
         &["graph"],

@@ -33,6 +33,12 @@ The maintainer asked, relayed by central on 2026-12-09: "This bug gate, who actu
 3. **Shrink-only.** A new waiver of `status.delivery-agreement` on a bug is a gated act: `authority.gates` names the maintainer, so `diff.decider-required` fails it until the maintainer approves at the head. This replaces the list ceilings and the `bug-lists-grow` label.
 4. **Removal.** `acceptance_bug_gate.rs`, `acceptance/bug_gate.rs`, `bug-ledger.yaml`, `bug-gaps-*.yaml` and `bug-gap-ceilings.tsv` are deleted in the change that lands 1 to 3, and `SPEC-4`'s "Bug coverage gate" is rewritten to describe the rules.
 
+## Amendment (2026-12-11): item 3 gates any waiver added or changed to match
+
+Decision item 3 says "a new waiver of `status.delivery-agreement` on a bug is a gated act". `MILE-409` part 1 (pull request 830) delivered a wider scope, and the maintainer approved it on 2026-12-10: "Yes to all recommendations." Item 3 is broadened accordingly: the gate covers a waiver of `status.delivery-agreement` on a bug that is added, edited or renamed so that it matches the gate, and one that is changed while it matches. Deleting a waiver is not gated, because the finding it waived is reported again.
+
+The Decision text above is unchanged. The option C row in the options table and the `MILE-409` note in the Consequences repeat the "new waiver" wording; both are read with this amendment.
+
 ## Reversibility
 
 Moderate. The gate's lists can be regenerated from the waivers, and the configuration is a few keys. Reverting after bugs cite cases leaves those citations as ordinary evidence.
@@ -56,3 +62,4 @@ Moderate. The gate's lists can be regenerated from the waivers, and the configur
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Filed `Proposed`. **Why:** decision 1930 (2026-12-09), the maintainer relayed by central: "So, I approve all this", approving the proposal sent as report 1929; acceptance of this record is the maintainer's. | **structural** |
+> | 2026-12-11 | Amendment added: item 3's "a new waiver" is broadened to a waiver added, edited or renamed to match the gate, or changed while it matches; deletion is not gated. **Why:** `MILE-409` part 1 (pull request 830) delivered that scope, approved by the maintainer on 2026-12-10: "Yes to all recommendations." The Decision and `Status` are unchanged. | **structural** |
