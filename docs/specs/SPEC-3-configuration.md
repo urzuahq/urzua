@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.198'
+Version: '0.199'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:45a63273ed5bb34c55cb4b0df4a6feb35fdc9e32085cea77b6aa44a00233d6d6, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:5b81b55251f64e803707577fd4bdb1694879255d3fb2ee42457d387ad26709ce, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1115,8 +1115,7 @@ see and correct; a default applied silently at read time is a fact nobody review
 
 ## Exit threshold: `fail_on`
 
-A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` and
-`urzua audit` (an alias of `check`, `ADR-79`) exit 1 (`MILE-145`):
+A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` exit 1 (`MILE-145`):
 
 ```yaml
 fail_on: warning   # error (default) | warning
@@ -1609,7 +1608,7 @@ hooks:
 
 - **Absent means the defaults above**, and any key left out takes its default. `pre-commit` checks the records
   changed since `HEAD`, staged or not, with the diff rules; `pre-push` checks the whole tree, as CI does.
-- **Only a read-only check.** Each list starts with `check` (or its deprecated alias `audit`) followed by its flags,
+- **Only a read-only check.** Each list starts with `check` followed by its flags,
   except `--config`, `--stdin-path` and `--actors`, which make it read another file whose contents an error could
   print. The flags that narrow or widen what is checked (paths, `--base`, `--rules`, `--fail-on`) are allowed, and so
   can weaken the hook, which is why `.urzua/config.yaml` is a protected path in a repository that gates it.
@@ -3408,3 +3407,9 @@ proves this configuration produces the three findings.
 > | 2026-12-10 | Bumped to `0.196`. A creation gate also gates a record the merge base holds, in place or renamed, whose head copy matches when its base copy did not (an unreadable base copy counts as not matching); an edit of a record that already matched is not gated. A field is matched against every header field of its name in any case, not the exact spelling first, so the gate and a waiver's loader cannot read two different values; the earlier text said it was read "as a waiver's reserved fields are", which was not what the code did. `diff.decider-required` notes, per creation-gated type, how many records it examined and how many matched. **Why:** review of the `MILE-409` pull request: a waiver edited or renamed into a bug delivery-agreement waiver was not gated, and a waiver carrying `rule:` and `Rule:` waived one rule while the gate read the other. | **substantive** |
 > | 2026-12-10 | Bumped to `0.197`. A creation gate gates every change to a record whose head copy matches it: added, edited or renamed, whether or not its base copy matched, so extending a gated waiver's `Expires` or rewording its `Reason` needs a decider; a deleted record is not gated. The `info` notice counts the gated records as new, changed into a match or changed while matching. **Why:** the maintainer, 2026-12-10, relayed by the central session, answering the recommendation to gate edits to existing bug waivers: "Yes to all recommendations". | **substantive** |
 > | 2026-12-10 | Bumped to `0.198`. The creation gate's description says a record added or changed to match, or changed while it matches, is gated, as `0.197` made it, where it said only a record the pull request adds; and states that the pattern `*` is a glob matching any value without a `/`, not only a literal `*`. No behaviour change. **Why:** the review of pull request 830 found the gate's message and description still said only a new record was gated, and the pattern's reach unstated. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 9a5a7334b723. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. config.rs: a configured hook argument vector must start with `check` (the `audit` alias is no longer accepted) and the error message no longer mentions the alias; every other key and error unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.196`. `fail_on` and the hook argument-vector section name only `check`: `audit` is removed, so neither says `check` has an alias. **Why:** `MILE-227`, `ADR-79`; review of the pull request that removed `urzua audit` found both passages still describing the command. | **substantive** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and 9a5a7334b723 -> 455a2e6a862d; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.194 by this merge, the next number above the higher side's 0.193, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.193, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.195 by this merge, the next number above the higher side's 0.194, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.194, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 455a2e6a862d and 45a63273ed5b -> 5b81b55251f6; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.196 by this merge, the next number above the higher side's 0.195, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.195, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.199 by this merge, the next number above the higher side's 0.198, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.196 and 0.198, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

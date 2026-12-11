@@ -201,17 +201,6 @@ fn every_other_corpus_command_refuses_the_escaping_record_naming_it() {
 }
 
 #[test]
-fn audit_is_check_and_reports_the_finding_too() {
-    let dir = fixture("audit");
-    std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();
-    std::os::unix::fs::symlink("../../notes/y.md", dir.join("docs/adr/ADR-2-b.md")).unwrap();
-    commit_all(&dir, "link");
-    let (code, report, stdout) = run(&dir, &["audit"]);
-    assert_eq!(escapes(&report).len(), 1, "{stdout}");
-    assert_eq!(code, 1, "{stdout}");
-}
-
-#[test]
 fn the_refusal_runs_under_every_rules_selection_and_is_listed_in_a_narrowed_run() {
     let dir = fixture("selection");
     std::fs::write(dir.join("notes/y.md"), PROPOSED).unwrap();

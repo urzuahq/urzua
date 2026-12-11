@@ -10,7 +10,7 @@ Two flags are accepted by every command:
   the current directory.
 - `--as-of <YYYY-MM-DD>` evaluates every date comparison (waiver expiry, claim age, status expiry) as
   of that UTC date instead of today, and echoes it in the report's `as_of`. It is accepted by the
-  read-only modes of `check`, `audit`, `fix`, `reverify` and `waive`; it is refused with `--apply`, where it
+  read-only modes of `check`, `fix`, `reverify` and `waive`; it is refused with `--apply`, where it
   would write a revision row with a false date, and by commands that compare no dates.
 
 Every command prints one JSON object to stdout. Where a command has a `status`, it is one of the
@@ -77,7 +77,6 @@ Four commands do:
 | [`index`](#index) | Regenerate declared index files | with `--apply` |
 | [`refs`](#refs) | Refresh the issue and pull request number snapshot | the snapshot file |
 | [`harness`](#harness) | Install and run the agent harness | settings, hooks, lock |
-| [`audit`](#audit) | Deprecated alias of `check` | no |
 | [`import`](#import) | Not implemented | no |
 
 ## init
@@ -681,7 +680,7 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 `--write-config` appends it to `.pre-commit-config.yaml`.
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
-config (default `check --base HEAD` and `check`; only `check` or `audit` may be named) and prints, on
+config (default `check --base HEAD` and `check`; only `check` may be named) and prints, on
 stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
 prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
@@ -706,16 +705,6 @@ empty stdin; a hook running longer than `hooks.verify_timeout_seconds` is stoppe
 `core.hooksPath` outside the repository needs `--allow-outside`. Output: `status` (`explained`, `ok`,
 `unreached`, `not-run`), `run`, `hooks` (`{hook, path, managed, reached, exit_code, timed_out, invocation,
 urzua_output, note}`). Exit 1 when a hook is not reached or timed out.
-
-## audit
-
-```text
-urzua audit
-```
-
-A deprecated alias of `check` over the configured rules: it prints `check`'s report plus a
-deprecation notice that never changes the exit code. It is removed in the next release. Use `check`,
-or `check --rules <id>,...` for a narrower run.
 
 ## import
 

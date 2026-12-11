@@ -460,8 +460,6 @@ pub struct CheckArgs {
     /// `--at`: the revision a `--stdin-path` proposal is judged against
     /// (`MILE-399`); `None` judges it against the work tree.
     pub at: Option<String>,
-    /// Notices the invoking command adds to the report (`audit`'s deprecation).
-    pub extra_notices: Vec<Notice>,
     /// Records that exist only in memory, as `(path, content)`, added to the
     /// whole-corpus run as if written (`waive --from-report` judges the tree
     /// with its drafts). Unlike `stdin_path`, the run still reports on every record.
@@ -764,7 +762,6 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         rules: requested_rules,
         actors: actors_path,
         actors_expected,
-        extra_notices,
         added_records,
         at,
         ..
@@ -800,7 +797,6 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         &context,
         (base.is_some(), selection.as_deref()),
     ));
-    notices.extend(extra_notices);
     let unmatched = unmatched_path_notices(session, &scope);
     let (mut executions, mut findings) = run_rules(&context);
     notices.extend(scope_changed_notices(
