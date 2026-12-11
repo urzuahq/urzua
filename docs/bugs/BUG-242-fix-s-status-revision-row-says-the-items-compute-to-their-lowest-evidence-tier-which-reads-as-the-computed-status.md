@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M8R8SY30JKF3G5G2JWG10XQG
-Status: Open
+Status: Fixed
 Found-in: "urzua 0.4.17, `urzua harness record done` on MILE-319, 2026-12-01; read in the pull request that closed MILE-319"
-Realized-by:
+Realized-by: test:rust/crates/urzua-cli/tests/done_items_integration.rs#a_status_row_names_the_lowest_evidence_tier_and_not_a_second_computed_value@sha256:7feb8925807acc5dc7f20cc4d05c806f53a065c8b1fcf7c80ca1ef717b0faaa9
 ---
 # 242 — fix's status revision row says the items compute to their lowest evidence tier, which reads as the computed status
 
@@ -28,3 +28,5 @@ No test asserts the text of a status repair's revision row against the status it
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Open`. **Why:** found reading MILE-319's tool-written row in #679; the defect is in the row's wording, and the status the engine wrote is right. | **structural** |
+> | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: rust/crates/urzua-cli/tests/done_items_integration.rs#a_status_row_names_the_lowest_evidence_tier_and_not_a_second_computed_value@sha256:7feb8925807a Reason: the test applies fix to a milestone whose items all resolve and asserts the row names the lowest evidence tier and has no 'computes to' **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by, evidence tier Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
