@@ -113,7 +113,7 @@ ids`](#migrate). See [Adopt an existing corpus](adopt.md).
 
 ```text
 urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--rules <id>,...]
-            [--stdin-path <path> [--at <rev>]] [--actors <file>]
+            [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
 ```
 
 Validates the records. Exits 1 when a finding blocks. Every flag and every output field is described
