@@ -141,6 +141,7 @@ fn counts_text(by: &ChildrenByState) -> String {
         ("dropped", by.dropped),
         ("under-way", by.under_way),
         ("not-started", by.not_started),
+        ("paused", by.paused.unwrap_or(0)),
         ("open", by.open),
         ("none", by.none),
     ]

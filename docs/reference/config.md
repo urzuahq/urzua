@@ -295,6 +295,7 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 | `pending` | The type's placeholder vocabulary: whole values (`unknown`) and `{pattern: <regex>}` entries that count as missing. |
 | `placeholders` | Whole values (compared without case) that are unedited template text, replacing the built-in words `name`, `name(s)`, `yyyy-mm-dd`, `tbd`, `todo`, `(project lead)`, `(session author)` for this type. An empty list is a load error. |
 | `blocked`, `progress` | Statuses read by the derived `blocked` value and `sequence.status-agreement`. |
+| `paused` | Non-terminal statuses a person writes to park work on purpose. A record in one exports `state: paused`, is not `ready`, is left off `urzua roadmap`'s ready list and the board's Ready column, and as a parent does not disagree with finished or started children. Disjoint from `success`, `failure`, `progress` and `blocked`; the export's `state` and `ready` do not read `blocked`. |
 | `delivery` | How a status agrees with delivery evidence, including per-item evidence in a list-form "Done means" section (`items`). See [the checklist page](checklist.md) for a complete block and record, and `SPEC-3`, "Done-means items". |
 
 A vocabulary and a requirement keyed on another field: `Kind` must be one of three values, and a bug must carry a `Severity`.
