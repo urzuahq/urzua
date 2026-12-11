@@ -233,7 +233,7 @@ enum Command {
         /// against every enabled rule without writing; the path need not exist
         /// yet. Reports on that record only (`scope.source` is `stdin`). For an
         /// editor hook. Cannot be combined with PATHS or --base.
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["paths", "base", "actors"])]
         stdin_path: Option<PathBuf>,
         /// With --stdin-path: judge the proposal against this commit (a branch,
         /// tag or commit id). The configuration, the `authority` table, the
@@ -291,7 +291,7 @@ enum Command {
         /// With `--types`: every type's full declaration, the rules set in the
         /// configuration as written under `rules:`, the path gates, and the
         /// repository's own settings.
-        #[arg(long, conflicts_with_all = ["path", "rule"])]
+        #[arg(long, conflicts_with_all = ["path", "rule", "record_type"], requires = "types")]
         full: bool,
         /// One declared record type.
         #[arg(long = "type", value_name = "TYPE")]
@@ -545,7 +545,11 @@ enum Command {
         /// judge it without writing; the path need not exist yet. Drift is
         /// computed for that record only. For an editor hook. Cannot be
         /// combined with PATHS or any apply flag.
-        #[arg(long, value_name = "PATH")]
+        #[arg(
+            long,
+            value_name = "PATH",
+            conflicts_with_all = ["paths", "apply", "ids", "by", "force"]
+        )]
         stdin_path: Option<PathBuf>,
         /// The drift tier to compute; only tier 1 (Embodiment) exists.
         #[arg(long, default_value_t = 1)]
@@ -554,29 +558,29 @@ enum Command {
         /// an identity (--by, or resolved from gh/git config). Every write
         /// appends a structural revision-log entry (ADR-0014) -- a record
         /// with no Revision log section is refused, never silently skipped.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "as_of")]
         apply: bool,
         /// The records to repair: repo-relative paths, comma-separated.
         #[arg(long, value_delimiter = ',')]
         ids: Vec<String>,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`. Recorded in the revision
         /// row beside the identity source (`ADR-89`); a run without it records
         /// `unspecified`. The caller's claim, not proof.
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, requires = "apply")]
         actor: Option<ActorArg>,
         /// Apply to every detected repair, bypassing --ids. Never the
         /// default.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         force: bool,
         /// Re-pin stale `@sha256:` evidence pins instead of repairing
         /// Embodiment (`MILE-181`). Without --apply it lists each stale pin
         /// with its recorded and current hash; with --apply and --ids (or
         /// --force), --by and --reason it rewrites those records' pins and
         /// appends an attributed revision row.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "stdin_path")]
         rebaseline: bool,
         /// Resolve the records a merge or rebase left unmerged (`MILE-284`).
         /// Without --apply it lists each by kind of conflict, resolvable or
@@ -584,7 +588,7 @@ enum Command {
         /// identity it writes the resolvable ones. Kind `pin`: the sides differ
         /// only in evidence pins, the version and appended revision-log rows.
         /// It never stages: `git add` the records it resolved.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["rebaseline", "stdin_path", "reason", "paths"])]
         conflicts: bool,
         /// Why the evidence still holds, recorded in the revision row.
         /// Required by --rebaseline --apply and --pin --apply.
@@ -594,14 +598,17 @@ enum Command {
         /// give every unpinned `code:` and `test:` locator of the --ids records,
         /// and one of each category `embodiment.tiers` declares, its first pin.
         /// Without --apply it lists what it would pin.
-        #[arg(long)]
+        #[arg(
+            long,
+            conflicts_with_all = ["rebaseline", "conflicts", "stdin_path", "force", "paths"]
+        )]
         pin: bool,
         /// With --pin: move a pin to another locator, `OLD=NEW` (a new scope, a
         /// renamed file), hashing NEW now.
-        #[arg(long, value_name = "OLD=NEW")]
+        #[arg(long, value_name = "OLD=NEW", requires = "pin")]
         replace: Option<String>,
         /// With --pin: remove the pinned locator OLD from the evidence.
-        #[arg(long, value_name = "OLD")]
+        #[arg(long, value_name = "OLD", requires = "pin")]
         remove: Option<String>,
         /// With --rebaseline or --pin: the ref whose merge base with HEAD is
         /// read before a revision log is created, so a log deleted on the
@@ -633,26 +640,26 @@ enum Command {
         /// Write the renewal. Requires --ids or --force, --reason, and an
         /// identity (--by, or resolved from gh/git config). At most
         /// `max_batch` records, every row carrying the same reason.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "as_of")]
         apply: bool,
         /// Pin the unpinned `code:` and `test:` locators and set no date: the
         /// attested way to pin a corpus, or a drifted unpinned locator.
         #[arg(long)]
         pin_only: bool,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`; refused as `agent` where
         /// the period's level is error. The caller's claim, not proof.
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, requires = "apply")]
         actor: Option<ActorArg>,
         /// Select what the mode finds instead of naming records. Refused when
         /// it selects more than one record: a batch is named, never swept up.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         force: bool,
         /// What you checked, recorded in every row. Required by --apply: one
         /// line, without `|`.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         reason: Option<String>,
     },
 }
@@ -950,16 +957,8 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         ),
         Command::Explain {
             record_type: Some(t),
-            full,
             ..
-        } => {
-            if full {
-                commands::explain_types::refuse_full_with_type(&t)
-            } else {
-                commands::explain_types::run(config, commands::explain_types::Mode::One(t))
-            }
-        }
-        Command::Explain { full: true, .. } => commands::explain_types::refuse_full_alone(),
+        } => commands::explain_types::run(config, commands::explain_types::Mode::One(t)),
         Command::Explain { path, rule, .. } => commands::explain::run(config, path, rule),
         Command::Graph => commands::graph::run(config),
         roadmap @ Command::Roadmap { .. } => dispatch_roadmap(config, roadmap),
@@ -1241,6 +1240,8 @@ fn fix_evaluation_date(cli: &Cli) -> Result<(), String> {
     let Some(value) = cli.as_of.as_deref() else {
         return Ok(());
     };
+    // clap checks `--apply` against `--as-of` only when `--as-of` follows the
+    // subcommand: a global given before it is propagated after validation.
     let (name, writes) = match &cli.command {
         Command::Check { .. } => ("check", false),
         Command::Audit => ("audit", false),
