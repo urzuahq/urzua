@@ -102,8 +102,10 @@ pub enum Declaration {
     NoSkippedLevels,
     /// `sections.order` (`MILE-104`).
     SectionOrder,
-    /// `sections.required`, read by `section.required` and `section.shape`.
+    /// `sections.required`, read by `section.required`.
     SectionsRequired,
+    /// A `sections.required` entry that declares a `shape`, read by `section.shape`.
+    SectionShape,
     /// `required_fields` or `known_fields`: the declared fields the
     /// field-hygiene rules read (`BUG-73`).
     DeclaredFields,
@@ -157,6 +159,7 @@ impl Declaration {
             Declaration::NoSkippedLevels => "sections.no_skipped_levels",
             Declaration::SectionOrder => "sections.order",
             Declaration::SectionsRequired => "sections.required",
+            Declaration::SectionShape => "a sections.required entry with a shape",
             Declaration::DeclaredFields => "required_fields or known_fields",
             Declaration::PointerOrNarrativeFields => "pointer_fields or narrative_fields",
             Declaration::SupersessionField => "a supersession field in known_fields",
@@ -217,6 +220,11 @@ pub struct RuleDef {
     /// (`BUG-73`). `None` for a rule that reads no per-type declaration.
     pub reads_declaration: Option<Declaration>,
     pub header_none: HeaderNone,
+    /// The record types the rule judges under a configuration, each with the
+    /// key paths of the declarations that bring it in (`MILE-341`). A rule that
+    /// judges the configuration, files, a diff's paths or the run itself
+    /// judges none.
+    pub judged_types: fn(&Config) -> Vec<JudgedType>,
     /// The `RuleSetting` options the rule accepts, by name. Declaring one on any
     /// other rule is a load-time error: a silently ignored option is a check
     /// that never fires.
@@ -496,6 +504,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::RequiredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_required_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -522,6 +531,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::PointerOrNarrativeFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_pointer_or_narrative_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -547,6 +557,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_pointer_status_fields,
         options: &["not_in", "fields"],
         population: PopulationUnit::Field,
         actions: &[
@@ -572,6 +583,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_target_constrained_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -596,6 +608,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::RequiredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_required_fields,
         options: &["field_levels", "template_placeholders"],
         population: PopulationUnit::Field,
         actions: &[
@@ -620,6 +633,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::RequiredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_required_fields,
         options: &["pending_until_required", "field_levels"],
         population: PopulationUnit::Field,
         actions: &[
@@ -644,6 +658,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is claims, not records"),
+        judged_types: judges_no_type,
         options: &[
             "claim_paths",
             "closed_statuses",
@@ -681,6 +696,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the filename and H1 only"),
+        judged_types: judges_every_type,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -705,6 +721,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::SupersessionField),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_supersession_field,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -730,6 +747,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_relation_pair_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -757,6 +775,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_relation_pair_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -781,6 +800,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_acyclic_pair_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -804,6 +824,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_acyclic_pair_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -828,6 +849,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::BlockedOrProgress),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_blocked_or_progress,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -856,6 +878,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::PointerOrNarrativeFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_pointer_or_narrative_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -879,6 +902,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::RevisionLog),
         header_none: HeaderNone::Exempt("reads body text only"),
+        judged_types: judges_every_type,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -903,6 +927,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::VersionBump),
         header_none: HeaderNone::Exempt("reads a declared version field and body text, only on a --base run"),
+        judged_types: judges_version_bump,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -925,6 +950,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_embodiment_state_and_locator,
         options: &["drift_grace_days", "drift_audit_field", "claim_max_age_days", "sticky_states", "drift_baseline"],
         population: PopulationUnit::Field,
         actions: &[
@@ -962,6 +988,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_evidence_holders,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -984,6 +1011,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_claim_periods,
         options: &["anchor_field", "require_pin", "drift", "max_batch", "periods", "scope"],
         population: PopulationUnit::Record,
         actions: &[
@@ -1019,6 +1047,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges a changed record against its merge-base copy, only on a --base run"),
+        judged_types: judges_claim_periods_under_base,
         options: &["scope"],
         population: PopulationUnit::Record,
         actions: &[
@@ -1060,6 +1089,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_embodiment_state_and_status,
         options: &["accepted_statuses"],
         population: PopulationUnit::Record,
         actions: &[
@@ -1082,6 +1112,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_success_statuses,
         options: &["statuses", "tiers"],
         population: PopulationUnit::Record,
         actions: &[
@@ -1104,6 +1135,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is source files, not records"),
+        judged_types: judges_no_type,
         options: &[
             "back_pointer_paths",
             "test_paths",
@@ -1149,6 +1181,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is source files, not records"),
+        judged_types: judges_no_type,
         options: &["back_pointer_paths", "accepted_statuses", "ignore_marker", "unread_markers"],
         population: PopulationUnit::File,
         actions: &[
@@ -1189,6 +1222,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is source files, not records"),
+        judged_types: judges_no_type,
         options: &["back_pointer_paths", "extensions", "code_comment_prefixes", "external_ids", "ignore_marker"],
         population: PopulationUnit::File,
         actions: &[
@@ -1228,6 +1262,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_embodiment_locator_field,
         options: &["locator_kinds", "pinnable"],
         population: PopulationUnit::Field,
         actions: &[
@@ -1294,6 +1329,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::LocatorField),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_embodiment_locator_field,
         options: &["scope"],
         population: PopulationUnit::Field,
         actions: &[
@@ -1327,6 +1363,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::KnownFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_known_fields,
         options: &["allow_extension_prefix", "extension_prefixes"],
         population: PopulationUnit::Record,
         actions: &[
@@ -1352,6 +1389,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::FieldValues),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_field_values,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1376,6 +1414,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::FieldFormats),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_field_formats,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1400,6 +1439,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::DeclaredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_declared_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1424,6 +1464,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::DeclaredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_declared_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1446,6 +1487,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::DeclaredFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_declared_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1470,6 +1512,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_headed_types,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -1494,6 +1537,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_narrative_fields,
         options: &["terminal_statuses"],
         population: PopulationUnit::Field,
         actions: &[
@@ -1519,6 +1563,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1563,6 +1608,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the filename identifier only"),
+        judged_types: judges_every_type,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -1588,6 +1634,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges where a tracked path resolves, not a header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::Path,
         actions: &[
@@ -1610,6 +1657,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads a header only on a --base run, of the records the diff adds; a header_shape: none type is out of scope there"),
+        judged_types: judges_headed_types_under_base,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -1632,6 +1680,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the filename identifier and the Stable-Id, only on a --base run"),
+        judged_types: judges_every_type_under_base,
         options: &[],
         population: PopulationUnit::PullRef,
         actions: &[
@@ -1654,6 +1703,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges tracked paths against the declared directories"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::Path,
         actions: &[
@@ -1683,6 +1733,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1707,6 +1758,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::PointerFields),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_pointer_fields,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -1731,6 +1783,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1756,6 +1809,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1778,6 +1832,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1803,6 +1858,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1825,6 +1881,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1847,6 +1904,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1872,6 +1930,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -1894,6 +1953,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::ConfigFile,
         actions: &[
@@ -1916,6 +1976,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the filename only"),
+        judged_types: judges_every_type,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -1941,6 +2002,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges which files a folder holds, not a header"),
+        judged_types: judges_folder_layout,
         options: &[],
         population: PopulationUnit::Folder,
         actions: &[
@@ -1963,6 +2025,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        judged_types: judges_folder_layout,
         options: &[],
         population: PopulationUnit::Attachment,
         actions: &[
@@ -1985,6 +2048,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads the body's links, not a header"),
+        judged_types: judges_folder_layout,
         options: &[],
         population: PopulationUnit::Attachment,
         actions: &[
@@ -2007,6 +2071,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusValues),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_status_values,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2031,6 +2096,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusRequire),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_status_require,
         options: &["field_levels"],
         population: PopulationUnit::Record,
         actions: &[
@@ -2055,6 +2121,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusForbid),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_status_forbid,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2079,6 +2146,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusTransitions),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_status_transitions,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2103,6 +2171,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusTransitions),
         header_none: HeaderNone::Exempt("judges the configuration, never a record's header"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::RecordType,
         actions: &[
@@ -2127,6 +2196,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::StatusDelivery),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_status_delivery,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2165,6 +2235,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::DeliveryItems),
         header_none: HeaderNone::Exempt("judges only a type that declares `statuses.delivery.items`, which needs a `Status` header a `header_shape: none` type does not have"),
+        judged_types: judges_delivery_items,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2189,6 +2260,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::DeliveryItems),
         header_none: HeaderNone::Exempt("judges only a type that declares `statuses.delivery.items`, which needs a `Status` header a `header_shape: none` type does not have"),
+        judged_types: judges_delivery_items,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2213,6 +2285,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::PartOf),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_part_of_parents,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2238,6 +2311,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_date_fields,
         options: &["date_fields"],
         population: PopulationUnit::Field,
         actions: &[
@@ -2262,6 +2336,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::ScheduleTarget),
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_schedule_target,
         options: &[],
         population: PopulationUnit::Field,
         actions: &[
@@ -2287,6 +2362,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_date_order,
         options: &["date_order"],
         population: PopulationUnit::Field,
         actions: &[
@@ -2311,6 +2387,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads body text only; a header-less record is read whole"),
+        judged_types: judges_every_type,
         options: &["external_ids", "non_reference_field", "skip_revision_log"],
         population: PopulationUnit::Citation,
         actions: &[
@@ -2340,6 +2417,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads body text only; a header-less record is read whole"),
+        judged_types: judges_every_type,
         options: &["reference_sections", "skip_revision_log"],
         population: PopulationUnit::Citation,
         actions: &[
@@ -2390,6 +2468,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads body text only; a header-less record is read whole"),
+        judged_types: judges_every_type,
         options: &["reference_sections", "skip_revision_log", "issue_refs"],
         population: PopulationUnit::Citation,
         actions: &[
@@ -2416,6 +2495,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is published files, not records"),
+        judged_types: judges_no_type,
         options: &["published_paths", "boundaries", "ignore_marker"],
         population: PopulationUnit::File,
         actions: &[
@@ -2451,6 +2531,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::SectionsRequired),
         header_none: HeaderNone::Exempt("reads body sections; the header only for exempt_statuses, which a header-less type declaring them is counted out of scope for (unit-tested)"),
+        judged_types: judges_sections_required,
         options: &[],
         population: PopulationUnit::Section,
         actions: &[
@@ -2464,7 +2545,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_SECTION_SHAPE,
-        description: "A required section that declares a `shape` has that shape (`MILE-5`, `MILE-121`): `y-statement` needs its TL;DR block to carry the five phrases `In the context of`, `facing`, `we decided`, `to achieve`, `accepting`, word-boundary matched, and reports a marker with no block as its own error; `table-min-rows` needs a table with at least `min_rows` data rows. A section found under an alias is checked too, and a `preamble: true` Y-statement is judged from the text before the first `##`. A missing section is `section.required`'s to report, not this rule's. Shape only, never meaning. Enabled with no type declaring `sections.required`, it is disclosed like `section.required`. Sections are read as `section.required` reads them: a heading inside a fenced code block or an HTML comment is not one.",
+        description: "A required section that declares a `shape` has that shape (`MILE-5`, `MILE-121`): `y-statement` needs its TL;DR block to carry the five phrases `In the context of`, `facing`, `we decided`, `to achieve`, `accepting`, word-boundary matched, and reports a marker with no block as its own error; `table-min-rows` needs a table with at least `min_rows` data rows. A section found under an alias is checked too, and a `preamble: true` Y-statement is judged from the text before the first `##`. A missing section is `section.required`'s to report, not this rule's. Shape only, never meaning. Enabled with no type declaring a `sections.required` entry with a `shape`, it is disclosed like `section.required`. Sections are read as `section.required` reads them: a heading inside a fenced code block or an HTML comment is not one.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::OneRecord,
@@ -2473,8 +2554,9 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_acyclic_pair: false,
         requires_override_log: false,
         requires_authority: false,
-        reads_declaration: Some(Declaration::SectionsRequired),
+        reads_declaration: Some(Declaration::SectionShape),
         header_none: HeaderNone::Exempt("reads body sections, as section.required does"),
+        judged_types: judges_sections_shape,
         options: &[],
         population: PopulationUnit::Section,
         actions: &[
@@ -2499,6 +2581,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::UniqueHeadings),
         header_none: HeaderNone::Exempt("reads body sections only; the header is read for its extent"),
+        judged_types: judges_unique_headings,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2523,6 +2606,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::NoSkippedLevels),
         header_none: HeaderNone::Exempt("reads body sections only; the header is read for its extent"),
+        judged_types: judges_no_skipped_levels,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2547,6 +2631,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::SectionOrder),
         header_none: HeaderNone::Exempt("reads body sections only; the header is read for its extent"),
+        judged_types: judges_section_order,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2572,6 +2657,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("reads a status from the header and judges only the changed set, on a --base run"),
+        judged_types: judges_decision_types,
         options: &["decision_types", "appendable_sections"],
         population: PopulationUnit::Record,
         actions: &[
@@ -2594,6 +2680,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is index artifacts, not records"),
+        judged_types: judges_no_type,
         options: &["indexes"],
         population: PopulationUnit::File,
         actions: &[
@@ -2619,6 +2706,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is changed paths, and only on a --base run"),
+        judged_types: judges_no_type,
         options: &["source_paths", "exclude_paths", "decision_types", "fix_types", "link_fields"],
         population: PopulationUnit::ChangedPath,
         actions: &[
@@ -2646,6 +2734,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is changed paths, and only on a --base run"),
+        judged_types: judges_no_type,
         options: &["application_paths", "exclude_paths"],
         population: PopulationUnit::ChangedPath,
         actions: &[
@@ -2677,6 +2766,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: true,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is changed paths, and only on a --base run"),
+        judged_types: judges_no_type,
         options: &["require_evidence"],
         population: PopulationUnit::ChangedPath,
         actions: &[
@@ -2722,6 +2812,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges only the records a --base run changed, against their merge-base copy"),
+        judged_types: judges_every_type_under_base,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -2755,6 +2846,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is override-log entries, not records"),
+        judged_types: judges_no_type,
         options: &["rejected_values"],
         population: PopulationUnit::Entry,
         actions: &[
@@ -2779,6 +2871,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::OutOfScope,
+        judged_types: judges_embodiment_locator_field,
         options: &["back_pointer_paths", "test_paths", "scope"],
         population: PopulationUnit::Field,
         actions: &[
@@ -2820,6 +2913,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("judges other rules' populations"),
+        judged_types: judges_no_type,
         options: &[],
         population: PopulationUnit::Rule,
         actions: &[
@@ -2842,6 +2936,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: Some(Declaration::WaiverType),
         header_none: HeaderNone::Exempt("judges waiver records against the run's findings, not a configured header"),
+        judged_types: judges_suppression_type,
         options: &[],
         population: PopulationUnit::Record,
         actions: &[
@@ -3047,7 +3142,7 @@ mod tests {
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
                 (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
-                (RULE_SECTION_SHAPE, Declaration::SectionsRequired),
+                (RULE_SECTION_SHAPE, Declaration::SectionShape),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),
                 (RULE_SECTION_LEVEL_SKIPPED, Declaration::NoSkippedLevels),
                 (RULE_SECTION_ORDER, Declaration::SectionOrder),
