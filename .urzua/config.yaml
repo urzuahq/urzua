@@ -675,9 +675,8 @@ harness:
   adapters: [claude-code]
   instructions_file: AGENTS.md
   guardrails:
-    # ADR-102 amendments of 2026-11-17 and 2026-11-18: an agent's gated move is put to the person through the
-    # agent host's prompt, with a receipt row, and refused where the person cannot be asked (SPEC-3).
-    acceptance: {enabled: true, in_session: ask}
+    # Off: no type gate is declared, so no status move is gated (ADR-102, amendment of 2026-12-11).
+    acceptance: {enabled: false}
     # ADR-114 items 2 and 3: an unjudged edit goes through with a report, and only the paths that
     # disable noticing are refused at edit time (the files the harness keeps, its cache, lock and the
     # override log, always are); every other protected path is reported after the edit (SPEC-3).
@@ -709,8 +708,8 @@ authority:
   deciders:
     maintainers: {logins: [beauwilliams]}
   gates:
-    - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
-    - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
+    # Agents may move an ADR or RFC to a decided status; only the paths stay gated (ADR-89,
+    # amendment of 2026-12-11).
     # The same paths as `protected` in .garita/config.yaml and the owned paths in
     # .github/CODEOWNERS: the maintainer's always-them list of decision 2607.
     - paths: [".github/workflows", ".github/actions", "knope.toml", "rust/release.toml",
