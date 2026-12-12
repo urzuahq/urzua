@@ -118,6 +118,9 @@ pub struct RuleCtx<'a> {
     /// The source files `code.dangling-bug-reference` reads, filtered to its
     /// declared extensions; `None` when the rule is absent or off.
     pub code_citation_sources: Option<&'a BackPointerSources>,
+    /// The root documents `document.resolution` reads, from its `documents`
+    /// option; `None` when the rule is absent or off.
+    pub document_sources: Option<&'a BackPointerSources>,
     pub back_pointed: &'a BackPointerEvidence,
     pub drifted: &'a HashSet<PathBuf>,
     pub fresh: &'a HashSet<PathBuf>,
@@ -368,7 +371,9 @@ pub fn run_phase_with(
         }
         let can_report_on_a_record =
             matches!(d.anchor, Anchor::Record | Anchor::RecordOrDeclaredFile(_));
-        if plan.record_only && !can_report_on_a_record {
+        // The pinned refusal judges where the proposed record's path resolves,
+        // which the record's content cannot change, so it still runs (`MILE-236`).
+        if plan.record_only && !can_report_on_a_record && !pinned {
             out.push(gate_and_run(ctx.config, d.id, || not_applicable(d.id)));
             continue;
         }
@@ -460,6 +465,7 @@ mod tests {
             population: None,
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }

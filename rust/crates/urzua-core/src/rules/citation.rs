@@ -979,7 +979,7 @@ pub fn parse_exact_id(entry: &str, prefixes: &[String]) -> Result<ExternalId, St
 
 /// Every `(line, identifier)` in `text` outside the header region and outside
 /// fenced code blocks. Lines are 1-indexed, matching `Header::region`.
-fn cited_prose_identifiers(
+pub(super) fn cited_prose_identifiers(
     text: &str,
     header_region: Option<(usize, usize)>,
     prefixes: &[String],

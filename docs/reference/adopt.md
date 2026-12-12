@@ -112,7 +112,9 @@ urzua migrate filenames --apply  # renames and rewrites; nothing is staged, so `
 
 Give every record a stable ID first (step 5), so a diff can pair each rename with the old file. A
 citation in a file that is not markdown is listed under `unrewritten` rather than edited, and an
-evidence pin the rewrite made stale is listed under `stale_pins` for `fix --rebaseline` to re-pin.
+evidence pin the rewrite made stale is listed under `stale_pins` for `fix --rebaseline` to re-pin. A tracked file
+it did not search for citations (over `migrate.max_scanned_bytes`, unreadable, not UTF-8 text, or not a regular file such as a symlink, a submodule or a directory) is
+listed under `unscanned` with its reason, since a record it renames may be cited there.
 `init` itself never renames anything; `check` never writes.
 
 `check` exits 0 when nothing blocks. By default a finding blocks only at severity `error`; set

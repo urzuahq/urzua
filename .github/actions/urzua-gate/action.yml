@@ -142,38 +142,10 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         REPO: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
-      run: |
-        set -uo pipefail
-        # Relative paths are relative to the workspace, whatever job-level
-        # defaults.run.working-directory a caller set.
-        cd "$GITHUB_WORKSPACE"
-        BIN="$(realpath "$BIN")" || exit 2
-        out="$RUNNER_TEMP/urzua-gate"
-        mkdir -p "$out"
-        cd "$WORKDIR" || exit 2
-        # Exit codes: 0 pass, 1 blocking findings, 2 could not run. Every run
-        # is kept and reported before the verdict is given.
-        "$BIN" check >"$out/check.json"
-        echo "check_code=$?" >> "$GITHUB_OUTPUT"
-        if [ -n "$BASE_REF" ]; then
-          # Who made the change, for `diff.decider-required`.
-          # Written by the API, passed as data: urzua fetches nothing.
-          actors_args=()
-          if [ "$ACTORS" = "true" ]; then
-            if [ -z "$PR_NUMBER" ]; then
-              echo "::warning::urzua-gate: actors is true but there is no pull request number, so no actors file was written"
-            elif "$GITHUB_ACTION_PATH/actors.sh" "$out/actors.json"; then
-              actors_args=(--actors "$out/actors.json")
-            else
-              echo "::warning::urzua-gate: the actors file could not be written, so gated changes are judged without it"
-            fi
-          fi
-          "$BIN" check --base "origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} >"$out/base.json"
-          echo "base_code=$?" >> "$GITHUB_OUTPUT"
-        fi
-        echo "dir=$out" >> "$GITHUB_OUTPUT"
+      run: '"$GITHUB_ACTION_PATH/run-check.sh"'
 
     - name: report findings
+      if: always() && steps.run.outputs.dir != ''
       shell: bash
       env:
         DIR: ${{ steps.run.outputs.dir }}

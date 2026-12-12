@@ -1,0 +1,7 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; declares README.md as a root document for document.resolution; not a record.
+  - path: README.md
+    irregularity: links docs/adr/ADR-2-renamed.md, which is not there, and docs/adr/ADR-1-kept.md, which is.
+  - path: docs/adr/ADR-1-kept.md
+    irregularity: none -- the record the README's resolving link names.
