@@ -4,6 +4,21 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.25 (2026-12-12)
+
+### Features
+
+- The values `urzua waive` and `urzua migrate filenames` carried in code are now read from configuration, each defaulting to what it was, so an existing configuration behaves as before. `waive` takes `title_max_chars` (a draft's title cut, 100; at most 200, so the file name fits), `retakes` (numbers taken again after another file claimed one, 5) and `findings_heading` (the heading over a draft's findings, `Findings`); `migrate` takes `max_scanned_bytes` (the largest file read for citations, 2 MiB), and `urzua migrate filenames` now lists every tracked file it did not search for citations, with a reason (`over-limit`, `unreadable`, `not-utf8`, `not-a-file`), under `unscanned` and in a warning notice, since a record it renames may be cited there; and `new.stale_lock_seconds` (5) sets how long a lock file with no holder may sit before a waiting `urzua new` takes it as left behind. `SPEC-3` lists the authoring values that stay fixed, with their reasons: the date format, the `refs/urzua/pr` namespace and the wording `reverify` writes and parses back.
+
+### Fixes
+
+- `urzua fix --conflicts --apply` now resolves a conflicted record whose pinned file git itself could not merge and you merged by hand. Whether git could not merge it is read from git's own state (the file is still unmerged, or `git ls-files --resolve-undo` lists it once staged). Once the file carries no conflict marker line (staged or not; a marker is a run of at least the file's `conflict-marker-size`, 7 unless a git attribute sets it), each pin both branches re-pinned is recomputed from the file as you merged it, and the row it writes says the file was merged by hand. A file that still carries a conflict marker, including one left half resolved, is refused, naming it. A file git merged cleanly and you then edited is still refused, as before, and so is a file a merge driver such as `merge=union` merged to something a plain `git merge-file` would not give, edited or not. A refusal for a conflict marker names the file and line of the first one. Run with `--apply` and neither `--ids` nor `--force`, the command writes nothing and its answer lists the conflicted records and a `next_action` that resolves them.
+- The `urzua-gate` action reports a blocking result again. GitHub runs its `run urzua check` step with `bash -e`, so a check that exited 1 ended the step before it recorded its exit code: the findings, annotations, step summary and pull request comment were skipped, and an earlier passing comment stayed in place. The step now records every exit code, a step that cannot start is reported `NOT RUN` and fails the verdict, and `report findings` runs after a failed step. Re-pin the action to this release to get the fix.
+
+#### A new opt-in rule, `document.resolution`, reads the root documents a repository declares under `documents` (`README.md`, `CONTRIBUTING.md`) and reports a cited record id that resolves to no record and a relative markdown link to no tracked file or directory, each with its file and line. A declared document that is not tracked and present is reported too, so a document that was not read never reads as a clean one.
+
+A declared document that is a symlink or not valid UTF-8 is counted as unreadable in the rule's population and named in a warning that says which. Absolute `/…` links and HTML `<a href>` or `<img src>` are not read.
+
 ## 0.4.24 (2026-12-12)
 
 ### Fixes
