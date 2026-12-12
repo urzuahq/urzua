@@ -6,6 +6,9 @@
 # before trusting it (ADR-0029).
 versioned_files = [
     { path = "rust/Cargo.toml", regex = '(?m)^version = "(?<version>[^"]+)"$' },
+    # The plugin install line names the release tag (MILE-379); knope rewrites
+    # every match, which plugin_install_ref_integration.rs requires to agree.
+    { path = "docs/reference/adopt.md", regex = 'urzuahq/urzua@v(?<version>\d+\.\d+\.\d+)' },
 ]
 changelog = "CHANGELOG.md"
 
