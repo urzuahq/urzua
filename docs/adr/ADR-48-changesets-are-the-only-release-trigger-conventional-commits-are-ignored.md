@@ -2,7 +2,7 @@
 Stable-Id: 01M2MQK9NYKNJV8C0ZVW411T4W
 Status: Accepted
 Embodiment: Implemented
-Realized-by: code:knope.toml@sha256:b89764aa9249366dbc68b6ebf50701607e69a5b059ec23cb4b3adc7ba72a9fa6
+Realized-by: code:knope.toml@sha256:60c1c9284e959595f6968d6937a79c1e99924c599b80291da44bf2999d067980
 Date: 2026-09-16
 Accepted-on: 2026-09-16
 Author: beauwilliams
@@ -103,3 +103,4 @@ format changes; `.changeset/*.md` fragments and `CHANGELOG.md` are unaffected.
 > | 2026-11-04 | Backfilled `Accepted-on` from git history, commit befa27e42. | **structural** |
 > | 2026-11-08 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: knope.toml@sha256:08a547f0466a Reason: Pinned the files as they are now after checking each against the record it evidences: header.rs still parses the declared YAML frontmatter shape (ADR-17), fix.rs still has detect_repairs (ADR-19), urzua-id still builds ULID stable ids (ADR-21), main.rs still prints JSON with no --format flag on check (ADR-23), urzua-io still resolves the attesting identity in the ADR-31 order, scripts/generate-dashboard.py still generates the static dashboard (ADR-37), report.rs still defines Report and Notice and main.rs still emits them (ADR-46), publish-release.yml still verifies the tree it ships through checks.yml (ADR-47), knope.toml still releases from changesets (ADR-48), and ci.yml still gates changesets on .github/release-paths (ADR-49). **Why:** a claim is renewed only over pinned code and test evidence. | **structural** |
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `knope.toml` 08a547f0466a -> b89764aa9249. Reason: prepare-release split (decision 1612): knope commits the release locally and a later job pushes it and opens the PR; the pinned files moved with that change **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `knope.toml` b89764aa9249 -> 60c1c9284e95. Reason: knope.toml gained one versioned_files entry (docs/reference/adopt.md); the release flow, changeset trigger and prepare-release behaviour these records cite are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
