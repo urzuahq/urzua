@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - id: changes
-        uses: urzuahq/platform/ci/actions/changes@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+        uses: urzuahq/platform/ci/actions/changes@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
         with:
           working-directory: rust
       # The rust tests read the whole repository (the records, the config, the
@@ -93,7 +93,7 @@ jobs:
       # entry, so it is not asked for one (ADR-0049); the paths are declared in
       # .github/release-paths. The label is read live from the PR, not from the
       # event payload, which a later label never reaches (BUG-0034).
-      - uses: urzuahq/platform/ci/actions/changeset@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+      - uses: urzuahq/platform/ci/actions/changeset@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
 
   release-invariants:
     name: release invariants
@@ -280,7 +280,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: urzuahq/platform/ci/actions/workflow-lint@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+      - uses: urzuahq/platform/ci/actions/workflow-lint@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
 
   # The one required check (ADR-95). It needs every other job and fails unless
   # each one succeeded: a failure, a cancellation and a skip all fail it, so a
@@ -295,7 +295,7 @@ jobs:
     timeout-minutes: 2
     if: always()
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: ${{ github.event_name == 'push' && 'changeset,authority-base' || github.event_name == 'merge_group' && 'changeset' || '' }}

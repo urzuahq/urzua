@@ -48,7 +48,7 @@ jobs:
   # The acceptance runner is one custom-harness process nextest cannot
   # partition, so the filter leaves it to the acceptance jobs below.
   rust:
-    uses: urzuahq/platform/.github/workflows/rust.yml@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+    uses: urzuahq/platform/.github/workflows/rust.yml@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
     permissions:
       contents: read
     with:
@@ -95,7 +95,7 @@ jobs:
       # The release tool must tolerate the structured claim field a changeset
       # fragment carries (`closes`). The knope pin and its checksum are written
       # once, in the platform install-knope unit the two release workflows use too.
-      - uses: urzuahq/platform/ci/actions/install-knope@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+      - uses: urzuahq/platform/ci/actions/install-knope@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
       - name: knope tolerates the closes key (ADR-85)
         run: .github/scripts/knope-closes-compat.test.sh
       # Guards that previously ran only under `make ci`, so a broken release
@@ -320,6 +320,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@736dd7eb5905e2e0e9d5dc5fe5d1f27497c1e3cf # v0.11.0
+      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
         with:
           needs: ${{ toJSON(needs) }}
