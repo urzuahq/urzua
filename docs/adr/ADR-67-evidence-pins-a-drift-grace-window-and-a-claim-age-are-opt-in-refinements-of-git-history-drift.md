@@ -205,6 +205,46 @@ It did, on `ADR-47` and `ADR-45` on 2026-12-08 (`BUG-266`). Appended after the j
 the resolved record differs from that side only by rows added at the end of its log. `SPEC-8` ("Row
 order") states the rule.
 
+## Amendment (2026-12-10): `fix --conflicts` pins a file git could not merge, as merged by hand
+
+The Decision above and the earlier amendments are unchanged, except for one condition of "When a pin is
+recomputed": that the index holds git's automatic merge of the pinned file with the working tree equal to it,
+so that a file "edited by hand during the merge (staged or not)" refuses the record. *The builder
+narrowed this on 2026-12-10 to the reading below, and the maintainer approved the narrowing on 2026-12-10 in these
+words: "keep the narrow reading, but then they can relax it with the config maybe". The words reached this record
+through the central session, which relayed them; no first-hand message of the maintainer is attached. The
+relaxation they name is `MILE-420`.*
+
+Where git itself could not merge the pinned file, no automatic merge exists for that condition to hold against,
+and the file had to be merged by hand. Git's own state says so: the file is still unmerged in the index, or,
+once staged, `git ls-files --resolve-undo` lists it. A plain `git merge-file` run again does not decide it,
+because a merge driver (`merge=union`, a custom driver) or a strategy option can merge cleanly where it
+conflicts. The pin is then the hash of the working-tree file, provided each side's attestation still holds (the
+file at each commit hashes to that side's pin), the file is a regular file, it carries no conflict marker line
+of any length (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>`), and, when staged, the working tree equals the
+index. The merge row says the file was merged by hand. A file git merged without a conflict
+keeps every condition, among them that the index equals a plain `git merge-file` of the two commits, so a hand
+edit to one is refused, and so is a file a merge driver (`merge=union`) or a strategy option merged to a result a
+plain `git merge-file` would not give, edited or not. `SPEC-8` ("A recomputed pin is git's merge of
+two attested states") states it.
+
+Why: on 2026-11-17 agents resolved 34 conflicted records by hand, each time because the file one of their pins
+named had itself conflicted and the command refused the record, though the pin was fully determined by the
+rule the agents then applied (`MILE-342`). The trust the amendment of 2026-11-16 states is unchanged and
+stretches one step: a hand-merged file is a state neither side attested, which the row says and `check --base`
+lists for the reviewer. The row's attester is the identity the command was given.
+
+## Amendment (2026-12-12): a conflict marker is read at the file's `conflict-marker-size`
+
+The amendment of 2026-12-10 is unchanged except for its words "no conflict marker line of any length": git
+writes markers as long as the file's `conflict-marker-size` attribute says, 7 when it is unset, so a marker line
+is a run of at least that many `<`, `|` or `>` alone or before a space, or a line of at least that many `=`.
+Longer runs count too, since git lengthens the markers of a nested conflict. *Decided by the builder on
+2026-12-12, pending maintainer review.*
+
+Why: a file merged under `conflict-marker-size=3` was pinned as merged by hand with its markers in it, because
+only runs of seven or more counted (`MILE-342` review).
+
 ## References
 
 - `ADR-32` -- the git-history drift this refines.
@@ -228,3 +268,5 @@ order") states the rule.
 > | 2026-11-20 | The confinement paragraph of the amendment now also requires the scope resolved in the merged file to keep the side's lines around it. The Decision text is unchanged. **Why:** `BUG-211`: a merged span could take in a line neither side pinned. | **substantive** |
 > | 2026-11-20 | The confinement paragraph of the amendment no longer asks a symbol narrowed from a whole file to keep the lines above it. The Decision text is unchanged. **Why:** `BUG-212`: the whole-file re-pin attests every line and the symbol resolves by name. | **substantive** |
 > | 2026-12-08 | Amendment added: `fix --conflicts` keeps the judged side's revision-log rows in place (`MERGE_HEAD` in a merge, `HEAD` in a cherry-pick or rebase) and appends the other side's after them, replacing the date order of the amendment of 2026-11-16, whose text is unchanged. The Decision text is unchanged. **Why:** `BUG-266`; maintainer decision 1850 of 2026-12-08, quoted in the amendment. | **substantive** |
+> | 2026-12-10 | Amendment added: `fix --conflicts` pins a pinned file git could not merge from the file as merged by hand, and still refuses a hand edit to a file git merges cleanly. The Decision text is unchanged. **Why:** `MILE-342`; the 34 records agents resolved by hand on 2026-11-17. Decided by the builder on 2026-12-10; the maintainer approved the narrow reading, "keep the narrow reading, but then they can relax it with the config maybe" (relayed by the central session, 2026-12-10). | **substantive** |
+> | 2026-12-12 | Amendment added: a conflict marker is a run of at least the pinned file's `conflict-marker-size` (7 unless a git attribute sets it), correcting the amendment of 2026-12-10's "of any length", whose text is unchanged. The Decision text is unchanged. **Why:** `MILE-342` review: a file merged under `conflict-marker-size=3` was pinned with its markers in it; `a_pinned_file_with_markers_shorter_than_seven_is_refused` shows it refused. | **substantive** |
