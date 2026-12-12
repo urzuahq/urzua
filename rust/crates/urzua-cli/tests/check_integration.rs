@@ -478,8 +478,8 @@ fn check_scopes_to_the_requested_path_not_the_whole_corpus() {
 }
 
 #[test]
-fn audit_exits_0_on_reciprocated_supersession() {
-    let dir = fixture_repo("audit-clean");
+fn check_exits_0_on_reciprocated_supersession() {
+    let dir = fixture_repo("reciprocated-clean");
     std::fs::create_dir_all(dir.join(".urzua")).unwrap();
     std::fs::write(
         dir.join(".urzua/config.yaml"),
@@ -498,7 +498,7 @@ fn audit_exits_0_on_reciprocated_supersession() {
     .unwrap();
     commit_all(&dir);
 
-    let output = run_urzua(&dir, &["audit"]);
+    let output = run_urzua(&dir, &["check"]);
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -508,8 +508,8 @@ fn audit_exits_0_on_reciprocated_supersession() {
 }
 
 #[test]
-fn audit_exits_1_and_reports_a_one_directional_supersession_claim_observed_failing() {
-    let dir = fixture_repo("audit-violation");
+fn check_exits_1_and_reports_a_one_directional_supersession_claim_observed_failing() {
+    let dir = fixture_repo("reciprocity-violation");
     std::fs::create_dir_all(dir.join(".urzua")).unwrap();
     std::fs::write(
         dir.join(".urzua/config.yaml"),
@@ -517,7 +517,7 @@ fn audit_exits_1_and_reports_a_one_directional_supersession_claim_observed_faili
     )
     .unwrap();
     // ADR-0001 claims to supersede ADR-0002, but ADR-0002 never points back --
-    // exactly the reciprocity violation `audit` exists to catch.
+    // exactly the reciprocity violation `check` catches.
     std::fs::write(
         dir.join("docs/adr/ADR-1-x.md"),
         "---\nStatus: Accepted\nSupersedes / Superseded-by: ADR-0002\n---\n# 0001 — X\n",
@@ -530,32 +530,20 @@ fn audit_exits_1_and_reports_a_one_directional_supersession_claim_observed_faili
     .unwrap();
     commit_all(&dir);
 
-    let output = run_urzua(&dir, &["audit"]);
+    let output = run_urzua(&dir, &["check"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
     assert!(
         stdout.contains("relation.supersession-reciprocity"),
         "stdout: {stdout}"
     );
-    // `audit` owns no rule set (ADR-79): it reports what `check` reports.
-    let check_out = run_urzua(&dir, &["check"]);
-    let findings = |bytes: &[u8]| {
-        let v: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-        v["findings"].clone()
-    };
-    assert_eq!(
-        findings(&output.stdout),
-        findings(&check_out.stdout),
-        "audit and check report the same findings"
-    );
 }
 
-/// `BUG-42`: `audit` called the cross-record rules directly, so a repository
-/// declaring one `off` or `warn` was still blocked by it at the hardcoded
-/// level. The gate belongs to the rule registry, so `audit` must honour the
-/// declared level exactly as `check` does.
+/// `BUG-42`: a command that called the cross-record rules directly blocked a
+/// repository declaring one `off` or `warn` at the hardcoded level. The gate
+/// belongs to the rule registry, so `check` honours the declared level.
 #[test]
-fn audit_honours_the_declared_level_of_a_rule_instead_of_running_it_unconditionally() {
+fn check_honours_the_declared_level_of_a_rule_instead_of_running_it_unconditionally() {
     let violation =
         "---\nStatus: Accepted\nSupersedes / Superseded-by: ADR-0002\n---\n# 0001 — X\n";
     let target = "---\nStatus: Superseded\n---\n# 0002 — Y\n";
@@ -570,14 +558,14 @@ fn audit_honours_the_declared_level_of_a_rule_instead_of_running_it_unconditiona
         std::fs::write(dir.join("docs/adr/ADR-1-x.md"), violation).unwrap();
         std::fs::write(dir.join("docs/adr/ADR-2-y.md"), target).unwrap();
         commit_all(&dir);
-        let output = run_urzua(&dir, &["audit"]);
+        let output = run_urzua(&dir, &["check"]);
         (
             output.status.code(),
             String::from_utf8_lossy(&output.stdout).into_owned(),
         )
     };
 
-    let (code, stdout) = run("audit-gate-off", "off");
+    let (code, stdout) = run("level-gate-off", "off");
     assert_eq!(
         code,
         Some(0),
@@ -595,7 +583,7 @@ fn audit_honours_the_declared_level_of_a_rule_instead_of_running_it_unconditiona
         "a rule declared off reports nothing: {stdout}"
     );
 
-    let (code, stdout) = run("audit-gate-warn", "warn");
+    let (code, stdout) = run("level-gate-warn", "warn");
     assert_eq!(
         code,
         Some(0),
@@ -607,14 +595,14 @@ fn audit_honours_the_declared_level_of_a_rule_instead_of_running_it_unconditiona
     );
 }
 
-/// A found-in-review bug: `audit` used to build its record index with the
-/// lossy `build_normalized_index` and never ran `identity.collision`, so two
-/// records sharing an identifier were silently resolved against whichever
-/// one `HashMap` insertion happened to keep, with no finding at all --
-/// unlike `check`, which reports the collision as an error.
+/// A found-in-review bug: a command that built its record index with the
+/// lossy `build_normalized_index` and never ran `identity.collision` resolved
+/// two records sharing an identifier against whichever one `HashMap`
+/// insertion kept, with no finding at all. `check` reports the collision as
+/// an error.
 #[test]
-fn audit_reports_an_identity_collision_check_would_also_report_observed_failing() {
-    let dir = fixture_repo("audit-collision");
+fn check_reports_an_identity_collision_observed_failing() {
+    let dir = fixture_repo("identity-collision-error");
     std::fs::create_dir_all(dir.join(".urzua")).unwrap();
     std::fs::create_dir_all(dir.join("docs/rfc")).unwrap();
     std::fs::write(
@@ -630,7 +618,7 @@ fn audit_reports_an_identity_collision_check_would_also_report_observed_failing(
     std::fs::write(dir.join("docs/adr/DOC-1-b.md"), "---\nStatus: Draft\n---\n").unwrap();
     commit_all(&dir);
 
-    let output = run_urzua(&dir, &["audit"]);
+    let output = run_urzua(&dir, &["check"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
     assert!(stdout.contains("identity.collision"), "stdout: {stdout}");
@@ -921,7 +909,7 @@ fn graph_and_explain_on_an_empty_corpus_report_a_zero_population_with_no_notice(
 
 /// A found-in-review gap: `graph` used to build its index with the lossy
 /// `build_normalized_index` and never disclosed a collision at all, unlike
-/// `check`/`audit`. An edge naming a colliding identifier could silently
+/// `check`. An edge naming a colliding identifier could silently
 /// point at the arbitrary winner with no way to know.
 #[test]
 fn graph_discloses_an_identity_collision_as_a_notice_observed_failing() {
@@ -952,7 +940,7 @@ fn graph_discloses_an_identity_collision_as_a_notice_observed_failing() {
     );
 }
 
-/// `BUG-131`'s primary scope: `check` and `audit` build the collision-aware
+/// `BUG-131`'s primary scope: `check` builds the collision-aware
 /// index for the six rules that resolve a reference against it, but never
 /// disclosed a collision when `identity.collision` itself is disabled -- so
 /// a real collision silently resolved first-seen-wins with no way to know,
@@ -976,35 +964,6 @@ fn check_discloses_an_identity_collision_as_a_notice_when_the_rule_is_disabled_o
     commit_all(&dir);
 
     let output = run_urzua(&dir, &["check"]);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed = assert_valid_json_object(&stdout);
-    let notices = parsed["notices"].as_array().unwrap();
-    assert!(
-        notices.iter().any(|n| n["subject"] == "identity.collision"
-            && n["message"].as_str().unwrap().contains("DOC-1")),
-        "identity.collision is not-enabled here, but the collision is still real: {stdout}"
-    );
-}
-
-#[test]
-fn audit_discloses_an_identity_collision_as_a_notice_when_the_rule_is_disabled_observed_failing() {
-    let dir = fixture_repo("audit-collision-notice");
-    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
-    std::fs::create_dir_all(dir.join("docs/rfc")).unwrap();
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        "schema_version: 2\nrules: {}\n\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    prefix: \"DOC\"\n    required_fields: []\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("docs/adr/DOC-1-a.md"),
-        "---\nStatus: Accepted\n---\n",
-    )
-    .unwrap();
-    std::fs::write(dir.join("docs/adr/DOC-1-b.md"), "---\nStatus: Draft\n---\n").unwrap();
-    commit_all(&dir);
-
-    let output = run_urzua(&dir, &["audit"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed = assert_valid_json_object(&stdout);
     let notices = parsed["notices"].as_array().unwrap();
@@ -1910,14 +1869,12 @@ fn a_run_in_which_no_rule_examined_anything_is_not_ok() {
 }
 
 /// `BUG-99`: `init` on a prefixless corpus proposes no identity-dependent
-/// rules, which used to be `audit`'s entire rule set, so the adopter's
-/// documented first two commands (`init` then `audit`) exited 2. `audit` owns
-/// no rule set now (ADR-79), so `init` has nothing to warn about: the
-/// regression test for the equivalence is `audit_fold_integration.rs`
-/// (`audit_on_the_config_init_writes_for_a_prefixless_corpus_matches_check`).
+/// rules, which used to be the entire rule set of a command that owned one,
+/// so the adopter's documented first two commands exited 2. `check` runs
+/// only what the configuration declares, so `init` has nothing to warn about.
 #[test]
-fn init_does_not_warn_about_audit_and_audit_runs_what_the_config_declares() {
-    let dir = fixture_repo("init-prefixless-no-audit-warning");
+fn init_does_not_warn_about_an_undeclared_rule_set_and_check_runs_what_the_config_declares() {
+    let dir = fixture_repo("init-prefixless-no-rule-set-warning");
     std::fs::write(
         dir.join("docs/adr/0001-x.md"),
         "---\nStatus: Accepted\n---\n",
@@ -1933,22 +1890,22 @@ fn init_does_not_warn_about_audit_and_audit_runs_what_the_config_declares() {
     );
     assert!(
         !stdout.contains("audit's rule set"),
-        "audit has no rule set to leave undeclared: {stdout}"
+        "no command owns a rule set to leave undeclared: {stdout}"
     );
 
-    // `MILE-120`: a bare-number filename is something wrong, and `audit`, being
-    // `check`, says so with the expected name (a warning, so the exit stays 0).
-    let audit_out = run_urzua(&dir, &["audit"]);
-    let audit_stdout = String::from_utf8_lossy(&audit_out.stdout).to_string();
+    // `MILE-120`: a bare-number filename is something wrong, and `check` says so
+    // with the expected name (a warning, so the exit stays 0).
+    let check_out = run_urzua(&dir, &["check"]);
+    let check_stdout = String::from_utf8_lossy(&check_out.stdout).to_string();
     assert!(
-        audit_stdout.contains("\"status\": \"findings-present\"")
-            && audit_stdout.contains("0001-x.md -> ADR-0001-x.md"),
-        "the bare filename is reported with its expected name: {audit_stdout}"
+        check_stdout.contains("\"status\": \"findings-present\"")
+            && check_stdout.contains("0001-x.md -> ADR-0001-x.md"),
+        "the bare filename is reported with its expected name: {check_stdout}"
     );
     assert_eq!(
-        audit_out.status.code(),
+        check_out.status.code(),
         Some(0),
-        "nothing is actually wrong with this corpus: {audit_stdout}"
+        "nothing is actually wrong with this corpus: {check_stdout}"
     );
 }
 
@@ -2004,25 +1961,24 @@ fn init_does_not_propose_rules_that_would_examine_nothing_on_the_corpus_it_adopt
 }
 
 #[test]
-fn audit_with_no_rule_declared_is_not_ok() {
-    // `audit` is `check` over the declared rules (ADR-79): with none declared
-    // nothing ran, and that is not a clean pass, exactly as for `check`.
+fn check_with_no_rule_declared_is_not_ok() {
+    // With no rule declared nothing ran, and that is not a clean pass.
     let dir = one_adr_repo(
-        "audit-no-rules",
+        "no-rules-declared",
         "{}",
         "---\nStatus: Accepted\n---\n# 1 — X\n",
     );
-    let out = run_urzua(&dir, &["audit"]);
+    let out = run_urzua(&dir, &["check"]);
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     assert_eq!(
         json_field(&stdout, "status"),
         "not-run",
-        "audit executed no rule: {stdout}"
+        "no rule executed: {stdout}"
     );
     assert_ne!(
         out.status.code(),
         Some(0),
-        "audit must not exit 0 when no rule examined anything: {stdout}"
+        "must not exit 0 when no rule examined anything: {stdout}"
     );
 }
 
@@ -2337,16 +2293,16 @@ fn a_path_scoped_rule_alone_discloses_that_it_read_no_record() {
 }
 
 #[test]
-fn audit_is_ok_on_a_clean_corpus_with_no_relationships() {
+fn check_is_ok_on_a_clean_corpus_with_no_relationships() {
     // Both rules run and legitimately have nothing to judge. init generates
     // this config, so requiring a non-zero examined count made every fresh
-    // adopter's first audit fail CI (BUG-84).
+    // adopter's first run fail CI (BUG-84).
     let dir = one_adr_repo(
-        "audit-no-relationships",
+        "no-relationships",
         "{pointer.resolution: warn, relation.supersession-reciprocity: warn}",
         "---\nStatus: Accepted\n---\n# 1 — X\n",
     );
-    let out = run_urzua(&dir, &["audit"]);
+    let out = run_urzua(&dir, &["check"]);
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     assert_eq!(
         json_field(&stdout, "status"),
@@ -3543,6 +3499,9 @@ fn every_header_reading_rule_reports_a_header_none_type_as_out_of_scope() {
             "section.decided-body-changed" => format!(
                 "{id}: {{level: error, decision_types: {{note: [Done]}}, appendable_sections: [\"^Amendment\"]}}"
             ),
+            "section.amendment-dated" => format!(
+                "{id}: {{level: error, decision_types: {{note: [Done]}}, amendment_marker: [\"^Amendment\"], appendable_sections: [\"^Amendment \\\\(\\\\d{{4}}\"]}}"
+            ),
             "date.field-order" => {
                 format!("{id}: {{level: error, date_order: [{{earlier: Date, later: Accepted-on}}]}}")
             }
@@ -4434,26 +4393,6 @@ fn ci_wired_recognises_the_gate_action_as_an_invocation() {
         .find(|c| c["check"] == "ci-wired")
         .unwrap();
     assert_eq!(ci["status"], "ok", "{ci}");
-}
-
-#[test]
-fn audit_help_describes_a_deprecated_alias_of_check_not_the_old_rule_pair() {
-    let dir = std::env::temp_dir();
-    for args in [&["--help"][..], &["audit", "--help"][..]] {
-        let output = run_urzua(&dir, args);
-        let text = String::from_utf8_lossy(&output.stdout).to_string();
-        assert!(
-            text.contains("Deprecated alias of `check`"),
-            "{args:?}: {text}"
-        );
-        assert!(!text.contains("dangling"), "{args:?}: {text}");
-        assert!(
-            !text.contains("Cross-record reconciliation"),
-            "{args:?}: {text}"
-        );
-    }
-    let text = String::from_utf8_lossy(&run_urzua(&dir, &["audit", "--help"]).stdout).to_string();
-    assert!(text.contains("check --rules"), "{text}");
 }
 
 #[test]

@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.190'
+Version: '0.205'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:71e5a11020967550010c665485a39b1937a6c1d1c59e3e04d13aacb00f32ba23, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f5b63b76b1590d58ff79bf5683824cce5a9522994c2325a2392dd94d7bbdcc9e, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -542,6 +542,7 @@ Two details carry weight:
         failure: [WontFix]                # terminal, it ended without being done
         implementable: [Open]             # statuses at which code may implement the record
         claim_retained: []                # statuses that may keep an Implemented/Verified claim
+        paused: []                        # non-terminal statuses a person writes to park work on purpose
         initial: [Open]                   # where a new record may start (with transitions)
         transitions:                      # which statuses may follow each status
           Open: [Fixed, WontFix]
@@ -599,7 +600,7 @@ Two details carry weight:
 
   `field_formats` (`MILE-381`) is a per-type map from a declared field to the shape its value must
   have, for a field whose values are open: `{pattern: <regex>, forbid_pattern: <regex>, max_length:
-  <n>}`, declaring at least one of the three. `pattern` is a regular expression the value must match
+  <n>, whole_value: <bool>}`, declaring at least one of the first three. `pattern` is a regular expression the value must match
   and `forbid_pattern` one it must not; both are unanchored (`^` and `$` match a whole value). The
   syntax is the Rust `regex` crate's, as for `identity.pattern` and the `pending` patterns.
   `max_length` is a positive count of characters (Unicode scalar values). `field.value-format`, on by
@@ -607,7 +608,11 @@ Two details carry weight:
   `not-enabled` otherwise), reports a value breaking one, naming the field, the value (its first 60
   characters) and the declaration, one finding per declaration broken. Each element of a
   comma-separated value (a YAML list reads as one) is judged, as `field_values` judges them, so a
-  limit on prose that holds a comma applies to each part. A missing, blank, placeholder or pending
+  limit on a list such as tags applies to each tag. A field that holds prose declares `whole_value:
+  true` beside its keys (`MILE-401`): the value is then judged as one string, so `max_length: 1024`
+  counts the whole `description` and a `pattern` of `^[A-Z]` is not broken by the part after a
+  comma. `whole_value` defaults to false, is a boolean, and alone declares nothing (the entry still
+  needs one of the three keys). A missing, blank, placeholder or pending
   value is not judged: `header.required-fields`, `field.quality` and `field.pending` report it, and
   its slot is counted eligible and not examined, so the population says how many values were
   examined. The load refuses an empty map, an entry declaring none of the three keys, an unknown key,
@@ -678,6 +683,18 @@ Two details carry weight:
   `failure` and `progress`. `RFC-48` computes `blocked` and never writes it, so a repository that
   follows it declares `progress` and no `blocked`, and no record states a waiting status; a type that
   still writes one declares `blocked` to have it checked both ways.
+
+  `paused` (optional, `MILE-360`) names the non-terminal statuses a person writes to park work on
+  purpose, for example `Paused`; it must be a subset of `values`, deduplicated, and disjoint from
+  `success`, `failure`, `progress` and `blocked`, and each violation is a load error that names the
+  status. It is the opposite of `blocked`: nothing blocks a paused record, a person stopped it. A
+  record in a paused status exports `state: paused` and `ready: false`, is left off `urzua roadmap`'s
+  `ready` list and the board's Ready column (it stays in its wave, and a record that depends on it
+  still waits), and as a parent is not reported by `state_disagrees_with_children` or
+  `status.children-agreement` for finished or started children, while a paused child under a
+  finished parent still counts as open. The export's `state` and `ready` do not read `blocked`: a
+  status declared only in `blocked` is `not-started` or `open` there, and `blocked` is read by
+  `sequence.status-agreement` alone. A type that declares no `paused` is exported as before.
 
   With a sequencing relation declared in `roadmap.pairs` (below), a record is blocked when any record it
   depends on, in either field of a declared pair (a written `Blocks` counts), is not in a status its own
@@ -1098,8 +1115,7 @@ see and correct; a default applied silently at read time is a fact nobody review
 
 ## Exit threshold: `fail_on`
 
-A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` and
-`urzua audit` (an alias of `check`, `ADR-79`) exit 1 (`MILE-145`):
+A top-level `fail_on` sets the lowest unwaived finding severity that makes `urzua check` exit 1 (`MILE-145`):
 
 ```yaml
 fail_on: warning   # error (default) | warning
@@ -1224,7 +1240,7 @@ harness:
   with one question urzua wrote for the agent's question tool; an approving answer, read by the hooks `urzua harness
   install` adds on that tool, is kept for five minutes in `<git common dir>/urzua/approvals` and lets the next edit making
   the same move with the same proposed content in the same session through once, with its receipt row. Where the person
-  cannot be asked at all, the edit is answered as without the mode or refused with what to do. With `ask`, under `require_evidence` and with no `--actors` file, `urzua check` reports a gated
+  cannot be asked at all, the edit is answered as without the mode or refused with what to do. With `ask`, where `require_evidence` requires evidence on the run (`true`, or `expected` on a run marked `--actors-expected`) and with no `--actors` file, `urzua check` reports a gated
   move whose record carries a receipt row for that move at `info`, as unverified; nothing else in the check changes, and
   CI never reads the row. A receipt row for a gated move is a row of the record's declared revision log, read as that log with its date and class columns, that is in the head copy and not in the base copy the check compares against (the record at the merge base), whose narrative begins "Recorded as approved in an agent session, not verified" followed by this record's id, the status the move leaves and the status it enters (`<id> <field> moved from '<from>' to '<to>'`), and whose date is the date the check reads for that row's change: the day of the commit that added it (the later of its author and committer days), or the evaluation date while it is uncommitted. The row is text and unverified: the name in it is not checked. Approving writes the file with the row; declining writes nothing; the person's own edits
   and the commit check behave as without the mode except for that row under a local `require_evidence`: accepted by the
@@ -1369,6 +1385,9 @@ text. Configuring one would let two copies of urzua disagree about where a file 
 | the override log's seven columns (`Date`, `Name`, `Record`, `Field`, `Rule`, `Reason`, `Reviewed-by`) | `rules/override_log.rs` | the editor hook writes the row and `override.unreviewed` reads it by position; a configured layout would let the hook of one version write rows another cannot read |
 | the managed-block markers `<!-- urzua-harness:begin -->` and `<!-- urzua-harness:end -->` | `harness/block.rs` | `install`, `update` and `uninstall` find the block they own by them in files the user also edits; another marker would orphan an installed block |
 | the waiver fields `Rule`, `Scope`, `Expires`, `Variant`, `Key-path` | `waiver.rs`, `commands/waive.rs` | the matching grammar reads them by name (`SPEC-10`): which finding a waiver covers and until when; a renamed field would make existing waivers cover nothing, or cover forever. `Reason` and `Owner` are configurable as `waiver_fields` |
+| the date format `YYYY-MM-DD` | `urzua-io` `date.rs`, `new_record.rs` | every record's `Date`, `Expires` and revision-log date is written by one run and compared by another, and the staleness, expiry and grace rules do arithmetic on it; two formats would make two copies of urzua disagree about whether a waiver has expired |
+| the claim ref namespace `refs/urzua/pr` | `commands/new_refs.rs`, `discovery.rs` | `new` writes the fetched pull-request heads under it and `identity.open-pr-collision` reads them back by it; a configured namespace would let the writer and the reader of one repository disagree, and a path outside it could overwrite a ref the user owns |
+| the wording `reverify` writes and parses back: the row openings `Re-verified (attested by ` and `Pinned (attested by `, the labels `Evidence:`, `Drift acknowledged:` and `Reason:`, and the suffixes of a named locator | `reverify.rs` | a later run reads the row to know a claim was renewed, over which evidence and what drift was acknowledged (`embodiment.claim-renewal-unattested`); a row a person typed by hand is deliberately not read as one, so the text is the contract and another wording would orphan every existing row |
 
 **Security floors** bound how much of an untrusted input urzua reads. Configuration may raise one but
 never lower it: the built-in value is both the default and the minimum, and a lower value is a load
@@ -1458,7 +1477,25 @@ authority:
   error. The configuration file is protected only if a gate lists `.urzua/config.yaml`; `urzua doctor` warns
   (`authority-config-gated`) when gates are declared and none does.
 - **`gates`** is a list. `{type, to, by}` gates a move of a record of that type to one of those statuses;
-  `{paths, by}` gates a change under those paths (a prefix or a glob, as in `diff.source-requires-record`).
+  `{paths, by}` gates a change under those paths (a prefix or a glob, as in `diff.source-requires-record`);
+  `{type, created, by}` gates a record of that type the pull request adds, or changes so it matches or while it
+  matches, whose every field named in `created` holds a value one of its patterns matches (`ADR-113` item 3, `MILE-409`), for example
+  `{type: waiver, created: {Rule: status.delivery-agreement, Scope: ["docs/bugs/**", "*"]}, by: maintainers}`.
+  A pattern is the whole value, or a glob (`*`, `?`, `[`) matched against the whole value, `*` within one
+  path component and `**` across them. So the pattern `*` is a glob matching any value without a `/`, not only
+  a literal `*`, which gates more waivers than the literal would and never fewer. A field is read without case, and every header field of that name in
+  any case is tried: the gate matches when any of them holds a matching value, so it sees the field a
+  waiver's loader reads (the first of that name without case) and the exactly spelled one alike. A record
+  the merge base holds (in place, or as a rename paired by `Stable-Id`) is gated whenever the head's copy
+  matches, whether the base's did or not: an edit that moves it into a match, and an edit of one that
+  already matched (extending a waiver's `Expires`, a reworded reason, a body or revision-log edit), alike.
+  A base copy that cannot be read is treated as new. A record the pull request deletes is not gated:
+  deleting a waiver brings its finding back. `diff.decider-required` reports, in an `info` notice per
+  creation-gated type, how many new or changed records it examined, how many matched and how many were
+  gated, as new, changed into a match or changed while matching. Only `diff.decider-required` reads a creation gate: the
+  editor hook's `acceptance` guardrail reads gates by status and does not refuse a new record. A creation
+  gate that names a field its type's closed field set does not declare, has no `type`, an empty `created`
+  or an empty pattern list, or also names `to` or `paths`, is a load error naming `authority.gates[N]`.
   `by` names a declared group. A gate that names a type no record type declares, a status that type does not
   declare (or a type that declares no statuses), a group `deciders` does not declare, or that mixes the two
   forms, is a load error naming `authority.gates[N]`. A key that is present but empty is refused, not read
@@ -1483,7 +1520,9 @@ authority:
   opened and approved the pull request, not who decided: **with a single maintainer, and agents acting
   under the maintainer's token, it cannot tell an agent from the maintainer.** Its option
   `require_evidence` (`false` by default) makes a gated change with no actors file an error instead of
-  `info`. Enabling the rule with no `authority` is a load error.
+  `info`: `true` on every `--base` run, `expected` (`MILE-375`) only on a run marked `--actors-expected`,
+  which a pull-request run's caller passes and a merge-queue run, a local run and the pre-commit hook do
+  not. Any other value is a load error. Enabling the rule with no `authority` is a load error.
 - **The actors file** is JSON the caller supplies and `check` never fetches: `{"schema": 1, "pr_author":
   LOGIN, "approvers": [LOGIN, ...]}`. The gate action writes it from the GitHub API, listing only the
   approvals given on the head commit, so an approval before a later push is not counted. A file that is
@@ -1502,12 +1541,13 @@ authority:
 
 A top-level `hooks` key names what the git hooks `urzua hooks install` wires run (`ADR-71`, amendment of
 2026-11-16; `MILE-220`; `SPEC-15`). Each hook is the urzua arguments it runs, written as a list, or a map with
-`command` (those arguments) and `managed`:
+`command` (those arguments) and `managed`, or the word `off`:
 
 ```yaml
 hooks:
   pre-commit: [check, --base, HEAD]   # the default
   pre-push: {command: [check], managed: block}   # the same as [check], the default
+  # pre-push: off                     # or: the repository wires no pre-push hook
   on_not_run: warn                    # the default; or block
   verify_timeout_seconds: 600         # the default
   path: .git-hooks                    # absent by default
@@ -1549,8 +1589,17 @@ hooks:
   everything it started and reports it `timed_out` (`SPEC-15`). At least 1; default 600, enough for a pre-push hook
   that builds.
 
+- **`off`** (`pre-push: off`, the same as `{managed: off}`) declares that the repository does not wire that hook, for
+  either hook. `doctor`, `urzua hooks status` and the session-start check report it `ok` with the state `off` and
+  never warn that it is missing, so a repository that wires only pre-commit gets no pre-push warning; `urzua hooks
+  install` writes nothing for it (item state `off`, also left out of the pre-commit framework stanza) and `urzua
+  hooks verify --run` does not run it and says it is off; `urzua hooks run <hook>` prints
+  `<hook> is declared off (hooks.<hook>: off); nothing was checked` on stderr and exits 0, so an invocation is never a
+  silent no-op. An off hook that also names a `command` is a load error, and any other bare word is one too. An absent
+  key is not `off`: it takes the default above.
+
 - **`managed`** is `block` (the default: `urzua hooks install` writes and maintains a marked block at the top of the
-  hook) or `declared`: the repository maintains the hook file itself and asserts that it runs urzua. `install` then
+  hook), `declared` or `off`. `declared` means the repository maintains the hook file itself and asserts that the file runs urzua. `install` then
   writes nothing to that hook, and `doctor`, `urzua hooks status` and the session-start check report it `ok`
   (`declared`) while the file exists, is executable and mentions urzua, and warn (`declared-missing`,
   `declared-not-executable`, `declared-no-call`) when the declaration is plainly false. A declared hook missing
@@ -1562,7 +1611,7 @@ hooks:
 
 - **Absent means the defaults above**, and any key left out takes its default. `pre-commit` checks the records
   changed since `HEAD`, staged or not, with the diff rules; `pre-push` checks the whole tree, as CI does.
-- **Only a read-only check.** Each list starts with `check` (or its deprecated alias `audit`) followed by its flags,
+- **Only a read-only check.** Each list starts with `check` followed by its flags,
   except `--config`, `--stdin-path` and `--actors`, which make it read another file whose contents an error could
   print. The flags that narrow or widen what is checked (paths, `--base`, `--rules`, `--fail-on`) are allowed, and so
   can weaken the hook, which is why `.urzua/config.yaml` is a protected path in a repository that gates it.
@@ -1651,6 +1700,7 @@ new:
   remote: origin                           # the default
   fetch_timeout_seconds: 30                # the default
   lock_timeout_seconds: 10                 # the default
+  stale_lock_seconds: 5                    # the default
 ```
 
 - **`check_open_prs: true`** is the first network step outside `refs refresh`, so it is opt-in: absent or
@@ -1660,12 +1710,57 @@ new:
   `*`, which stands for the pull request number. A repository on another host names its own (GitLab's is
   `refs/merge-requests/*/head`). Each pattern is fetched into its own namespace, `refs/urzua/pr/<segment>/*`.
 - **`remote`** is a remote's name; a value that is empty, holds whitespace or starts with `-` is refused.
-- **`fetch_timeout_seconds`** and **`lock_timeout_seconds`** are whole seconds, at least 1.
+- **`fetch_timeout_seconds`**, **`lock_timeout_seconds`** and **`stale_lock_seconds`** are whole seconds, at least 1.
+  `stale_lock_seconds` is the age at which a waiting `new` (or `waive --from-report`) takes one of two files as
+  left behind: the numbering lock `urzua-new.lock` while it holds no process id (a holder creates it and then
+  writes its pid, so a young empty lock is waited for), and the reaper guard `urzua-new.lock.reap` that a waiter
+  takes while it removes a dead holder's lock (a guard older than this is a crashed reaper's and is removed). A
+  lock whose pid is written is judged by whether that process is alive, not by its age. A value smaller than the
+  time a live holder needs to write its pid, or a live reaper needs to remove a lock, lets a second run remove a
+  lock or guard the first still holds, so two runs can take the same number; a larger value only makes a waiter
+  wait longer, up to `lock_timeout_seconds`, behind an empty lock or a guard a crash left.
 - **Load errors** (exit 2), never a silent default: an unknown key under `new`, a `check_open_prs` that is not a
   boolean, an empty `pull_ref_patterns` or an entry that is not a pattern as above, a `remote` as above, and a
   timeout of 0.
 - **`identity.open-pr-collision`** (`SPEC-2`) is the opt-in `check` rule that reads the refs this fetches; it
   takes no option of its own and is a warning at its default level.
+
+## Authoring values: `waive` and `migrate`
+
+`MILE-234` moves the values `urzua waive --from-report` and `urzua migrate filenames` carried in code into
+configuration; each default is the value they had, so a configuration that declares none behaves as before (tested).
+
+```yaml
+waive:
+  title_max_chars: 100        # the default (1 to 200): a draft's title is cut here before its file name is built
+  retakes: 5                  # the default: how often a run takes a number again after another file claimed it
+  findings_heading: Findings  # the default: the heading over the findings in a draft's body
+migrate:
+  max_scanned_bytes: 2097152  # the default (2 MiB): a larger file is not read for citations of a renamed record, and is listed
+```
+
+- **`title_max_chars`** is a whole number from 1 to 200. A title is cut to it and then reduced to ASCII letters,
+  digits and hyphens, one byte each, so the file name is the prefix, the number, two hyphens, `.md` and at most that
+  many bytes; 200 leaves 55 of the 255 bytes a file name may hold on common file systems for the rest. For the
+  default `PREFIX-N-slug.md` name that is enough for a type prefix of 40 bytes or less, since the number (up to 10
+  digits), two hyphens and `.md` take 15 of the 55; a longer prefix can still overflow at the write, and a declared
+  `identity` pattern is not covered. The ceiling is conservative, not a guarantee for every prefix. A larger value
+  is refused at load, with an error that names the bound, so a run does not number its drafts and only then
+  fail at the write.
+- **`max_scanned_bytes`** is a whole number, at least 1. It is not a security floor (see Format invariants and
+  security floors): the floors bound input an agent hook reads before it judges an edit, where a lower value
+  would let edits pass unjudged. This bound only chooses which of the repository's own tracked files
+  `migrate filenames` searches for citations of a record it renames, a command a person runs that lists every
+  citation it will rewrite before `--apply` writes anything. A lower value searches fewer files. It is not a floor because it only limits which files a command a person
+  runs searches, and what it skips is reported, never silent: a file above it is not read, so a citation in it is
+  neither rewritten nor listed under `unrewritten`, and the report lists the file under `unscanned` with a notice
+  (`SPEC-14`).
+- **`retakes`** is a whole number: how many times a run takes a number again after another file claimed the one it
+  had picked. 0 takes none, so a lost race stops the run at once with the file's "already exists" error and the
+  drafts not yet written stay `written: false`; the default 5 is the value the run had.
+- **`findings_heading`** is one non-empty line; the draft writes it as a second-level heading.
+- **Load errors** (exit 2), never a silent default: an unknown key under `waive` or `migrate`, a value that is not a
+  whole number, a `title_max_chars` outside 1 to 200, a `max_scanned_bytes` of 0, and a `findings_heading` that is empty or holds a line break.
 
 ## Attestation identity: `attestation`
 
@@ -1863,6 +1958,32 @@ rules:
 - Enabled with no `decision_types`, the rule is a load error: it would examine nothing.
 
 Choices approved by the maintainer on 2026-11-20, said in the orchestrating agent session ("happy with builer choice"): the status is read at the merge base, a section matching `appendable_sections` may be added whole at any section boundary (an amendment sits after the decision it amends, not only at the end of the file), and the options are named `decision_types` and `appendable_sections`.
+
+### Amendments are dated (`MILE-88`)
+
+The opt-in rule `section.amendment-dated` reports, on the file as it stands, a decided record whose amendment
+section is not dated in the form the repository declares. It needs no `--base`, so it also finds an undated
+amendment already in the corpus, which `section.decided-body-changed` (it judges what a diff changes) does not:
+
+```yaml
+rules:
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    amendment_marker: ['^Amendment\b']     # a `##` heading that matches is an amendment
+    appendable_sections:                  # the dated forms an amendment heading may take
+      - '^Amendment \(\d{4}-\d{2}-\d{2}[,)]'
+```
+
+- `decision_types` is read as for `section.decided-body-changed`, against the record's current status; a record
+  not at a decided status is counted eligible and unexamined. Enabled with no `decision_types` it is a load error.
+- `amendment_marker` and `appendable_sections` are required lists of regular expressions matched against the text
+  of a `##` heading, case-sensitive and unanchored unless they start with `^`; an entry that does not compile is
+  a load error. A heading that matches a marker and no `appendable_sections` entry is one error on its line.
+- The shape of the heading is judged, never whether the date is the day the amendment was written.
+- The rule's population carries `matched_headings`, the number of headings in the examined records that matched
+  `amendment_marker`, including `0`. A run that examined decided records and matched none adds one warning notice, so a
+  marker that matches nothing is not read as a corpus with no amendment.
 
 ## Relation pairs
 
@@ -3346,3 +3467,48 @@ proves this configuration produces the three findings.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` d21359e50de4 -> 71e5a1102096. Reason: config.rs: RuleSetting gains the trailers list option, validated with the closing_verbs vocabulary checks plus a trailer-key character check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Bumped to `0.189`. The `trailers` text and its earlier revision row name the milestone that adds the option without its id, because that record is not on main yet; nothing else changes. | **structural** |
 > | 2026-12-09 | Bumped to `0.190`. Documents `harness.guardrails.protected-paths.refuse_at_edit`: the protected paths an agent's edit is refused at, every other one reported after the edit; undeclared, every protected path is refused as before. `hooks.on_not_run: warn` prints the `not-run` report instead of a line of prose. **Why:** `ADR-114` items 1 and 3 and their amendments of `ADR-107` and `ADR-89` section 4, built by `MILE-417`. | **substantive** |
+> | 2026-12-10 | Bumped to `0.191`. Adds `whole_value` to a `field_formats` entry: `true` judges the field's value as one string instead of per comma-separated element, default false. **Why:** `MILE-401`: a limit or pattern on prose that holds a comma was applied to each part. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 918d45fd8d06. Reason: config.rs gained the unknown-key sentence and its unit tests; explain_types_integration.rs accepted_keys now stops its key list at the line marker; harness_integration.rs gained one test; a spec or milestone gained only a re-pin row; nothing the records cite changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. `diff.decider-required`'s `require_evidence` takes `expected` as well as `true` and `false`: an error with no actors file only on a run marked `--actors-expected`. **Why:** `MILE-375`. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 503724c87d6a. Reason: MILE-375 only, config.rs differs from main's pinned copy in two ways: it adds the RequireEvidence enum (Never, Expected, Always; its required(actors_expected) method; a serde form that reads and writes true, false or 'expected'), and RuleSetting.require_evidence is Option<RequireEvidence> instead of Option<bool>, its doc comment naming 'expected'. MILE-346's newer_urzua_hint and the changed ConfigError::Parse message are already on main and accounted for by its own re-pin row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.193`. The `in_session: ask` receipt-row paragraph says the row is read where `require_evidence` requires evidence on the run: `true`, or `expected` on a run marked `--actors-expected`. **Why:** review of `MILE-375`'s pull request; the text named `require_evidence` only as on or off. | **substantive** |
+> | 2026-12-10 | Bumped to `0.192`. A type's `statuses` declaration gains `paused`: the non-terminal statuses a person writes to park work, a subset of `values` disjoint from `success`, `failure`, `progress` and `blocked`, with each violation a load error naming the status. A paused record exports `state: paused` and is not ready, is left off the roadmap's ready list and the board's Ready column, and as a parent does not disagree with finished or started children. States that the export's `state` and `ready` do not read `statuses.blocked`. **Why:** `MILE-360`: with the parked status in `values` and no role, the export gave the record `not-started` and `ready: true`, and `blocked` does not fit work nothing blocks. | **substantive** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.194 by this merge, the next number above the higher side's 0.193, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.193, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. `hooks.<hook>` may be `off` (or `{managed: off}`): the repository does not wire that hook, `doctor` does not warn for it, `hooks install` writes nothing for it, `hooks verify` does not run it and `hooks run` says it is off. **Why:** `MILE-211`; the maintainer's decision of 2026-12-10: "Yeah, we should add a pre-push-off setting and then I think we should waive the item as superseded by that amendment." | **substantive** |
+> | 2026-12-10 | The `managed` bullet now says `declared` means the repository maintains the hook file itself and asserts that the file runs urzua, replacing an unclear sentence; the meaning is unchanged. **Why:** review of PR #828. | **structural** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> e012b6ea8d68. Reason: config.rs: HookManaged gains Off, HookDecl reads the bare word off, and validate_hooks skips an off hook's command check and rejects off with a command; every other key, default and validation the record cites is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and e012b6ea8d68 -> 45a63273ed5b; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.195 by this merge, the next number above the higher side's 0.194, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.194, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.195`. Adds the creation gate `{type, created, by}` to `authority.gates`: a record the pull request adds whose fields match is a gated change for `diff.decider-required` (variant `gated-creation-without-decider`); an edit in place or a rename is not, an unreadable base copy is treated as new, and the editor hook does not read it. **Why:** `ADR-113` item 3 makes a new waiver of `status.delivery-agreement` on a bug the maintainer's act, and its Consequences plan the engine work in `MILE-409`, which builds it first. | **substantive** |
+> | 2026-12-10 | Bumped to `0.196`. A creation gate also gates a record the merge base holds, in place or renamed, whose head copy matches when its base copy did not (an unreadable base copy counts as not matching); an edit of a record that already matched is not gated. A field is matched against every header field of its name in any case, not the exact spelling first, so the gate and a waiver's loader cannot read two different values; the earlier text said it was read "as a waiver's reserved fields are", which was not what the code did. `diff.decider-required` notes, per creation-gated type, how many records it examined and how many matched. **Why:** review of the `MILE-409` pull request: a waiver edited or renamed into a bug delivery-agreement waiver was not gated, and a waiver carrying `rule:` and `Rule:` waived one rule while the gate read the other. | **substantive** |
+> | 2026-12-10 | Bumped to `0.197`. A creation gate gates every change to a record whose head copy matches it: added, edited or renamed, whether or not its base copy matched, so extending a gated waiver's `Expires` or rewording its `Reason` needs a decider; a deleted record is not gated. The `info` notice counts the gated records as new, changed into a match or changed while matching. **Why:** the maintainer, 2026-12-10, relayed by the central session, answering the recommendation to gate edits to existing bug waivers: "Yes to all recommendations". | **substantive** |
+> | 2026-12-10 | Bumped to `0.198`. The creation gate's description says a record added or changed to match, or changed while it matches, is gated, as `0.197` made it, where it said only a record the pull request adds; and states that the pattern `*` is a glob matching any value without a `/`, not only a literal `*`. No behaviour change. **Why:** the review of pull request 830 found the gate's message and description still said only a new record was gated, and the pattern's reach unstated. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 9a5a7334b723. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. config.rs: a configured hook argument vector must start with `check` (the `audit` alias is no longer accepted) and the error message no longer mentions the alias; every other key and error unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.196`. `fail_on` and the hook argument-vector section name only `check`: `audit` is removed, so neither says `check` has an alias. **Why:** `MILE-227`, `ADR-79`; review of the pull request that removed `urzua audit` found both passages still describing the command. | **substantive** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and 9a5a7334b723 -> 455a2e6a862d; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.194 by this merge, the next number above the higher side's 0.193, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.192 and 0.193, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.195 by this merge, the next number above the higher side's 0.194, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.194, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 455a2e6a862d and 45a63273ed5b -> 5b81b55251f6; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.196 by this merge, the next number above the higher side's 0.195, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.195, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.199 by this merge, the next number above the higher side's 0.198, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.196 and 0.198, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-10 | Bumped to `0.194`. Documents `section.amendment-dated` and its option `amendment_marker`; it reuses `decision_types` and `appendable_sections`. **Why:** `MILE-88` item 1: the whole-corpus half of the amendment check, which `section.decided-body-changed` cannot give because it judges a diff. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> 9bf863a91f6d. Reason: Added the section.amendment-dated rule (rules.rs module list, config.rs RuleSetting field and load check); no existing rule, option or text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 918d45fd8d06 and 9bf863a91f6d -> 9204f8f48f05; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.195`. `section.amendment-dated` reports `matched_headings` in its population and warns when decided records were examined and `amendment_marker` matched no heading; the `appendable_sections` load error now says what an unset option means for either rule that reads it. **Why:** a mistyped marker reported `N examined, 0 findings`, a check that ran on nothing. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 9204f8f48f05 -> 91e795924868. Reason: config.rs: the appendable_sections required-option consequence text no longer names an amendment section, and a unit test for section.amendment-dated's load checks was added; no check or option changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 503724c87d6a -> d9c1826501ac. Reason: config.rs: RuleSetting gained the amendment_marker field, ConfigError::InvalidAmendmentMarker, a load check for it and a RULE_OPTIONS entry; the appendable_sections consequence text was reworded; no existing option's behaviour changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.196 by this merge, the next number above the higher side's 0.195, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.195 and 0.194, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 45a63273ed5b and d9c1826501ac -> fc0a180e4a27; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.197 by this merge, the next number above the higher side's 0.196, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.196 and 0.195, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 5b81b55251f6 and fc0a180e4a27 -> 13c5a96cd951; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.200 by this merge, the next number above the higher side's 0.199, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.197 and 0.199, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.201`. Documents `new.stale_lock_seconds` (5), the top-level `waive` (`title_max_chars` 100, `retakes` 5, `findings_heading` `Findings`) and `migrate` (`max_scanned_bytes` 2097152), each defaulting to the value the command carried before and each with its load errors. Adds the date format, the claim ref namespace and the wording `reverify` writes and parses back to the format invariants, with their reasons. **Why:** `MILE-234`, `ADR-101` amendment of 2026-11-15 (configuration owns behaviour). | **substantive** |
+> | 2026-12-10 | Bumped to `0.202`. `waive.title_max_chars` is 1 to 200, the file-name ceiling, and a larger value is a load error; `retakes: 0` is stated to take no number again; `new.stale_lock_seconds` names the two files it guards (the numbering lock with no pid written and the reaper guard) and what a small value risks; `migrate.max_scanned_bytes` is stated not to be a security floor, with the reason. **Why:** `MILE-234` review: a title cut the file system cannot hold failed at the write, and the lock and scan-size text left the effect of a small value and the floor question unstated. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 918d45fd8d06 -> 5dca4eb6a2a6. Reason: MILE-234 read the diff of each pinned file: config.rs: gained the WaiveDecl and MigrateDecl keys, new.stale_lock_seconds, their load checks and tests; no existing key changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 5dca4eb6a2a6 -> 04e8ccbd5a87. Reason: MILE-234 read the diff of config.rs since the previous pin: a ceiling of 200 on waive.title_max_chars (WAIVE_TITLE_MAX_CHARS_CEILING), its load error and test; the merge of main brought no change to the file; no existing key changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Bumped to `0.203`. `migrate.max_scanned_bytes` is stated to list each file it skips (`unscanned`, `SPEC-14`), and the `waive.title_max_chars` ceiling is stated as sound for a type prefix under 38 bytes. **Why:** `MILE-234`: a file skipped without a word, and a ceiling stated as if it held for any prefix. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 04e8ccbd5a87 -> 887626256b26. Reason: MILE-234 read the diff of config.rs: a comment on the title ceiling only; no code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 503724c87d6a and 887626256b26 -> 2a1d700134bb; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. This merge set no `Version` that survives: the branch's own `Bumped to` rows were renumbered above main's highest when main was merged again, so the number this row once stated is superseded. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Bumped to `0.204`. The `waive.title_max_chars` ceiling is stated as conservative (safe for a type prefix under 38 bytes, a longer one can overflow at or below it) instead of as failing for every prefix; `migrate.max_scanned_bytes` is stated to list every tracked file the run did not search under `unscanned` with a `reason`, not only the files over it (`SPEC-14`). **Why:** `MILE-234` review: the ceiling claim was wrong for a short prefix, and an unreadable file, a file that is not UTF-8 and a symlink were skipped without a word. | **substantive** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 2a1d700134bb and 45a63273ed5b -> 86e26e08bbca; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. This merge set no `Version` that survives: the branch's own `Bumped to` rows were renumbered above main's highest when main was merged again, so the number this row once stated is superseded. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): Main's `0.195` to `0.199` and this branch's `0.196` to `0.199` collided, so the branch's `Bumped to` rows are renumbered `0.200` to `0.203` and the `Version` is set by the `0.204` row below; no row claims a number another row claims. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-11 | Bumped to `0.205`. The `waive.title_max_chars` ceiling is stated exactly: for the default `PREFIX-N-slug.md` name it holds a type prefix of 40 bytes or less (the number, two hyphens and `.md` take 15 of the 55 bytes left), not under 38, and a declared `identity` pattern is not covered; the sentence that a larger value "would fail there for every prefix" is replaced by the load error's real reason. **Why:** `MILE-234` review round 5: 255 - 200 = 55 and 55 - 15 = 40, and the ceiling sentence contradicted the `conservative` sentence before it. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 86e26e08bbca -> 3eb021dc5049. Reason: MILE-234 round 5 read the diff of config.rs: a doc comment on WAIVE_TITLE_MAX_CHARS_CEILING states the exact bound (a default-name prefix of 40 bytes or less); no code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 3eb021dc5049 and 5b81b55251f6 -> 0298d98fc0ec; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. This merge set no `Version` that survives: main's `0.199` is the highest of its rows, and the branch's `Bumped to` rows are renumbered above it, so the number this row once stated is superseded. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-12 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): Main's `0.200` and this branch's `Bumped to` rows `0.200` to `0.204` collided, so the branch's rows are renumbered `0.201` to `0.205` and `Version` is set to `0.205`; no row claims a number another row claims, and the earlier row that states the renumbering to `0.200`-`0.203` is superseded by this one. **Why:** merging origin/main into `mile-234` took main's `0.200` row; a person's row is never rewritten, so the numbers of the branch's own rows moved and this row says so. | **evidence** |
+> | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 13c5a96cd951 -> f5b63b76b159. Reason: Read each pinned file's diff against origin/main: the merged files are main's current content plus MILE-234's own change only (config.rs waive/migrate/new authoring keys, waive.rs, migrate_filenames.rs, new_refs.rs and their tests, and SPEC-3, SPEC-12, SPEC-25 prose); main's changes in the same files were merged unchanged and the claims still hold **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

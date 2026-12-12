@@ -16,6 +16,7 @@
 //!       implementable: [Open]     # code may cite it (optional)
 //!       claim_retained: []        # may keep an Implemented claim (optional)
 //!       blocked: []               # written statuses that mean "waiting" (optional)
+//!       paused: []                # written statuses that park work on purpose (optional)
 //!       pending: [pending, "not yet written", {pattern: "^\\(pending"}]
 //!       require: [{when: [Fixed], fields: [Regression-test]}]
 //!       forbid:  [{when: [Open], fields: [Fixed-in]}]
@@ -67,6 +68,13 @@ pub struct StatusDecl {
     /// nor `blocked` is not examined by `sequence.status-agreement`.
     #[serde(default)]
     pub progress: Vec<String>,
+    /// Non-terminal statuses a person writes to park work on purpose. A record
+    /// in one exports `state: paused` and is not `ready`; as a parent it is not
+    /// reported as disagreeing with its children. Disjoint from `success`,
+    /// `failure`, `progress` and `blocked`: nothing blocks a paused record, a
+    /// person stopped it.
+    #[serde(default)]
+    pub paused: Vec<String>,
     /// Whole field values that mean "not done yet", replacing the compiled-in
     /// substring match for this type (BUG-65). Omitted keeps that match.
     #[serde(default)]
@@ -302,6 +310,11 @@ impl StatusDecl {
     /// Whether a written status says the record is waiting (`blocked`).
     pub fn is_blocked_status(&self, status: &str) -> bool {
         self.blocked.iter().any(|v| v == status)
+    }
+
+    /// Whether a written status parks the record on purpose (`paused`).
+    pub fn is_paused_status(&self, status: &str) -> bool {
+        self.paused.iter().any(|v| v == status)
     }
 
     /// Whether a written status claims the work has advanced (`progress`).
@@ -603,6 +616,7 @@ fn validate_one(
     check_list("claim_retained", &d.claim_retained, true)?;
     check_list("blocked", &d.blocked, true)?;
     check_list("progress", &d.progress, true)?;
+    check_list("paused", &d.paused, true)?;
     if let Some(p) = &d.pending {
         check_pending(p)?;
     }
@@ -616,6 +630,7 @@ fn validate_one(
         ("claim_retained", &d.claim_retained),
         ("blocked", &d.blocked),
         ("progress", &d.progress),
+        ("paused", &d.paused),
     ] {
         if let Some(v) = list.iter().find(|v| !d.declares(v)) {
             return Err(format!("`{what}` names '{v}', which is not in `values`"));
@@ -640,6 +655,18 @@ fn validate_one(
         return Err(format!(
             "'{v}' is in both `progress` and `blocked`; a record cannot both claim progress and be waiting"
         ));
+    }
+    for (other, list) in [
+        ("success", &d.success),
+        ("failure", &d.failure),
+        ("progress", &d.progress),
+        ("blocked", &d.blocked),
+    ] {
+        if let Some(v) = d.paused.iter().find(|v| list.contains(v)) {
+            return Err(format!(
+                "'{v}' is in both `paused` and `{other}`; a paused status is a non-terminal status a person writes to park work, and is none of those roles"
+            ));
+        }
     }
     validate_transitions(d)?;
     if let Some(delivery) = &d.delivery {
@@ -1245,6 +1272,33 @@ mod tests {
             "      values: [Open, Dropped]\n      failure: [Dropped]\n      blocked: [Dropped]\n"
         )
         .contains("waiting state"));
+    }
+
+    #[test]
+    fn paused_loads_and_is_validated() {
+        let c = parse(&cfg("      values: [Planned, Paused, Done]\n      success: [Done]\n      paused: [Paused]\n")).unwrap();
+        let d = c.record_types["bug"].status_decl().unwrap();
+        assert_eq!(d.paused, vec!["Paused"]);
+        assert!(d.is_paused_status("Paused") && !d.is_paused_status("Planned"));
+        let a = err("      values: [Open]\n      paused: [Gone]\n");
+        assert!(a.contains("paused") && a.contains("Gone"), "{a}");
+        assert!(
+            err("      values: [Open, Paused]\n      paused: [Paused, Paused]\n").contains("twice")
+        );
+        for (other, extra) in [
+            ("success", "success: [Paused]"),
+            ("failure", "failure: [Paused]"),
+            ("progress", "progress: [Paused]"),
+            ("blocked", "blocked: [Paused]"),
+        ] {
+            let e = err(&format!(
+                "      values: [Open, Paused]\n      paused: [Paused]\n      {extra}\n"
+            ));
+            assert!(
+                e.contains("'Paused'") && e.contains(&format!("both `paused` and `{other}`")),
+                "{other}: {e}"
+            );
+        }
     }
 
     #[test]

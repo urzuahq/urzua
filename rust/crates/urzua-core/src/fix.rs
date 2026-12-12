@@ -233,7 +233,16 @@ impl RepairScan<'_> {
             current_value: judged.status.clone(),
             computed_value: set_status,
             tier: 1,
-            evidence: format!("{} computes to {}", judged.evidence, judged.tier),
+            evidence: format!(
+                "{}, {} {}",
+                judged.evidence,
+                if judged.items.is_some() {
+                    "lowest evidence tier"
+                } else {
+                    "evidence tier"
+                },
+                judged.tier
+            ),
             inverse: None,
         });
         (Outcome::Examined, repair)
@@ -789,40 +798,56 @@ pub fn detect_rebaselines(
     config: &Config,
     read: &dyn Fn(&crate::locator::Locator) -> PinRead,
 ) -> (Population, Vec<Rebaseline>, Vec<FailedPin>) {
+    let (population, found, failed, _) = detect_rebaselines_examined(records, config, read);
+    (population, found, failed)
+}
+
+/// [`detect_rebaselines`] with the records whose pins it read, for
+/// `embodiment.pin-stale`'s examined set.
+pub fn detect_rebaselines_examined(
+    records: &[Record],
+    config: &Config,
+    read: &dyn Fn(&crate::locator::Locator) -> PinRead,
+) -> (Population, Vec<Rebaseline>, Vec<FailedPin>, Vec<PathBuf>) {
     let mut found = Vec::new();
     let mut failed = Vec::new();
-    let population = census(PopulationUnit::Record, records.iter().collect(), |record| {
-        // A type with no header has no evidence field to hold a pin (`ADR-50`).
-        if let Some(t) = config
-            .record_types
-            .get(&record.record_type)
-            .filter(|t| t.has_no_header())
-        {
-            return t.header_out_of_scope();
-        }
-        let locator_field =
-            relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
-        // `Realized-by` plus the Done-means item clauses (`ADR-96`): a pin in an
-        // item clause is re-pinned as one in the header is.
-        let Some(value) = evidence_text(record, locator_field) else {
-            return Outcome::Absent;
-        };
-        let pins = stale_pins(record, &value, &config.embodiment, read, &mut failed);
-        if !pins.is_empty() {
-            let item_lines = stale_item_lines(record, &pins);
-            found.push(Rebaseline {
-                item_lines,
-                items_section: crate::rules::items_section(config, &record.record_type),
-                creates_revision_log: false,
-                record: record.path.clone(),
-                field: locator_field.to_string(),
-                line: field_line(record, locator_field),
-                pins,
-            });
-        }
-        Outcome::Examined
-    });
-    (population, found, failed)
+    let (population, examined) = crate::report::census_records(
+        PopulationUnit::Record,
+        records.iter().collect(),
+        |record| record.path.clone(),
+        |record| {
+            // A type with no header has no evidence field to hold a pin (`ADR-50`).
+            if let Some(t) = config
+                .record_types
+                .get(&record.record_type)
+                .filter(|t| t.has_no_header())
+            {
+                return t.header_out_of_scope();
+            }
+            let locator_field =
+                relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
+            // `Realized-by` plus the Done-means item clauses (`ADR-96`): a pin in an
+            // item clause is re-pinned as one in the header is.
+            let Some(value) = evidence_text(record, locator_field) else {
+                return Outcome::Absent;
+            };
+            let pins = stale_pins(record, &value, &config.embodiment, read, &mut failed);
+            if !pins.is_empty() {
+                let item_lines = stale_item_lines(record, &pins);
+                found.push(Rebaseline {
+                    item_lines,
+                    items_section: crate::rules::items_section(config, &record.record_type),
+                    creates_revision_log: false,
+                    record: record.path.clone(),
+                    field: locator_field.to_string(),
+                    line: field_line(record, locator_field),
+                    pins,
+                });
+            }
+            Outcome::Examined
+        },
+    );
+    (population, found, failed, examined)
 }
 
 /// The pins of `value`'s locators whose content changed, in order; a pin that
@@ -1445,6 +1470,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,
@@ -1581,6 +1608,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,

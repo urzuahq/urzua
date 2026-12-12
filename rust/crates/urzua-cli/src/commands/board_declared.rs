@@ -178,7 +178,7 @@ Run it from the repository root. It prints one JSON object holding every record.
         keys(&RECORD_KEYS, &RECORD_OPTIONAL)
     );
     out.push_str(
-        "`state` is one of finished, dropped, under-way, not-started, open, none, computed from the configuration. `schema_version` and the `next_action` keys are the envelope every urzua command prints; a view can ignore them. Read `type_roles` for what each type means to a view (`work`, `part_of`, `value_fields`, `waits_through`) and `read` for the commit and branch the records were read at.\n\n",
+        "`state` is one of finished, dropped, under-way, not-started, paused, open, none, computed from the configuration. `schema_version` and the `next_action` keys are the envelope every urzua command prints; a view can ignore them. Read `type_roles` for what each type means to a view (`work`, `part_of`, `value_fields`, `waits_through`) and `read` for the commit and branch the records were read at.\n\n",
     );
     out.push_str("This repository's configuration declares these record types; use no others:\n");
     for t in types {

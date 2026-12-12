@@ -31,10 +31,6 @@ const RULE_FIELD: &str = "Rule";
 const SCOPE_FIELD: &str = "Scope";
 /// Notice subject for a waiver type that lists neither `Variant` nor `Key-path`.
 const NOTICE_NARROWING: &str = "waive.narrowing";
-/// A draft's title is cut here so a long path cannot make an over-long file name.
-const MAX_TITLE_CHARS: usize = 100;
-/// How many times a run takes a number again because another file claimed it.
-const MAX_RETAKES: usize = 5;
 
 /// The `urzua waive` command line.
 #[derive(clap::Args)]
@@ -52,7 +48,7 @@ pub struct WaiveArgs {
     #[arg(long)]
     by: Option<String>,
     /// Write the drafts. Without it nothing is written.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "as_of")]
     pub apply: bool,
 }
 
@@ -83,6 +79,22 @@ fn type_config(ctx: &Ctx) -> &RecordTypeConfig {
 }
 
 fn execute(config_path: Option<PathBuf>, args: WaiveArgs) -> Result<WaiveReport, Failure> {
+    execute_with(config_path, args, &mut write_draft)
+}
+
+/// One draft's file write, as `new` writes a record.
+fn write_draft(ctx: &Ctx, b: &Built) -> Result<(), String> {
+    let root = &ctx.session.repo_root;
+    let dir = root.join(&type_config(ctx).dir);
+    let gate = ctx.session.config.authority.as_ref();
+    write_new_record(gate, root, &dir, &root.join(&b.path), &b.content)
+}
+
+fn execute_with(
+    config_path: Option<PathBuf>,
+    args: WaiveArgs,
+    write: &mut dyn FnMut(&Ctx, &Built) -> Result<(), String>,
+) -> Result<WaiveReport, Failure> {
     let WaiveArgs {
         rule: rules,
         path: paths,
@@ -120,7 +132,7 @@ fn execute(config_path: Option<PathBuf>, args: WaiveArgs) -> Result<WaiveReport,
         let mut built = build(&ctx, &numbering, &groups)
             .failing(urzua_core::report::FailureKind::Environment)?;
         if apply {
-            error = write_all(&ctx, &mut numbering, &groups, &mut built).err();
+            error = write_all(&ctx, &mut numbering, &groups, &mut built, write).err();
         }
         drafts = built.into_iter().map(|b| b.draft).collect();
     }
@@ -439,7 +451,7 @@ fn build(ctx: &Ctx, numbering: &Numbered, groups: &[Group]) -> Result<Vec<Built>
         let title: String = group
             .title(siblings)
             .chars()
-            .take(MAX_TITLE_CHARS)
+            .take(ctx.session.config.waive.title_max_chars)
             .collect();
         let (_, filename) = build_filename(
             &ctx.type_name,
@@ -480,13 +492,12 @@ fn write_all(
     numbering: &mut Numbered,
     groups: &[Group],
     built: &mut Vec<Built>,
+    write: &mut dyn FnMut(&Ctx, &Built) -> Result<(), String>,
 ) -> Result<(), String> {
-    let root = &ctx.session.repo_root;
-    let dir = root.join(&type_config(ctx).dir);
-    let gate = ctx.session.config.authority.as_ref();
     write_drafts(
         built,
-        &mut |b| write_new_record(gate, root, &dir, &root.join(&b.path), &b.content),
+        ctx.session.config.waive.retakes,
+        &mut |b| write(ctx, b),
         &mut |from| {
             *numbering = number(ctx, false, &mut Vec::new())
                 .map_err(|f| f.message)?
@@ -501,6 +512,7 @@ fn write_all(
 /// afresh.
 fn write_drafts(
     built: &mut Vec<Built>,
+    max_retakes: usize,
     write: &mut dyn FnMut(&Built) -> Result<(), String>,
     rebuild: &mut dyn FnMut(usize) -> Result<Vec<Built>, String>,
 ) -> Result<(), String> {
@@ -513,7 +525,7 @@ fn write_drafts(
                 built[i].draft.stable_id = Some(built[i].stable_id.clone());
                 i += 1;
             }
-            Err(e) if e.contains("already exists") && retakes < MAX_RETAKES => {
+            Err(e) if e.contains("already exists") && retakes < max_retakes => {
                 retakes += 1;
                 let rest = rebuild(i)?;
                 built.truncate(i);
@@ -546,7 +558,7 @@ fn scaffold(
     if ctx.owner {
         fields.push((ctx.st.owner_field(), &ctx.author));
     }
-    let body = findings_body(group);
+    let body = findings_body(group, &ctx.session.config.waive.findings_heading);
     let note = format!(
         "Drafted by `urzua waive --from-report` (run by {}) from {} finding(s) of `{}` in `{}`; the {} is pending. **Why:** an unwaived finding at the time of drafting; a person writes the {} and the date.",
         ctx.author,
@@ -613,7 +625,7 @@ fn omitted_fields(ctx: &Ctx) -> Vec<String> {
 /// block is not read as prose, so a message naming a dangling id, a missing path
 /// or a bad link is quoted without becoming a finding of the waiver itself. The
 /// fence is longer than any backtick run in the quoted text.
-fn findings_body(group: &Group) -> String {
+fn findings_body(group: &Group, heading: &str) -> String {
     let lines = group.lines();
     let longest = lines
         .iter()
@@ -622,7 +634,7 @@ fn findings_body(group: &Group) -> String {
         .unwrap_or(0);
     let fence = "`".repeat((longest + 1).max(3));
     format!(
-        "## Findings\n\n{fence}text\n{}\n{fence}\n",
+        "## {heading}\n\n{fence}text\n{}\n{fence}\n",
         lines.join("\n")
     )
 }
@@ -720,6 +732,7 @@ mod tests {
         let mut calls = 0;
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| {
                 calls += 1;
                 if calls == 2 {
@@ -745,6 +758,7 @@ mod tests {
         let mut drafts = vec![built("a")];
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| Err("outside the repository".to_string()),
             &mut |_| Ok(Vec::new()),
         )
@@ -762,6 +776,7 @@ mod tests {
         let mut rebuilt_from = None;
         write_drafts(
             &mut drafts,
+            5,
             &mut |b| {
                 if b.path == Path::new("b") && taken {
                     taken = false;
@@ -794,6 +809,7 @@ mod tests {
         let mut rebuilds = 0;
         let err = write_drafts(
             &mut drafts,
+            5,
             &mut |_| Err("already exists".to_string()),
             &mut |_| {
                 rebuilds += 1;
@@ -802,7 +818,86 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("already exists"));
-        assert_eq!(rebuilds, MAX_RETAKES);
+        assert_eq!(rebuilds, 5);
+    }
+
+    fn racing_run(retakes: Option<usize>) -> (usize, Result<WaiveReport, Failure>) {
+        use std::process::Command;
+        let dir = std::env::temp_dir().join(format!(
+            "urzua-waive-retakes-{}-{}",
+            std::process::id(),
+            retakes.map_or("default".to_string(), |n| n.to_string())
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".urzua/templates")).unwrap();
+        std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+        std::fs::create_dir_all(dir.join("docs/waiver")).unwrap();
+        let declared = retakes.map_or(String::new(), |n| format!("waive:\n  retakes: {n}\n"));
+        std::fs::write(
+            dir.join(".urzua/templates/waiver.md"),
+            "# NNNN -- Title\n\n> Rule: the rule\n> Scope: a path\n> Reason: why\n\n## What this covers\n\nThe finding.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(".urzua/config.yaml"),
+            format!("schema_version: 2\nfail_on: warning\nrules: {{header.required-fields: error, field.quality: error, field.pending: warn}}\nrecord_types:\n  adr:\n    dir: docs/adr\n    prefix: ADR\n    header_shape: yaml-frontmatter\n    required_fields: [Status, Date, Author, Owner]\n    known_fields: [Note]\n  waiver:\n    dir: docs/waiver\n    prefix: WAIVER\n    role: suppression\n    header_shape: yaml-frontmatter\n    required_fields: [Rule, Scope, Reason]\n    known_fields: [Expires, Variant, Key-path]\n    effective_requires: [Reason, Expires]\n    revision_log:\n      marker: \"**Revision log**\"\n      required: true\n      classes: [substantive, structural]\n      class_column: Class\n      date_column: Date\n      tool_class: structural\n{declared}"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("docs/adr/ADR-1-a.md"),
+            "---\nStatus: Proposed\nDate: TBD\nAuthor: pending\n---\n# 1 - X\n",
+        )
+        .unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.email", "t@example.com"],
+            &["config", "user.name", "t"],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "fixture"],
+        ] {
+            assert!(Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let mut writes = 0;
+        let report = execute_with(
+            Some(dir.join(".urzua/config.yaml")),
+            WaiveArgs {
+                from_report: true,
+                rule: Vec::new(),
+                path: Vec::new(),
+                by: Some("tester".to_string()),
+                apply: true,
+            },
+            &mut |_, _| {
+                writes += 1;
+                Err("docs/waiver/x.md already exists -- refusing to overwrite".to_string())
+            },
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        (writes, report)
+    }
+
+    /// `MILE-234`: a draft whose number another file keeps taking is written
+    /// again as many times as `waive.retakes` declares, and no more.
+    #[test]
+    fn a_run_stops_after_the_declared_number_of_retakes() {
+        for (declared, expected) in [(Some(0), 1), (Some(1), 2), (Some(3), 4), (None, 6)] {
+            let (writes, report) = racing_run(declared);
+            let report = report.unwrap_or_else(|f| panic!("{}", f.message));
+            assert!(
+                report
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("already exists")),
+                "{declared:?}: {:?}",
+                report.error
+            );
+            assert_eq!(writes, expected, "retakes {declared:?}");
+        }
     }
 
     /// A type with a closed field set drafts with the fields it lists and no others.

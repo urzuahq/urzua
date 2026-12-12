@@ -137,7 +137,7 @@ pub struct GraphEdge {
 /// or any other declared relationship field appears here for free.
 /// Normalized via `build_index_reporting_collisions`, closing `BUG-0011`
 /// (this function's own index used to skip normalization, unlike
-/// `pointer_resolution`'s) and matching `check`/`audit` (a plain
+/// `pointer_resolution`'s) and matching `check` (a plain
 /// `build_normalized_index` silently picks one of two colliding records with
 /// no way for a caller to know an edge might point at the arbitrary winner).
 pub fn graph<'a>(
@@ -258,6 +258,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,
@@ -287,6 +289,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,

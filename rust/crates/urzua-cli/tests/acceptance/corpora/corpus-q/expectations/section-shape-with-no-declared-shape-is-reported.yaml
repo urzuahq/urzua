@@ -1,0 +1,10 @@
+id: section-shape-with-no-declared-shape-is-reported
+corpus: corpus-q
+bugs: [BUG-276]
+invocation: [--config, .urzua/section-shape.yaml, check]
+# section.shape is enabled and the one required section declares no shape, so the rule
+# judges no record. The configuration is said not to reach it instead of the run
+# reporting nothing.
+expect_exit: 0
+expect_findings:
+  - {rule: config.scope-matches-nothing, severity: warning, file: .urzua/section-shape.yaml, message_contains: section.shape}

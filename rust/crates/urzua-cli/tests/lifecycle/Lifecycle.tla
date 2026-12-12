@@ -27,6 +27,7 @@ CONSTANTS
     BlockHolders,   \* records whose Blocked-on may be set
     Variant,        \* "none", or the broken variant under test
     AnyStart,       \* TRUE only to conform revision-log history (enables Reset)
+    GateTable,      \* "declared" (this repository's gates) or "fixture" (FixtureGated)
     WitnessType, WitnessStatus  \* the status a reachability run looks for
 
 VARIABLES
@@ -118,6 +119,19 @@ Transitions == [
   ]
 
 Gated == [
+    adr       |-> {},
+    rfc       |-> {},
+    spec      |-> {},
+    milestone |-> {},
+    bug       |-> {},
+    condition |-> {}
+  ]
+
+\* This repository declares no type gate (ADR-89, amendment of 2026-12-11), so
+\* the gate is checked against the gates a fixture declares: the engine
+\* conformance fixture's authority (lifecycle_conform.rs) and the agreement test
+\* compare this table to that fixture's configuration.
+FixtureGated == [
     adr       |-> {"Accepted", "Rejected", "Superseded", "Retired"},
     rfc       |-> {"Accepted", "Rejected", "Superseded"},
     spec      |-> {},
@@ -125,6 +139,8 @@ Gated == [
     bug       |-> {},
     condition |-> {}
   ]
+
+Gates == IF GateTable = "fixture" THEN FixtureGated ELSE Gated
 
 NarrativeTypes == [
     adr       |-> {},
@@ -193,12 +209,14 @@ SpecAllows(t, f, s) ==
             \/ f = "Open" /\ s \in {"Met", "Dropped"}
             \/ Variant = "check-admits-undeclared" /\ f = "Met" /\ s = "Open"
 
-\* The statuses an authority gate covers, from ADR-89 (amendment of
-\* 2026-11-06): "this repository gates Accepted, Rejected, Superseded and
-\* Retired for ADRs and Accepted, Rejected and Superseded for RFCs".
+\* The statuses an authority gate covers. Under the fixture, ADR-89 (amendment
+\* of 2026-11-06): "Accepted, Rejected, Superseded and Retired for ADRs and
+\* Accepted, Rejected and Superseded for RFCs". This repository gates none
+\* (ADR-89, amendment of 2026-12-11).
 GateNames(t, s) ==
-    \/ t = "adr" /\ s \in {"Accepted", "Rejected", "Superseded", "Retired"}
-    \/ t = "rfc" /\ s \in {"Accepted", "Rejected", "Superseded"}
+    /\ GateTable = "fixture"
+    /\ \/ t = "adr" /\ s \in {"Accepted", "Rejected", "Superseded", "Retired"}
+       \/ t = "rfc" /\ s \in {"Accepted", "Rejected", "Superseded"}
 
 \* The agent gate (harness/gate.rs): ADR-89 section 4 refuses an agent's move
 \* to a gated status, and its amendment of 2026-11-14 (leaving a gate)
@@ -421,11 +439,11 @@ AppliedMovesDeclared ==
 \* (c) ADR-89 section 4: an agent, or fix --apply on an agent's behalf, never
 \* moves a record to a status an authority gate names.
 AgentNeverGated ==
-    \A m \in last : m.by /= Maintainer => m.to \notin Gated[TypeOf(m.rec)]
+    \A m \in last : m.by /= Maintainer => m.to \notin Gates[TypeOf(m.rec)]
 
 \* (c) ADR-89, amendment of 2026-11-14 (leaving a gate): nor out of one.
 AgentNeverLeavesGate ==
-    \A m \in last : m.by /= Maintainer => m.from \notin Gated[TypeOf(m.rec)]
+    \A m \in last : m.by /= Maintainer => m.from \notin Gates[TypeOf(m.rec)]
 
 \* (d) ADR-84, ADR-96 section 2: fix --apply writes only a move the
 \* transitions allow ...

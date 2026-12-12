@@ -380,6 +380,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,
@@ -415,6 +417,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,
@@ -488,7 +492,9 @@ mod tests {
             population: None,
             status: RuleStatus::NotEnabled,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }];
         let (exec, findings) =
             config_scope_matches_nothing(&executed, std::path::Path::new(".urzua/config.yaml"));

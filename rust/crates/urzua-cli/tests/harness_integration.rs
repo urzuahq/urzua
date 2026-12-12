@@ -1020,6 +1020,26 @@ fn on_unjudged_deny_refuses_an_agent_allows_a_person_and_names_the_escape_hatch(
 }
 
 #[test]
+fn an_unknown_config_key_says_a_newer_urzua_may_understand_it_in_check_and_in_the_hook() {
+    let deny = "schema_version: 2\nrules: {}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: []\nharness:\n  adapters: [claude-code]\n  guardrails:\n    editor-hook: {enabled: true, on_unjudged: deny}\n    session-start: {enabled: true}\nzz_future: {}\n";
+    let dir = fixture("newer-key", deny);
+    let sentence = "`zz_future` may be a key a newer urzua understands";
+    let out = urzua(&dir, &["check"]).output().unwrap();
+    let report = json(&out);
+    let error = report["error"].as_str().unwrap();
+    assert_eq!(report["status"], "not-run", "{report}");
+    assert!(error.contains(sentence), "{report}");
+    assert!(error.contains(env!("CARGO_PKG_VERSION")), "{report}");
+    assert!(
+        error.contains("urzua --version") && error.contains("/releases"),
+        "{report}"
+    );
+    let (_, v) = edit(&dir, PATH_1, RECORD, "agent", &[]);
+    assert!(msg(&v).contains(sentence), "{v}");
+    assert!(msg(&v).contains(env!("CARGO_PKG_VERSION")), "{v}");
+}
+
+#[test]
 fn on_unjudged_deny_also_refuses_an_unreadable_request_and_an_unenterable_cwd() {
     // The request itself cannot be read, or names a directory that cannot be
     // entered: the repository's declaration is still read from the process's

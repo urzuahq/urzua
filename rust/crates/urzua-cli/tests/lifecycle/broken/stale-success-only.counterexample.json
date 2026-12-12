@@ -44,7 +44,7 @@
         "blockedOn": "(m1 :> \"none\")",
         "evidence": "<<>>",
         "items": "(m1 :> <<>>)",
-        "last": "{[to |-> \"Rejected\", by |-> \"maintainer\", rec |-> a1, from |-> \"Proposed\"]}",
+        "last": "{[to |-> \"Rejected\", by |-> \"agent\", rec |-> a1, from |-> \"Proposed\"]}",
         "stale": "{}",
         "status": "(a1 :> \"Rejected\" @@ r1 :> \"absent\" @@ m1 :> \"Planned\")",
         "verdict": "(m1 :> \"none\")"

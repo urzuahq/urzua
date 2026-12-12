@@ -39,7 +39,7 @@ built-in profiles instead, and `init` writes them into the config with a starter
 urzua init --types adr,rfc,spec --dir docs
 ```
 
-`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `skill` and `command`; `--dir` is the layout root (default `docs`),
+`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `milestone`, `skill` and `command`; `--dir` is the layout root (default `docs`),
 so each type lives in `docs/<type>`. `init` creates each directory with an empty `.gitkeep` so it exists
 in a fresh clone; on a repository with no record yet, `urzua doctor` and `urzua check` then pass (`check`
 is `ok` with an `empty-corpus` notice, since no record was examined).
@@ -112,7 +112,9 @@ urzua migrate filenames --apply  # renames and rewrites; nothing is staged, so `
 
 Give every record a stable ID first (step 5), so a diff can pair each rename with the old file. A
 citation in a file that is not markdown is listed under `unrewritten` rather than edited, and an
-evidence pin the rewrite made stale is listed under `stale_pins` for `fix --rebaseline` to re-pin.
+evidence pin the rewrite made stale is listed under `stale_pins` for `fix --rebaseline` to re-pin. A tracked file
+it did not search for citations (over `migrate.max_scanned_bytes`, unreadable, not UTF-8 text, or not a regular file such as a symlink, a submodule or a directory) is
+listed under `unscanned` with its reason, since a record it renames may be cited there.
 `init` itself never renames anything; `check` never writes.
 
 `check` exits 0 when nothing blocks. By default a finding blocks only at severity `error`; set
@@ -191,6 +193,8 @@ Run the check before each commit and push. Which step depends on the hooks you h
 - **No hook yet:** `urzua hooks install` writes both hooks.
 - **An existing hook you want urzua to manage:** `urzua hooks install` adds a marked block at its top, so urzua runs
   first and the rest of the hook is unchanged (`urzua hooks uninstall` takes it out again).
+- **A hook you do not want:** declare it `off` (`pre-push: off` under `hooks:`). `doctor` stops asking for it,
+  `install` writes nothing for it and `urzua hooks run pre-push` says it is off.
 - **A hook you maintain yourself** that already calls urzua: declare it in `.urzua/config.yaml`, so urzua does not
   edit it, and prove it reaches urzua:
 
