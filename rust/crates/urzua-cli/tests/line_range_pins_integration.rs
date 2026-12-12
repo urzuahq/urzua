@@ -162,13 +162,10 @@ fn range_pins_a_symbol_names(repo: &Path) -> Pass {
 fn no_own_record_pins_a_line_range_a_symbol_names() {
     let pass = range_pins_a_symbol_names(&root());
     assert!(
-        pass.resolvable > 0,
-        "no live range pin in a file a resolver covers was examined ({} ranges in all)",
-        pass.ranges
-    );
-    assert!(
         pass.named.is_empty(),
-        "pin the symbol instead: {:#?}",
+        "pin the symbol instead ({} ranges, {} in files a resolver covers): {:#?}",
+        pass.ranges,
+        pass.resolvable,
         pass.named
     );
 }

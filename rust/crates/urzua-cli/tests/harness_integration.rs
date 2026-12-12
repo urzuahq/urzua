@@ -360,6 +360,10 @@ fn a_gate_enabled_without_an_authority_table_does_not_load() {
 
 const PERSON: &str = "{\n  \"model\": \"x\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"mine\"\n          }\n        ]\n      }\n    ]\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ]\n  }\n}";
 
+const PERSON_PERMISSIONS: &str = "\"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ]\n  }";
+const PERSON_START: &str = "{\n  \"model\": \"x\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\"";
+const NOT_JSON: &str = "{ not json";
+
 #[test]
 fn an_existing_settings_file_is_merged_and_every_other_key_and_entry_stays_as_written() {
     let dir = fixture("merge", &config(""));
@@ -368,8 +372,8 @@ fn an_existing_settings_file_is_merged_and_every_other_key_and_entry_stays_as_wr
     install(&dir);
     let merged = read(&dir, SETTINGS);
     assert!(merged.contains("\"command\": \"mine\""));
-    assert!(merged.contains("\"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ]\n  }"));
-    assert!(merged.starts_with("{\n  \"model\": \"x\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\""));
+    assert!(merged.contains(PERSON_PERMISSIONS));
+    assert!(merged.starts_with(PERSON_START));
     assert!(merged.contains("urzua harness hook claude-code edit"));
     // A second install changes nothing.
     install(&dir);
@@ -384,12 +388,12 @@ fn an_existing_settings_file_is_merged_and_every_other_key_and_entry_stays_as_wr
 fn a_settings_file_that_is_not_json_or_holds_an_edited_entry_is_refused() {
     let dir = fixture("bad-json", &config(""));
     std::fs::create_dir_all(dir.join(".claude")).unwrap();
-    std::fs::write(dir.join(SETTINGS), "{ not json").unwrap();
+    std::fs::write(dir.join(SETTINGS), NOT_JSON).unwrap();
     let (code, v) = harness(&dir, &["install"]);
     assert_eq!(code, 2, "{v}");
     assert_eq!(v["status"], "not-run");
     assert!(v["problems"][0].as_str().unwrap().contains(SETTINGS), "{v}");
-    assert_eq!(read(&dir, SETTINGS), "{ not json");
+    assert_eq!(read(&dir, SETTINGS), NOT_JSON);
     assert!(!dir.join(LOCK).exists() && !dir.join(OWNED).exists());
 
     // An entry with our key that a person edited.

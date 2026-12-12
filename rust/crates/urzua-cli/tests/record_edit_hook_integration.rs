@@ -490,9 +490,12 @@ fn the_allow_message_names_what_ran_and_what_could_not_be_judged() {
     assert!(msg.contains(" rules ran on this record"), "{msg}");
 }
 
+const RULES_OPEN: &str = "rules: {";
+const RULES_OPEN_WITH_UNANCHORED: &str = "rules: {type.no-declared-spec: warn, ";
+
 #[test]
 fn a_rule_anchored_outside_the_record_is_listed_as_not_judged() {
-    let config = WIDE.replace("rules: {", "rules: {type.no-declared-spec: warn, ");
+    let config = WIDE.replace(RULES_OPEN, RULES_OPEN_WITH_UNANCHORED);
     let root = fixture_with("notjudged", GOOD, &config);
     let (_, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], GOOD);
     let msg = v["message"].as_str().unwrap();
