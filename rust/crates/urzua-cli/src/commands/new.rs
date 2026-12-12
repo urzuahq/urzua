@@ -709,7 +709,7 @@ pub(crate) fn scan_pull_requests(
         }
     }
     pull.refs = new_refs::count_pull_refs(repo_root);
-    match new_refs::acquire_lock(repo_root, opts.lock_timeout_seconds) {
+    match new_refs::acquire_lock(repo_root, opts.lock_timeout_seconds, opts.stale_lock_seconds) {
         LockOutcome::Held(lock) => held = Some(lock),
         LockOutcome::Unavailable(why) => notices.push(Notice {
             severity: NoticeSeverity::Warning,
