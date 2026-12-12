@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0   # drift reads history; a shallow checkout fails with that reason
       - uses: urzuahq/urzua/.github/actions/urzua-gate@<sha>
         with:
-          version: v0.4.17                     # an exact release tag
+          version: v0.4.23                     # an exact release tag
           base-ref: ${{ github.base_ref }}     # empty in a merge queue: the action reads the base from the merge_group event
 ```
 
@@ -48,8 +48,11 @@ writing the actors file leaves a pull-request run without one. Under `diff.decid
 | `true` | error | error | error |
 
 `expected` needs the caller to say which run expected an actors file: pass `--actors-expected` to `check
---base` on a run that has a pull request number. The gate action does not pass it yet (`MILE-419`), so
-under the action `expected` behaves as `false`; a workflow that runs `check --base` itself can pass it.
+--base` on a run that has a pull request number. The gate action passes it on every pull-request run
+that has `base-ref` and a pull request number, with `actors` on or off, from `v0.4.23`; with `actors`
+off, `expected` therefore fails a gated change until `actors` is turned on. An older `version` exits 2
+on the unknown flag and the gate reports NOT RUN. A workflow that runs `check --base` itself can pass
+the flag.
 
 **Which version.** `version` must name a release that ships every rule and config key your config
 uses. A config written from these pages can be ahead of the latest release (see [Install](install.md));
@@ -92,13 +95,13 @@ posted on every run.
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | none | The exact release tag to install, such as `v0.4.7`. Not a branch and not `latest`. Ignored when `binary` is set. |
+| `version` | none | The exact release tag to install, such as `v0.4.23`. Not a branch and not `latest`. Ignored when `binary` is set. |
 | `sha256` | none | Optional sha256 of the release archive for this platform, checked in addition to the attestation. |
 | `repository` | `urzuahq/urzua` | The repository the release and its attestation come from. |
 | `binary` | none | Path to an already-built `urzua`, used instead of installing a release. |
 | `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
-| `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`. |
+| `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`: a gate triggered from `issue_comment` or `workflow_run` must pass `pr-number` explicitly or the run is unmarked. |
 | `annotate` | `true` | Emit inline annotations. |
 | `comment` | `true` | Post the summary as a pull request comment. Acts only when `pr-number` is set. |
 | `pr-number` | the event's pull request | The pull request to comment on. |

@@ -13,7 +13,7 @@ description: >-
 #       fetch-depth: 0
 #   - uses: urzuahq/urzua/.github/actions/urzua-gate@<sha>
 #     with:
-#       version: v0.4.7
+#       version: v0.4.23
 #       base-ref: ${{ github.base_ref }}
 #
 # In a merge queue `github.base_ref` is empty; the action then takes the base
@@ -27,7 +27,7 @@ description: >-
 inputs:
   version:
     description: >-
-      The exact release tag to install (for example v0.4.7). Not a branch and
+      The exact release tag to install (for example v0.4.23). Not a branch and
       not "latest": the gate is only as stable as its pin. Ignored when `binary`
       is set.
     required: false
@@ -67,9 +67,14 @@ inputs:
       `authority`. Needs `pr-number`. The file proves authorship and approval,
       not who decided. If the API cannot be read the file is not passed and the
       rule reports what it could not check; with `require_evidence` off that
-      is an `info`, so an API outage passes the gate (set `require_evidence:
-      true` on the rule to fail closed). A merge-queue run has no pull request
-      number and writes no file, so it is judged the same way. Declare `authority.decider_table:
+      is an `info`, so an API outage passes the gate. Set `require_evidence:
+      expected` on the rule to fail closed on a pull-request run only, or
+      `true` to fail closed on every run. Every pull-request run passes
+      `--actors-expected`, with `actors` on or off and whether or not the file
+      was written, so `version` must name a release that has that flag, and
+      `expected` with `actors` off fails a gated change until `actors` is on.
+      A merge-queue run has no pull request number, writes no file and passes
+      no flag. Declare `authority.decider_table:
       base` in the configuration (recommended): who may decide is then read
       from the pull request's base revision, so a pull request cannot add its
       author to a decider group, or delete a gate, in the change it asks to
@@ -87,7 +92,10 @@ inputs:
     required: false
     default: "true"
   pr-number:
-    description: The pull request number to comment on.
+    description: >-
+      The pull request number to comment on and to mark the run with. A gate
+      triggered from `issue_comment` or `workflow_run` has no pull request in
+      its event, so it must pass `pr-number` explicitly or the run is unmarked.
     required: false
     default: ${{ github.event.pull_request.number }}
   github-token:

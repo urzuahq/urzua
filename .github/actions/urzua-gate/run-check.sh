@@ -26,12 +26,18 @@ echo "check_code=$?" >> "$GITHUB_OUTPUT"
 if [ -n "$BASE_REF" ]; then
   # Who made the change, for `diff.decider-required`.
   # Written by the API, passed as data: urzua fetches nothing.
+  # A pull-request run expects the actors file whatever `actors` says, so under
+  # `require_evidence: expected` its absence fails closed. Decided
+  # here, before any helper runs, so a helper that fails cannot unmark it.
   actors_args=()
+  if [ -n "$PR_NUMBER" ]; then
+    actors_args+=(--actors-expected)
+  fi
   if [ "$ACTORS" = "true" ]; then
     if [ -z "$PR_NUMBER" ]; then
       echo "::warning::urzua-gate: actors is true but there is no pull request number, so no actors file was written"
     elif "$GITHUB_ACTION_PATH/actors.sh" "$out/actors.json"; then
-      actors_args=(--actors "$out/actors.json")
+      actors_args+=(--actors "$out/actors.json")
     else
       echo "::warning::urzua-gate: the actors file could not be written, so gated changes are judged without it"
     fi
