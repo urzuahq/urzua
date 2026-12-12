@@ -210,7 +210,7 @@ pub fn build_index_reporting_collisions(
 /// ambiguity it had to resolve (`ADR-55`), not a judgment about the corpus
 /// `ADR-53` reserves for a declared rule (`BUG-131`) --
 /// `identity.collision`'s own blocking `Finding` stays exactly as opt-in as
-/// before. Shared by `check`, `audit` and `graph`, each of which reads this
+/// before. Shared by `check` and `graph`, each of which reads this
 /// same index.
 pub fn identity_collision_notices(collisions: &[IdentifierCollision<'_>]) -> Vec<Notice> {
     collisions

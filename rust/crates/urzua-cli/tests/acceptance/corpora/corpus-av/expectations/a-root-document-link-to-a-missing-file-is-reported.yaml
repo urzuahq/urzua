@@ -1,5 +1,5 @@
 id: a-root-document-link-to-a-missing-file-is-reported
-corpus: corpus-au
+corpus: corpus-av
 # MILE-37: README.md is a declared root document; its link to a renamed record file resolves to
 # nothing, while its link to ADR-1-kept.md resolves.
 invocation: [check]

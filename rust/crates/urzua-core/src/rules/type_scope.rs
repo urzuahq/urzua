@@ -489,6 +489,7 @@ mod tests {
             status: RuleStatus::NotEnabled,
             examined_records: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }];
         let (exec, findings) =
             config_scope_matches_nothing(&executed, std::path::Path::new(".urzua/config.yaml"));

@@ -1,19 +1,20 @@
 schema_version: 2
 rules:
   header.required-fields: error
-  document.resolution:
+  section.amendment-dated:
     level: error
-    documents: [README.md]
+    decision_types: {adr: [Accepted]}
+    amendment_marker: ['^Amendment\b']
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}\)']
 record_types:
   adr:
-    dir: "docs/adr"
+    dir: docs/adr
     prefix: ADR
     required_fields: [Status]
-    known_fields: []
     header_shape: yaml-frontmatter
-    pointer_fields: []
-    narrative_fields: []
     statuses:
-      values: [Accepted, Superseded]
+      values: [Proposed, Accepted]
       success: [Accepted]
-      failure: [Superseded]
+      initial: [Proposed]
+      transitions:
+        Proposed: [Accepted]

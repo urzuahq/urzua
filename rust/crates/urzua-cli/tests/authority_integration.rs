@@ -711,7 +711,7 @@ fn own_config() -> String {
 }
 
 #[test]
-fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person_free() {
+fn this_repositorys_own_authority_lets_an_agent_accept_and_still_denies_it_the_workflows() {
     let dir = common::TempDir::new("urzua-authority-own");
     for d in ["docs/adr", ".urzua", ".claude", "docs/rfc"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -732,11 +732,13 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
             "Deciders: beauwilliams\nAccepted-on: 2026-11-06",
         );
     let path = "docs/adr/ADR-1-t.md";
-    let (code, v) = run_edit(&dir, path, &accepted, "agent", &[]);
-    assert_eq!(code, 1, "{v}");
-    assert!(v["message"].as_str().unwrap().contains("acceptance"), "{v}");
-    let (code, v) = run_edit(&dir, path, &accepted, "human", &[]);
-    assert_eq!(code, 0, "{v}");
+    // The maintainer, 2026-12-11: agents may move an ADR or RFC to a decided status (PR #840).
+    // The engine's refusal of a gated move is covered against a fixture gate above.
+    for actor in ["agent", "human"] {
+        let (code, v) = run_edit(&dir, path, &accepted, actor, &[]);
+        assert_eq!(code, 0, "{actor}: {v}");
+        assert_ne!(v["verdict"], "block", "{actor}: {v}");
+    }
     for path in [
         ".github/workflows/ci.yml",
         ".github/actions/urzua-gate/action.yml",
@@ -755,8 +757,7 @@ fn this_repositorys_own_authority_denies_an_agent_acceptance_and_leaves_a_person
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 0, "{path}: {v}");
     }
-    // The maintainer, working by hand, accepts and `check --base` is satisfied by the
-    // pull request author being in the group, with no other evidence.
+    // No type gate is declared, so an acceptance needs no decider evidence from `check --base`.
     std::fs::write(dir.join("docs/adr/ADR-1-t.md"), &accepted).unwrap();
     let actors = write_actors(
         &dir,
@@ -1077,4 +1078,81 @@ fn a_merged_annotated_tag_is_a_merge_head_of_the_commit_it_tags() {
     assert_eq!(changed_paths(&v), [PATH_1], "{v}");
     assert!(decider_findings(&v).is_empty(), "{v}");
     assert_eq!(code, 0, "{v}");
+}
+
+fn expected_config(value: &str) -> String {
+    config().replace(
+        "  diff.decider-required: error",
+        &format!("  diff.decider-required: {{level: error, require_evidence: {value}}}"),
+    )
+}
+
+/// `MILE-375`: under `require_evidence: expected` only a run the caller marks
+/// `--actors-expected` (the gate action's pull-request run) fails closed; a
+/// merge-queue run and a local `check --base` pass no flag and stay `info`.
+#[test]
+fn require_evidence_expected_fails_closed_only_where_an_actors_file_was_expected() {
+    let dir = fixture("expected", &expected_config("expected"));
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+
+    let (code, v) = check_base(&dir, &["--actors-expected"]);
+    assert_eq!(code, 1, "pull-request run, actors absent: {v}");
+    assert_eq!(decider_findings(&v)[0]["severity"], "error", "{v}");
+
+    // A merge-queue run and a local run look the same to check: no flag.
+    let (code, v) = check_base(&dir, &[]);
+    assert_eq!(code, 0, "merge-queue or local run: {v}");
+    assert_eq!(decider_findings(&v)[0]["severity"], "info", "{v}");
+
+    let bad = write_actors(
+        &dir,
+        serde_json::json!({"schema": 1, "pr_author": "mallory"}),
+    );
+    let (code, v) = check_base(&dir, &["--actors-expected", "--actors", &bad]);
+    assert_eq!(code, 1, "a non-decider is still refused: {v}");
+    let good = write_actors(&dir, serde_json::json!({"schema": 1, "pr_author": "alice"}));
+    let (code, v) = check_base(&dir, &["--actors-expected", "--actors", &good]);
+    assert_eq!(code, 0, "{v}");
+}
+
+/// Nothing `MILE-375` adds loosens `require_evidence: true`: every run with no
+/// actors file is still an error, flag or not.
+#[test]
+fn require_evidence_true_still_fails_every_run_with_no_actors_file() {
+    let dir = fixture("true-still", &expected_config("true"));
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    for extra in [&[][..], &["--actors-expected"][..]] {
+        let (code, v) = check_base(&dir, extra);
+        assert_eq!(code, 1, "{extra:?}: {v}");
+        assert_eq!(decider_findings(&v)[0]["severity"], "error", "{v}");
+    }
+}
+
+#[test]
+fn the_flag_alone_does_not_tighten_a_repository_that_did_not_ask() {
+    let dir = fixture("flag-only", &config());
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let (code, v) = check_base(&dir, &["--actors-expected"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(decider_findings(&v)[0]["severity"], "info", "{v}");
+}
+
+#[test]
+fn a_misspelled_require_evidence_value_is_a_config_error() {
+    let dir = fixture("bad-value", &expected_config("sometimes"));
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let (code, v) = check_base(&dir, &[]);
+    assert_eq!(code, 2, "{v}");
+}
+
+#[test]
+fn actors_expected_without_base_is_a_usage_error() {
+    let dir = fixture("expected-no-base", &expected_config("expected"));
+    let out = urzua(&dir, &["check", "--actors-expected"])
+        .output()
+        .unwrap();
+    let v = json(&out);
+    assert_eq!(out.status.code(), Some(2), "{v}");
+    assert_eq!(v["error_kinds"][0], "usage", "{v}");
+    assert!(v["error"].as_str().unwrap().contains("needs --base"), "{v}");
 }

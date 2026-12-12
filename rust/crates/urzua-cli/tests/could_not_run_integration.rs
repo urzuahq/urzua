@@ -12,7 +12,6 @@ const CONFIG: &str = "schema_version: 2\nrules: {header.required-fields: error}\
 /// Every command that loads the corpus, as its argv.
 const CORPUS_COMMANDS: &[&[&str]] = &[
     &["check"],
-    &["audit"],
     &["explain", "docs/adr/ADR-1-x.md"],
     &["graph"],
     &["export", "--format", "json"],

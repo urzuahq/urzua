@@ -552,6 +552,13 @@ record_types:
           - {name: behaviour-preserving-refactor}
           - {name: unreachable-failure}
         cite_field: Justified-by
+      # A dated amendment in a decided record whose heading punctuation differs
+      # from the declared form. The heading cannot be renamed while the record is
+      # decided (section.decided-body-changed), so the cause does not change.
+      - rule: section.amendment-dated
+        reason_field: Category
+        categories:
+          - {name: decided-heading-punctuation}
   # A fact nobody builds (RFC-48, MILE-187): an open question or an observed
   # signal that a Depends-on can point at. Declared from configuration alone, with
   # primitives that already exist: a directory, a prefix and a padded identity, a
@@ -675,9 +682,8 @@ harness:
   adapters: [claude-code]
   instructions_file: AGENTS.md
   guardrails:
-    # ADR-102 amendments of 2026-11-17 and 2026-11-18: an agent's gated move is put to the person through the
-    # agent host's prompt, with a receipt row, and refused where the person cannot be asked (SPEC-3).
-    acceptance: {enabled: true, in_session: ask}
+    # Off: no type gate is declared, so no status move is gated (ADR-102, amendment of 2026-12-11).
+    acceptance: {enabled: false}
     # ADR-114 items 2 and 3: an unjudged edit goes through with a report, and only the paths that
     # disable noticing are refused at edit time (the files the harness keeps, its cache, lock and the
     # override log, always are); every other protected path is reported after the edit (SPEC-3).
@@ -709,8 +715,8 @@ authority:
   deciders:
     maintainers: {logins: [beauwilliams]}
   gates:
-    - {type: adr, to: [Accepted, Rejected, Superseded, Retired], by: maintainers}
-    - {type: rfc, to: [Accepted, Rejected, Superseded], by: maintainers}
+    # Agents may move an ADR or RFC to a decided status; only the paths stay gated (ADR-89,
+    # amendment of 2026-12-11).
     # The same paths as `protected` in .garita/config.yaml and the owned paths in
     # .github/CODEOWNERS: the maintainer's always-them list of decision 2607.
     - paths: [".github/workflows", ".github/actions", "knope.toml", "rust/release.toml",
@@ -757,6 +763,11 @@ rules:
   section.decided-body-changed:
     level: error
     decision_types: {adr: [Accepted, Rejected, Superseded, Retired], rfc: [Accepted, Rejected, Superseded]}
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired], rfc: [Accepted, Rejected, Superseded]}
+    amendment_marker: ['^Amendment\b']
     appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
   header.required-fields: error
   # A condition's own extension prefix (MILE-141): `ext-` keys pass the closed

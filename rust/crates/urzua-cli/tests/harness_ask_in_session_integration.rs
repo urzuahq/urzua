@@ -520,6 +520,25 @@ fn under_require_evidence_the_receipt_row_is_info_and_says_it_is_not_verified() 
     assert!(found[0].contains("not verified"), "{found:?}");
 }
 
+/// `MILE-375`: `expected` on a run marked `--actors-expected` requires evidence
+/// exactly as `true` does, so the receipt row is read there too.
+#[test]
+fn under_require_evidence_expected_on_a_flagged_run_the_receipt_row_is_info() {
+    let dir = repo(
+        "expected-row",
+        &strict(ASK).replace("require_evidence: true", "require_evidence: expected"),
+    );
+    approve(&dir);
+    let (code, out) = check_base(&dir, &["--actors-expected"]);
+    assert_eq!(code, 0, "{out}");
+    let found = decider_findings(&out);
+    assert!(
+        found.len() == 1 && found[0].starts_with("\"info\""),
+        "{found:?}"
+    );
+    assert!(found[0].contains("not verified"), "{found:?}");
+}
+
 #[test]
 fn under_require_evidence_a_move_with_no_row_is_the_error_it_was() {
     let on = repo("strict-hand-on", &strict(ASK));

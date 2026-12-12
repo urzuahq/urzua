@@ -2,7 +2,6 @@
 //! `Report`-implementing type(s), next to the function that builds them.
 
 mod at_ref;
-pub mod audit;
 pub mod board;
 mod board_assets;
 mod board_declared;
@@ -28,6 +27,8 @@ pub mod hooks_verify;
 pub mod index;
 pub mod init;
 pub mod init_greenfield;
+#[cfg(test)]
+mod judged_corpus;
 pub mod mcp;
 mod merge_pins;
 pub mod migrate;

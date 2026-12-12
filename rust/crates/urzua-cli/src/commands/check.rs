@@ -107,12 +107,15 @@ struct Context<'a> {
     /// (`identity.open-pr-collision`); empty unless that rule is enabled.
     pull_ref_claims: rules::PullRefClaims,
     committed_statuses: Option<HashMap<PathBuf, rules::CommittedStatus>>,
+    committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     /// The identities from `--actors` (`MILE-200`).
     actors: Option<urzua_core::authority::Actors>,
     /// The changed records carrying a receipt row, read only on a run with no
     /// actors file (`ADR-102`).
     session_receipts: Option<HashSet<PathBuf>>,
+    /// `--actors-expected` (`MILE-375`).
+    actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`).
     base_authority: urzua_core::authority::BaseAuthority,
     /// The checkout's config with the base revision's stricter decider-gate
@@ -400,9 +403,11 @@ impl<'a> Context<'a> {
             renamed_paths: &self.renamed_paths,
             pull_ref_claims: &self.pull_ref_claims,
             committed_statuses: self.committed_statuses.as_ref(),
+            committed_headers: self.committed_headers.as_ref(),
             deleted_records: &self.deleted_records,
             actors: self.actors.as_ref(),
             session_receipts: self.session_receipts.as_ref(),
+            actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
@@ -420,11 +425,16 @@ impl<'a> Context<'a> {
 
 /// The actors file's identities; a run with one never reads the receipt rows
 /// (`ADR-102`).
-fn attach_actors(context: &mut Context<'_>, actors: Option<urzua_core::authority::Actors>) {
+fn attach_actors(
+    context: &mut Context<'_>,
+    actors: Option<urzua_core::authority::Actors>,
+    actors_expected: bool,
+) {
     if actors.is_some() {
         context.session_receipts = None;
     }
     context.actors = actors;
+    context.actors_expected = actors_expected;
 }
 
 /// `rule`'s setting, only when the rule is enabled.
@@ -447,11 +457,11 @@ pub struct CheckArgs {
     pub rules: Vec<String>,
     /// `--actors`: the file the gate action writes (`MILE-200`).
     pub actors: Option<PathBuf>,
+    /// `--actors-expected`: this run should have an actors file (`MILE-375`).
+    pub actors_expected: bool,
     /// `--at`: the revision a `--stdin-path` proposal is judged against
     /// (`MILE-399`); `None` judges it against the work tree.
     pub at: Option<String>,
-    /// Notices the invoking command adds to the report (`audit`'s deprecation).
-    pub extra_notices: Vec<Notice>,
     /// Records that exist only in memory, as `(path, content)`, added to the
     /// whole-corpus run as if written (`waive --from-report` judges the tree
     /// with its drafts). Unlike `stdin_path`, the run still reports on every record.
@@ -604,14 +614,9 @@ fn reject_flag_conflicts(args: &CheckArgs, config_path: Option<&Path>) -> Result
             "urzua check --at reads the configuration from that commit: it cannot be combined with --config",
         ));
     }
-    if args.stdin_path.is_some() && (!args.paths.is_empty() || args.base.is_some()) {
+    if args.actors_expected && args.base.is_none() {
         return Err(Failure::usage(
-            "urzua check --stdin-path judges one record's proposed content and reports on it alone: it cannot be combined with PATHS or --base",
-        ));
-    }
-    if args.stdin_path.is_some() && args.actors.is_some() {
-        return Err(Failure::usage(
-            "urzua check --actors names who made a --base change: it cannot be combined with --stdin-path",
+            "urzua check --actors-expected marks a --base run that should have an actors file: it needs --base",
         ));
     }
     Ok(())
@@ -758,7 +763,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         fail_on,
         rules: requested_rules,
         actors: actors_path,
-        extra_notices,
+        actors_expected,
         added_records,
         at,
         ..
@@ -784,7 +789,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         &scope,
         (&mut context, &mut notices),
     );
-    attach_actors(&mut context, actors);
+    attach_actors(&mut context, actors, actors_expected);
     if let Some(commit) = &at {
         context.tree = format!("commit {commit}");
     }
@@ -794,7 +799,6 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         &context,
         (base.is_some(), selection.as_deref()),
     ));
-    notices.extend(extra_notices);
     let unmatched = unmatched_path_notices(session, &scope);
     let (mut executions, mut findings) = run_rules(&context);
     notices.extend(scope_changed_notices(
@@ -2148,6 +2152,7 @@ struct DiffInputs {
     template_texts: HashMap<String, String>,
     changed_paths: Option<Vec<PathBuf>>,
     committed_statuses: Option<HashMap<PathBuf, rules::CommittedStatus>>,
+    committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
     gate_config: Option<Config>,
@@ -2283,8 +2288,8 @@ fn load_added_row_days(
     out
 }
 
-/// The types an authority status gate names (the head's and the base
-/// revision's), read only when `diff.decider-required` will use them.
+/// The types an authority status or creation gate names (the head's and the
+/// base revision's), read only when `diff.decider-required` will use them.
 fn gated_type_names<'a>(
     rule_config: &'a Config,
     base_authority: &'a urzua_core::authority::BaseAuthority,
@@ -2295,10 +2300,15 @@ fn gated_type_names<'a>(
     let mut types = rule_config
         .authority
         .as_ref()
-        .map(|a| a.gated_types())
+        .map(|a| {
+            let mut t = a.gated_types();
+            t.extend(a.creation_gated_types());
+            t
+        })
         .unwrap_or_default();
     if let Some(base) = base_authority.declared() {
         types.extend(base.gated_types());
+        types.extend(base.creation_gated_types());
     }
     types
 }
@@ -2391,17 +2401,19 @@ fn read_diff_inputs(
         notices,
         &mut warned,
     );
-    let committed_statuses = changes.map(|c| {
-        crate::diff_scope::committed_statuses(
-            repo_root,
-            &session.config,
-            &session.records,
-            c,
-            &gated_types,
-            notices,
-            &mut warned,
-        )
-    });
+    let (committed_statuses, committed_headers) = changes
+        .map(|c| {
+            crate::diff_scope::committed_statuses(
+                repo_root,
+                &session.config,
+                &session.records,
+                c,
+                &gated_types,
+                notices,
+                &mut warned,
+            )
+        })
+        .map_or((None, None), |(s, h)| (Some(s), Some(h)));
     Ok(DiffInputs {
         receipts: crate::harness::receipt::for_check(session, changes),
         base_text,
@@ -2414,6 +2426,7 @@ fn read_diff_inputs(
         template_texts,
         changed_paths,
         committed_statuses,
+        committed_headers,
         deleted_records,
         base_authority,
         gate_config,
@@ -2594,14 +2607,14 @@ fn decider_gate_notices(
 }
 
 /// Whether a `diff.decider-required` setting asks for evidence.
-fn wants_evidence(setting: &urzua_core::config::RuleSetting) -> bool {
+fn evidence_of(setting: &urzua_core::config::RuleSetting) -> urzua_core::config::RequireEvidence {
     use urzua_core::config::RuleOpts;
     urzua_core::rules::DeciderRequiredOpts::from_setting(setting).require_evidence
 }
 
 /// The stricter of the head's and the base's `diff.decider-required` setting,
 /// level and option by option: the higher level (with the setting that holds it),
-/// and `require_evidence` when either side sets it, the rule's only option.
+/// and the stricter `require_evidence` of the two, the rule's only option.
 fn stricter_decider_setting(
     head: Option<&urzua_core::config::RuleSetting>,
     base: &urzua_core::config::RuleSetting,
@@ -2612,8 +2625,11 @@ fn stricter_decider_setting(
     } else {
         head.cloned().unwrap_or_default()
     };
-    if wants_evidence(base) || head.is_some_and(wants_evidence) {
-        merged.require_evidence = Some(true);
+    let strictest = head
+        .map_or(urzua_core::config::RequireEvidence::Never, evidence_of)
+        .max(evidence_of(base));
+    if strictest != urzua_core::config::RequireEvidence::Never {
+        merged.require_evidence = Some(strictest);
     }
     merged
 }
@@ -2679,6 +2695,8 @@ fn apply_base_gate(
     let head_level = head_setting.map_or(RuleLevel::Off, |s| s.level);
     if let Some(base_rule) = base.rule.as_ref() {
         let merged = stricter_decider_setting(head_setting, base_rule);
+        let base_evidence_stricter = evidence_of(base_rule)
+            > head_setting.map_or(urzua_core::config::RequireEvidence::Never, evidence_of);
         if head_setting != Some(&merged) {
             adjusted.rules.insert(rule.clone(), merged);
             changed = true;
@@ -2689,9 +2707,9 @@ fn apply_base_gate(
                     head_level.as_str()
                 )));
             }
-            if wants_evidence(base_rule) && !head_setting.is_some_and(wants_evidence) {
+            if base_evidence_stricter {
                 notices.push(note(format!(
-                    "{rule} sets require_evidence at the base revision and not here: the base's stricter option applies"
+                    "{rule} sets a stricter require_evidence at the base revision than here: the base's stricter option applies"
                 )));
             }
         }
@@ -2817,9 +2835,11 @@ fn load_context<'a>(
             renamed_paths: diff.renamed_paths,
             pull_ref_claims: diff.pull_ref_claims,
             committed_statuses: diff.committed_statuses,
+            committed_headers: diff.committed_headers,
             deleted_records: diff.deleted_records,
             actors: None,
             session_receipts: diff.receipts,
+            actors_expected: false,
             base_authority: diff.base_authority,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,
@@ -2933,11 +2953,19 @@ fn load_stale_pins(session: &Session, selection: Option<&[String]>) -> rules::St
     let read = |locator: &urzua_core::locator::Locator| {
         crate::pins::read_pin(&session.repo_root, &session.config, &texts, locator)
     };
-    let (population, found, _failed_pins) =
-        urzua_core::fix::detect_rebaselines(&session.records, &session.config, &read);
+    let detect =
+        || urzua_core::fix::detect_rebaselines_examined(&session.records, &session.config, &read);
+    // The scan runs before the rule does, so the rule's `types:` is applied
+    // here: its population and examined set must agree with what it reports.
+    let (population, found, _failed_pins, examined) =
+        match rules::records_outside_types(&session.config, id, &session.records) {
+            Some(excluded) => urzua_core::report::with_records_outside_types(excluded, detect),
+            None => detect(),
+        };
     rules::StalePinScan {
         population: Some(population),
         found,
+        examined,
     }
 }
 
@@ -3291,15 +3319,47 @@ fn run_after_scoping(
 }
 
 /// What the rules' own executions say beyond their findings: the lines an
-/// `ignore_marker` excused, and a section rule that reads a key no type declares.
+/// `ignore_marker` excused, a rule's own `info_notes`, and a section rule that
+/// reads a key no type declares.
 fn execution_notices(
     config: &urzua_core::config::Config,
     executions: &[RuleExecution],
 ) -> Vec<Notice> {
     let mut notices = excused_line_notices(executions);
     notices.extend(unread_marker_notices(executions));
+    notices.extend(unmatched_marker_notices(executions));
+    notices.extend(executions.iter().flat_map(|e| {
+        e.info_notes.iter().map(|line| Notice {
+            severity: NoticeSeverity::Info,
+            subject: e.rule.clone(),
+            message: line.clone(),
+            detail: None,
+        })
+    }));
     notices.extend(undeclared_section_key_notices(config, executions));
     notices
+}
+
+/// One warning per rule that read decided records and matched none of their
+/// headings against its `amendment_marker`: a mistyped marker looks the same as
+/// a corpus with no amendment (`MILE-88`, `ADR-101`).
+fn unmatched_marker_notices(executions: &[RuleExecution]) -> Vec<Notice> {
+    executions
+        .iter()
+        .filter_map(|e| {
+            let population = e.population.as_ref()?;
+            let examined = population.examined();
+            (population.matched_headings() == Some(0) && examined > 0).then(|| Notice {
+                severity: NoticeSeverity::Warning,
+                subject: e.rule.clone(),
+                message: format!(
+                    "amendment_marker -- matched no heading in the {examined} decided record{} examined, so none was judged; check the pattern",
+                    if examined == 1 { "" } else { "s" }
+                ),
+                detail: None,
+            })
+        })
+        .collect()
 }
 
 /// A section rule enabled with no type declaring the key it reads passes
