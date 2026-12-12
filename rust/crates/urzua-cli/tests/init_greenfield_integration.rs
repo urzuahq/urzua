@@ -542,3 +542,256 @@ fn init_prints_the_same_report_with_and_without_a_terminal() {
     );
     assert!(!dir.path().join(".urzua").exists());
 }
+
+/// `MILE-376`: the milestone profile writes the type out whole, `new` makes a
+/// record from its template that `check` passes, and the type's own rules fire
+/// on a planted violation.
+#[test]
+fn the_milestone_profile_declares_the_type_and_check_judges_a_record_of_it() {
+    let dir = repo("milestone");
+    let (code, report, _) = run(
+        dir.path(),
+        &["init", "--types", "adr,milestone", "--dir", "docs"],
+    );
+    assert_eq!(code, Some(0), "{report}");
+    let cfg = config(dir.path());
+    for line in [
+        "pointer_fields:",
+        "narrative_fields:",
+        "- Blocked-on",
+        "prefix: MILE\n",
+        "- name: Done means",
+        "WontDo",
+        "values:\n      - Planned\n      - InProgress\n      - Done\n      - WontDo",
+    ] {
+        assert!(cfg.contains(line), "missing {line:?} in\n{cfg}");
+    }
+    assert!(dir.path().join(".urzua/templates/milestone.md").is_file());
+    assert!(dir.path().join("docs/milestone").is_dir());
+
+    let (_, new, _) = run(
+        dir.path(),
+        &[
+            "new",
+            "milestone",
+            "Plan the first release",
+            "--by",
+            "tester",
+        ],
+    );
+    let path = new["path"].as_str().unwrap_or_else(|| panic!("{new}"));
+    common::git(&dir, &["add", "-A"]);
+    let (code, checked, _) = run(dir.path(), &["check", "docs/"]);
+    assert_eq!(code, Some(0), "{checked}");
+    assert_eq!(checked["findings"], serde_json::json!([]), "{checked}");
+    assert_eq!(checked["examined"]["files"], 1, "{checked}");
+
+    let text = std::fs::read_to_string(dir.path().join(path)).unwrap();
+    let planted = text.replace("## Done means", "## Scope").replacen(
+        "---\n# ",
+        "Implements: see the other one, it is related\n---\n# ",
+        1,
+    );
+    std::fs::write(dir.path().join(path), planted).unwrap();
+    let (_, checked, _) = run(dir.path(), &["check", "docs/"]);
+    let rules: Vec<&str> = checked["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["file"].as_str() == Some(path))
+        .filter_map(|f| f["rule"].as_str())
+        .collect();
+    assert!(rules.contains(&"section.required"), "{rules:?}\n{checked}");
+    assert!(
+        rules.contains(&"header.pointer-field-clean"),
+        "{rules:?}\n{checked}"
+    );
+}
+
+#[test]
+fn init_help_and_the_adopt_guide_list_the_milestone_profile() {
+    let out = common::urzua().args(["init", "--help"]).output().unwrap();
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("prd, milestone"), "{help}");
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/reference/adopt.md");
+    let guide = std::fs::read_to_string(guide).unwrap();
+    assert!(guide.contains("`prd`, `milestone`"), "adopt.md");
+}
+
+fn new_milestone(dir: &Path, title: &str) -> (String, String) {
+    let (_, new, _) = run(dir, &["new", "milestone", title, "--by", "tester"]);
+    let path = new["path"].as_str().unwrap_or_else(|| panic!("{new}"));
+    let id = std::path::Path::new(path)
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .split('-')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("-");
+    (path.to_string(), id)
+}
+
+fn rules_on(checked: &serde_json::Value, rule: &str) -> usize {
+    checked["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"].as_str() == Some(rule))
+        .count()
+}
+
+/// `MILE-376`: the milestone profile declares the sequencing pair, so a
+/// dependency cycle and a dangling `Depends-on` are findings, not an `ok`.
+#[test]
+fn the_milestone_profile_enables_the_sequence_rules_and_a_cycle_is_reported() {
+    let dir = repo("milestone-sequence");
+    let (code, _, _) = run(dir.path(), &["init", "--types", "milestone"]);
+    assert_eq!(code, Some(0));
+    let cfg = config(dir.path());
+    for rule in [
+        "sequence.cycle",
+        "sequence.unresolved-blocker",
+        "sequence.status-agreement",
+    ] {
+        assert!(
+            cfg.contains(&format!("{rule}: warn")),
+            "{rule} missing in\n{cfg}"
+        );
+    }
+    let (a, a_id) = new_milestone(dir.path(), "First");
+    let (b, b_id) = new_milestone(dir.path(), "Second");
+    for (path, other) in [(&a, &b_id), (&b, &a_id)] {
+        let text = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        let text = text.replacen("---\n# ", &format!("Depends-on: {other}\n---\n# "), 1);
+        std::fs::write(dir.path().join(path), text).unwrap();
+    }
+    common::git(&dir, &["add", "-A"]);
+    let (_, checked, _) = run(dir.path(), &["check", "docs/"]);
+    assert_eq!(rules_on(&checked, "sequence.cycle"), 2, "{checked}");
+
+    let text = std::fs::read_to_string(dir.path().join(&a)).unwrap();
+    std::fs::write(
+        dir.path().join(&a),
+        text.replace(&format!("Depends-on: {b_id}"), "Depends-on: MILE-9999"),
+    )
+    .unwrap();
+    let (_, checked, _) = run(dir.path(), &["check", "docs/"]);
+    assert_eq!(rules_on(&checked, "sequence.cycle"), 0, "{checked}");
+    assert_eq!(rules_on(&checked, "pointer.resolution"), 1, "{checked}");
+}
+
+/// `MILE-376`: what the profile declares for a milestone's lifecycle and log is
+/// held by a check, so removing either from the profile turns a test red.
+#[test]
+fn the_milestone_profile_declares_its_lifecycle_and_revision_log() {
+    let dir = repo("milestone-lifecycle");
+    run(dir.path(), &["init", "--types", "milestone"]);
+    let cfg = config(dir.path());
+    for line in [
+        "initial:\n      - Planned\n      - Done\n",
+        "progress:\n      - InProgress\n      - Done\n",
+        "Done:\n        - Planned\n        - InProgress\n",
+        "revision_log:\n      marker: '**Revision log**'\n      required: true\n",
+    ] {
+        assert!(cfg.contains(line), "missing {line:?} in\n{cfg}");
+    }
+    assert!(!cfg.contains("version_bump"), "{cfg}");
+
+    let (path, _) = new_milestone(dir.path(), "Log");
+    common::git(&dir, &["add", "-A"]);
+    let text = std::fs::read_to_string(dir.path().join(&path)).unwrap();
+    let at = text
+        .find("**Revision log**")
+        .expect("template carries a log");
+    std::fs::write(dir.path().join(&path), &text[..at]).unwrap();
+    let (_, checked, _) = run(dir.path(), &["check", "docs/"]);
+    assert_eq!(
+        rules_on(&checked, "revision-log.change-class-required"),
+        1,
+        "{checked}"
+    );
+}
+
+/// `SPEC-6`: a milestone may be filed `Done` by the PR that delivers it, and
+/// is reopened from `Done` to `Planned`; `Done` back to `Done` is not a move.
+#[test]
+fn a_milestone_filed_done_is_allowed_and_a_done_milestone_cannot_move_to_wontdo() {
+    let dir = repo("milestone-done");
+    run(dir.path(), &["init", "--types", "milestone"]);
+    let (path, _) = new_milestone(dir.path(), "Delivered");
+    let text = std::fs::read_to_string(dir.path().join(&path)).unwrap();
+    assert!(text.contains("Status: Planned"), "{text}");
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "plan"]);
+    let done = text.replace("Status: Planned", "Status: Done");
+    std::fs::write(dir.path().join(&path), &done).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    let (_, checked, _) = run(dir.path(), &["check", "docs/", "--base", "HEAD"]);
+    assert_eq!(
+        rules_on(&checked, "status.transition-allowed"),
+        0,
+        "{checked}"
+    );
+    common::git(&dir, &["commit", "-q", "-m", "done"]);
+    std::fs::write(
+        dir.path().join(&path),
+        done.replace("Status: Done", "Status: WontDo"),
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    let (_, checked, _) = run(dir.path(), &["check", "docs/", "--base", "HEAD"]);
+    assert_eq!(
+        rules_on(&checked, "status.transition-allowed"),
+        1,
+        "{checked}"
+    );
+
+    let (second, _) = new_milestone(dir.path(), "Filed done");
+    let t2 = std::fs::read_to_string(dir.path().join(&second)).unwrap();
+    std::fs::write(
+        dir.path().join(&second),
+        t2.replace("Status: Planned", "Status: Done"),
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    let (_, checked, _) = run(dir.path(), &["check", "docs/", "--base", "HEAD"]);
+    let on_second: Vec<_> = checked["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["file"].as_str() == Some(second.as_str()))
+        .filter(|f| f["rule"].as_str() == Some("status.transition-allowed"))
+        .collect();
+    assert!(on_second.is_empty(), "{checked}");
+}
+
+/// A rule a profile turns on that no type of the profile declares a key for
+/// examines nothing, which `check` reports as `config.scope-matches-nothing`.
+#[test]
+fn no_profile_enables_a_rule_that_examines_no_record_it_declares() {
+    for profile in [
+        "adr",
+        "rfc",
+        "spec",
+        "prd",
+        "milestone",
+        "skill",
+        "command",
+        "adr,rfc,spec,prd,milestone,skill,command",
+    ] {
+        let dir = repo(&format!("scope-{}", profile.replace(',', "-")));
+        let (code, report, _) = run(dir.path(), &["init", "--types", profile]);
+        assert_eq!(code, Some(0), "{profile}: {report}");
+        common::git(&dir, &["add", "-A"]);
+        let (_, checked, _) = run(dir.path(), &["check"]);
+        let idle: Vec<&str> = checked["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "config.scope-matches-nothing")
+            .filter_map(|f| f["message"].as_str())
+            .collect();
+        assert!(idle.is_empty(), "{profile}: {idle:?}\n{checked}");
+    }
+}

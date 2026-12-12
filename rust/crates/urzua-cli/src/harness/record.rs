@@ -330,9 +330,7 @@ fn finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
             }
         }
     }
-    let code = check_record(run, path, &format!("wrote {path}"))?;
-    let _ = std::fs::remove_file(&scaffold);
-    Ok(code)
+    check_record(run, path, &format!("wrote {path}"))
 }
 
 /// The problems of an amendment: every removed line is a change to existing
@@ -469,6 +467,9 @@ fn reverify(run: &mut Run, path: &str, reason: &str) -> Outcome {
 }
 
 fn done(run: &mut Run, path: &str) -> Outcome {
+    if !Path::new(path).exists() {
+        return Err(refuse("usage", format!("{path} matched no record (an argument is a record's repo-relative path, not its id)")));
+    }
     let by = identity_or("this")?;
     let (rc, out) = run
         .urzua(&[

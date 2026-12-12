@@ -277,6 +277,25 @@ impl RuleOpts for DecidedBodyOpts {
     }
 }
 
+/// `section.amendment-dated`: the decided types, the headings that are
+/// amendments and the dated forms an amendment heading may take.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AmendmentDatedOpts {
+    pub decision_types: std::collections::BTreeMap<String, Vec<String>>,
+    pub amendment_marker: Vec<String>,
+    pub appendable_sections: Vec<String>,
+}
+
+impl RuleOpts for AmendmentDatedOpts {
+    fn from_setting(s: &RuleSetting) -> Self {
+        AmendmentDatedOpts {
+            decision_types: s.decision_types.clone().unwrap_or_default(),
+            amendment_marker: s.amendment_marker.clone().unwrap_or_default(),
+            appendable_sections: s.appendable_sections.clone().unwrap_or_default(),
+        }
+    }
+}
+
 /// `diff.source-and-records-mixed`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceAndRecordsMixedOpts {
@@ -293,17 +312,27 @@ impl RuleOpts for SourceAndRecordsMixedOpts {
     }
 }
 
-/// `diff.decider-required`: with `require_evidence` a gated change that arrives
-/// with no actors file is an error instead of `info` (`MILE-200`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// `diff.decider-required`: on which runs a gated change that arrives with no
+/// actors file is an error instead of `info` (`MILE-200`, `MILE-375`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeciderRequiredOpts {
-    pub require_evidence: bool,
+    pub require_evidence: crate::config::RequireEvidence,
+}
+
+impl Default for DeciderRequiredOpts {
+    fn default() -> Self {
+        DeciderRequiredOpts {
+            require_evidence: crate::config::RequireEvidence::Never,
+        }
+    }
 }
 
 impl RuleOpts for DeciderRequiredOpts {
     fn from_setting(s: &RuleSetting) -> Self {
         DeciderRequiredOpts {
-            require_evidence: s.require_evidence.unwrap_or(false),
+            require_evidence: s
+                .require_evidence
+                .unwrap_or(crate::config::RequireEvidence::Never),
         }
     }
 }

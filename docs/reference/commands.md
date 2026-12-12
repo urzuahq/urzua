@@ -10,7 +10,7 @@ Two flags are accepted by every command:
   the current directory.
 - `--as-of <YYYY-MM-DD>` evaluates every date comparison (waiver expiry, claim age, status expiry) as
   of that UTC date instead of today, and echoes it in the report's `as_of`. It is accepted by the
-  read-only modes of `check`, `audit`, `fix`, `reverify` and `waive`; it is refused with `--apply`, where it
+  read-only modes of `check`, `fix`, `reverify` and `waive`; it is refused with `--apply`, where it
   would write a revision row with a false date, and by commands that compare no dates.
 
 Every command prints one JSON object to stdout. Where a command has a `status`, it is one of the
@@ -23,7 +23,7 @@ invalid), `environment` (something outside the tool is missing: a repository, a 
 below were written from that output.
 
 Every report also carries `next_action`, `next_action_argv`, `next_action_reason` and `next_action_inputs`, on every command and on a `not-run`
-report. `next_action` is one command to run next, as a string quoted for a POSIX shell such as
+report, except the verdict of `urzua harness run`, which prints none of the four (nor do `urzua describe` and `urzua harness hook`). `next_action` is one command to run next, as a string quoted for a POSIX shell such as
 `urzua fix --apply --ids <record> --actor agent`, or `null` when nothing is better than reading the
 findings; `next_action_argv` is the same command as an array of words with no quoting, `null` exactly
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
@@ -77,7 +77,6 @@ Four commands do:
 | [`index`](#index) | Regenerate declared index files | with `--apply` |
 | [`refs`](#refs) | Refresh the issue and pull request number snapshot | the snapshot file |
 | [`harness`](#harness) | Install and run the agent harness | settings, hooks, lock |
-| [`audit`](#audit) | Deprecated alias of `check` | no |
 | [`import`](#import) | Not implemented | no |
 
 ## init
@@ -89,7 +88,7 @@ urzua init [--dry-run] [--types <name>,...] [--dir <dir>] [--config <path>]
 Two modes. **Adopt** (the default) proposes one record type per directory of numbered records and
 writes `.urzua/config.yaml`. It never moves or rewrites a record. **Greenfield**, for a repository with
 no records yet, is selected by `--types`: a comma-separated list of built-in profiles (`adr`, `rfc`,
-`spec`, `prd`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
+`spec`, `prd`, `milestone`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
 its statuses and required fields, plus a starter template at `.urzua/templates/<type>.md` that `new`
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
@@ -114,7 +113,7 @@ ids`](#migrate). See [Adopt an existing corpus](adopt.md).
 
 ```text
 urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--rules <id>,...]
-            [--stdin-path <path> [--at <rev>]] [--actors <file>]
+            [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
 ```
 
 Validates the records. Exits 1 when a finding blocks. Every flag and every output field is described
@@ -339,6 +338,13 @@ With `--rule`: what the rule is. Its `rule` object has `id`, `description`, `sco
 `population_unit`, `spec`, the `level` your config sets, `waivable`, its `options` with their current
 values and its `actions`.
 
+With `--type <name>`: the type's declarations in full (see `--types --full`) and `rules_judging`, the enabled rules
+that judge records of the type. Each entry has the rule's `id`, its `level`, `level_source` (`set` by the
+configuration, with its line in `level_at`, or `default` for a rule that is on without an entry), `declared_by`
+(each key path that brings the type in, with its line in `at`) and `only_under_base`, true for a rule that reads
+the type's records only on `urzua check --base`. The answer comes from each rule's own code, so a rule that reads a
+type is never missing from it and none is listed that does not.
+
 With `--types`: a summary, one compact entry per declared record type in name order (`name`, `at`,
 `prefix`, `dirs`, `cannot_create` when `urzua new` refuses the type, `required` and `optional` field
 names, `states`, `references` with `"any"` for an unconstrained field and `none` when no type
@@ -413,9 +419,9 @@ forward and inverse fields of every declared `relation_pairs` entry (tagged `poi
 ## roadmap
 
 ```text
-urzua roadmap [--repo <path>]...
-urzua roadmap [--repo <path>]... --format html [--out <path>]
-urzua roadmap [--repo <path>]... --format html --serve [--port <n>] [--allowed-host <name>]...
+urzua roadmap [--repo <path>]... [--ref <rev>]
+urzua roadmap [--repo <path>]... [--ref <rev>] --format html [--out <path>]
+urzua roadmap [--repo <path>]... [--ref <rev>] --format html --serve [--port <n>] [--allowed-host <name>]...
 ```
 
 The order of work, computed from the records: waves, the ready set, the critical path, what each
@@ -454,11 +460,24 @@ contributes, so one that contributed nothing shows. Priority ranks compare as ea
 `priority_order` ranks them. Two repositories with one directory name, or one named twice, are a
 usage error.
 
+`--ref <rev>` reads the records and the configuration from git objects at that revision instead of the
+working tree (the same checkout `check --at` uses): a record changed only in the working tree does not
+appear. The output gains `read_at` with the `rev` as given and the full `commit` it resolved to. A
+`<rev>` that does not name a commit is a usage error naming it, never an empty roadmap. With `--serve`
+the revision is resolved again on every request, so the page follows a ref that moves. `--ref`
+excludes `--repo` and `--config`, because the configuration is the revision's. urzua never fetches: to follow
+a remote, run `git fetch` outside it, on a schedule, and serve a remote-tracking ref:
+
+```text
+*/5 * * * * git -C /srv/repo fetch --quiet origin
+urzua roadmap --format html --serve --ref origin/main
+```
+
 ## board
 
 ```text
-urzua board [--out <path>]
-urzua board --serve [--port <n>] [--allowed-host <name>]...
+urzua board [--ref <rev>] [--out <path>]
+urzua board [--ref <rev>] --serve [--port <n>] [--allowed-host <name>]...
 urzua board --prompt
 ```
 
@@ -467,7 +486,13 @@ One HTML page of every record, laid out only from the configuration; see [the bo
 `record_count`, `read` and any `notices`. With `--serve` it listens on 127.0.0.1 (a free port unless `--port` names one),
 prints one JSON line with `listening`, `address` and `port`, and answers `GET` until interrupted (the page refreshes itself from `GET /stamp`; see [the board](board.md)). `--port`
 and `--allowed-host` (a `Host` name to answer besides `localhost` and `127.0.0.1`; others get 403) need `--serve`, and `--out` excludes it. The page is a file or a response, never stdout.
-`--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port` and `--allowed-host`.
+`--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port`, `--allowed-host` and `--ref`.
+
+`--ref <rev>` reads the records and the configuration at that revision, as `roadmap --ref` does (see
+[roadmap](#roadmap) for the scheduled `git fetch` that pairs with `--ref origin/main`): the file's
+answer gains `read_at` (`rev` and the `commit` it resolved to), a revision that does not resolve is a usage
+error naming it, and `--serve` resolves it again on every request. `GET /check` runs `check` over the
+revision's records.
 
 ## mcp
 
@@ -575,13 +600,13 @@ which is most of an export's size (this repository's 22 MB export is about 3.6 M
 about 1.3 of the export's 1.7 seconds here (release build), and leaves `items` out of the sections. Defaults are unchanged; the board reads
 `raw_text` and the items, and not the sections' `content`.
 
-`state` is one of `finished`, `dropped`, `under-way`, `not-started`, `open` or `none`, read from the type's
-`statuses.success`, `failure` and `progress` lists, and `state_decided_by` names the declaration that
+`state` is one of `finished`, `dropped`, `under-way`, `not-started`, `paused`, `open` or `none`, read from the type's
+`statuses.success`, `failure`, `paused` and `progress` lists, and `state_decided_by` names the declaration that
 decided it. A type that declares no `statuses.progress` cannot say work has begun, so its records that are neither
 finished nor dropped are `open`; `not-started` needs a declared progress set the status is not in. `waiting_on` is separate from it: a record can be under way and waiting. A record whose header cannot be read has
 state `none` (`state_decided_by` `header-unreadable`), is never ready and has no tree.
 `ready` means work someone can pick up: a record of a work type that has not begun (`not-started` or `open`), whose type
-declares statuses, and that waits on nothing. It is not `roadmap.ready`, which lists the open work records the declared pairs
+declares statuses, and that waits on nothing. A `paused` record is a status a person wrote to park the work (`statuses.paused`): it is never ready, and `children_by_state` counts it under `paused`, a key present only when some record type declares `statuses.paused`. `statuses.blocked` is not read here: `state` and `ready` come from the lists above and `roadmap.pairs`. It is not `roadmap.ready`, which lists the open work records the declared pairs
 reach that sit in the first wave with every dependency finished: that includes records already under way and leaves out
 records no pair reaches; the export's `ready` leaves out the former and includes the latter. Neither counts a free-text
 wait (a narrative field naming a record), only the declared pairs. The board lists the ready records that have no children.
@@ -655,7 +680,7 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 `--write-config` appends it to `.pre-commit-config.yaml`.
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
-config (default `check --base HEAD` and `check`; only `check` or `audit` may be named) and prints, on
+config (default `check --base HEAD` and `check`; only `check` may be named) and prints, on
 stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
 prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
@@ -680,16 +705,6 @@ empty stdin; a hook running longer than `hooks.verify_timeout_seconds` is stoppe
 `core.hooksPath` outside the repository needs `--allow-outside`. Output: `status` (`explained`, `ok`,
 `unreached`, `not-run`), `run`, `hooks` (`{hook, path, managed, reached, exit_code, timed_out, invocation,
 urzua_output, note}`). Exit 1 when a hook is not reached or timed out.
-
-## audit
-
-```text
-urzua audit
-```
-
-A deprecated alias of `check` over the configured rules: it prints `check`'s report plus a
-deprecation notice that never changes the exit code. It is removed in the next release. Use `check`,
-or `check --rules <id>,...` for a narrower run.
 
 ## import
 

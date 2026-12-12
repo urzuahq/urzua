@@ -15,7 +15,7 @@
       "current_value": "Planned",
       "computed_value": "Done",
       "tier": 1,
-      "evidence": "Realized-by computes to Verified"
+      "evidence": "Realized-by, evidence tier Verified"
     }
   ],
   "failed": [],

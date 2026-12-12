@@ -5,7 +5,7 @@ Phase: '0'
 Track: header-format
 Implements: ADR-33
 Blocked-on: —
-Realized-by: code:.urzua/config.yaml#record_types@sha256:93b72516ab2e6e524cb8ccbd7c1cba368527871ce60d1df979be334b5aaf4371, code:.github/workflows/checks.yml@sha256:409e401e950154466a298eae08b11e50e5fec2d14e060b921fee4d7b06b24ce8
+Realized-by: code:.urzua/config.yaml#record_types@sha256:50732005fb33538c10edd7d98f4c42a8010efe0bd0842d0b51c8aabae910edd3, code:.github/workflows/checks.yml@sha256:409e401e950154466a298eae08b11e50e5fec2d14e060b921fee4d7b06b24ce8
 ---
 # 3 — Convert this repo's own docs to yaml-frontmatter
 
@@ -21,7 +21,7 @@ The actual dogfooding step ADR-33 named as the real forcing function for this wo
 
 ## Done means
 
-- Every record type configured in this repository's `.urzua/config.yaml` declares `header_shape: yaml-frontmatter`. — evidence: code:.urzua/config.yaml#record_types@sha256:93b72516ab2e6e524cb8ccbd7c1cba368527871ce60d1df979be334b5aaf4371
+- Every record type configured in this repository's `.urzua/config.yaml` declares `header_shape: yaml-frontmatter`. — evidence: code:.urzua/config.yaml#record_types@sha256:50732005fb33538c10edd7d98f4c42a8010efe0bd0842d0b51c8aabae910edd3
 - Every ADR, RFC, spec, milestone and bug record parses under it, and `urzua check` over this repository reports no unreadable header. — evidence: code:.github/workflows/checks.yml@sha256:409e401e950154466a298eae08b11e50e5fec2d14e060b921fee4d7b06b24ce8
 - The conversion was a one-time pass that shipped no tool, and nothing below the header changed. — waived: process-outcome -- a property of the one-time conversion of 2026-09-08, verified at the time by a before/after field-set comparison against every file (see the revision log); the scratch tool was never committed, so no file can evidence it now
 
@@ -66,3 +66,4 @@ The actual dogfooding step ADR-33 named as the real forcing function for this wo
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 661d3e662868 -> 409e401e9501. Reason: checks.yml (#750, the maintainer's Apply): the lint and test jobs are replaced by a rust job calling platform's reusable rust.yml at v0.9.0 (206fff26), which runs the same cargo fmt --check, clippy -D warnings, machete and deny, and the same three nextest shards (every target but acceptance) plus doctests under its leak guard with prefix urzua-, with fetch-depth 0, everystate 0.4.5 and the bug-lists-grow env as inputs; the knope, release-guard, release-invariants and leak-guard planted-violation steps move to a scripts job; the build, records gate, acceptance, acceptance-gate and result jobs are unchanged except that result needs rust and scripts. Every gate the record cites still runs on the pull request **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types` (lines 75-605) af3087fcb4e8 -> d26ec566fd3a. Reason: .urzua/config.yaml: the milestone type gains Target, Estimate and Priority in known_fields and a schedule block naming them with priority_order P0-P3 (MILE-410); no other key, type or rule changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types` (lines 75-619) d26ec566fd3a -> 93b72516ab2e. Reason: .urzua/config.yaml: a command record type is declared over .claude/commands and plugins/claude-code/commands (SPEC-27, MILE-402), and filename.title-consistency is scoped to the seven types that have a title; no other key, type or rule changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types` (lines 75-626) 93b72516ab2e -> 50732005fb33. Reason: config.yaml record_types: the waiver type's permanent list gained the section.amendment-dated entry with the decided-heading-punctuation category; no other type or entry changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

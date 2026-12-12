@@ -179,14 +179,9 @@ pub(crate) fn pinned_git(dir: &Path) -> urzua_io::git::GitRun {
         .cwd(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .discard_stderr();
+        .discard_stderr()
+        .without_repository_env();
     for v in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_NAMESPACE",
         "GIT_CEILING_DIRECTORIES",
         "GIT_DISCOVERY_ACROSS_FILESYSTEM",
         "GIT_CONFIG",

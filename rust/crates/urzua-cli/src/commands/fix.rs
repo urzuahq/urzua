@@ -242,16 +242,6 @@ fn pending_action(rebaseline: bool) -> NextAction {
 fn run_pin(config_path: Option<PathBuf>, args: &FixArgs) -> Result<ExitCode, Refusal> {
     if args.from_commit.is_some() {
         check_from_commit_usage(args)?;
-    } else if !args.pin {
-        return Err(refuse_usage("--replace and --remove belong to --pin: `urzua fix --pin --replace OLD=NEW` or `--remove OLD`"));
-    }
-    if args.rebaseline
-        || args.conflicts
-        || args.stdin_path.is_some()
-        || !args.paths.is_empty()
-        || args.force
-    {
-        return Err(refuse_usage("urzua fix --pin cannot be combined with --rebaseline, --conflicts, --stdin-path, --force or PATHS (--ids names the records)"));
     }
     if args.apply && args.ids.is_empty() && args.from_commit.is_none() {
         return Err(refuse_usage(
@@ -315,36 +305,9 @@ fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
             "urzua fix --apply: pass --ids <record,...> or --force (never the default)",
         ));
     }
-    // `--force`, `--by` and `--actor` belong to a write; without `--apply` they
-    // would be silently ignored, so they are a usage error (`--ids` instead
-    // narrows the dry-run report).
-    if !args.apply
-        && (args.force
-            || args.by.is_some()
-            || args.actor != urzua_core::fix::ActorKind::Unspecified)
-    {
-        return Err(refuse_usage(
-            "urzua fix --force, --by and --actor belong to --apply: without it nothing is written, so they would be ignored (--ids alone narrows the dry-run report)",
-        ));
-    }
-    if args.conflicts
-        && (args.rebaseline
-            || args.stdin_path.is_some()
-            || args.reason.is_some()
-            || !args.paths.is_empty())
-    {
-        return Err(refuse_usage(
-            "urzua fix --conflicts works on every record git lists as unmerged and writes no person's reason: it cannot be combined with --rebaseline, --stdin-path, --reason or PATHS (--ids narrows it)",
-        ));
-    }
-    if args.rebaseline && args.stdin_path.is_some() {
-        return Err(refuse_usage(
-            "urzua fix --rebaseline works on files in the tree: it cannot be combined with --stdin-path",
-        ));
-    }
     if !args.rebaseline && args.reason.is_some() {
         return Err(refuse_usage(
-            "urzua fix --reason belongs to --rebaseline: a Tier 1 repair records its computation, not a reason",
+            "urzua fix --reason belongs to --rebaseline, --pin and --from-commit: a repair of Embodiment, a Status or a missing inverse records its computation, not a reason",
         ));
     }
     let reason = validate_reason(
@@ -353,17 +316,6 @@ fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
         "urzua fix --rebaseline --apply: pass --reason <why the evidence still holds>; a re-pin without a reason is a rubber stamp",
     )
     .map_err(usage_of)?;
-    if args.stdin_path.is_some()
-        && (args.apply
-            || args.force
-            || !args.ids.is_empty()
-            || args.by.is_some()
-            || !args.paths.is_empty())
-    {
-        return Err(refuse_usage(
-            "urzua fix --stdin-path judges proposed content and writes nothing: it cannot be combined with PATHS, --apply, --ids, --by or --force",
-        ));
-    }
     Ok(reason)
 }
 

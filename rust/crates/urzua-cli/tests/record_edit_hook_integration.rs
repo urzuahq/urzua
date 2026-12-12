@@ -393,6 +393,42 @@ fn a_header_error_in_the_edited_record_blocks_and_a_warning_is_shown() {
 }
 
 #[test]
+fn an_info_finding_is_listed_under_its_own_heading_not_as_a_warning() {
+    let info = WIDE.replace("section.required: warn", "section.required: info");
+    let root = fixture_with("info-level", GOOD, &info);
+    let no_context = GOOD.replace("## Context\n\nwhy\n", "prose\n");
+    let (code, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], &no_context);
+    assert_eq!(
+        (code, v["verdict"].as_str()),
+        (0, Some("allow-with-warnings")),
+        "{v}"
+    );
+    let msg = v["message"].as_str().unwrap();
+    assert!(msg.contains("[section.required]"), "{msg}");
+    assert!(!msg.contains("Warnings"), "{msg}");
+    assert!(msg.contains("Info (reported, never blocking)"), "{msg}");
+
+    let mixed = info.replace(
+        "header.required-fields: error",
+        "header.required-fields: warn",
+    );
+    let root = fixture_with("info-mixed", GOOD, &mixed);
+    let both = GOOD
+        .replace("## Context\n\nwhy\n", "prose\n")
+        .replace("Date: 2026-01-01\n", "");
+    let (_, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], &both);
+    let msg = v["message"].as_str().unwrap();
+    let (w, i) = (msg.find("Warnings"), msg.find("Info (reported"));
+    assert!(w.is_some() && i.is_some() && w < i, "{msg}");
+    assert!(
+        msg[w.unwrap()..i.unwrap()].contains("[header.required-fields]")
+            && !msg[w.unwrap()..i.unwrap()].contains("[section.required]")
+            && msg[i.unwrap()..].contains("[section.required]"),
+        "{msg}"
+    );
+}
+
+#[test]
 fn an_error_already_on_disk_does_not_block_an_unrelated_edit() {
     // The record on disk already lacks Date. An edit to its prose is not
     // blocked; an edit that adds a new error is.
@@ -696,5 +732,40 @@ fn judging_one_edit_spawns_the_same_git_processes_whatever_the_corpus_size() {
             .filter(|c| c.contains("blame"))
             .all(|c| c.ends_with("docs/adr/ADR-1-a.md")),
         "{large:?}"
+    );
+}
+
+#[test]
+fn an_edit_through_a_symlinked_record_is_judged_at_the_link_and_reports_it() {
+    let root = fixture("symlinked-record", RECORD);
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(root.join("notes/y.md"), RECORD).unwrap();
+    std::os::unix::fs::symlink("../../notes/y.md", root.join("docs/adr/ADR-2-b.md")).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "link"]);
+    let edited = RECORD.replace("prose", "more prose");
+    let (_, v) = core(&root, &["docs/adr/ADR-2-b.md"], &[], &edited);
+    assert_ne!(v["verdict"], "not-governed", "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("identity.record-symlink-escapes"),
+        "{v}"
+    );
+}
+
+#[test]
+fn the_adapter_relays_an_info_finding_to_the_agent() {
+    let config = CONFIG.replace(
+        "embodiment.consistency: error",
+        "embodiment.consistency: info",
+    );
+    let root = fixture_with("info-adapter", RECORD, &config);
+    let v = adapter(&root, "write-wrong", &[]);
+    assert!(!denied(&v), "{v}");
+    assert!(
+        v.to_string().contains("Info (reported, never blocking)"),
+        "{v}"
     );
 }

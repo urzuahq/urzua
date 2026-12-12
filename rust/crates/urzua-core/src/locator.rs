@@ -33,6 +33,22 @@ pub struct Locator {
     pub spelling: String,
 }
 
+/// Splits the tier a pinning row writes before a locator (`code:src/a.rs`).
+/// Text with no tier, as older rows wrote it, comes back whole.
+pub fn split_tier(text: &str) -> (Option<&str>, &str) {
+    match text.split_once(':') {
+        Some((tier, rest))
+            if !tier.is_empty()
+                && tier
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+        {
+            (Some(tier), rest)
+        }
+        _ => (None, text),
+    }
+}
+
 impl Locator {
     /// The locator as shown in reports: the normalised path and the scope.
     pub fn display(&self) -> String {

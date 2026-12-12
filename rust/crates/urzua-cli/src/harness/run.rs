@@ -31,7 +31,7 @@ use super::gate;
 use super::lock;
 use super::settings;
 use crate::commands::check::judge_proposed;
-use crate::emit;
+use crate::emit_verdict;
 use crate::session::Workspace;
 
 mod ask;
@@ -364,7 +364,7 @@ pub fn run_edit(config: Option<PathBuf>) -> ExitCode {
         Ok(request) => judge_edit(config, request),
         Err(why) => cannot_place(config.as_deref(), Actor::Agent, &why),
     };
-    emit(&verdict)
+    emit_verdict(&verdict)
 }
 
 /// The verdict for an edit whose request cannot be placed in a repository (it
@@ -967,9 +967,8 @@ fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
             "the request carries no proposed content",
         );
     };
-    let rel = match crate::discovery::relative_to_root(&repo_root, Path::new(path)) {
-        // An edit through a link is the file the link resolves to.
-        Ok(r) => resolved_rel(&repo_root, Path::new(path)).unwrap_or(r),
+    let rel = match judged_rel(&repo_root, &loaded, path) {
+        Ok(r) => r,
         Err(e) => return unjudged(on, actor, Some(path), &e),
     };
     let rel_text = rel.to_string_lossy().to_string();
@@ -987,6 +986,22 @@ fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
         content,
         &request,
     )
+}
+
+/// The repository-relative path an edit is judged at. A link at a governed
+/// path is judged there, where the symlink refusal reports it (`MILE-236`),
+/// unless the configuration turned that refusal off; any other edit through a
+/// link is the file the link resolves to.
+fn judged_rel(repo_root: &Path, config: &Config, path: &str) -> Result<PathBuf, String> {
+    let lexical = crate::discovery::relative_to_root(repo_root, Path::new(path))?;
+    let refuses_links = urzua_core::rules::effective_level(
+        config,
+        urzua_core::rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES,
+    ) != urzua_core::config::RuleLevel::Off;
+    if refuses_links && crate::discovery::is_governed(config, &lexical) {
+        return Ok(lexical);
+    }
+    Ok(resolved_rel(repo_root, Path::new(path)).unwrap_or(lexical))
 }
 
 /// A gate's refusal of an agent's edit, or the person asked instead (`run/ask.rs`).
@@ -1303,7 +1318,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
 }
 
 /// What the edit leaves standing: the history note, the errors the record on
-/// disk already has, and the warnings.
+/// disk already has, the warnings, and the info findings under their own heading.
 fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> String {
     let mut note = histnote.to_string();
     if !existing.is_empty() {
@@ -1312,10 +1327,20 @@ fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> 
             describe(existing, true)
         ));
     }
-    if !others.is_empty() {
+    let (info, warnings): (Vec<&Finding>, Vec<&Finding>) = others
+        .iter()
+        .copied()
+        .partition(|f| f.severity == FindingSeverity::Info);
+    if !warnings.is_empty() {
         note.push_str(&format!(
             "\nWarnings (shown, not blocking):\n{}",
-            describe(others, true)
+            describe(&warnings, true)
+        ));
+    }
+    if !info.is_empty() {
+        note.push_str(&format!(
+            "\nInfo (reported, never blocking):\n{}",
+            describe(&info, true)
         ));
     }
     note
@@ -1683,12 +1708,12 @@ pub fn run_session_start(config: Option<PathBuf>) -> ExitCode {
         let _ = std::env::set_current_dir(cwd);
     }
     if config.is_none() && ungoverned(request.project_dir.as_deref(), &[]) {
-        return emit(&Verdict::new("allow", None, String::new()));
+        return emit_verdict(&Verdict::new("allow", None, String::new()));
     }
     if config.is_none() {
         enter_governed_cwd(request.project_dir.as_deref());
     }
-    emit(&session_start(config))
+    emit_verdict(&session_start(config))
 }
 
 /// The settings files read so far, `None` when absent or unreadable.

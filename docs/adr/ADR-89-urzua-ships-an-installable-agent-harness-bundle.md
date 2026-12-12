@@ -1193,6 +1193,81 @@ Status of this amendment: accepted by the maintainer on 2026-12-09, through `ADR
 The protected-path list itself, `authority`, and the accepted-risk list are otherwise unchanged until
 the configuration and documentation changes `ADR-114` names are made.
 
+## Amendment (2026-12-10): the symlink refusal is only as strong as the gate on the configuration file
+
+Status of this amendment: decided by the builder on 2026-12-10, pending maintainer review. It states a limit of
+the amendment of 2026-11-14 (symlinked records) and what reports it; the Decision is unchanged.
+
+- **The limit.** `identity.record-symlink-escapes` is on by default, and a configuration sets its level or `off`
+  under `rules:`. Whoever can change the configuration file can therefore lower the refusal in the same pull request
+  that moves a record behind a link, and the run of that pull request reads the head's configuration. The default-on
+  refusal is only as strong as the gate on the configuration file: where a path gate under `authority.gates` covers
+  it, lowering the rule needs a decider; where none does, the refusal holds back only an author who leaves the
+  configuration alone.
+- **What reports it.** `urzua doctor` warns (`symlink-refusal-gate`, `SPEC-15`) when the rule is set below `error`
+  and no path gate covers the configuration file, and says it cannot see a host-side owner of the file (a code-owners
+  entry). Every `check` already carries a warning notice when the rule is `off`.
+- **This repository.** The rule is at its default here, so `doctor` reports nothing; `.urzua/config.yaml` is not
+  among the paths `authority.gates` lists, so the limit above applies to it as written.
+- **Coverage made exact** (`MILE-236`, from the review of 2026-11-15): the refusal also names a declared record
+  directory, or a directory above one, that is a symlink, and a tracked entry git records as a symlink (mode 120000)
+  that a checkout with `core.symlinks` false holds as a plain file; it runs on `check --stdin-path`, so the editor
+  hook judges an edit at a governed path that is a link at that path, where the finding is reported.
+
+## Amendment (2026-12-11): the maintainer's decisions on the symlink refusal, and coverage of linked record folders
+
+Status of this amendment: the hook policy and the gate on this repository's configuration file are the maintainer's
+decisions of 2026-12-10 ("Yes to both."), relayed by the central session; the rest states what the code does after the
+review of pull request 836 and is reviewed in that pull request. It settles the two points the amendment of
+2026-12-10 left pending, and narrows the amendment of 2026-11-07 for governed paths; the Decision is unchanged.
+
+- **The editor hook reports; CI refuses.** Maintainer decision, 2026-12-10: a record that is a link, already tracked
+  or not yet tracked, is reported by the editor hook as a warning and the edit is not refused for it; CI's `check`
+  blocks it, and no waiver excuses it.
+- **This repository's configuration file is gated.** Maintainer decision, 2026-12-10: `.urzua/config.yaml` is gated
+  for the decider under `authority.gates`, so lowering `identity.record-symlink-escapes` here needs a decider. It is
+  its own path-gate entry (`by: maintainers`), not added to the shared entry that matches the always-them list of
+  decision 2607, which the protected paths in `.garita/config.yaml`, `.github/CODEOWNERS` and `AGENTS.md` repeat and
+  which stays unchanged. The file is protected, so the maintainer applies that change in the same pull request; the
+  "This repository" item of the amendment of 2026-12-10 is superseded by this one.
+- **It narrows the amendment of 2026-11-07 for governed paths.** That amendment judges an edit "with symlinks followed
+  to the end". Where `identity.record-symlink-escapes` is not `off`, an edit at a path a record type governs is judged
+  for the record gates at the path it is written at, not at the link's target, so the symlink finding is reported
+  there. The protected-path gates still judge the target, as that amendment says, and with the rule `off` an edit is
+  judged at the end of its links as before.
+- **Coverage of linked record folders.** The refusal also names a tracked link beneath a directory of a type declared
+  `recursive` or `layout: folder`, where a folder of records could sit (git tracks the link and none of the records
+  behind it, and the link's own path is no record's path), and a mode-120000 entry this checkout holds as a plain file
+  whether `core.symlinks` is false or a file replaced the link and is not yet staged.
+- **`doctor` reads the gate as CI does.** `symlink-refusal-gate` matches the configuration file against a path gate
+  case-sensitively, as `diff.decider-required` does, so a gate CI does not enforce does not count.
+
+## Amendment (2026-12-11): agents may move an ADR or RFC to a decided status
+
+The maintainer decided on 2026-12-11, in their chat with the orchestrator: "Yeah can we just remove the
+agents can't move an ADR or RFC". The Decision text above is unchanged; this repository's use of section 4
+narrows to the protected paths:
+
+1. **The type gates are removed.** This repository's `authority.gates` no longer names `adr` or `rfc`. An
+   agent may move an ADR to `Accepted`, `Rejected`, `Superseded` or `Retired`, or an RFC to `Accepted`,
+   `Rejected` or `Superseded`, when the maintainer has asked for that move; neither the editor hook nor
+   `diff.decider-required` treats a status move as gated.
+2. **The paths gate stays.** The protected paths of decision 2607 are still the maintainer's: an edit to
+   them is refused or reported as the amendment of 2026-12-09 (`ADR-114`) sets, and `diff.decider-required`
+   still requires a decider for a change to one. `decider_table`, `waivable` and `evidence` are unchanged.
+3. **The acceptance guardrail is off.** With no type gate it has nothing to gate, and an enabled
+   `acceptance` with no type gate is a load error (`SPEC-3`); `ADR-102`'s amendment of the same date records
+   it.
+4. **The engine is unchanged.** Type gates in `authority`, the `acceptance` guardrail and
+   `diff.decider-required` remain what any repository may configure (`SPEC-3`); only this repository stops
+   gating status moves.
+5. **The accepted risk.** The routes past the guardrail that concern a status (a Bash command that writes
+   one, a waiver that silences a gated move) no longer apply here, since no status move is gated; for the
+   protected paths the list stands.
+
+`.urzua/config.yaml` is a protected path, so the maintainer applies the configuration change; until it is
+applied, the type gates and the guardrail stay in force.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1260,3 +1335,7 @@ the configuration and documentation changes `ADR-114` names are made.
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-12-09 | Amendment added: item 4, an agent acting as the maintainer, tied to two exposures (a merge past the gate; Accept and Apply commits under the maintainer's git identity). The Decision is unchanged. **Why:** a security report relayed by central on 2026-12-09 asked that the entry name both exposures so their mitigation is recorded in one place: "Tie that entry to two concrete exposures, so the mitigation lives in one place". | **substantive** |
 > | 2026-12-09 | Amendment added: `on_unjudged` for `protected-paths` becomes allow and section 4's edit-time refusal narrows, per `ADR-114`. Decision text unchanged. **Why:** `ADR-114`, accepted by the maintainer on 2026-12-09 (status page task 2348, ff03e31), amends this record. | **substantive** |
+> | 2026-12-11 | Amendment added: agents may move an ADR or RFC to a decided status; this repository's section 4 gates narrow to the protected paths and the acceptance guardrail is off. Decision text unchanged. **Why:** the maintainer, in their chat with the orchestrator on 2026-12-11: "Yeah can we just remove the agents can't move an ADR or RFC". | **substantive** |
+> | 2026-12-11 | Note: #840 applied the amendment of 2026-12-11 to `.urzua/config.yaml` (e98903a): no `adr` or `rfc` type gate and the `acceptance` guardrail off. Amendment and Decision text unchanged. **Why:** records where the amendment's configuration change landed. | **structural** |
+> | 2026-12-10 | Added an `## Amendment (2026-12-10): the symlink refusal is only as strong as the gate on the configuration file`, decided by the builder on 2026-12-10, pending maintainer review: the default-on refusal can be lowered by whoever can change the configuration file, `urzua doctor` warns when it is lowered in a file no path gate covers, this repository's configuration file is not path-gated, and the refusal's coverage (symlinked record directories, mode 120000 under `core.symlinks` false, `check --stdin-path` and the editor hook) is stated. The Decision is unchanged. `Status` stays Accepted. **Why:** `MILE-236` asks that `ADR-89` state the limit; the review of 2026-11-15 reproduced the cases the refusal missed. | **substantive** |
+> | 2026-12-11 | Added an `## Amendment (2026-12-11): the maintainer's decisions on the symlink refusal, and coverage of linked record folders`: the hook policy ("the editor hook reports; CI refuses") and the gate on this repository's `.urzua/config.yaml` recorded as the maintainer's decisions of 2026-12-10 ("Yes to both."); the narrowing of the amendment of 2026-11-07 for governed paths stated; coverage of a link beneath a `recursive` or `layout: folder` type's directory, and `doctor` matching gates as CI does. The Decision is unchanged. **Why:** the review of pull request 836 found the recursive-folder gap, the case-folding mismatch and asked for the narrowing to be explicit; the maintainer decided both open points on 2026-12-10, relayed by the central session. | **substantive** |
