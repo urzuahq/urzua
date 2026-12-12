@@ -1,11 +1,12 @@
 ---
 Stable-Id: 01M9GYZJJ6RQYQJ3MPNBZQ41BE
-Status: Planned
+Status: Done
 Phase: '1'
 Track: accountability-identity
 Implements:
 Depends-on: MILE-375
 Blocked-on: —
+Realized-by: code:.github/actions/urzua-gate/run-check.sh@sha256:091287ff85a406773e72b04471c07cc1fd5bb6f2ee2959cccc58f3492fb1e39c, test:.github/actions/urzua-gate/test.sh@sha256:fd033360713fbbf324884b882acda88e2338c5fa12310286b80a45b7e1e2b42d
 ---
 # 419 — The gate action passes --actors-expected on a pull-request run
 
@@ -19,9 +20,9 @@ MILE-375 added `require_evidence: expected` and the `--actors-expected` flag to 
 
 ## Done means
 
-- In `.github/actions/urzua-gate/action.yml`, a run with `actors: "true"` and a pull request number calls `check --base` with `--actors-expected`, and a run with no pull request number calls it without; `make gate-action-test` covers both.
-- A run with `actors: "false"` and a pull request number calls `check --base` with `--actors-expected` too, and a helper the step runs that cannot run never leaves a pull-request run unmarked; `make gate-action-test` covers both.
-- `docs/reference/ci.md` names the action release that passes the flag.
+- In `.github/actions/urzua-gate/action.yml`, a run with `actors: "true"` and a pull request number calls `check --base` with `--actors-expected`, and a run with no pull request number calls it without; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:091287ff85a406773e72b04471c07cc1fd5bb6f2ee2959cccc58f3492fb1e39c, test:.github/actions/urzua-gate/test.sh@sha256:fd033360713fbbf324884b882acda88e2338c5fa12310286b80a45b7e1e2b42d
+- A run with `actors: "false"` and a pull request number calls `check --base` with `--actors-expected` too, and a helper the step runs that cannot run never leaves a pull-request run unmarked; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:091287ff85a406773e72b04471c07cc1fd5bb6f2ee2959cccc58f3492fb1e39c, test:.github/actions/urzua-gate/test.sh@sha256:fd033360713fbbf324884b882acda88e2338c5fa12310286b80a45b7e1e2b42d
+- `docs/reference/ci.md` names the action release that passes the flag. — evidence: code:docs/reference/ci.md@sha256:4e493d2328028b3440d57a27454415e2b9f5b353653d93525e9c615b714fa805
 
 > **Revision log**
 >
@@ -30,3 +31,6 @@ MILE-375 added `require_evidence: expected` and the `--actors-expected` flag to 
 > | 2026-12-10 | Filed as Planned: the gate-action half of MILE-375, which is a protected path. | **structural** |
 > | 2026-12-10 | `Depends-on: MILE-375`: the action can pass only the flag the engine has (review of PR #821). | **structural** |
 > | 2026-12-10 | Scope widened by the re-review of PR #821: every pull-request run passes `--actors-expected`, with `actors` on or off, so `expected` with `actors` off fails closed instead of behaving as `false`; the maintainer approved "yes to all recommendations" on 2026-12-10, relayed by the orchestrating session. The patch is held outside the repository. | **structural** |
+> | 2026-12-12 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 2 file-level, 0 scoped. Evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:091287ff85a4, test:.github/actions/urzua-gate/test.sh@sha256:fd033360713f Reason: run-check.sh passes --actors-expected on every check --base run with a pull request number, decided before actors.sh runs; test.sh's run-step cases (actors on, API failure, actors off, unrunnable helper, merge-queue) fail on the action before the patch and pass with it; ci.md names v0.4.23 **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-12 | Delivered: the maintainer applied the gate-action patch (Apply card 3359, commit 0417a13). `run-check.sh` passes `--actors-expected` on every `check --base` run with a pull request number, with `actors` on or off and before `actors.sh` runs, and none on a merge-queue run; `make gate-action-test` covers each case; `docs/reference/ci.md` names `v0.4.23`. All three Done means items are met, so Status is Done. | **structural** |
+> | 2026-12-12 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:091287ff85a4, test:.github/actions/urzua-gate/test.sh@sha256:fd033360713f, code:docs/reference/ci.md@sha256:4e493d232802 Reason: Done-means evidence clauses: run-check.sh and test.sh for the two run-step items (the flag on every pull-request check --base run, none on a merge-queue run, an unrunnable helper never unmarks it), and docs/reference/ci.md, which names v0.4.23 as the first action release that passes the flag **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
