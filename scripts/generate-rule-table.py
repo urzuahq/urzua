@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Regenerate SPEC-2's rule table from the real, compiled rule set.
+"""Regenerate SPEC-2's rule table and the README's rule summary from the real,
+compiled rule set.
 
 Not a second maintained source: every row comes from `urzua rules`, which
 reads `urzua_core::rules::RULE_METADATA` directly. Re-run this any time a
 rule is added, removed, or its description changes; nothing in the table
-is hand-updated (BUG-52).
+is hand-updated (BUG-52). The README summary (the rule and family counts and
+each family's rule ids) comes from the same rule list, so it cannot fall behind.
 
 Usage:
     python3 scripts/generate-rule-table.py           # write the file
@@ -21,7 +23,10 @@ START_MARKER = "<!-- rule-table:start -->"
 END_MARKER = "<!-- rule-table:end -->"
 ACTION_START_MARKER = "<!-- action-table:start -->"
 ACTION_END_MARKER = "<!-- action-table:end -->"
+README_START_MARKER = "<!-- readme-rules:start -->"
+README_END_MARKER = "<!-- readme-rules:end -->"
 SPEC_PATH = "docs/specs/SPEC-2-urzua-check.md"
+README_PATH = "README.md"
 
 
 def repo_root() -> Path:
@@ -77,9 +82,36 @@ def render_action_table(rules: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def splice(content: str, start: str, end: str, table: str) -> str:
+def rule_family(rule: dict) -> str:
+    return rule["id"].split(".", 1)[0]
+
+
+def render_readme_summary(rules: list[dict]) -> str:
+    """The README's rule summary: how many rules and families this build ships,
+    and the rule ids in each family, from the same `urzua rules` list as the
+    tables above."""
+    families: dict[str, list[str]] = {}
+    for rule in rules:
+        families.setdefault(rule_family(rule), []).append(rule["id"])
+    lines = [
+        README_START_MARKER,
+        f"This build ships {len(rules)} rules in {len(families)} families. A rule's id starts with "
+        "its family. Each rule's description is in the "
+        f"[rule table]({SPEC_PATH}) and in `urzua rules`.",
+        "",
+        "| Family | Rules | Rule ids |",
+        "|---|---|---|",
+    ]
+    for family in sorted(families):
+        ids = ", ".join(f"`{rule_id}`" for rule_id in sorted(families[family]))
+        lines.append(f"| `{family}` | {len(families[family])} | {ids} |")
+    lines.append(README_END_MARKER)
+    return "\n".join(lines)
+
+
+def splice(content: str, start: str, end: str, table: str, path: str = SPEC_PATH) -> str:
     if start not in content or end not in content:
-        raise SystemExit(f"{SPEC_PATH} is missing {start}/{end}")
+        raise SystemExit(f"{path} is missing {start}/{end}")
     before, rest = content.split(start, 1)
     _, after = rest.split(end, 1)
     return before + table + after
@@ -104,13 +136,27 @@ def main() -> int:
         new_content, ACTION_START_MARKER, ACTION_END_MARKER, render_action_table(rules)
     )
 
+    readme_path = root / README_PATH
+    readme = readme_path.read_text(encoding="utf-8")
+    new_readme = splice(
+        readme, README_START_MARKER, README_END_MARKER, render_readme_summary(rules), README_PATH
+    )
+
     if args.check:
-        if new_content != content:
-            print(f"{SPEC_PATH}'s rule table is stale -- run `make rule-table`", file=sys.stderr)
-            return 1
-        return 0
+        stale = [
+            path
+            for path, old, new in (
+                (SPEC_PATH, content, new_content),
+                (README_PATH, readme, new_readme),
+            )
+            if old != new
+        ]
+        for path in stale:
+            print(f"{path}'s generated rule list is stale -- run `make rule-table`", file=sys.stderr)
+        return 1 if stale else 0
 
     spec_path.write_text(new_content, encoding="utf-8")
+    readme_path.write_text(new_readme, encoding="utf-8")
     return 0
 
 

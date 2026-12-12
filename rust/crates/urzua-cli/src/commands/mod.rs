@@ -1,7 +1,7 @@
 //! One module per command: each owns its own logic and its own
 //! `Report`-implementing type(s), next to the function that builds them.
 
-pub mod audit;
+mod at_ref;
 pub mod board;
 mod board_assets;
 mod board_declared;
@@ -27,6 +27,8 @@ pub mod hooks_verify;
 pub mod index;
 pub mod init;
 pub mod init_greenfield;
+#[cfg(test)]
+mod judged_corpus;
 pub mod mcp;
 mod merge_pins;
 pub mod migrate;

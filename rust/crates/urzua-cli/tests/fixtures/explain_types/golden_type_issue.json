@@ -1,7 +1,7 @@
 {
   "status": "ok",
   "config": ".urzua/config.yaml",
-  "note": "Whether a declared condition or field rule is enforced is answered by the rules set in the configuration (`urzua explain --types --full`) and by `urzua check`.",
+  "note": "Whether a declared condition or field rule is enforced is answered by the rules set in the configuration (`urzua explain --types --full`), by `rules_judging` in `urzua explain --type <name>` and by `urzua check`.",
   "types": [
     {
       "at": "record_types.issue:3",
@@ -155,6 +155,102 @@
         "value": {
           "marker": "**Revision log**"
         }
+      },
+      "rules_judging": {
+        "note": "The enabled rules that judge records of this type under this configuration, each from the rule's own answer: `declared_by` names the keys that bring the type in. A rule with `only_under_base` judges its records only on `urzua check --base`. A rule's `types:` setting narrows it and is named in `declared_by`.",
+        "rules": [
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.required_fields:8",
+                "key_path": "record_types.issue.required_fields"
+              }
+            ],
+            "id": "header.required-fields",
+            "level": "error",
+            "level_at": "rules[\"header.required-fields\"]:57",
+            "level_source": "set",
+            "only_under_base": false
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.pointer_fields:14",
+                "key_path": "record_types.issue.pointer_fields"
+              }
+            ],
+            "id": "pointer.target-type",
+            "level": "error",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": false
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.field_values:11",
+                "key_path": "record_types.issue.field_values"
+              }
+            ],
+            "id": "field.value-not-declared",
+            "level": "error",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": false
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.statuses.require:25",
+                "key_path": "record_types.issue.statuses.require"
+              }
+            ],
+            "id": "status.required-field-missing",
+            "level": "error",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": false
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.statuses.forbid:27",
+                "key_path": "record_types.issue.statuses.forbid"
+              }
+            ],
+            "id": "status.forbidden-field-present",
+            "level": "error",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": false
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue.statuses.transitions:22",
+                "key_path": "record_types.issue.statuses.transitions"
+              }
+            ],
+            "id": "status.transition-allowed",
+            "level": "warn",
+            "level_at": "rules[\"status.transition-allowed\"]:58",
+            "level_source": "set",
+            "only_under_base": true
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue:3",
+                "key_path": "record_types.issue"
+              }
+            ],
+            "id": "diff.pin-changed-unattested",
+            "level": "error",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": true
+          }
+        ]
       },
       "states": {
         "failure": {

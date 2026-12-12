@@ -112,18 +112,40 @@ Even Google's own [AIP process](https://google.aip.dev/1) (200+ API decisions th
 
 Real rules, running against this repository's own `docs/` in CI on every commit. See [status](#status) for what's implemented versus designed but not yet built.
 
-| Rule | Catches |
-|---|---|
-| `header.required-fields` | A required field missing, or the header itself not found at all |
-| `pointer.resolution` | `Implements:`/`Derives-from:` pointing at a record that doesn't exist |
-| `field.quality` | Blank vs. unedited template text vs. an explicit pending marker vs. a real value: three distinct failure states one presence check can't tell apart |
-| `filename.title-consistency` | A renamed file whose title didn't get renamed with it (or vice versa) |
-| `relation.supersession-reciprocity` | A claims to supersede B, but B doesn't point back |
-| `revision-log.change-class-required` | A revision-log entry with no real `substantive`/`structural` classification |
-| `embodiment.consistency` | A record's stated `Embodiment` disagreeing with what its own cited evidence computes to, including drift: a locator that changed, per git history, since the `Realized-by` line was last touched ([ADR-32](docs/adr/ADR-32-drift-detection-via-git-blame-not-a-stored-hash.md)) |
-| `embodiment.locator-promotion-candidate` | The same piece of evidence cited by more than one record, drifting independently instead of being tracked once |
+<!-- readme-rules:start -->
+This build ships 88 rules in 26 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
 
-That last pair is the part most linters don't have at all: a record can name what realizes it (a spec, a source file, a test), categorized by strength of evidence, and `check` computes whether the record's own claim still matches. Disagree, and it's a finding, not a stale comment nobody re-reads.
+| Family | Rules | Rule ids |
+|---|---|---|
+| `boundary` | 1 | `boundary.published-path-reference` |
+| `citation` | 3 | `citation.issue-exists`, `citation.path-exists`, `citation.resolution` |
+| `claim` | 1 | `claim.status-agreement` |
+| `code` | 1 | `code.dangling-bug-reference` |
+| `config` | 9 | `config.companion-declaration-missing`, `config.header-none-has-no-required-fields`, `config.known-fields-declaration-missing`, `config.pointer-declaration-missing`, `config.pointer-field-not-known`, `config.pointer-narrative-overlap`, `config.relation-field-not-known`, `config.schema-version-outdated`, `config.scope-matches-nothing` |
+| `date` | 2 | `date.field-order`, `date.field-valid` |
+| `diff` | 4 | `diff.decider-required`, `diff.pin-changed-unattested`, `diff.source-and-records-mixed`, `diff.source-requires-record` |
+| `embodiment` | 10 | `embodiment.back-pointer-decision-accepted`, `embodiment.back-pointer-resolution`, `embodiment.claim-expired`, `embodiment.claim-renewal-unattested`, `embodiment.consistency`, `embodiment.locator-exists`, `embodiment.locator-on-back-pointer-path`, `embodiment.locator-promotion-candidate`, `embodiment.pin-stale`, `embodiment.requires-accepted-status` |
+| `evidence` | 1 | `evidence.accepted-uncited` |
+| `field` | 6 | `field.leading-reserved-indicator`, `field.pending`, `field.quality`, `field.untrimmed-value`, `field.value-format`, `field.value-not-declared` |
+| `filename` | 2 | `filename.identity-pattern`, `filename.title-consistency` |
+| `folder` | 3 | `folder.attachment-missing`, `folder.attachment-unreferenced`, `folder.entry-missing` |
+| `header` | 6 | `header.case-variant-key`, `header.field-case-mismatch`, `header.field-set-consistency`, `header.pointer-field-clean`, `header.required-fields`, `header.scaffold-mismatch` |
+| `identity` | 3 | `identity.collision`, `identity.open-pr-collision`, `identity.record-symlink-escapes` |
+| `index` | 1 | `index.freshness` |
+| `narrative-field` | 1 | `narrative-field.stale` |
+| `override` | 1 | `override.unreviewed` |
+| `pointer` | 3 | `pointer.resolution`, `pointer.target-status`, `pointer.target-type` |
+| `relation` | 4 | `relation.cross-type-disallowed`, `relation.pair-reciprocity`, `relation.supersession-reciprocity`, `relation.target-status-undeclared` |
+| `revision-log` | 2 | `revision-log.change-class-required`, `revision-log.version-bump-required` |
+| `schedule` | 1 | `schedule.past-target` |
+| `section` | 7 | `section.amendment-dated`, `section.decided-body-changed`, `section.duplicate`, `section.level-skipped`, `section.order`, `section.required`, `section.shape` |
+| `sequence` | 3 | `sequence.cycle`, `sequence.status-agreement`, `sequence.unresolved-blocker` |
+| `status` | 9 | `status.children-agreement`, `status.delivery-agreement`, `status.done-items-shape`, `status.forbidden-field-present`, `status.required-field-missing`, `status.transition-allowed`, `status.undeclared-value`, `status.unreachable-state`, `status.waived-item-stale` |
+| `type` | 3 | `type.dir-matches-nothing`, `type.no-declared-spec`, `type.record-outside-declared-dir` |
+| `waiver` | 1 | `waiver.matches-nothing` |
+<!-- readme-rules:end -->
+
+The `embodiment` rules are the part most linters don't have at all: a record can name what realizes it (a spec, a source file, a test), categorized by strength of evidence, and `check` computes whether the record's own claim still matches. Disagree, and it's a finding, not a stale comment nobody re-reads.
 
 Every command's stdout is one JSON object, always, on every invocation (ADR-23/26). An agent branches on `status`, loops over `findings`, and acts on each one by `severity`, with nothing to translate first:
 
@@ -290,7 +312,7 @@ The chain above is one path through this repo's own graph, documented here becau
 | `check` | Real: full rule set above, always JSON on stdout (ADR-23) |
 | `explain <path>` | Real: every record whose `Realized-by` names this file as evidence (ADR-24) |
 | `graph` | Real: the full `Implements`/`Derives-from`/`Supersedes` relationship graph, as data, dangling edges flagged (ADR-24) |
-| `init` | Real: adopt mode proposes config from an existing corpus and never moves files; greenfield mode (`--types adr,rfc,spec,prd`, `--dir`) writes built-in profiles into the config with a starter template each |
+| `init` | Real: adopt mode proposes config from an existing corpus and never moves files; greenfield mode (`--types adr,rfc,spec,prd,milestone,skill,command`, `--dir`) writes built-in profiles into the config with a starter template each |
 | `fix` | Detect mode (Embodiment, Tier 1) and apply mode, both real |
 | `migrate ids` | Real: backfills a collision-free stable ID ([ULID](docs/adr/ADR-21-ulid-as-the-stable-id-encoding.md)) into every record lacking one |
 | `migrate filenames` | Real: renames record files to the filename convention the type declares and rewrites citations of the renamed paths; dry-run unless `--apply` |
@@ -298,7 +320,6 @@ The chain above is one path through this repo's own graph, documented here becau
 | `migrate config` | Real: rewrites a config from the previous `schema_version` to the current one, in place, reporting every key it added, changed, dropped, renamed or moved ([ADR-77](docs/adr/ADR-77-config-schema-versions-have-a-declared-support-window-and-a-migration-path.md)) |
 | `doctor` | Real: reports on the tool's own configuration health, not record content |
 | `new <type> [title]` | Real: fills a checked-in template (or synthesizes YAML frontmatter if none exists) with a fresh stable ID, never asking for a number ([ADR-27](docs/adr/ADR-27-urzua-new-fills-the-template-in-not-the-decision.md)) |
-| `audit` | Deprecated alias of `check` over the configured rules, with a deprecation notice; removed in the next release ([ADR-79](docs/adr/ADR-79-audit-folds-into-check-and-the-command-surface-keeps-one-read-only-validator.md)). `check --rules <id>,...` selects declared rules |
 | `export --format json` | Real: every record as plain JSON data |
 | `waive --from-report` | Real: previews, and with `--apply` writes, one pending waiver per rule and file for the current findings; a draft suppresses nothing until a person fills in the reason and the date |
 | `mcp` | Real: a read-only MCP server over stdio, five tools ([`docs/reference/mcp.md`](docs/reference/mcp.md)) |

@@ -27,7 +27,7 @@ use urzua_core::report::{ExportReport, Failure, ReportStatus};
 
 use super::board::{build_page, check_line, stamp, stamp_in, Listening, Stamp, LAST_CHECK_SECS};
 use super::board_page::is_path_id;
-use crate::session::{Session, Workspace};
+use crate::session::Workspace;
 
 /// The longest request head the server reads, and its longest line.
 const MAX_HEAD_BYTES: usize = 8 * 1024;
@@ -64,6 +64,8 @@ struct CheckState {
 struct Served {
     kind: Page,
     config_path: Option<PathBuf>,
+    /// The `--ref` revision, resolved again on every request.
+    at: Option<String>,
     /// The `--repo` repositories of a roadmap page; none for the board.
     repos: Vec<PathBuf>,
     allowed_hosts: Vec<String>,
@@ -89,12 +91,20 @@ pub(super) fn serve(
     kind: Page,
     config_path: Option<PathBuf>,
     repos: Vec<PathBuf>,
+    at: Option<String>,
     port: u16,
     allowed_hosts: Vec<String>,
 ) -> Result<ExitCode, Failure> {
     // Fails before listening when the records cannot be read at all.
-    Workspace::open(&[], config_path.clone())?;
-    super::roadmap::check_repos(&config_path, &repos)?;
+    match &at {
+        Some(rev) => {
+            super::at_ref::AtRef::open(rev, &config_path)?.session()?;
+        }
+        None => {
+            Workspace::open(&[], config_path.clone())?;
+        }
+    }
+    super::roadmap::check_repos(&config_path, &repos, at.as_deref())?;
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
         .failing(urzua_core::report::FailureKind::Environment)?;
@@ -105,6 +115,12 @@ pub(super) fn serve(
     let line = crate::report_value(&Listening {
         status: ReportStatus::Ok,
         listening: format!("http://{address}/"),
+        read_at: at.as_deref().and_then(|rev| {
+            Some(urzua_core::report::ReadAt {
+                rev: rev.to_string(),
+                commit: super::at_ref::resolve(rev).ok()?,
+            })
+        }),
         address: address.to_string(),
         port: address.port(),
     })
@@ -117,6 +133,7 @@ pub(super) fn serve(
     let served = Arc::new(Served {
         kind,
         config_path,
+        at,
         repos,
         allowed_hosts: allowed_hosts.iter().map(|h| h.to_lowercase()).collect(),
         page: Mutex::new(None),
@@ -319,11 +336,18 @@ fn page_for(served: &Served, digest: &str) -> Result<String, Failure> {
     }
     let (page, export) = match served.kind {
         Page::Board => {
-            let (page, export) = build_page(&served.config_path, Some(digest))?;
+            let (page, export, _) =
+                build_page(&served.config_path, served.at.as_deref(), Some(digest))?;
             (page, Some(export))
         }
         Page::Roadmap => (
-            super::roadmap::build_page(&served.config_path, &served.repos, true)?.0,
+            super::roadmap::build_page(
+                &served.config_path,
+                &served.repos,
+                served.at.as_deref(),
+                true,
+            )?
+            .0,
             None,
         ),
     };
@@ -361,7 +385,8 @@ fn text_of(served: &Served, digest: &str, id: &str) -> Result<Option<String>, Fa
                 .and_then(|r| r.raw_text.clone()));
         }
     }
-    let session = Session::open(served.config_path.clone())?;
+    let (session, _checkout) =
+        super::at_ref::open_session(served.at.as_deref(), &served.config_path)?;
     Ok(session
         .records
         .iter()
@@ -408,7 +433,7 @@ fn run_check(served: &Served) -> String {
     let started = Instant::now();
     #[cfg(feature = "test-seams")]
     test_delay("URZUA_BOARD_TEST_CHECK_DELAY_MS");
-    let line = check_line(&served.config_path);
+    let line = check_line(&served.config_path, served.at.as_deref());
     let seconds = started.elapsed().as_secs();
     LAST_CHECK_SECS.store(seconds.max(1), Ordering::Relaxed);
     match line {
@@ -424,7 +449,7 @@ fn run_check(served: &Served) -> String {
 /// The stamp of what the served page is drawn from: the repository, and for a
 /// roadmap read from several, each of them, so a change in any one rebuilds it.
 fn served_stamp(served: &Served) -> Result<Stamp, Failure> {
-    let mut stamp = stamp(&served.config_path)?;
+    let mut stamp = stamp(&served.config_path, served.at.as_deref())?;
     for repo in &served.repos {
         let other = stamp_in(std::slice::from_ref(repo), &None)?;
         stamp.digest = urzua_io::sha256_hex_of_str(&format!("{}\n{}", stamp.digest, other.digest));
@@ -472,13 +497,13 @@ fn answer(mut stream: TcpStream, served: &Served) -> std::io::Result<()> {
             Err(failure) => unreadable(&mut stream, &failure),
         },
         Request::RecordText(id) => {
-            match stamp(&served.config_path).and_then(|s| text_of(served, &s.digest, &id)) {
+            match served_stamp(served).and_then(|s| text_of(served, &s.digest, &id)) {
                 Ok(Some(text)) => respond(&mut stream, "200 OK", TEXT, "", &text),
                 Ok(None) => respond(&mut stream, "404 Not Found", TEXT, "", "not found\n"),
                 Err(failure) => unreadable(&mut stream, &failure),
             }
         }
-        Request::Check => match stamp(&served.config_path) {
+        Request::Check => match served_stamp(served) {
             Ok(s) => respond(
                 &mut stream,
                 "200 OK",

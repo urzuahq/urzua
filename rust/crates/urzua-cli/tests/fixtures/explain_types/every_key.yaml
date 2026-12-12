@@ -32,20 +32,22 @@ record_types:
     revision_log:
       marker: "**Revision log**"
     statuses:
-      values: [Planned, Doing, Waiting, Done, Dropped]
+      values: [Planned, Doing, Waiting, Paused, Done, Dropped]
       success: [Done]
       failure: [Dropped]
       implementable: [Planned, Doing, Done]
       claim_retained: [Dropped]
       blocked: [Waiting]
       progress: [Doing, Done]
+      paused: [Paused]
       pending: [pending]
       placeholders: [tbd]
       initial: [Planned]
       transitions:
         Planned: [Doing, Dropped]
-        Doing: [Waiting, Done]
+        Doing: [Waiting, Paused, Done]
         Waiting: [Doing]
+        Paused: [Doing]
       require:
         - {when: [Done], fields: [Realized-by]}
       forbid:

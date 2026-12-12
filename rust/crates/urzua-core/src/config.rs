@@ -156,7 +156,7 @@ pub struct HooksDecl {
 }
 
 /// One hook: the urzua arguments it runs and who maintains the hook file.
-/// Written as a list (the arguments alone) or as `{command, managed}`.
+/// Written as a list (the arguments alone), as `off`, or as `{command, managed}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HookDecl {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,13 +168,16 @@ pub struct HookDecl {
 /// `block` (the default): urzua writes and maintains a marked block in the
 /// hook. `declared`: the repository maintains the hook itself and asserts it
 /// runs urzua; urzua writes nothing to it, and `urzua hooks verify --run`
-/// proves the assertion by running it.
+/// proves the assertion by running it. `off`: the repository chooses not to
+/// wire the hook; `doctor` does not ask for it, `hooks install` writes
+/// nothing for it and `hooks run` says it is off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookManaged {
     #[default]
     Block,
     Declared,
+    Off,
 }
 
 impl HookManaged {
@@ -197,17 +200,27 @@ impl<'de> Deserialize<'de> for HookDecl {
         #[serde(untagged)]
         enum Raw {
             Command(Vec<String>),
+            Word(String),
             Full(Full),
         }
         Ok(match Raw::deserialize(d).map_err(|_| {
             serde::de::Error::custom(
-                "a hook is a list of urzua arguments, or {command: [...], managed: block | declared}",
+                "a hook is a list of urzua arguments, `off`, or {command: [...], managed: block | declared | off}",
             )
         })? {
             Raw::Command(c) => HookDecl {
                 command: Some(c),
                 managed: HookManaged::Block,
             },
+            Raw::Word(w) if w == "off" => HookDecl {
+                command: None,
+                managed: HookManaged::Off,
+            },
+            Raw::Word(w) => {
+                return Err(serde::de::Error::custom(format!(
+                    "a hook is a list of urzua arguments, `off`, or {{command: [...], managed: block | declared | off}}, not `{w}`"
+                )))
+            }
             Raw::Full(f) => HookDecl {
                 command: f.command,
                 managed: f.managed,
@@ -725,6 +738,66 @@ pub struct DriftBaseline {
     pub git_ref: String,
 }
 
+/// `diff.decider-required`'s `require_evidence`: on which runs a gated change
+/// with no actors file is an error (`MILE-375`). Ordered weakest first, so the
+/// stricter of two settings is the greater.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RequireEvidence {
+    /// `false`: never; the finding is `info`.
+    Never,
+    /// `expected`: only on a run marked `--actors-expected`.
+    Expected,
+    /// `true`: on every `--base` run.
+    Always,
+}
+
+impl RequireEvidence {
+    /// Whether a run with no actors file reports a gated change at the rule's level.
+    pub fn required(self, actors_expected: bool) -> bool {
+        match self {
+            RequireEvidence::Never => false,
+            RequireEvidence::Expected => actors_expected,
+            RequireEvidence::Always => true,
+        }
+    }
+}
+
+impl Serialize for RequireEvidence {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            RequireEvidence::Never => s.serialize_bool(false),
+            RequireEvidence::Always => s.serialize_bool(true),
+            RequireEvidence::Expected => s.serialize_str("expected"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RequireEvidence {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = RequireEvidence;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("true, false or 'expected'")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(if v {
+                    RequireEvidence::Always
+                } else {
+                    RequireEvidence::Never
+                })
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                match v {
+                    "expected" => Ok(RequireEvidence::Expected),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Str(v), &self)),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// What a repository declared about one rule. Written either as a bare level
 /// (`field.quality: error`) or as a table when a rule takes options.
 ///
@@ -782,10 +855,11 @@ pub struct RuleSetting {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verb_claims: Option<bool>,
     /// `true` makes a gated move or change with no `--actors` file an error
-    /// where a local run reports it as `info` (`ADR-89` section 4, `MILE-200`).
+    /// where a local run reports it as `info` (`ADR-89` section 4, `MILE-200`);
+    /// `expected` does so only on a run marked `--actors-expected` (`MILE-375`).
     /// Only meaningful to `diff.decider-required`, and `false` by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub require_evidence: Option<bool>,
+    pub require_evidence: Option<RequireEvidence>,
     /// Statuses that mean a referenced record's work is over. Only meaningful
     /// to `narrative-field.stale`. Declared per repository rather than compiled
     /// in: a built-in table keyed on this repository's own type names is how the
@@ -949,6 +1023,12 @@ pub struct RuleSetting {
     /// (`MILE-350`). Only meaningful to `section.decided-body-changed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appendable_sections: Option<Vec<String>>,
+    /// Regular expressions matched against a `##` heading's text: a heading
+    /// that matches is an amendment, and must also match an
+    /// `appendable_sections` pattern (`MILE-88`). Only meaningful to
+    /// `section.amendment-dated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amendment_marker: Option<Vec<String>>,
     /// Path prefixes, each inside a `back_pointer_paths` entry, whose files are
     /// the test class: a `Verifies:` comment there is test-tier evidence for
     /// the record it cites (`MILE-146`). Only meaningful to
@@ -2335,9 +2415,23 @@ impl Serialize for HeaderShape {
     }
 }
 
+/// An unknown key may be one a newer release adds, which the reader cannot
+/// tell from a misspelling; the sentence says so and names the running version.
+fn newer_urzua_hint(e: &yaml_serde::Error) -> String {
+    let message = e.to_string();
+    let Some(rest) = message.split_once("unknown field `").map(|(_, r)| r) else {
+        return String::new();
+    };
+    let key = rest.split('`').next().unwrap_or_default();
+    format!(
+        "; `{key}` may be a key a newer urzua understands: this is urzua {} (`urzua --version` shows the installed version; releases are listed at https://github.com/urzuahq/urzua/releases)",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not parse config: {0}")]
+    #[error("could not parse config: {}{}", .0, newer_urzua_hint(.0))]
     Parse(#[from] yaml_serde::Error),
     #[error("{0}")]
     SchemaVersionOutOfWindow(crate::schema_version::SchemaVersionError),
@@ -2387,6 +2481,8 @@ pub enum ConfigError {
     },
     #[error("rule '{rule}' option 'appendable_sections' {reason}")]
     InvalidAppendableSections { rule: String, reason: String },
+    #[error("rule '{rule}' option 'amendment_marker' {reason}")]
+    InvalidAmendmentMarker { rule: String, reason: String },
     #[error("rule '{rule}' option 'drift_audit_field' {reason}")]
     InvalidDriftAuditField { rule: String, reason: String },
     #[error("rule '{rule}' option 'drift_baseline' {reason}")]
@@ -3100,7 +3196,13 @@ const RULE_OPTIONS: &[RuleOption] = &[
     },
     RuleOption {
         name: "appendable_sections",
-        consequence_if_missing: "lets no section be added to a decided record, so an amendment section is reported",
+        consequence_if_missing: "names no heading form a decided record may carry, so every heading it reads there is reported",
+        optional: false,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
+        name: "amendment_marker",
+        consequence_if_missing: "recognises no heading as an amendment, so none is judged",
         optional: false,
         fallback_for_undeclared_statuses: false,
     },
@@ -3723,11 +3825,19 @@ fn validate_hooks(hooks: &HooksDecl) -> Result<(), ConfigError> {
         }
     }
     for name in ["pre-commit", "pre-push"] {
+        if hooks.managed(name) == HookManaged::Off {
+            if hooks.hook(name).is_some_and(|d| d.command.is_some()) {
+                return Err(ConfigError::InvalidHooks {
+                    reason: format!("'{name}' is off and also names a command; remove one of them"),
+                });
+            }
+            continue;
+        }
         let args = hooks.args(name).unwrap_or_default();
-        if !matches!(args.first().map(String::as_str), Some("check" | "audit")) {
+        if !matches!(args.first().map(String::as_str), Some("check")) {
             return Err(ConfigError::InvalidHooks {
                 reason: format!(
-                    "'{name}' must run `check` (or its alias `audit`) with its flags, for example [check, --base, HEAD]; got [{}]",
+                    "'{name}' must run `check` with its flags, for example [check, --base, HEAD]; got [{}]",
                     args.join(", ")
                 ),
             });
@@ -4151,6 +4261,7 @@ fn validate_rule_settings(config: &Config) -> Result<(), ConfigError> {
         check_rule_decision_gate(name, setting, config)?;
         check_rule_pinnable_kinds(name, setting)?;
         check_rule_appendable_sections(name, setting)?;
+        check_rule_amendment_marker(name, setting)?;
         check_rule_sticky_states(name, setting, config)?;
         check_rule_drift_audit_field(name, setting, config)?;
         check_rule_drift_baseline(name, setting)?;
@@ -4435,6 +4546,19 @@ fn check_rule_appendable_sections(name: &str, setting: &RuleSetting) -> Result<(
     for pattern in setting.appendable_sections.iter().flatten() {
         if let Err(e) = regex::Regex::new(pattern) {
             return Err(ConfigError::InvalidAppendableSections {
+                rule: name.to_string(),
+                reason: format!("entry '{pattern}' is not a regular expression: {e}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// An `amendment_marker` entry is a regular expression that compiles.
+fn check_rule_amendment_marker(name: &str, setting: &RuleSetting) -> Result<(), ConfigError> {
+    for pattern in setting.amendment_marker.iter().flatten() {
+        if let Err(e) = regex::Regex::new(pattern) {
+            return Err(ConfigError::InvalidAmendmentMarker {
                 rule: name.to_string(),
                 reason: format!("entry '{pattern}' is not a regular expression: {e}"),
             });
@@ -5767,15 +5891,19 @@ fn check_rules_need_declarations(config: &Config) -> Result<(), ConfigError> {
         ));
     }
     // A decided-body rule with no `decision_types` judges no record (`MILE-350`).
-    if config
-        .rules
-        .get(crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED)
-        .is_some_and(|s| s.level != RuleLevel::Off && s.decision_types.is_none())
-    {
-        return bad(format!(
-            "rule '{}' is enabled but declares no `decision_types`, so no record is decided and it would examine nothing",
-            crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED
-        ));
+    for rule in [
+        crate::rules::RULE_SECTION_DECIDED_BODY_CHANGED,
+        crate::rules::RULE_SECTION_AMENDMENT_DATED,
+    ] {
+        if config
+            .rules
+            .get(rule)
+            .is_some_and(|s| s.level != RuleLevel::Off && s.decision_types.is_none())
+        {
+            return bad(format!(
+                "rule '{rule}' is enabled but declares no `decision_types`, so no record is decided and it would examine nothing"
+            ));
+        }
     }
     Ok(())
 }
@@ -5864,6 +5992,57 @@ mod tests {
         format!(
             "schema_version: 2\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n{type_body}"
         )
+    }
+
+    #[test]
+    fn an_unknown_top_level_key_says_a_newer_urzua_may_understand_it() {
+        let e = parse(&(model_cfg("") + "zz_future: {}\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("unknown field `zz_future`"), "{e}");
+        assert!(e.contains("line "), "{e}");
+        assert!(
+            e.contains("`zz_future` may be a key a newer urzua understands"),
+            "{e}"
+        );
+        assert!(e.contains(env!("CARGO_PKG_VERSION")), "{e}");
+        assert!(
+            e.contains("urzua --version") && e.contains("/releases"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_inside_a_section_says_a_newer_urzua_may_understand_it() {
+        let e = parse(&model_cfg("    zz_future: 1\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("record_types.adr: unknown field `zz_future`"),
+            "{e}"
+        );
+        assert!(
+            e.contains("`zz_future` may be a key a newer urzua understands"),
+            "{e}"
+        );
+        assert!(e.contains(env!("CARGO_PKG_VERSION")), "{e}");
+    }
+
+    #[test]
+    fn a_misspelt_key_still_gets_the_expected_fields_help() {
+        let e = parse(&model_cfg("    requird_fields: []\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("expected one of") && e.contains("`required_fields`"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_error_that_is_not_an_unknown_key_carries_no_newer_urzua_sentence() {
+        let e = parse("schema_version: 2\n").unwrap_err().to_string();
+        assert!(!e.contains("newer urzua"), "{e}");
     }
 
     #[test]
@@ -6372,6 +6551,42 @@ rules:
         assert!(
             elsewhere.contains("does not take the option 'appendable_sections'"),
             "{elsewhere}"
+        );
+    }
+
+    #[test]
+    fn the_amendment_dated_rule_needs_decision_types_and_both_heading_patterns() {
+        let rule = "section.amendment-dated";
+        let base = "schema_version: 2\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    statuses: {values: [Proposed, Accepted], success: [Accepted], initial: [Proposed], transitions: {Proposed: [Accepted]}}\nrules:\n";
+        let types = "    decision_types: {adr: [Accepted]}\n";
+        let marker = "    amendment_marker: ['^Amendment']\n";
+        let dated = "    appendable_sections: ['^Amendment \\(']\n";
+        assert!(parse(&format!(
+            "{base}  {rule}:\n    level: error\n{types}{marker}{dated}"
+        ))
+        .is_ok());
+        let err = |extra: &str| {
+            parse(&format!("{base}  {rule}:\n    level: error\n{extra}"))
+                .unwrap_err()
+                .to_string()
+        };
+        let no_types = err(&format!("{marker}{dated}"));
+        assert!(
+            no_types.contains("declares no `decision_types`"),
+            "{no_types}"
+        );
+        let no_marker = err(&format!("{types}{dated}"));
+        assert!(no_marker.contains("'amendment_marker'"), "{no_marker}");
+        let no_dated = err(&format!("{types}{marker}"));
+        assert!(no_dated.contains("'appendable_sections'"), "{no_dated}");
+        assert!(
+            !no_dated.contains("amendment section is reported"),
+            "{no_dated}"
+        );
+        let bad_marker = err(&format!("{types}    amendment_marker: ['(']\n{dated}"));
+        assert!(
+            bad_marker.contains("not a regular expression"),
+            "{bad_marker}"
         );
     }
 

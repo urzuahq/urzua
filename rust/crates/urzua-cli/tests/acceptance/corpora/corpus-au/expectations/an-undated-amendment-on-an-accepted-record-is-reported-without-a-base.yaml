@@ -1,0 +1,14 @@
+id: an-undated-amendment-on-an-accepted-record-is-reported-without-a-base
+corpus: corpus-au
+# No --base: the rule reads the file as it stands. ADR-1 is Accepted and its
+# amendment heading has no date; ADR-2's is dated; ADR-3 is Proposed, so its
+# undated heading is not judged.
+invocation: [check, docs/]
+expect_exit: 1
+expect_rules_ran:
+  - section.amendment-dated
+expect_findings:
+  - {rule: section.amendment-dated, severity: error, file: docs/adr/ADR-1-undated.md, message_contains: 'Amendment: wider'}
+expect_no_findings:
+  - {rule: section.amendment-dated, file: docs/adr/ADR-2-dated.md}
+  - {rule: section.amendment-dated, file: docs/adr/ADR-3-proposed.md}

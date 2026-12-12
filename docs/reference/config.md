@@ -45,6 +45,7 @@ rules:
 | `attestation` | map | Who a tool-written revision row names. `identity` is `gh-verified` (default) or `asserted`; `require_verified` (default `false`) refuses a run with no verified identity. `reason` sets the least a `--reason` must hold for `fix --rebaseline --apply` and `reverify --apply`: `min_words` (default `3`, runs holding a letter or digit) and `min_chars` (default `12`). |
 | `harness` | map | The agent harness. See [the agent harness](agent-harness.md). `report_outside_writes` (default `false`) brings back the notice for an allowed write outside the repository. Its `limits` map sets the hook timeout and the input caps, each of which may be raised but never lowered below its default; see [limits](agent-harness.md#limits). `guardrails.protected-paths.refuse_at_edit` names the protected paths an agent's edit is refused at; every other protected path is reported after the edit (see [refused at edit time, or reported after it](agent-harness.md#refused-at-edit-time-or-reported-after-it)). |
 | `authority` | map | Who may accept a record or change a protected path. Read by the harness guardrails and by the `diff.decider-required` rule. See `SPEC-3`, "Who may accept a record". |
+| `hooks` | map | What the git hooks `urzua hooks install` wires run: `pre-commit` and `pre-push`, each a list of `check` arguments, `off` (the repository does not wire that hook: `doctor` does not warn for it, `install` writes nothing for it and `hooks run` says it is off) or `{command, managed}` with `managed` `block`, `declared` or `off`; plus `on_not_run`, `path`, `print_success` and `verify_timeout_seconds`. See `SPEC-3`, "Git hooks". |
 | `override_log` | path | A committed log of editor-hook overrides, read by `override.unreviewed`. |
 | `block_on` | `introduced` or `all` | Which errors the editor hook blocks on. Default `introduced`. |
 
@@ -97,10 +98,11 @@ children and a reference against its target whatever their type. Omitted, the ru
 name that is not a declared type is a load error naming the rule and the type, and so is an empty list. A
 rule that judges the configuration, files that are not records, a diff's changed paths, the run itself or
 a type's directory does not take the key (`rule '<id>' does not take the option 'types'`, with the
-reason). A listed type the rule can never judge (a `header_shape: none` type for a rule that reads a
-header, a type no `part_of: true` field targets for `status.children-agreement`, a type without the
-`sections` key a section rule reads) loads, and `check` names every such entry in one
-`rule-types-never-judged` warning notice. `types` holds the same way on `check --base`, the editor hook's
+reason). A listed type the rule never judges, by the rule's own answer to which types it judges (what
+`urzua explain --type <name>` lists), loads, and `check` names every such entry in one
+`rule-types-never-judged` warning notice, as `<rule> lists '<type>', but none of the declarations it reads
+is on that type, so none of its records is judged`. The reason is the same for every entry, whether the type
+has no header, is no `part_of: true` target or lacks the `sections` key the rule reads. `types` holds the same way on `check --base`, the editor hook's
 `check --stdin-path` and `fix`, composes with `scope: changed` and the rule's other options, and
 `urzua explain --rule <id>` shows the declared list.
 
@@ -121,6 +123,22 @@ rules:
   section.decided-body-changed:
     level: error
     decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
+```
+
+### Dated amendments
+
+The opt-in rule `section.amendment-dated` reports a decided record whose `##` heading matches an
+`amendment_marker` pattern but no `appendable_sections` pattern, so an undated amendment is found in a
+whole-corpus run with no `--base`. `decision_types`, `amendment_marker` and `appendable_sections` are
+required. See `SPEC-3`, "Amendments are dated".
+
+```yaml
+rules:
+  section.amendment-dated:
+    level: error
+    decision_types: {adr: [Accepted, Rejected, Superseded, Retired]}
+    amendment_marker: ['^Amendment\b']
     appendable_sections: ['^Amendment \(\d{4}-\d{2}-\d{2}[,)]']
 ```
 
@@ -279,6 +297,7 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 | `pending` | The type's placeholder vocabulary: whole values (`unknown`) and `{pattern: <regex>}` entries that count as missing. |
 | `placeholders` | Whole values (compared without case) that are unedited template text, replacing the built-in words `name`, `name(s)`, `yyyy-mm-dd`, `tbd`, `todo`, `(project lead)`, `(session author)` for this type. An empty list is a load error. |
 | `blocked`, `progress` | Statuses read by the derived `blocked` value and `sequence.status-agreement`. |
+| `paused` | Non-terminal statuses a person writes to park work on purpose. A record in one exports `state: paused`, is not `ready`, is left off `urzua roadmap`'s ready list and the board's Ready column, and as a parent does not disagree with finished or started children. Disjoint from `success`, `failure`, `progress` and `blocked`; the export's `state` and `ready` do not read `blocked`. |
 | `delivery` | How a status agrees with delivery evidence, including per-item evidence in a list-form "Done means" section (`items`). See [the checklist page](checklist.md) for a complete block and record, and `SPEC-3`, "Done-means items". |
 
 A vocabulary and a requirement keyed on another field: `Kind` must be one of three values, and a bug must carry a `Severity`.

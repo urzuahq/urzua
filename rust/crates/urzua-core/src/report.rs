@@ -354,11 +354,21 @@ pub struct RuleExecution {
     /// filename and an external assertion are not records read.
     #[serde(skip)]
     pub examined_records: Vec<PathBuf>,
+    /// The changed paths a `ChangedPath`-unit rule reached a verdict about, for
+    /// the report's `examined.files` (`ADR-106` amendment of 2026-12-11): a
+    /// diff that changes only a gated path was still examined. Not serialized.
+    #[serde(skip)]
+    pub examined_paths: Vec<PathBuf>,
     /// `file:line` of each marker line the rule could not read an id from and
     /// reported as a notice, not a finding (`unread_markers` undeclared). Not
     /// serialized: `check` turns it into one info notice.
     #[serde(skip)]
     pub unread_markers: Vec<String>,
+    /// What the rule examined that its population's unit cannot show, each
+    /// line one `info` notice under the rule's name (`SPEC-1`: a check that
+    /// found nothing must be told from one that ran on nothing). Not serialized.
+    #[serde(skip)]
+    pub info_notes: Vec<String>,
 }
 
 impl RuleExecution {
@@ -374,13 +384,27 @@ impl RuleExecution {
             population: Some(population),
             status: RuleStatus::Ran,
             examined_records,
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
+    }
+
+    /// This execution with the changed paths it judged.
+    pub fn with_examined_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.examined_paths = paths;
+        self
     }
 
     /// This execution with the marker lines it reported as a notice.
     pub fn with_unread_markers(mut self, lines: Vec<String>) -> Self {
         self.unread_markers = lines;
+        self
+    }
+
+    /// This execution with lines `check` reports as `info` notices.
+    pub fn with_info_notes(mut self, lines: Vec<String>) -> Self {
+        self.info_notes = lines;
         self
     }
 
@@ -400,7 +424,9 @@ impl RuleExecution {
             population: None,
             status,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 }
@@ -426,7 +452,8 @@ pub fn records_read_by_any_rule(executed: &[RuleExecution]) -> usize {
 ///
 /// Rules run over the whole corpus because a reference resolves against records
 /// outside the scope (`BUG-67`). Counting those here would put this number on a
-/// different denominator from `files_examined` in the same report.
+/// different denominator from the records `files_examined` counts in the same
+/// report.
 pub fn records_read_by_any_rule_within(
     executed: &[RuleExecution],
     in_scope: &std::collections::HashSet<&std::path::Path>,
@@ -670,6 +697,22 @@ pub fn census_records<T>(
     (population, examined_records.into_iter().collect())
 }
 
+/// `census` over changed paths, also reporting *which* paths were judged.
+pub fn census_paths(
+    candidates: Vec<&PathBuf>,
+    mut body: impl FnMut(&PathBuf) -> Outcome,
+) -> (Population, Vec<PathBuf>) {
+    let mut examined = Vec::new();
+    let population = census(PopulationUnit::ChangedPath, candidates, |path| {
+        let outcome = body(path);
+        if outcome == Outcome::Examined {
+            examined.push((*path).clone());
+        }
+        outcome
+    });
+    (population, examined)
+}
+
 /// A rule's input population: what it was eligible to examine, and what it
 /// judged. `eligible > examined` is the signal, not an accounting slip -- it
 /// means the rule had something in front of it that it did not reach.
@@ -719,6 +762,13 @@ pub struct Population {
     /// before.
     #[serde(skip_serializing_if = "is_zero")]
     excused_lines: usize,
+    /// The headings `section.amendment-dated` matched against its
+    /// `amendment_marker` inside the records it examined, `0` included: a
+    /// marker that matches nothing leaves every decided record clean, which
+    /// reads the same as a corpus with no amendment. Serialized only when the
+    /// rule sets it, so no other rule's population changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matched_headings: Option<usize>,
     /// The part of `out_of_scope` that is records of a `header_shape: none`
     /// type handed to a rule that reads a header. Not serialized: the JSON
     /// `out_of_scope` is unchanged.
@@ -795,6 +845,17 @@ impl Population {
         self.excused_lines
     }
 
+    /// The headings the rule matched against its marker, when it counts them.
+    pub fn matched_headings(&self) -> Option<usize> {
+        self.matched_headings
+    }
+
+    /// This population with the headings the rule matched against its marker.
+    pub fn with_matched_headings(mut self, matched: usize) -> Self {
+        self.matched_headings = Some(matched);
+        self
+    }
+
     /// This population with the lines a declared `ignore_marker` excused.
     pub fn with_excused_lines(mut self, excused_lines: usize) -> Self {
         self.excused_lines = excused_lines;
@@ -852,6 +913,7 @@ impl Population {
             unreadable,
             deferred_by_scope,
             excused_lines: 0,
+            matched_headings: None,
             no_header: 0,
             no_identity: 0,
             out_of_types: 0,
@@ -980,7 +1042,9 @@ pub enum AsOfSourceKind {
 }
 
 /// The per-unit counts of what a `check` run examined. `files` is the only
-/// unit `check` counts.
+/// unit `check` counts: every distinct file the run examined, the in-scope
+/// records loaded and the changed paths a diff-scoped rule judged, each once
+/// (`ADR-106` amendment of 2026-12-11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Examined {
     pub files: usize,
@@ -1006,9 +1070,11 @@ pub struct CheckReport {
     /// (`ADR-106`).
     pub examined: Examined,
     /// How many records some rule actually reached a verdict about
-    /// ([`records_read_by_any_rule`]). `files_examined` says what was read off
-    /// disk; this says what was judged, and the gap between them is a run whose
-    /// declared rules could not address the corpus (`BUG-61`). The verdict
+    /// ([`records_read_by_any_rule`]); records only, never a changed path.
+    /// `files_examined` counts the records read off disk and the changed paths
+    /// a diff rule judged; this says which records were judged, and a gap
+    /// between it and the records read is a run whose declared rules could not
+    /// address the corpus (`BUG-61`). The verdict
     /// deliberately does not read it -- what gets checked is the adopter's call
     /// (`ADR-53`) -- but no reader takes `0` here for a clean corpus.
     pub records_read_by_any_rule: usize,
@@ -1119,7 +1185,7 @@ pub trait Report: serde::Serialize {
     fn notices(&self) -> &[Notice];
     fn exit_code(&self) -> ExitCode;
     /// The one command worth running next, given the whole report (`MILE-72`).
-    /// `check`/`audit`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
+    /// `check`, `fix`, `reverify`, `new`, `doctor`, `hooks` and a
     /// could-not-run with a known remedy derive one; every other report has none.
     fn next_action(&self) -> Option<NextAction> {
         None
@@ -1687,6 +1753,13 @@ impl Report for GraphReport {
     }
 }
 
+/// The revision a read was made at (`--ref`) and the commit it resolved to.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReadAt {
+    pub rev: String,
+    pub commit: String,
+}
+
 /// `urzua roadmap`'s report (`ADR-82`): the computed order of work, read-only
 /// like `GraphReport`. The roadmap's own notes carry what could not be read;
 /// the exit code is 0 whenever it could be computed.
@@ -1694,6 +1767,8 @@ impl Report for GraphReport {
 pub struct RoadmapReport {
     pub status: ReportStatus,
     pub roadmap: crate::rules::Roadmap,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<ReadAt>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<Notice>,
 }
@@ -2392,21 +2467,27 @@ mod tests {
                 population: Some(Population::of(PopulationUnit::Field, 4, 4)),
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
             RuleExecution {
                 rule: "identity.collision".to_string(),
                 population: Some(Population::of(PopulationUnit::Record, 2, 2)),
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
             RuleExecution {
                 rule: "type.no-declared-spec".to_string(),
                 population: Some(Population::of(PopulationUnit::RecordType, 1, 1)),
                 status: RuleStatus::Ran,
                 examined_records: vec![],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
+                info_notes: Vec::new(),
             },
         ];
 
@@ -2484,7 +2565,9 @@ mod tests {
             population: None,
             status: RuleStatus::NotEnabled,
             examined_records: vec![std::path::PathBuf::from("a.md")],
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }];
         assert_eq!(records_read_by_any_rule(&executed), 0);
     }

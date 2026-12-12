@@ -1,6 +1,6 @@
 //! The `urzua` binary.
 //!
-//! Command surface per SPEC-0001. `check`, `explain`, `graph`, `new`, `audit`,
+//! Command surface per SPEC-0001. `check`, `explain`, `graph`, `new`,
 //! `init` (adopt mode), `doctor`, `fix` (detect and apply), `migrate ids`,
 //! `migrate schema --report`, and `export --format json` are implemented;
 //! `migrate schema --assist-waivers`/`--apply`, `export --format agdr`, and
@@ -57,6 +57,26 @@ pub(crate) fn emit<T: Report>(report: &T) -> ExitCode {
 /// report an agent reads whole and for which line count is most of the bytes.
 pub(crate) fn emit_compact<T: Report>(report: &T) -> ExitCode {
     emit_as(report, true)
+}
+
+/// [`emit`] for the verdict of `urzua harness run`, which prints no
+/// `next_action` key (`MILE-372`); it keeps `schema_version`.
+pub(crate) fn emit_verdict<T: Report>(report: &T) -> ExitCode {
+    use std::io::Write;
+    let text = serde_json::to_string_pretty(&WithSchemaVersion {
+        report,
+        schema_version: REPORT_SCHEMA_VERSION,
+    })
+    .unwrap_or_else(|e| could_not_serialise(&e));
+    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    report.exit_code()
+}
+
+#[derive(serde::Serialize)]
+struct WithSchemaVersion<'a, T: serde::Serialize> {
+    #[serde(flatten)]
+    report: &'a T,
+    schema_version: u32,
 }
 
 fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
@@ -167,7 +187,7 @@ struct Cli {
     /// Evaluate every date comparison (waiver expiry, claim age, status
     /// expiry) as of this UTC date, `YYYY-MM-DD`, instead of today. Echoed in
     /// the report's `as_of`. Accepted by the read-only modes of `check`, `fix`,
-    /// `reverify` and `waive` (and `audit`); refused with `--apply`, where it would
+    /// `reverify` and `waive`; refused with `--apply`, where it would
     /// write a revision row with a false date, and by commands that compare
     /// no dates.
     #[arg(long, global = true, value_name = "YYYY-MM-DD")]
@@ -233,7 +253,7 @@ enum Command {
         /// against every enabled rule without writing; the path need not exist
         /// yet. Reports on that record only (`scope.source` is `stdin`). For an
         /// editor hook. Cannot be combined with PATHS or --base.
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["paths", "base", "actors"])]
         stdin_path: Option<PathBuf>,
         /// With --stdin-path: judge the proposal against this commit (a branch,
         /// tag or commit id). The configuration, the `authority` table, the
@@ -255,6 +275,11 @@ enum Command {
         /// --stdin-path.
         #[arg(long, value_name = "FILE")]
         actors: Option<PathBuf>,
+        /// Marks a --base run that should have an actors file (a pull-request
+        /// run): under `require_evidence: expected` a gated change with no
+        /// --actors file is then reported at the rule's level, not as info.
+        #[arg(long)]
+        actors_expected: bool,
         /// Record files or directories to check; with none, every governed record.
         paths: Vec<PathBuf>,
     },
@@ -291,7 +316,7 @@ enum Command {
         /// With `--types`: every type's full declaration, the rules set in the
         /// configuration as written under `rules:`, the path gates, and the
         /// repository's own settings.
-        #[arg(long, conflicts_with_all = ["path", "rule"])]
+        #[arg(long, conflicts_with_all = ["path", "rule", "record_type"], requires = "types")]
         full: bool,
         /// One declared record type.
         #[arg(long = "type", value_name = "TYPE")]
@@ -322,6 +347,11 @@ enum Command {
     /// re-reading the records on each request, until interrupted. Build any
     /// other view from `urzua export --format json`.
     Board {
+        /// Read the records and the configuration from git objects at this
+        /// revision instead of the working tree; with `--serve`, resolved again
+        /// on every request. urzua never fetches.
+        #[arg(long = "ref", value_name = "REV", conflicts_with = "prompt")]
+        at: Option<String>,
         /// Where to write the file. Default `.urzua/cache/board.html`.
         #[arg(long, value_name = "PATH", conflicts_with_all = ["serve", "prompt"])]
         out: Option<PathBuf>,
@@ -373,6 +403,11 @@ enum Command {
         /// repository is always read.
         #[arg(long = "repo", value_name = "PATH")]
         repos: Vec<PathBuf>,
+        /// Read the records and the configuration from git objects at this
+        /// revision instead of the working tree; with `--serve`, resolved again
+        /// on every request. urzua never fetches. Excludes `--repo`.
+        #[arg(long = "ref", value_name = "REV", conflicts_with = "repos")]
+        at: Option<String>,
         /// The output format. JSON, the default, prints the roadmap; `html`
         /// writes or serves the page.
         #[arg(long, value_enum)]
@@ -398,14 +433,6 @@ enum Command {
         #[arg(long = "allowed-host", value_name = "NAME", requires = "serve")]
         allowed_hosts: Vec<String>,
     },
-
-    /// Deprecated alias of `check`: runs every rule the configuration
-    /// declares and prints `check`'s report, plus a deprecation notice that
-    /// never changes the exit code. Use `check` instead, or `check --rules
-    /// <id>[,<id>...]` for a narrower run. Removed in the next release.
-    ///
-    /// Reports only. Never writes.
-    Audit,
 
     /// Migrate the corpus itself: identifiers, or field-schema rollout.
     Migrate {
@@ -448,7 +475,7 @@ enum Command {
     /// prints the config the real run would write. Stable-ID backfill is a separate
     /// step: `migrate ids`.
     ///
-    /// With no records yet, `--types adr,rfc,spec,prd` selects built-in profiles
+    /// With no records yet, `--types adr,rfc,spec,prd,milestone` selects built-in profiles
     /// (written out as visible config, with a starter template each) instead of
     /// adopting; `--dir` sets the layout root (default `docs`). In a repository with
     /// no record directory, `init` without `--types` refuses and suggests it.
@@ -456,7 +483,7 @@ enum Command {
         /// Print the configuration the run would write, and write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Record types to govern from built-in profiles: adr, rfc, spec, prd.
+        /// Record types to govern from built-in profiles: adr, rfc, spec, prd, milestone, skill, command.
         #[arg(long, value_delimiter = ',')]
         types: Vec<String>,
         /// Layout root for `--types`: each type lives in `<dir>/<type>`.
@@ -523,9 +550,13 @@ enum Command {
     },
 
     /// Detect fields whose stated value disagrees with what the tool
-    /// computes (ADR-0015). Read-only by default. Tier 1 (Embodiment) is the
-    /// only drift tier implemented: any other `--tier` exits 2. `--rebaseline`
-    /// instead re-pins stale evidence pins.
+    /// computes from evidence (ADR-0015), and write the computed value back
+    /// with --apply. Read-only by default. It repairs `Embodiment` (tier 1),
+    /// the `Status` the delivery evidence implies, and the missing inverse of
+    /// a relation (tier 2); `--tier` accepts only 1. Other modes: `--rebaseline`
+    /// re-pins stale evidence pins, `--pin` pins evidence with an attributed
+    /// row, `--conflicts` resolves records a merge left unmerged, and
+    /// `--from-commit` adds the evidence a commit's closing trailers imply.
     Fix {
         /// Examine and repair only these records: a record file, or a
         /// directory holding records. A path that matches no record is
@@ -535,38 +566,43 @@ enum Command {
         /// judge it without writing; the path need not exist yet. Drift is
         /// computed for that record only. For an editor hook. Cannot be
         /// combined with PATHS or any apply flag.
-        #[arg(long, value_name = "PATH")]
+        #[arg(
+            long,
+            value_name = "PATH",
+            conflicts_with_all = ["paths", "apply", "ids", "by", "force"]
+        )]
         stdin_path: Option<PathBuf>,
-        /// The drift tier to compute; only tier 1 (Embodiment) exists.
+        /// The drift tier to compute; only 1 is accepted. The one built tier-2
+        /// repair, the missing inverse of a relation, runs in every run.
         #[arg(long, default_value_t = 1)]
         tier: u8,
         /// Write the computed values back. Requires --ids or --force, and
         /// an identity (--by, or resolved from gh/git config). Every write
         /// appends a structural revision-log entry (ADR-0014) -- a record
         /// with no Revision log section is refused, never silently skipped.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "as_of")]
         apply: bool,
         /// The records to repair: repo-relative paths, comma-separated.
         #[arg(long, value_delimiter = ',')]
         ids: Vec<String>,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`. Recorded in the revision
         /// row beside the identity source (`ADR-89`); a run without it records
         /// `unspecified`. The caller's claim, not proof.
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, requires = "apply")]
         actor: Option<ActorArg>,
         /// Apply to every detected repair, bypassing --ids. Never the
         /// default.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         force: bool,
-        /// Re-pin stale `@sha256:` evidence pins instead of repairing
-        /// Embodiment (`MILE-181`). Without --apply it lists each stale pin
+        /// Re-pin stale `@sha256:` evidence pins instead of the repairs
+        /// above (`MILE-181`). Without --apply it lists each stale pin
         /// with its recorded and current hash; with --apply and --ids (or
         /// --force), --by and --reason it rewrites those records' pins and
         /// appends an attributed revision row.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "stdin_path")]
         rebaseline: bool,
         /// Resolve the records a merge or rebase left unmerged (`MILE-284`).
         /// Without --apply it lists each by kind of conflict, resolvable or
@@ -574,7 +610,7 @@ enum Command {
         /// identity it writes the resolvable ones. Kind `pin`: the sides differ
         /// only in evidence pins, the version and appended revision-log rows.
         /// It never stages: `git add` the records it resolved.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["rebaseline", "stdin_path", "reason", "paths"])]
         conflicts: bool,
         /// Why the evidence still holds, recorded in the revision row.
         /// Required by --rebaseline --apply and --pin --apply.
@@ -584,14 +620,17 @@ enum Command {
         /// give every unpinned `code:` and `test:` locator of the --ids records,
         /// and one of each category `embodiment.tiers` declares, its first pin.
         /// Without --apply it lists what it would pin.
-        #[arg(long)]
+        #[arg(
+            long,
+            conflicts_with_all = ["rebaseline", "conflicts", "stdin_path", "force", "paths"]
+        )]
         pin: bool,
         /// With --pin: move a pin to another locator, `OLD=NEW` (a new scope, a
         /// renamed file), hashing NEW now.
-        #[arg(long, value_name = "OLD=NEW")]
+        #[arg(long, value_name = "OLD=NEW", requires = "pin")]
         replace: Option<String>,
         /// With --pin: remove the pinned locator OLD from the evidence.
-        #[arg(long, value_name = "OLD")]
+        #[arg(long, value_name = "OLD", requires = "pin")]
         remove: Option<String>,
         /// With --rebaseline or --pin: the ref whose merge base with HEAD is
         /// read before a revision log is created, so a log deleted on the
@@ -623,26 +662,26 @@ enum Command {
         /// Write the renewal. Requires --ids or --force, --reason, and an
         /// identity (--by, or resolved from gh/git config). At most
         /// `max_batch` records, every row carrying the same reason.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "as_of")]
         apply: bool,
         /// Pin the unpinned `code:` and `test:` locators and set no date: the
         /// attested way to pin a corpus, or a drifted unpinned locator.
         #[arg(long)]
         pin_only: bool,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`; refused as `agent` where
         /// the period's level is error. The caller's claim, not proof.
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, requires = "apply")]
         actor: Option<ActorArg>,
         /// Select what the mode finds instead of naming records. Refused when
         /// it selects more than one record: a batch is named, never swept up.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         force: bool,
         /// What you checked, recorded in every row. Required by --apply: one
         /// line, without `|`.
-        #[arg(long)]
+        #[arg(long, requires = "apply")]
         reason: Option<String>,
     },
 }
@@ -914,6 +953,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             at,
             rules,
             actors,
+            actors_expected,
             paths,
         } => commands::check::run(
             config,
@@ -925,6 +965,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
                 at,
                 rules,
                 actors,
+                actors_expected,
                 ..Default::default()
             },
         ),
@@ -940,16 +981,8 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         ),
         Command::Explain {
             record_type: Some(t),
-            full,
             ..
-        } => {
-            if full {
-                commands::explain_types::refuse_full_with_type(&t)
-            } else {
-                commands::explain_types::run(config, commands::explain_types::Mode::One(t))
-            }
-        }
-        Command::Explain { full: true, .. } => commands::explain_types::refuse_full_alone(),
+        } => commands::explain_types::run(config, commands::explain_types::Mode::One(t)),
         Command::Explain { path, rule, .. } => commands::explain::run(config, path, rule),
         Command::Graph => commands::graph::run(config),
         roadmap @ Command::Roadmap { .. } => dispatch_roadmap(config, roadmap),
@@ -963,7 +996,6 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             name,
         } => commands::new::run(config, record_type, title, by, folder, name),
         Command::Waive(args) => commands::waive::run(config, args),
-        Command::Audit => commands::audit::run(config),
         Command::Migrate { target } => dispatch_migrate(config, target),
         export @ Command::Export { .. } => dispatch_export(config, export),
         Command::Import { .. } => not_implemented("import"),
@@ -1038,6 +1070,7 @@ fn dispatch_export(config: Option<PathBuf>, export: Command) -> ExitCode {
 fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
     let Command::Roadmap {
         repos,
+        at,
         format,
         out,
         serve,
@@ -1051,6 +1084,7 @@ fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
         config,
         commands::roadmap::RoadmapArgs {
             repos,
+            at,
             html: matches!(format, Some(RoadmapFormat::Html)),
             out,
             serve,
@@ -1062,6 +1096,7 @@ fn dispatch_roadmap(config: Option<PathBuf>, roadmap: Command) -> ExitCode {
 
 fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
     let Command::Board {
+        at,
         out,
         prompt,
         serve,
@@ -1074,6 +1109,7 @@ fn dispatch_board(config: Option<PathBuf>, board: Command) -> ExitCode {
     commands::board::run(
         config,
         commands::board::BoardArgs {
+            at,
             out,
             serve,
             port,
@@ -1227,15 +1263,16 @@ fn fix_evaluation_date(cli: &Cli) -> Result<(), String> {
     let Some(value) = cli.as_of.as_deref() else {
         return Ok(());
     };
+    // clap checks `--apply` against `--as-of` only when `--as-of` follows the
+    // subcommand: a global given before it is propagated after validation.
     let (name, writes) = match &cli.command {
         Command::Check { .. } => ("check", false),
-        Command::Audit => ("audit", false),
         Command::Fix { apply, .. } => ("fix", *apply),
         Command::Reverify { apply, .. } => ("reverify", *apply),
         Command::Waive(args) => ("waive", args.apply),
         other => {
             return Err(format!(
-                "--as-of is not accepted by `urzua {}`: it compares no dates against an evaluation date (it applies to check, audit, fix, reverify and waive)",
+                "--as-of is not accepted by `urzua {}`: it compares no dates against an evaluation date (it applies to check, fix, reverify and waive)",
                 command_name(other)
             ))
         }
@@ -1258,7 +1295,6 @@ fn command_name(command: &Command) -> &'static str {
         Command::Roadmap { .. } => "roadmap",
         Command::Board { .. } => "board",
         Command::Mcp { .. } => "mcp",
-        Command::Audit => "audit",
         Command::Migrate { .. } => "migrate",
         Command::Export { .. } => "export",
         Command::Import { .. } => "import",
@@ -1314,10 +1350,13 @@ fn usage_message(e: &clap::Error) -> String {
     match e.kind() {
         ErrorKind::UnknownArgument => format!("unexpected argument {}", quoted(arg)),
         ErrorKind::InvalidSubcommand => {
-            format!(
-                "unrecognized subcommand {}",
-                quoted(ctx(ContextKind::InvalidSubcommand))
-            )
+            let name = ctx(ContextKind::InvalidSubcommand);
+            let hint = if name.as_deref() == Some("audit") {
+                "; `audit` was removed, run `urzua check`"
+            } else {
+                ""
+            };
+            format!("unrecognized subcommand {}{hint}", quoted(name))
         }
         ErrorKind::InvalidValue | ErrorKind::ValueValidation
             if value.as_deref().is_none_or(str::is_empty) =>
