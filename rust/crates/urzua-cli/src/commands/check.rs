@@ -1568,6 +1568,20 @@ fn propose(
     if !session.discovered.paths.contains(&rel) {
         session.discovered.paths.push(rel.clone());
         session.discovered.paths.sort();
+        // A link git does not track yet is still where the edit would write.
+        if rules::effective_level(&session.config, rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES)
+            != RuleLevel::Off
+        {
+            let found = crate::discovery::escaping_records(
+                &session.repo_root,
+                std::slice::from_ref(&rel),
+                &HashSet::new(),
+                &session.config,
+            );
+            session
+                .escaping_records
+                .extend(found.into_iter().filter(|e| e.path == rel));
+        }
     }
     Ok(Prospective { path: rel, content })
 }
@@ -3201,9 +3215,10 @@ fn scope_findings(session: &Session, scope: &ReportScope, findings: &mut Vec<Fin
         findings.retain(|f| rules::finding_in_scope(config, f, &narrowing));
     }
     // A proposed record reports the findings on that record alone: a finding
-    // anchored to another file concerns something this edit does not touch.
+    // anchored to another file concerns something this edit does not touch. A
+    // finding on a directory that holds it (a linked record directory) does.
     if let Some(p) = &scope.prospective {
-        findings.retain(|f| f.file == p.path);
+        findings.retain(|f| p.path.starts_with(&f.file));
     }
     // The config rules were handed the loaded (absolute) path, so the same
     // finding differed by checkout (BUG-185). Relativized after the filters
