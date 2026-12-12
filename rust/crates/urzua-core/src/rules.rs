@@ -330,6 +330,7 @@ mod tests {
             )),
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }
