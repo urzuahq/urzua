@@ -222,6 +222,8 @@ pub fn effective_level(config: &Config, id: &str) -> crate::config::RuleLevel {
 pub struct StalePinScan {
     pub population: Option<crate::report::Population>,
     pub found: Vec<crate::fix::Rebaseline>,
+    /// The records whose pins were read.
+    pub examined: Vec<PathBuf>,
 }
 
 /// A rule the repository has not declared does not run at all -- it is not run
@@ -280,6 +282,24 @@ pub fn run_rule(def: &RuleDef, ctx: &RuleCtx<'_>) -> (RuleExecution, Vec<Finding
     })
 }
 
+/// The records outside rule `id`'s `types:`, or `None` when it declares none.
+/// For a caller that reads records before the rule runs and so must apply
+/// [`crate::report::with_records_outside_types`] itself.
+pub fn records_outside_types(
+    config: &Config,
+    id: &str,
+    records: &[Record],
+) -> Option<HashSet<PathBuf>> {
+    let types = config.rules.get(id).and_then(|s| s.types.as_ref())?;
+    Some(
+        records
+            .iter()
+            .filter(|r| !types.contains(&r.record_type))
+            .map(|r| r.path.clone())
+            .collect(),
+    )
+}
+
 /// `run` under the rule's `types:`: every record of another type is counted
 /// `OutOfTypes` in its population and a finding on one is not reported. The
 /// rule still reads every record, so a rule that judges a record against
@@ -300,15 +320,9 @@ fn within_types_opt(
     ctx: &RuleCtx<'_>,
     run: impl FnOnce() -> Option<(RuleExecution, Vec<Finding>)>,
 ) -> Option<(RuleExecution, Vec<Finding>)> {
-    let Some(types) = ctx.config.rules.get(id).and_then(|s| s.types.as_ref()) else {
+    let Some(excluded) = records_outside_types(ctx.config, id, ctx.records) else {
         return run();
     };
-    let excluded: HashSet<PathBuf> = ctx
-        .records
-        .iter()
-        .filter(|r| !types.contains(&r.record_type))
-        .map(|r| r.path.clone())
-        .collect();
     let (exec, mut findings) = crate::report::with_records_outside_types(excluded.clone(), run)?;
     // Sound only because every record-anchored finding sits on a loaded record's path.
     findings.retain(|f| !excluded.contains(&f.file));
@@ -354,7 +368,9 @@ pub fn run_phase_with(
         }
         let can_report_on_a_record =
             matches!(d.anchor, Anchor::Record | Anchor::RecordOrDeclaredFile(_));
-        if plan.record_only && !can_report_on_a_record {
+        // The pinned refusal judges where the proposed record's path resolves,
+        // which the record's content cannot change, so it still runs (`MILE-236`).
+        if plan.record_only && !can_report_on_a_record && !pinned {
             out.push(gate_and_run(ctx.config, d.id, || not_applicable(d.id)));
             continue;
         }

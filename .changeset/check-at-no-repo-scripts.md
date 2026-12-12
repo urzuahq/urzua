@@ -1,8 +1,0 @@
----
-default: patch
-closes: [BUG-255]
----
-
-`urzua check --stdin-path <path> --at <rev>` no longer runs a program the judged commit carries. The repository's `core.fsmonitor`, filter drivers (smudge, clean, process) and diff drivers are turned off for every git command run inside the temporary checkout, including drivers defined only in worktree-specific config, so a relative command path in your config can no longer resolve to a script in the commit being judged. A driver whose name contains `=` or bytes that are not UTF-8 is turned off too, and the settings win over any inherited from a parent `git -c` (a hook or an alias), including drivers defined only there. This needs git 2.31 or later: with an older git, or if the drivers cannot be listed, the run stops instead of continuing with them on. Files under `--at` are read without smudge filters (an LFS-tracked file is read as its pointer), while line-ending attributes still apply, so pins are judged on the same bytes as a plain `check`.
-
-Run from a git hook, `--at` (and `board`/`roadmap --ref`) no longer touches your own repository: the `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` a hook inherits, and the other repository variables `git rev-parse --local-env-vars` lists, are removed from every git command run in the temporary checkout, so it can no longer write the judged commit over your work tree or reset or replace your index. The repository is still found the way the hook's `GIT_DIR` names it. In a partial clone, git fetches no missing object inside the checkout (`GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`), so a relative `remote.<name>.uploadpack` cannot run a script from the judged commit; `--at` a commit whose files are not downloaded fails with git's error instead.

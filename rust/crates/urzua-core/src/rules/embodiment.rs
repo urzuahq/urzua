@@ -199,7 +199,7 @@ pub fn embodiment_pin_stale(scan: &StalePinScan) -> (RuleExecution, Vec<Finding>
         })
         .collect();
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()),
+        RuleExecution::ran(RULE_ID, population, scan.examined.clone()),
         findings,
     )
 }

@@ -1568,6 +1568,20 @@ fn propose(
     if !session.discovered.paths.contains(&rel) {
         session.discovered.paths.push(rel.clone());
         session.discovered.paths.sort();
+        // A link git does not track yet is still where the edit would write.
+        if rules::effective_level(&session.config, rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES)
+            != RuleLevel::Off
+        {
+            let found = crate::discovery::escaping_records(
+                &session.repo_root,
+                std::slice::from_ref(&rel),
+                &HashSet::new(),
+                &session.config,
+            );
+            session
+                .escaping_records
+                .extend(found.into_iter().filter(|e| e.path == rel));
+        }
     }
     Ok(Prospective { path: rel, content })
 }
@@ -2903,11 +2917,19 @@ fn load_stale_pins(session: &Session, selection: Option<&[String]>) -> rules::St
     let read = |locator: &urzua_core::locator::Locator| {
         crate::pins::read_pin(&session.repo_root, &session.config, &texts, locator)
     };
-    let (population, found, _failed_pins) =
-        urzua_core::fix::detect_rebaselines(&session.records, &session.config, &read);
+    let detect =
+        || urzua_core::fix::detect_rebaselines_examined(&session.records, &session.config, &read);
+    // The scan runs before the rule does, so the rule's `types:` is applied
+    // here: its population and examined set must agree with what it reports.
+    let (population, found, _failed_pins, examined) =
+        match rules::records_outside_types(&session.config, id, &session.records) {
+            Some(excluded) => urzua_core::report::with_records_outside_types(excluded, detect),
+            None => detect(),
+        };
     rules::StalePinScan {
         population: Some(population),
         found,
+        examined,
     }
 }
 
@@ -3193,9 +3215,10 @@ fn scope_findings(session: &Session, scope: &ReportScope, findings: &mut Vec<Fin
         findings.retain(|f| rules::finding_in_scope(config, f, &narrowing));
     }
     // A proposed record reports the findings on that record alone: a finding
-    // anchored to another file concerns something this edit does not touch.
+    // anchored to another file concerns something this edit does not touch. A
+    // finding on a directory that holds it (a linked record directory) does.
     if let Some(p) = &scope.prospective {
-        findings.retain(|f| f.file == p.path);
+        findings.retain(|f| p.path.starts_with(&f.file));
     }
     // The config rules were handed the loaded (absolute) path, so the same
     // finding differed by checkout (BUG-185). Relativized after the filters
@@ -3269,6 +3292,7 @@ fn execution_notices(
 ) -> Vec<Notice> {
     let mut notices = excused_line_notices(executions);
     notices.extend(unread_marker_notices(executions));
+    notices.extend(unmatched_marker_notices(executions));
     notices.extend(executions.iter().flat_map(|e| {
         e.info_notes.iter().map(|line| Notice {
             severity: NoticeSeverity::Info,
@@ -3279,6 +3303,28 @@ fn execution_notices(
     }));
     notices.extend(undeclared_section_key_notices(config, executions));
     notices
+}
+
+/// One warning per rule that read decided records and matched none of their
+/// headings against its `amendment_marker`: a mistyped marker looks the same as
+/// a corpus with no amendment (`MILE-88`, `ADR-101`).
+fn unmatched_marker_notices(executions: &[RuleExecution]) -> Vec<Notice> {
+    executions
+        .iter()
+        .filter_map(|e| {
+            let population = e.population.as_ref()?;
+            let examined = population.examined();
+            (population.matched_headings() == Some(0) && examined > 0).then(|| Notice {
+                severity: NoticeSeverity::Warning,
+                subject: e.rule.clone(),
+                message: format!(
+                    "amendment_marker -- matched no heading in the {examined} decided record{} examined, so none was judged; check the pattern",
+                    if examined == 1 { "" } else { "s" }
+                ),
+                detail: None,
+            })
+        })
+        .collect()
 }
 
 /// A section rule enabled with no type declaring the key it reads passes

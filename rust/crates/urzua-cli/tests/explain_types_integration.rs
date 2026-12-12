@@ -1309,3 +1309,75 @@ fn the_template_says_whether_urzua_new_reads_its_file() {
         false
     );
 }
+
+const JUDGED_CONFIG: &str = "schema_version: 2
+rules:
+  header.required-fields: error
+  status.transition-allowed: warn
+record_types:
+  task:
+    dir: docs/tasks
+    required_fields: [Status]
+    known_fields: [Status]
+    statuses:
+      values: [Open, Done]
+      initial: [Open]
+      transitions: {Open: [Done]}
+  note:
+    dir: docs/notes
+";
+
+fn judging<'a>(t: &'a Value, rule: &str) -> Option<&'a Value> {
+    t["rules_judging"]["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == rule)
+}
+
+/// `MILE-341`: `--type` lists the enabled rules that judge the type, each with
+/// its level as set or defaulted and the key path and line that bring the type
+/// in, from the rule's own answer.
+#[test]
+fn a_type_lists_the_rules_that_judge_it_with_level_and_declaring_key() {
+    let dir = repo("judging", JUDGED_CONFIG);
+    let (_, report) = run(&dir, &["explain", "--type", "task"]);
+    let task = of(&report, "task");
+    let required = judging(task, "header.required-fields").expect("task declares required_fields");
+    assert_eq!(required["level"], "error");
+    assert_eq!(required["level_source"], "set");
+    assert_eq!(required["level_at"], "rules[\"header.required-fields\"]:3");
+    assert_eq!(
+        required["declared_by"],
+        json!([{"key_path": "record_types.task.required_fields", "at": "record_types.task.required_fields:8"}])
+    );
+    assert_eq!(required["only_under_base"], false);
+    assert!(
+        judging(task, "header.field-case-mismatch").is_none(),
+        "not enabled: {task}"
+    );
+
+    let (_, report) = run(&dir, &["explain", "--type", "note"]);
+    assert!(
+        judging(of(&report, "note"), "header.required-fields").is_none(),
+        "a type declaring no required field is not judged by it: {report}"
+    );
+}
+
+#[test]
+fn a_rule_that_judges_only_under_base_says_so() {
+    let dir = repo("judging-base", JUDGED_CONFIG);
+    let (_, report) = run(&dir, &["explain", "--type", "task"]);
+    let transitions = judging(of(&report, "task"), "status.transition-allowed")
+        .expect("task declares transitions");
+    assert_eq!(transitions["only_under_base"], true);
+    assert_eq!(
+        transitions["declared_by"][0]["key_path"],
+        "record_types.task.statuses.transitions"
+    );
+    let (_, full) = run(&dir, &["explain", "--types", "--full"]);
+    assert!(
+        of(&full, "task").get("rules_judging").is_none(),
+        "only `--type` lists the rules"
+    );
+}
