@@ -726,6 +726,11 @@ authority:
     # Gated for the decider (ADR-89 amendment 2026-12-11); deliberately not in decision 2607's list above.
     - paths: [".urzua/config.yaml"]
       by: maintainers
+    # ADR-113 item 3: a waiver of status.delivery-agreement on a bug, or on every record (`*`), added or
+    # changed so it matches, or changed while it matches, is the maintainer's to approve.
+    - type: waiver
+      created: {Rule: status.delivery-agreement, Scope: ["docs/bugs/**", "*"]}
+      by: maintainers
 
 # The pairs that are dependencies, and how `urzua roadmap` groups its records
 # (ADR-82, ADR-83). The derived blocked value reads these and no other acyclic
