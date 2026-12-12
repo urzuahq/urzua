@@ -65,12 +65,13 @@ fn id_of(rec: &str) -> &'static str {
 }
 
 /// The fixture's configuration: this repository's declarations of every type
-/// that declares statuses, its `authority` and its `acceptance` guardrail, and
-/// the rules whose verdicts the trace records.
+/// that declares statuses, its `authority` with the fixture's type gates added
+/// and the `acceptance` guardrail on (`with_fixture_gates`), and the rules whose
+/// verdicts the trace records.
 fn fixture_config(real: &str) -> String {
     use yaml_serde::{Mapping, Value as Y};
     let k = |s: &str| Y::String(s.to_string());
-    let v: Y = yaml_serde::from_str(real).expect("config parses as YAML");
+    let v: Y = yaml_serde::from_str(&with_fixture_gates(real)).expect("config parses as YAML");
     let mut types = Mapping::new();
     for (name, rt) in v["record_types"].as_mapping().expect("record_types") {
         if rt["statuses"]["values"]

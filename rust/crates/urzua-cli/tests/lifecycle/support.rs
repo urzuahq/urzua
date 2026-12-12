@@ -37,7 +37,103 @@ pub const SCOPES: &[&str] = &[
     "condition",
     "blocked-decisions",
     "blocked-work",
+    "adr-gated",
+    "rfc-gated",
+    "blocked-decisions-gated",
 ];
+
+/// The type gates the fixture declares (`FixtureGated` in the spec). This
+/// repository declares none (ADR-89, amendment of 2026-12-11), so the agent gate
+/// is exercised against these instead.
+const FIXTURE_GATES: &[(&str, &[&str])] = &[
+    ("adr", &["Accepted", "Rejected", "Superseded", "Retired"]),
+    ("rfc", &["Accepted", "Rejected", "Superseded"]),
+];
+
+/// `real` with the fixture's type gates added to its `authority` and the
+/// `acceptance` guardrail on, as this repository had them before 2026-12-11.
+pub fn with_fixture_gates(real: &str) -> String {
+    use yaml_serde::{Mapping, Value as Y};
+    let k = |s: &str| Y::String(s.to_string());
+    let mut v: Y = yaml_serde::from_str(real).expect("config parses as YAML");
+    let root = v.as_mapping_mut().expect("config is a mapping");
+    let authority = root
+        .get_mut("authority")
+        .and_then(Y::as_mapping_mut)
+        .expect("the config declares authority");
+    let gates = authority
+        .get_mut("gates")
+        .and_then(Y::as_sequence_mut)
+        .expect("authority declares gates");
+    for (ty, to) in FIXTURE_GATES {
+        let mut gate = Mapping::new();
+        gate.insert(k("type"), k(ty));
+        gate.insert(k("to"), Y::Sequence(to.iter().map(|s| k(s)).collect()));
+        gate.insert(k("by"), k("maintainers"));
+        gates.push(Y::Mapping(gate));
+    }
+    let guardrails = root
+        .get_mut("harness")
+        .and_then(|h| h.get_mut("guardrails"))
+        .and_then(Y::as_mapping_mut)
+        .expect("harness declares guardrails");
+    let mut acceptance = Mapping::new();
+    acceptance.insert(k("enabled"), Y::Bool(true));
+    acceptance.insert(k("in_session"), k("ask"));
+    guardrails.insert(k("acceptance"), Y::Mapping(acceptance));
+    yaml_serde::to_string(&v).expect("serialise the gated config")
+}
+
+/// Every disagreement between the spec's `FixtureGated` and the gates `config`
+/// declares; a fixture that gates no status is one too.
+pub fn fixture_gate_disagreements(tla: &str, config: &urzua_core::config::Config) -> Vec<String> {
+    let spec = declared_table(tla, "FixtureGated");
+    let declared = &config_tables(config)["Gated"];
+    let mut problems = Vec::new();
+    if declared.values().all(Vec::is_empty) {
+        problems.push("the fixture config gates no status".to_string());
+    }
+    for (ty, entries) in declared {
+        let modelled: BTreeSet<&String> = spec.get(ty).into_iter().flatten().collect();
+        if entries.iter().collect::<BTreeSet<_>>() != modelled {
+            problems.push(format!(
+                "FixtureGated[{ty}]: the fixture declares {entries:?}, the spec {modelled:?}"
+            ));
+        }
+    }
+    problems
+}
+
+/// Every disagreement between the literals `GateNames` spells out and the
+/// spec's own `FixtureGated`, which the agreement test ties to the fixture.
+pub fn gate_names_disagreements(tla: &str) -> Vec<String> {
+    let mut named = Table::new();
+    for line in tla
+        .lines()
+        .skip_while(|l| !l.starts_with("GateNames(t, s) =="))
+        .skip(1)
+        .take_while(|l| !l.trim().is_empty())
+        .filter(|l| l.contains("t = \""))
+    {
+        let mut literals = string_literals(line);
+        let ty = literals.remove(0);
+        named.insert(ty, literals);
+    }
+    let mut fixture = declared_table(tla, "FixtureGated");
+    fixture.retain(|_, statuses| !statuses.is_empty());
+    let mut problems = Vec::new();
+    if named.is_empty() {
+        problems.push("GateNames names no type".to_string());
+    }
+    for ty in named.keys().chain(fixture.keys()).collect::<BTreeSet<_>>() {
+        let a: BTreeSet<&String> = named.get(ty).into_iter().flatten().collect();
+        let b: BTreeSet<&String> = fixture.get(ty).into_iter().flatten().collect();
+        if a != b {
+            problems.push(format!("GateNames[{ty}] names {a:?}, FixtureGated {b:?}"));
+        }
+    }
+    problems
+}
 
 pub struct Everystate {
     program: PathBuf,
