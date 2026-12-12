@@ -154,6 +154,9 @@ pub struct RuleCtx<'a> {
     /// Each changed record's `Status` at the merge base, for the types that
     /// declare `transitions`; `None` on a run with no `--base` (`ADR-72`).
     pub committed_statuses: Option<&'a HashMap<PathBuf, CommittedStatus>>,
+    /// The merge base's header of each changed record `committed_statuses`
+    /// covers, where it could be read; `None` on a run with no `--base`.
+    pub committed_headers: Option<&'a super::CommittedHeaders>,
     /// The records the diff deletes that are not a rename, for the types an
     /// authority status gate names (`diff.decider-required`).
     pub deleted_records: &'a [DeletedRecord],
@@ -164,6 +167,9 @@ pub struct RuleCtx<'a> {
     /// make, read only where the configuration asks the person in the agent
     /// session and there is no actors file (`ADR-102`).
     pub session_receipts: Option<&'a HashSet<PathBuf>>,
+    /// The run is one that should have an actors file (`--actors-expected`,
+    /// `MILE-375`).
+    pub actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`);
     /// `Absent` on a run with no `--base`.
     pub base_authority: &'a crate::authority::BaseAuthority,
@@ -216,6 +222,8 @@ pub fn effective_level(config: &Config, id: &str) -> crate::config::RuleLevel {
 pub struct StalePinScan {
     pub population: Option<crate::report::Population>,
     pub found: Vec<crate::fix::Rebaseline>,
+    /// The records whose pins were read.
+    pub examined: Vec<PathBuf>,
 }
 
 /// A rule the repository has not declared does not run at all -- it is not run
@@ -224,8 +232,8 @@ pub struct StalePinScan {
 /// severity the rule body chose: the severity is the repository's call, not the
 /// rule's (`MILE-80`).
 ///
-/// Shared rather than owned by `check`: `audit` ran two rules directly and so
-/// could not be declined by any configuration (`BUG-42`).
+/// Shared rather than owned by `check`, so no command runs a rule the
+/// configuration declined (`BUG-42`).
 pub fn gate_and_run(
     config: &Config,
     id: &str,
@@ -274,6 +282,24 @@ pub fn run_rule(def: &RuleDef, ctx: &RuleCtx<'_>) -> (RuleExecution, Vec<Finding
     })
 }
 
+/// The records outside rule `id`'s `types:`, or `None` when it declares none.
+/// For a caller that reads records before the rule runs and so must apply
+/// [`crate::report::with_records_outside_types`] itself.
+pub fn records_outside_types(
+    config: &Config,
+    id: &str,
+    records: &[Record],
+) -> Option<HashSet<PathBuf>> {
+    let types = config.rules.get(id).and_then(|s| s.types.as_ref())?;
+    Some(
+        records
+            .iter()
+            .filter(|r| !types.contains(&r.record_type))
+            .map(|r| r.path.clone())
+            .collect(),
+    )
+}
+
 /// `run` under the rule's `types:`: every record of another type is counted
 /// `OutOfTypes` in its population and a finding on one is not reported. The
 /// rule still reads every record, so a rule that judges a record against
@@ -294,15 +320,9 @@ fn within_types_opt(
     ctx: &RuleCtx<'_>,
     run: impl FnOnce() -> Option<(RuleExecution, Vec<Finding>)>,
 ) -> Option<(RuleExecution, Vec<Finding>)> {
-    let Some(types) = ctx.config.rules.get(id).and_then(|s| s.types.as_ref()) else {
+    let Some(excluded) = records_outside_types(ctx.config, id, ctx.records) else {
         return run();
     };
-    let excluded: HashSet<PathBuf> = ctx
-        .records
-        .iter()
-        .filter(|r| !types.contains(&r.record_type))
-        .map(|r| r.path.clone())
-        .collect();
     let (exec, mut findings) = crate::report::with_records_outside_types(excluded.clone(), run)?;
     // Sound only because every record-anchored finding sits on a loaded record's path.
     findings.retain(|f| !excluded.contains(&f.file));
@@ -441,6 +461,7 @@ mod tests {
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
             unread_markers: Vec::new(),
+            info_notes: Vec::new(),
         }
     }
 

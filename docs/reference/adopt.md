@@ -39,7 +39,7 @@ built-in profiles instead, and `init` writes them into the config with a starter
 urzua init --types adr,rfc,spec --dir docs
 ```
 
-`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `skill` and `command`; `--dir` is the layout root (default `docs`),
+`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `milestone`, `skill` and `command`; `--dir` is the layout root (default `docs`),
 so each type lives in `docs/<type>`. `init` creates each directory with an empty `.gitkeep` so it exists
 in a fresh clone; on a repository with no record yet, `urzua doctor` and `urzua check` then pass (`check`
 is `ok` with an `empty-corpus` notice, since no record was examined).
@@ -191,6 +191,8 @@ Run the check before each commit and push. Which step depends on the hooks you h
 - **No hook yet:** `urzua hooks install` writes both hooks.
 - **An existing hook you want urzua to manage:** `urzua hooks install` adds a marked block at its top, so urzua runs
   first and the rest of the hook is unchanged (`urzua hooks uninstall` takes it out again).
+- **A hook you do not want:** declare it `off` (`pre-push: off` under `hooks:`). `doctor` stops asking for it,
+  `install` writes nothing for it and `urzua hooks run pre-push` says it is off.
 - **A hook you maintain yourself** that already calls urzua: declare it in `.urzua/config.yaml`, so urzua does not
   edit it, and prove it reaches urzua:
 

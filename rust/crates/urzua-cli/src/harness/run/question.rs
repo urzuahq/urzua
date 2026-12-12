@@ -402,7 +402,7 @@ pub(crate) fn run_event(config: Option<PathBuf>, answered: bool) -> std::process
     let mut input = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
     let r: QuestionRequest = serde_json::from_str(&input).unwrap_or_default();
-    let quiet = || crate::emit(&Verdict::new("allow", None, String::new()));
+    let quiet = || crate::emit_verdict(&Verdict::new("allow", None, String::new()));
     if !r.questions.iter().any(|q| nonce_of(&q.question).is_some()) {
         return quiet();
     }
@@ -427,7 +427,7 @@ pub(crate) fn run_event(config: Option<PathBuf>, answered: bool) -> std::process
             ),
         }
     };
-    crate::emit(&v)
+    crate::emit_verdict(&v)
 }
 
 #[cfg(test)]

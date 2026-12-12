@@ -232,7 +232,7 @@ pub fn field_value_format(records: &[Record], config: &Config) -> (RuleExecution
                 return Outcome::Absent;
             };
             let mut broken: Vec<(Breach, Vec<&str>)> = Vec::new();
-            for element in crate::field_values::elements(value) {
+            for element in format.units(value) {
                 for breach in format.breaches(element) {
                     match broken
                         .iter_mut()

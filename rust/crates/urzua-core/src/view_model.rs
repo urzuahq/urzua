@@ -4,7 +4,7 @@
 //! edges in, one `RecordView` per record out.
 //!
 //! The engine names no record type, status or workflow here. Every state comes
-//! from what a type declares (`statuses.success`, `failure`, `progress`), every
+//! from what a type declares (`statuses.success`, `failure`, `progress`, `paused`), every
 //! grouping from a declared `part_of` field, every wait from `roadmap.pairs`.
 
 use crate::config::{Config, RelationRole};
@@ -29,13 +29,16 @@ pub enum StateCategory {
     /// The status is in the type's `statuses.failure`.
     #[serde(rename = "dropped")]
     Dropped,
-    /// The status is in the type's `statuses.progress` and in neither of the above.
+    /// The status is in the type's `statuses.progress` and in none of the above.
     #[serde(rename = "under-way")]
     UnderWay,
     /// A status outside the type's declared `statuses.progress` set, neither
     /// finished nor dropped. Only a type that declares a progress set has it.
     #[serde(rename = "not-started")]
     NotStarted,
+    /// The status is in the type's `statuses.paused`: a person parked the work.
+    #[serde(rename = "paused")]
+    Paused,
     /// Neither finished nor dropped, and the type declares no progress set (or
     /// the record states no status), so nothing says whether work has begun.
     #[serde(rename = "open")]
@@ -69,17 +72,29 @@ pub struct ChildrenByState {
     pub under_way: usize,
     #[serde(rename = "not-started")]
     pub not_started: usize,
+    /// Present only when some record type declares `statuses.paused`, so a
+    /// configuration that opts into nothing exports the counts it always did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<usize>,
     pub open: usize,
     pub none: usize,
 }
 
 impl ChildrenByState {
+    fn counting(report_paused: bool) -> Self {
+        Self {
+            paused: report_paused.then_some(0),
+            ..Self::default()
+        }
+    }
+
     fn add(&mut self, state: StateCategory) {
         match state {
             StateCategory::Finished => self.finished += 1,
             StateCategory::Dropped => self.dropped += 1,
             StateCategory::UnderWay => self.under_way += 1,
             StateCategory::NotStarted => self.not_started += 1,
+            StateCategory::Paused => *self.paused.get_or_insert(0) += 1,
             StateCategory::Open => self.open += 1,
             StateCategory::NoStatuses => self.none += 1,
         }
@@ -107,7 +122,7 @@ pub struct RecordView {
     pub status: Option<String>,
     pub state: StateCategory,
     /// The declaration that decided `state`: the `statuses` list that holds
-    /// the status (`success`, `failure`, `progress`; `progress` also for
+    /// the status (`success`, `failure`, `paused`, `progress`; `progress` also for
     /// `not-started`, the set the status is not in), or why no list did
     /// (`no-progress-declared`, `no-status`, `no-statuses-declared`, and
     /// `header-unreadable`: the state is then `none`).
@@ -119,7 +134,7 @@ pub struct RecordView {
     pub waiting_on: Vec<String>,
     /// Work someone can pick up: a record of a work type whose state is
     /// `not-started` or `open` (so its type declares statuses), that waits on
-    /// nothing. Never an under-way, finished or dropped record, one whose
+    /// nothing. Never an under-way, paused, finished or dropped record, one whose
     /// header could not be read, or one of a type that declares no statuses.
     pub ready: bool,
     /// Moves a gate reserves for a person that its declared transitions allow
@@ -233,7 +248,8 @@ fn state_of(
         !(d.values.is_empty()
             && d.success.is_empty()
             && d.failure.is_empty()
-            && d.progress.is_empty())
+            && d.progress.is_empty()
+            && d.paused.is_empty())
     });
     let Some(decl) = declared else {
         return (
@@ -250,6 +266,8 @@ fn state_of(
         (StateCategory::Finished, by("success"))
     } else if decl.failure.iter().any(|v| v == value) {
         (StateCategory::Dropped, by("failure"))
+    } else if decl.is_paused_status(value) {
+        (StateCategory::Paused, by("paused"))
     } else if decl.is_progress_status(value) {
         (StateCategory::UnderWay, by("progress"))
     } else if decl.progress.is_empty() {
@@ -347,11 +365,20 @@ impl Disagreement {
     }
 }
 
+fn reports_paused(decls: &HashMap<String, StatusDecl>) -> bool {
+    decls.values().any(|d| !d.paused.is_empty())
+}
+
 /// How a parent's own state and its children's disagree, if they do.
 fn disagreement(state: StateCategory, children: &ChildrenByState) -> Option<Disagreement> {
     match state {
         StateCategory::Finished
-            if children.under_way + children.not_started + children.open + children.none > 0 =>
+            if children.under_way
+                + children.not_started
+                + children.paused.unwrap_or(0)
+                + children.open
+                + children.none
+                > 0 =>
         {
             Some(Disagreement::FinishedButChildOpen)
         }
@@ -374,7 +401,7 @@ fn status_is_declared(
         return true;
     };
     decls.get(&record.record_type).is_some_and(|d| {
-        [&d.values, &d.success, &d.failure, &d.progress]
+        [&d.values, &d.success, &d.failure, &d.progress, &d.paused]
             .iter()
             .any(|list| list.iter().any(|v| v == value))
     })
@@ -482,7 +509,12 @@ fn unplaced_statuses(decl: &StatusDecl) -> Vec<String> {
     }
     decl.values
         .iter()
-        .filter(|v| !decl.is_initial(v) && !decl.is_success(v) && !decl.failure.contains(v))
+        .filter(|v| {
+            !decl.is_initial(v)
+                && !decl.is_success(v)
+                && !decl.failure.contains(v)
+                && !decl.is_paused_status(v)
+        })
         .cloned()
         .collect()
 }
@@ -676,7 +708,7 @@ pub fn parent_standings<'a>(config: &Config, records: &'a [Record]) -> Vec<Paren
         if counted.is_empty() {
             continue;
         }
-        let mut by_state = ChildrenByState::default();
+        let mut by_state = ChildrenByState::counting(reports_paused(&decls));
         for (_, child) in &counted {
             by_state.add(standings[*child].1);
         }
@@ -746,7 +778,7 @@ fn compute_in_scope(input: &ViewInput<'_>) -> ViewModel {
                 .and_then(|id| waits.get(RecordId::new(id).as_str()))
                 .map(|deps| natural_sorted(deps.iter().filter_map(|d| display(d)).collect()))
                 .unwrap_or_default();
-            let mut by_state = ChildrenByState::default();
+            let mut by_state = ChildrenByState::counting(reports_paused(&decls));
             let mut children: Vec<String> = Vec::new();
             for child in &tree.children[i] {
                 if let Some(id) = &ids[*child] {

@@ -4,7 +4,7 @@ Version: '0.27'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-core/src/waiver.rs@sha256:515131087dee5b462a9220003ccacd64da22991de5d4bd57e7c592754fea4548, code:rust/crates/urzua-core/src/rules/waiver.rs@sha256:753be528fed08ea8ab40c80fa55c360bf754413840d1aaf4514af756e98166d9, test:rust/crates/urzua-cli/tests/waiver_stale_integration.rs@sha256:34de7eb7e0b26307bd3136ca9aaada2395f10aac03ea2f68885f8e0251cbe774
+Realized-by: code:rust/crates/urzua-core/src/waiver.rs@sha256:515131087dee5b462a9220003ccacd64da22991de5d4bd57e7c592754fea4548, code:rust/crates/urzua-core/src/rules/waiver.rs@sha256:aeae27b4c3370347ed26f7d8da11571a278222f809d4f73305e48397350dffb6, test:rust/crates/urzua-cli/tests/waiver_stale_integration.rs@sha256:34de7eb7e0b26307bd3136ca9aaada2395f10aac03ea2f68885f8e0251cbe774
 Author: beauwilliams
 Subject: 'The `waiver` record type -- time-boxed, scoped exceptions to a check finding.'
 Implements: ADR-11
@@ -206,3 +206,4 @@ record is edited later.
 > | 2026-11-17 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/waiver.rs` 2016ec1cda92 -> 96877e268ec3. Reason: waiver.rs: test comment wording only (no record id, no temporal wording). The record's claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-11-17 | Bumped to `0.27`. The closing row and re-pin rows above change no statement of this spec. **Why:** a versioned spec carrying new rows takes a version above main's. | **structural** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/waiver.rs` 96877e268ec3 -> 515131087dee, `rust/crates/urzua-core/src/rules/waiver.rs` 86a7f24a267d -> 753be528fed0. Reason: waiver.rs and rules/waiver.rs: the test helper Finding literals set the new detail field to None; no non-test code changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/rules/waiver.rs` 753be528fed0 -> aeae27b4c337. Reason: type_scope.rs, gate.rs, waiver.rs, rules.rs: each RuleExecution literal gains info_notes: Vec::new(); nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
