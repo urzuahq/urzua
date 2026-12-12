@@ -13,7 +13,7 @@
 use super::*;
 use crate::authority::{Actors, AuthorityDecl, BaseAuthority, DeciderTable, EvidenceKind, Gate};
 use crate::config::RelationRole;
-use crate::report::{census, Outcome};
+use crate::report::{census_paths, Outcome};
 
 /// What the actors file says, in words, for the kinds of evidence the table
 /// accepts.
@@ -496,7 +496,7 @@ pub fn decider_required(
             ));
         }
     }
-    let population = census(PopulationUnit::ChangedPath, paths, |path| {
+    let (population, examined) = census_paths(paths, |path| {
         if gated_paths.contains(path.as_path()) {
             Outcome::Examined
         } else {
@@ -504,7 +504,9 @@ pub fn decider_required(
         }
     });
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()).with_info_notes(notes),
+        RuleExecution::ran(RULE_ID, population, Vec::new())
+            .with_examined_paths(examined)
+            .with_info_notes(notes),
         findings,
     )
 }

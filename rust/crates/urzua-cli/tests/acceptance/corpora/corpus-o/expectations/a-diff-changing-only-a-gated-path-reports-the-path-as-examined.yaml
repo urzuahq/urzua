@@ -1,0 +1,19 @@
+id: a-diff-changing-only-a-gated-path-reports-the-path-as-examined
+corpus: corpus-o
+bugs: [BUG-277]
+# A change to a gated path and to no record, authored by alice. The rule judges the
+# path, so the report counts it as a file examined: a gate reading `examined` must
+# not take the run for one that examined nothing.
+commits:
+  - write:
+      ci/build.yml: "steps: []\n"
+invocation: [check, --base, base, --actors, actors-decider.json]
+expect_exit: 0
+expect_json:
+  - {at: /files_examined, equals: 1}
+  - {at: /examined/files, equals: 1}
+  - {at: /records_read_by_any_rule, equals: 0}
+expect_no_findings:
+  - {rule: diff.decider-required}
+expect_rules_ran:
+  - diff.decider-required

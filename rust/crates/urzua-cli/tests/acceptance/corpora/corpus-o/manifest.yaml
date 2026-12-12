@@ -1,6 +1,6 @@
 fixtures:
   - path: .urzua/config.yaml
-    irregularity: the config the corpus is validated under, declaring that only the maintainers group (alice) may move an adr to Accepted or Rejected; not a record.
+    irregularity: the config the corpus is validated under, declaring that only the maintainers group (alice) may move an adr to Accepted or Rejected or change a path under ci/; not a record.
   - path: docs/adr/ADR-1-queue.md
     irregularity: none at the base commit; the case's change moves it from Proposed to Accepted.
   - path: docs/adr/ADR-2-stream.md

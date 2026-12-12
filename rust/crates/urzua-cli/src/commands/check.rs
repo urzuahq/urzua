@@ -826,7 +826,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     notices.extend(unmatched);
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
-    // Counted over the same set `files_examined` counts (`BUG-40`). Rules run
+    // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
     // over the whole corpus because a reference resolves against records outside
     // the scope (`BUG-67`); what is *reported on* is the scope.
     let records_read_by_any_rule = urzua_core::report::records_read_by_any_rule_within(
@@ -3356,11 +3356,15 @@ fn status_and_examined(
     (notices, has_unmatched): (&mut Vec<Notice>, bool),
     (base, selection): (Option<&str>, Option<&[String]>),
 ) -> (urzua_core::report::ReportStatus, usize) {
-    let examined = session
+    let records: std::collections::BTreeSet<&Path> = session
         .records
         .iter()
-        .filter(|r| scope.in_scope.contains(r.path.as_path()))
-        .count();
+        .map(|r| r.path.as_path())
+        .filter(|p| scope.in_scope.contains(*p))
+        .collect();
+    let examined = records.len();
+    let judged_paths = changed_paths_judged(executions);
+    let files = records.union(&judged_paths).count();
     let empty_diff = scope
         .diff
         .as_ref()
@@ -3368,7 +3372,7 @@ fn status_and_examined(
     if let Some(d) = scope.diff.as_ref().filter(|_| empty_diff) {
         notices.push(empty_diff_notice(
             scope.reached_before_narrowing,
-            d.changed_paths.len(),
+            (d.changed_paths.len(), judged_paths.len()),
             base.unwrap_or_default(),
         ));
     }
@@ -3397,7 +3401,22 @@ fn status_and_examined(
     if status == urzua_core::report::ReportStatus::NotRun && !(examined == 0 && has_unmatched) {
         notices.push(not_run_reason(examined));
     }
-    (status, examined)
+    (status, files)
+}
+
+/// The changed paths a diff-scoped rule reached a verdict about: files a run
+/// examined though they are not records (`ADR-106` amendment of 2026-12-11).
+fn changed_paths_judged(executions: &[RuleExecution]) -> std::collections::BTreeSet<&Path> {
+    executions
+        .iter()
+        .filter(|e| e.status == urzua_core::report::RuleStatus::Ran)
+        .filter(|e| {
+            e.population
+                .as_ref()
+                .is_some_and(|p| p.unit() == urzua_core::report::PopulationUnit::ChangedPath)
+        })
+        .flat_map(|e| e.examined_paths.iter().map(|p| p.as_path()))
+        .collect()
 }
 
 /// Whether every declared record directory is there and holds no record yet: the
@@ -3504,14 +3523,23 @@ fn unmatched_path_notices(session: &Session, scope: &ReportScope) -> Vec<Notice>
         .collect()
 }
 
-fn empty_diff_notice(reached_before_narrowing: usize, changed_paths: usize, base: &str) -> Notice {
+fn empty_diff_notice(
+    reached_before_narrowing: usize,
+    (changed_paths, judged_paths): (usize, usize),
+    base: &str,
+) -> Notice {
+    let examined = if judged_paths == 0 {
+        "nothing was examined".to_string()
+    } else {
+        format!("no record was examined; a diff rule judged {judged_paths} changed path(s)")
+    };
     let message = if reached_before_narrowing > 0 {
         format!(
-            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); nothing was examined"
+            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); {examined}"
         )
     } else {
         format!(
-            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); nothing was examined"
+            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); {examined}"
         )
     };
     Notice {
