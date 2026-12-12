@@ -389,6 +389,7 @@ impl Ctx<'_> {
         };
         let mut recomputed = Vec::new();
         let mut waits_on: Vec<PathBuf> = Vec::new();
+        let mut marker_lines: Vec<String> = Vec::new();
         for (i, pin) in prepared.pins.iter().enumerate() {
             if !pin.needs_recompute() {
                 continue;
@@ -399,8 +400,9 @@ impl Ctx<'_> {
                     hash: v.hash,
                     by_hand: v.by_hand,
                 }),
-                Err(Unverified::Unmerged(file)) => {
+                Err(Unverified::Unmerged(file, line)) => {
                     if !waits_on.contains(&file) {
+                        marker_lines.push(format!("{}:{line}", file.display()));
                         waits_on.push(file);
                     }
                 }
@@ -424,12 +426,11 @@ impl Ctx<'_> {
             }
         }
         if !waits_on.is_empty() {
-            let files: Vec<String> = waits_on.iter().map(|p| p.display().to_string()).collect();
             return Err(Box::new(Conflict {
                 waits_on,
                 ..refused(format!(
-                    "a pinned file is still unmerged ({}): its merged content does not exist yet, so the pin cannot be recomputed. Resolve and stage that file first (git add), then re-run urzua fix --conflicts",
-                    files.join(", ")
+                    "a pinned file is still unmerged ({} is its first conflict marker): its merged content does not exist yet, so the pin cannot be recomputed. Resolve and stage that file first (git add), then re-run urzua fix --conflicts",
+                    marker_lines.join("; ")
                 ))
             }));
         }
@@ -497,7 +498,7 @@ impl Ctx<'_> {
             Err(e) => Err(Unverified::Other(e.clone())),
         };
         why.map_err(|e| match e {
-            Unverified::Unmerged(f) => Unverified::Unmerged(f),
+            Unverified::Unmerged(f, line) => Unverified::Unmerged(f, line),
             Unverified::Other(e) => Unverified::Other(format!(
                 "the pin on '{}' ({}) cannot be recomputed on merge: {e}. Take the merged-in side's version of the record, whose pins are the base's (the next action), `git add` it, then re-pin with a person's reason: urzua fix --rebaseline --apply --ids {} --actor agent --reason \"<what the hand-merged code changed>\"; a re-pin from this branch's pin would not chain from the base's hash",
                 pin.spelling,

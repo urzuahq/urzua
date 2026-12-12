@@ -408,7 +408,10 @@ fn a_record_whose_pinned_file_is_still_unmerged_says_so_and_orders_the_work() {
     assert_eq!(code, Some(1), "{v}");
     let c = &v["conflicts"][0];
     let reason = c["reason"].as_str().unwrap_or_default();
-    assert!(reason.contains("still unmerged (src/a.rs)"), "{v}");
+    assert!(
+        reason.contains("still unmerged (src/a.rs:1 is its first conflict marker)"),
+        "{v}"
+    );
     assert!(reason.contains("Resolve and stage that file first"), "{v}");
     assert!(!reason.contains("--rebaseline"), "{v}");
     assert_eq!(c["waits_on"], serde_json::json!(["src/a.rs"]), "{v}");
@@ -2711,6 +2714,21 @@ fn a_file_a_union_driver_merged_and_then_edited_is_not_pinned_as_merged_by_hand(
 }
 
 #[test]
+fn a_file_a_union_driver_merged_is_refused_even_unedited() {
+    let dir = fixture_edits(
+        "union-unedited",
+        CONFIG,
+        ("2", "3", "structural"),
+        (None, None),
+        true,
+    );
+    set_merge_attribute(&dir, "merge=union");
+    assert!(!git(&dir, &["merge", "-q", "main"]), "the record conflicts");
+    assert!(!is_unmerged(&dir, "src/a.rs"), "the union driver merged it");
+    assert_refused_untouched(&dir, "automatic merge");
+}
+
+#[test]
 fn a_file_unmerged_although_its_content_merges_cleanly_is_refused() {
     let dir = fixture("failing-driver", None, None);
     set_merge_attribute(&dir, "merge=fail");
@@ -2753,4 +2771,63 @@ fn a_pinned_file_with_longer_conflict_markers_is_refused() {
     assert_eq!(code, Some(1), "{v}");
     let reason = v["conflicts"][0]["reason"].as_str().unwrap_or_default();
     assert!(reason.contains("conflict markers"), "{v}");
+}
+
+fn refused_reason(v: &serde_json::Value) -> String {
+    v["conflicts"][0]["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn first_marker_line_of(dir: &Path) -> usize {
+    let text = std::fs::read_to_string(dir.join("src/a.rs")).unwrap();
+    text.lines().position(|l| l.starts_with("<<<<<<<")).unwrap() + 1
+}
+
+#[test]
+fn an_unstaged_pinned_file_with_markers_is_refused_naming_the_marker_line() {
+    let dir = conflicting_pair("marker-line-unstaged");
+    let line = first_marker_line_of(&dir);
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    assert!(
+        refused_reason(&v).contains(&format!("src/a.rs:{line}")),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_staged_pinned_file_with_markers_is_refused_naming_the_marker_line() {
+    let dir = conflicting_pair("marker-line-staged");
+    let line = first_marker_line_of(&dir);
+    ok(&dir, &["add", "src/a.rs"]);
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    assert!(
+        refused_reason(&v).contains(&format!("src/a.rs:{line}")),
+        "{v}"
+    );
+}
+
+fn assert_stray_line_refused_at_line_12(name: &str, stray: &str) {
+    let lines = MERGED_BY_HAND.lines().count();
+    let dir = conflicting_pair(name);
+    std::fs::write(dir.join("src/a.rs"), format!("{MERGED_BY_HAND}{stray}\n")).unwrap();
+    ok(&dir, &["add", "src/a.rs"]);
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(1), "{v}");
+    let reason = refused_reason(&v);
+    assert!(reason.contains("conflict markers"), "{v}");
+    assert!(reason.contains(&format!("src/a.rs:{}", lines + 1)), "{v}");
+}
+
+#[test]
+fn a_bare_equals_marker_line_is_refused_naming_its_line() {
+    assert_stray_line_refused_at_line_12("bare-equals", "=======");
+}
+
+#[test]
+fn a_bare_pipe_marker_line_is_refused_naming_its_line() {
+    assert_stray_line_refused_at_line_12("bare-pipes", "|||||||");
 }

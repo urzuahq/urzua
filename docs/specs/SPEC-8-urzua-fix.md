@@ -489,10 +489,10 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   is staged, the working tree equals the index. It need not be staged: a file git still lists as unmerged and that
   carries no marker is the file as merged by hand, unless `git merge-file` merges its two commits cleanly (a
   rename, mode or delete conflict, or a merge driver that failed), which is refused until it is staged. The merge
-  row says the file was merged by hand (below). A file git merged without a conflict, by any merge driver
-  (`merge=union` included) or strategy option, keeps every condition above, so a hand edit to one is still
-  refused (the sequence in "When a pinned
-  file was merged by hand"): the exception covers only a file no automatic merge could have produced. A directory or
+  row says the file was merged by hand (below). A file git merged without a conflict keeps every condition above, among them that the index equals a
+  plain `git merge-file` of the two commits, so a hand edit to one is refused (the sequence in "When a pinned
+  file was merged by hand"), and so is a file a merge driver (`merge=union`, a custom driver) or a strategy option
+  merged to a result a plain `git merge-file` would not give, edited or not: the exception covers only a file no automatic merge could have produced. A directory or
   glob pin, or a file not UTF-8 or starting with a BOM under a scoped pin, is refused *(decided by the builder on 2026-11-16, pending maintainer review)*. The refusal
   says the pin needs an ordinary re-pin with a person's reason (`fix --rebaseline --apply ... --reason`).
   When the working-tree file differs from the index only in line endings, the refusal says git's

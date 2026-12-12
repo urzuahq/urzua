@@ -209,9 +209,11 @@ order") states the rule.
 
 The Decision above and the earlier amendments are unchanged, except for one condition of "When a pin is
 recomputed": that the index holds git's automatic merge of the pinned file with the working tree equal to it,
-so that a file "edited by hand during the merge (staged or not)" refuses the record. *Decided by the builder
-on 2026-12-10; the maintainer approved the narrow reading below: "keep the narrow reading, but then they can relax it with the config maybe" (relayed by the central session, 2026-12-10). The relaxation they name is
-`MILE-420`.*
+so that a file "edited by hand during the merge (staged or not)" refuses the record. *The builder
+narrowed this on 2026-12-10 to the reading below, and the maintainer approved the narrowing on 2026-12-10 in these
+words: "keep the narrow reading, but then they can relax it with the config maybe". The words reached this record
+through the central session, which relayed them; no first-hand message of the maintainer is attached. The
+relaxation they name is `MILE-420`.*
 
 Where git itself could not merge the pinned file, no automatic merge exists for that condition to hold against,
 and the file had to be merged by hand. Git's own state says so: the file is still unmerged in the index, or,
@@ -220,8 +222,10 @@ because a merge driver (`merge=union`, a custom driver) or a strategy option can
 conflicts. The pin is then the hash of the working-tree file, provided each side's attestation still holds (the
 file at each commit hashes to that side's pin), the file is a regular file, it carries no conflict marker line
 of any length (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>`), and, when staged, the working tree equals the
-index. The merge row says the file was merged by hand. A file git merged without a conflict, by any driver,
-keeps every condition, so a hand edit to one is still refused. `SPEC-8` ("A recomputed pin is git's merge of
+index. The merge row says the file was merged by hand. A file git merged without a conflict
+keeps every condition, among them that the index equals a plain `git merge-file` of the two commits, so a hand
+edit to one is refused, and so is a file a merge driver (`merge=union`) or a strategy option merged to a result a
+plain `git merge-file` would not give, edited or not. `SPEC-8` ("A recomputed pin is git's merge of
 two attested states") states it.
 
 Why: on 2026-11-17 agents resolved 34 conflicted records by hand, each time because the file one of their pins

@@ -45,8 +45,8 @@ carries no reason and fails `diff.pin-changed-unattested`.
    (no conflict markers left, staged or not), is pinned from the file as you merged it, and the row says
    so. A record that conflicts in its real content, or whose pinned file still carries conflict markers,
    is listed and left alone with the reason; resolve those by hand first (a file git merged without a
-   conflict, by any merge driver, and you then edited needs the sequence in `SPEC-8`, "When a pinned file was merged by
-   hand"). `urzua fix --conflicts --apply` with neither `--ids` nor `--force` writes nothing and lists the
+   conflict and you then edited, or that a merge driver such as `merge=union` merged to something a plain
+   `git merge-file` would not give, needs the sequence in `SPEC-8`, "When a pinned file was merged by hand"). `urzua fix --conflicts --apply` with neither `--ids` nor `--force` writes nothing and lists the
    conflicted records and the command that resolves them.
 3. Run `urzua fix --rebaseline`. It lists every pin that is still stale; re-pin each with
    `urzua fix --rebaseline --apply --ids <record> --actor agent --reason "<what changed in the pinned code>"`,

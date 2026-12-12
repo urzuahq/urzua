@@ -1,5 +1,5 @@
 id: both-branches-re-pinned-one-file-and-a-real-merge-is-resolved-by-fix-conflicts
-corpus: corpus-av
+corpus: corpus-aw
 # Branch x edits the first function of src/a.rs and re-pins it; branch y edits the last function
 # and re-pins it. git merges the source file and leaves ADR-1 unmerged in its pin, its version and
 # the rows each side appended. `fix --conflicts --apply` resolves the record: both sides' rows are

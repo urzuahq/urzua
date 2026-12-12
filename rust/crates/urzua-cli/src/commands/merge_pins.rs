@@ -32,8 +32,9 @@ pub(crate) struct Heads {
 
 /// Why a pin could not be recomputed.
 pub(crate) enum Unverified {
-    /// The pinned file is itself still unmerged: resolve it first.
-    Unmerged(PathBuf),
+    /// The pinned file is itself still unmerged, with a conflict marker on
+    /// the given 1-based line: resolve it first.
+    Unmerged(PathBuf, usize),
     Other(String),
 }
 
@@ -135,8 +136,10 @@ pub(crate) fn verified_hash(
         .map_err(|e| format!("its locator does not parse: {e}"))?;
     let path = locator.path.clone();
     let is_unmerged = unmerged.contains(Path::new(&path));
-    if is_unmerged && has_markers(repo_root, &path) {
-        return Err(Unverified::Unmerged(PathBuf::from(path)));
+    if is_unmerged {
+        if let Some(line) = first_marker_line(repo_root, &path) {
+            return Err(Unverified::Unmerged(PathBuf::from(path), line));
+        }
     }
     let texts = crate::file_texts::FileTexts::new(repo_root.to_path_buf(), config);
     if crate::pins::read_files_pin(repo_root, config, &texts, &path).is_some() {
@@ -197,11 +200,13 @@ pub(crate) fn verified_hash(
             .into());
         }
     }
-    if by_hand && has_markers(repo_root, &path) {
-        return Err(format!(
-            "{path} still carries conflict markers: resolve it first, then run urzua fix --conflicts again"
-        )
-        .into());
+    if by_hand {
+        if let Some(line) = first_marker_line(repo_root, &path) {
+            return Err(format!(
+                "{path} still carries conflict markers (the first is at {path}:{line}): resolve it first, then run urzua fix --conflicts again"
+            )
+            .into());
+        }
     }
     let base_text = String::from_utf8_lossy(&base).into_owned();
     let merged_text = String::from_utf8_lossy(&working).into_owned();
@@ -228,10 +233,13 @@ fn git_resolved_a_conflict(repo_root: &Path, path: &str) -> bool {
         .is_ok_and(|out| !out.is_empty())
 }
 
-/// Whether the working-tree file at `path` carries any conflict marker line.
-fn has_markers(repo_root: &Path, path: &str) -> bool {
-    std::fs::read(repo_root.join(path))
-        .is_ok_and(|b| String::from_utf8_lossy(&b).lines().any(is_marker_line))
+/// The 1-based line of the first conflict marker in the working-tree file at `path`.
+fn first_marker_line(repo_root: &Path, path: &str) -> Option<usize> {
+    let bytes = std::fs::read(repo_root.join(path)).ok()?;
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .position(is_marker_line)
+        .map(|i| i + 1)
 }
 
 /// A run of at least seven `<`, `|` or `>` alone or before a space, or a line
