@@ -348,22 +348,45 @@ fn a_finding_resolved_only_by_its_own_draft_is_not_reported_as_resolved() {
 #[test]
 fn a_write_error_stops_the_run_and_lists_what_was_not_written() {
     let dir = fixture("apply-write-error", two_noisy());
+    use std::os::unix::fs::PermissionsExt;
+    // A waiver directory that can be listed but not written into.
+    let waivers = dir.join("docs/waiver");
+    std::fs::set_permissions(&waivers, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, report) = apply(&dir, &[]);
+    std::fs::set_permissions(&waivers, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, 2, "{report}");
+    assert_eq!(report["status"], "not-run");
+    assert!(
+        report["error"].as_str().unwrap().contains("docs/waiver"),
+        "{report}"
+    );
+    let drafts = report["drafts"].as_array().unwrap();
+    assert_eq!(drafts.len(), 6, "{report}");
+    assert!(drafts.iter().all(|d| d["written"] == false), "{report}");
+    let left: Vec<_> = std::fs::read_dir(&waivers)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("WAIVER-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// A waiver directory that is a symlink out of the repository is refused when
+/// the repository is opened (`MILE-236`), before any draft is built or written.
+#[test]
+fn a_symlinked_waiver_directory_is_refused_and_nothing_is_written_through_it() {
+    let dir = fixture("apply-linked-dir", two_noisy());
     let outside = common::TempDir::new("urzua-waive-outside");
     std::fs::remove_dir_all(dir.join("docs/waiver")).unwrap();
     std::os::unix::fs::symlink(&*outside, dir.join("docs/waiver")).unwrap();
     let (code, report) = apply(&dir, &[]);
     assert_eq!(code, 2, "{report}");
     assert_eq!(report["status"], "not-run");
+    let error = report["error"].as_str().unwrap();
     assert!(
-        report["error"]
-            .as_str()
-            .unwrap()
-            .contains("outside the repository"),
+        error.contains("docs/waiver") && error.contains("never through a link"),
         "{report}"
     );
-    let drafts = report["drafts"].as_array().unwrap();
-    assert_eq!(drafts.len(), 6, "{report}");
-    assert!(drafts.iter().all(|d| d["written"] == false), "{report}");
     assert_eq!(std::fs::read_dir(&*outside).unwrap().count(), 0);
 }
 
