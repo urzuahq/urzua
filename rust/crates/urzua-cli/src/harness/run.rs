@@ -1864,11 +1864,16 @@ fn hook_entry_problems(
             }
             continue;
         };
-        if settings::find(doc, &w.event, &w.matcher, &w.handler).is_none() {
-            problems.push(Problem {
+        match settings::find(doc, &w.event, &w.matcher, &w.handler) {
+            None => problems.push(Problem {
                 check: "hook-entry",
                 message: format!("the hook entry '{}' in {file} is not wired: the installed bundle predates it, so the guardrail does not run (run `urzua harness install`)", w.key()),
-            });
+            }),
+            Some(hook) if lock::hash(&hook.compact()) != w.hash() => problems.push(Problem {
+                check: "hook-entry",
+                message: format!("the hook entry '{}' in {file} is not the one the bundle renders (its hash differs, and {} does not list it): it may no longer run the guardrail (run `urzua harness status`, then `urzua harness update --force`)", w.key(), lock::LOCK_PATH),
+            }),
+            Some(_) => {}
         }
     }
 }

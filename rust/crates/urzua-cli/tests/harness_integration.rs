@@ -1351,6 +1351,131 @@ fn session_start_names_a_bundle_hook_entry_the_lock_predates() {
     assert!(msg(&v).contains("urzua harness install"), "{v}");
 }
 
+/// A lock written before the bundle gained the AskUserQuestion entries.
+fn drop_ask_entries_from_lock(dir: &Path) {
+    let mut lock: serde_json::Value = serde_json::from_str(&read(dir, LOCK)).unwrap();
+    lock["entries"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["matcher"] != "AskUserQuestion");
+    std::fs::write(dir.join(LOCK), serde_json::to_string_pretty(&lock).unwrap()).unwrap();
+}
+
+/// Adds a field to each AskUserQuestion hook in the pretty-printed settings, keeping
+/// its handler and every other entry's bytes.
+fn edit_ask_entry_bodies(dir: &Path) {
+    let text = read(dir, SETTINGS);
+    let mut out: Vec<String> = Vec::new();
+    let mut in_ask = false;
+    for line in text.lines() {
+        if line.contains("\"matcher\": \"AskUserQuestion\"") {
+            in_ask = true;
+        }
+        if in_ask && line.trim_start().starts_with("\"command\"") {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            out.push(format!("{indent}\"timeout\": 1,"));
+            in_ask = false;
+        }
+        out.push(line.to_string());
+    }
+    std::fs::write(dir.join(SETTINGS), format!("{}\n", out.join("\n"))).unwrap();
+}
+
+fn remove_ask_entries_from_settings(dir: &Path) {
+    let text = read(dir, SETTINGS);
+    let mut kept: Vec<&str> = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line == "      {"
+            && lines
+                .peek()
+                .is_some_and(|l| l.contains("\"AskUserQuestion\""))
+        {
+            for l in lines.by_ref() {
+                if l.starts_with("      }") {
+                    break;
+                }
+            }
+            if let Some(last) = kept.pop() {
+                kept.push(last.trim_end_matches(','));
+            }
+            continue;
+        }
+        kept.push(line);
+    }
+    std::fs::write(dir.join(SETTINGS), format!("{}\n", kept.join("\n"))).unwrap();
+}
+
+fn ask_states(v: &serde_json::Value) -> Vec<String> {
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| {
+            i["key"]
+                .as_str()
+                .is_some_and(|k| k.contains("AskUserQuestion"))
+        })
+        .map(|i| i["state"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn status_reports_a_bundle_hook_entry_the_lock_does_not_list_and_settings_do_not_wire() {
+    let dir = fixture("status-lock-predates", &config(""));
+    install(&dir);
+    drop_ask_entries_from_lock(&dir);
+    remove_ask_entries_from_settings(&dir);
+    let (code, v) = harness(&dir, &["status"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["status"], "drift");
+    assert_eq!(ask_states(&v), ["missing", "missing"], "{v}");
+}
+
+#[test]
+fn status_reports_nothing_new_for_a_wired_unlisted_entry_a_missing_settings_file_or_a_matching_lock(
+) {
+    let dir = fixture("status-unlisted-quiet", &config(""));
+    install(&dir);
+    let (code, v) = harness(&dir, &["status"]);
+    assert_eq!(code, 0, "{v}");
+    let before = v["items"].as_array().unwrap().len();
+
+    drop_ask_entries_from_lock(&dir);
+    let (code, v) = harness(&dir, &["status"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(ask_states(&v).is_empty(), "{v}");
+    assert!(v["items"].as_array().unwrap().len() < before, "{v}");
+
+    std::fs::remove_file(dir.join(SETTINGS)).unwrap();
+    let (_, v) = harness(&dir, &["status"]);
+    assert!(ask_states(&v).is_empty(), "{v}");
+}
+
+#[test]
+fn status_reports_a_wired_unlisted_entry_whose_body_was_edited() {
+    let dir = fixture("status-unlisted-edited", &config(""));
+    install(&dir);
+    drop_ask_entries_from_lock(&dir);
+    edit_ask_entry_bodies(&dir);
+    let (code, v) = harness(&dir, &["status"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(ask_states(&v), ["modified", "modified"], "{v}");
+}
+
+#[test]
+fn session_start_names_a_wired_unlisted_entry_whose_body_was_edited() {
+    let dir = fixture("session-unlisted-edited", &config(""));
+    install(&dir);
+    wire_git_hooks(&dir);
+    let ok = path_with(&["urzua", "python3", "git", "sh"]);
+    drop_ask_entries_from_lock(&dir);
+    edit_ask_entry_bodies(&dir);
+    let v = session_start(&dir, &ok, true);
+    assert_eq!(checks_of(&v), ["hook-entry", "hook-entry"], "{v}");
+    assert!(msg(&v).contains("hash differs"), "{v}");
+}
+
 #[test]
 fn session_start_is_silent_for_a_wired_entry_the_lock_does_not_list() {
     let dir = fixture("session-unlisted-wired", &config(""));
