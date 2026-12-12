@@ -51,6 +51,7 @@ mod pointer;
 mod relation;
 mod revision_log;
 mod roadmap;
+mod root_doc;
 mod rule_types;
 mod runner;
 mod scaffold_header;
@@ -102,6 +103,7 @@ pub use pointer::*;
 pub use relation::*;
 pub use revision_log::*;
 pub use roadmap::*;
+pub use root_doc::*;
 pub use rule_types::*;
 pub use runner::*;
 pub use scaffold_header::*;
@@ -328,6 +330,7 @@ mod tests {
             )),
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }

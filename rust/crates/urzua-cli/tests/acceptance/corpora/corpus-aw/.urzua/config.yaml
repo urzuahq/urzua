@@ -1,0 +1,9 @@
+schema_version: 2
+rules:
+  embodiment.consistency: error
+
+record_types:
+  adr:
+    dir: "docs/adr"
+    required_fields: [Status]
+    revision_log: {marker: "**Revision log**", version_bump: {field: Version, classes: [substantive]}}

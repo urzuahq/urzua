@@ -624,3 +624,57 @@ fn the_rule_is_off_unless_configured() {
         .iter()
         .all(|e| e["rule"] != RULE || e["status"] == "not-enabled"));
 }
+
+// ---- new.stale_lock_seconds (MILE-234) ----------------------------------------------
+
+fn age_lock(lock: &Path, seconds: u64) {
+    std::fs::write(lock, "").unwrap();
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+    std::fs::File::options()
+        .write(true)
+        .open(lock)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+}
+
+#[test]
+fn an_empty_lock_younger_than_the_default_stale_age_is_waited_for() {
+    let w = world(
+        "young",
+        "new:\n  check_open_prs: true\n  lock_timeout_seconds: 1\n",
+        "",
+    );
+    let lock = w.work.join(".git/urzua-new.lock");
+    age_lock(&lock, 3);
+    let (code, v, _) = new_report(&w, &[]);
+    assert_eq!(code, 2, "{v}");
+    assert!(lock.exists());
+}
+
+#[test]
+fn an_empty_lock_older_than_the_declared_stale_age_is_taken_as_left_behind() {
+    let w = world(
+        "declared-stale",
+        "new:\n  check_open_prs: true\n  lock_timeout_seconds: 1\n  stale_lock_seconds: 2\n",
+        "",
+    );
+    let lock = w.work.join(".git/urzua-new.lock");
+    age_lock(&lock, 3);
+    let (code, v, _) = new_report(&w, &[]);
+    assert_eq!(code, 0, "{v}");
+    assert!(!lock.exists());
+}
+
+#[test]
+fn a_zero_stale_lock_age_is_refused_at_load() {
+    let w = world("zero-stale", "", "");
+    std::fs::write(
+        w.work.join(".urzua/config.yaml"),
+        config("new:\n  stale_lock_seconds: 0\n", ""),
+    )
+    .unwrap();
+    let (code, v, _) = new_report(&w, &[]);
+    assert_eq!(code, 2, "{v}");
+    assert!(v.to_string().contains("stale_lock_seconds"), "{v}");
+}

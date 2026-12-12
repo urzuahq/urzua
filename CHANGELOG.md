@@ -4,6 +4,13 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.24 (2026-12-12)
+
+### Fixes
+
+- `urzua check --base <ref>` now counts, in `files_examined` and `examined.files`, the changed paths a diff rule judged, not only the record files it loaded. A pull request that changes no record, only a path an `authority` gate protects (a workflow file, say), used to report `files_examined: 0` and `examined: {files: 0}` even though `diff.decider-required` ran on that path, so a gate that reads `examined` failed it as a check that examined nothing, approved or not. Each file is counted once, so a record that is also a judged changed path is not counted twice, and `examined.files` still equals `files_examined`. `records_read_by_any_rule` still counts records only. The `scope` notice on such a run says how many changed paths a diff rule judged instead of "nothing was examined". A run without `--base` reports the same counts as before.
+- `identity.record-symlink-escapes` covers more cases. A declared record directory, or a directory above one, that is itself a symlink is now a blocking finding naming that directory, and so is a tracked link beneath the directory of a type declared `recursive` or `layout: folder`; before, git tracked only the link and the records behind it left the corpus with nothing reported. A tracked entry that git records as a symlink (mode 120000) is refused when a checkout with `core.symlinks` false holds it as a plain file, a record directory or a directory above it included, and the finding names the target git records rather than the plain file. And the rule now runs on `check --stdin-path`, so the editor hook judges an edit at a governed path that is a link at that path and reports the finding, where it used to judge the link's target as an ungoverned file. `urzua doctor` warns (`symlink-refusal-gate`) when the rule is set below `error` in a configuration file that no path gate under `authority.gates` covers, because anyone who can edit that file can lower the refusal; it matches the file against path gates as CI does, case-sensitively.
+
 ## 0.4.23 (2026-12-11)
 
 ### Features

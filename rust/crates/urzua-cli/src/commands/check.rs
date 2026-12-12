@@ -81,6 +81,7 @@ struct Context<'a> {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
     back_pointed: rules::BackPointerEvidence,
     drift: crate::discovery::DriftedRecords,
     claim_ages: HashMap<PathBuf, u64>,
@@ -386,6 +387,7 @@ impl<'a> Context<'a> {
             back_pointer_sources: self.back_pointer_sources.as_ref(),
             decision_gate_sources: self.decision_gate_sources.as_ref(),
             code_citation_sources: self.code_citation_sources.as_ref(),
+            document_sources: self.document_sources.as_ref(),
             back_pointed: &self.back_pointed,
             drifted: &self.drift.drifted,
             fresh: &self.drift.fresh,
@@ -826,7 +828,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     notices.extend(unmatched);
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
-    // Counted over the same set `files_examined` counts (`BUG-40`). Rules run
+    // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
     // over the whole corpus because a reference resolves against records outside
     // the scope (`BUG-67`); what is *reported on* is the scope.
     let records_read_by_any_rule = urzua_core::report::records_read_by_any_rule_within(
@@ -1788,6 +1790,7 @@ struct SourceInputs {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
 }
 
 /// The claims the declared commit trailers make on the `--base` range. Without
@@ -1909,6 +1912,12 @@ fn read_source_inputs(
         rules::RULE_CODE_DANGLING_BUG_REFERENCE,
         code_citation_sources.as_ref(),
     ));
+    let document_sources = if wanted(&[rules::RULE_DOCUMENT_RESOLUTION]) {
+        crate::discovery::read_document_sources(repo_root, discovered, config)?
+    } else {
+        None
+    };
+    notices.extend(unread_document_notice(repo_root, document_sources.as_ref()));
     Ok(SourceInputs {
         claims,
         trailer_claims,
@@ -1920,6 +1929,7 @@ fn read_source_inputs(
         back_pointer_sources,
         decision_gate_sources,
         code_citation_sources,
+        document_sources,
     })
 }
 
@@ -1949,6 +1959,45 @@ fn non_text_source_notice(
             "{} source file(s) are not valid UTF-8 and were not read, so a citation in them is not judged: {shown}{}; convert them to UTF-8 or take them out of the declared paths",
             paths.len(),
             if more > 0 { format!(" and {more} more") } else { String::new() }
+        ),
+        detail: None,
+    })
+}
+
+/// A warning naming each declared document `document.resolution` could not
+/// read as text, and why: a symlink is never followed, anything else that is
+/// not UTF-8 is not text.
+fn unread_document_notice(
+    repo_root: &Path,
+    sources: Option<&rules::BackPointerSources>,
+) -> Option<Notice> {
+    let mut unread: Vec<String> = sources?
+        .files
+        .iter()
+        .filter(|f| f.content.is_none())
+        .map(|f| {
+            let regular = std::fs::symlink_metadata(repo_root.join(&f.path))
+                .map(|m| m.is_file())
+                .unwrap_or(false);
+            let why = if regular {
+                "not valid UTF-8"
+            } else {
+                "not a regular file (a symlink is not followed)"
+            };
+            format!("{} ({why})", f.path.display())
+        })
+        .collect();
+    if unread.is_empty() {
+        return None;
+    }
+    unread.sort();
+    Some(Notice {
+        severity: NoticeSeverity::Warning,
+        subject: rules::RULE_DOCUMENT_RESOLUTION.to_string(),
+        message: format!(
+            "{} declared document(s) were not read, so a citation or link in them is not judged: {}; point `documents` at a regular text file",
+            unread.len(),
+            unread.join(", ")
         ),
         detail: None,
     })
@@ -2778,6 +2827,7 @@ fn load_context<'a>(
             back_pointer_sources: sources.back_pointer_sources,
             decision_gate_sources: sources.decision_gate_sources,
             code_citation_sources: sources.code_citation_sources,
+            document_sources: sources.document_sources,
             back_pointed,
             drift,
             claim_ages,
@@ -3356,11 +3406,15 @@ fn status_and_examined(
     (notices, has_unmatched): (&mut Vec<Notice>, bool),
     (base, selection): (Option<&str>, Option<&[String]>),
 ) -> (urzua_core::report::ReportStatus, usize) {
-    let examined = session
+    let records: std::collections::BTreeSet<&Path> = session
         .records
         .iter()
-        .filter(|r| scope.in_scope.contains(r.path.as_path()))
-        .count();
+        .map(|r| r.path.as_path())
+        .filter(|p| scope.in_scope.contains(*p))
+        .collect();
+    let examined = records.len();
+    let judged_paths = changed_paths_judged(executions);
+    let files = records.union(&judged_paths).count();
     let empty_diff = scope
         .diff
         .as_ref()
@@ -3368,7 +3422,7 @@ fn status_and_examined(
     if let Some(d) = scope.diff.as_ref().filter(|_| empty_diff) {
         notices.push(empty_diff_notice(
             scope.reached_before_narrowing,
-            d.changed_paths.len(),
+            (d.changed_paths.len(), judged_paths.len()),
             base.unwrap_or_default(),
         ));
     }
@@ -3397,7 +3451,22 @@ fn status_and_examined(
     if status == urzua_core::report::ReportStatus::NotRun && !(examined == 0 && has_unmatched) {
         notices.push(not_run_reason(examined));
     }
-    (status, examined)
+    (status, files)
+}
+
+/// The changed paths a diff-scoped rule reached a verdict about: files a run
+/// examined though they are not records (`ADR-106` amendment of 2026-12-11).
+fn changed_paths_judged(executions: &[RuleExecution]) -> std::collections::BTreeSet<&Path> {
+    executions
+        .iter()
+        .filter(|e| e.status == urzua_core::report::RuleStatus::Ran)
+        .filter(|e| {
+            e.population
+                .as_ref()
+                .is_some_and(|p| p.unit() == urzua_core::report::PopulationUnit::ChangedPath)
+        })
+        .flat_map(|e| e.examined_paths.iter().map(|p| p.as_path()))
+        .collect()
 }
 
 /// Whether every declared record directory is there and holds no record yet: the
@@ -3504,14 +3573,23 @@ fn unmatched_path_notices(session: &Session, scope: &ReportScope) -> Vec<Notice>
         .collect()
 }
 
-fn empty_diff_notice(reached_before_narrowing: usize, changed_paths: usize, base: &str) -> Notice {
+fn empty_diff_notice(
+    reached_before_narrowing: usize,
+    (changed_paths, judged_paths): (usize, usize),
+    base: &str,
+) -> Notice {
+    let examined = if judged_paths == 0 {
+        "nothing was examined".to_string()
+    } else {
+        format!("no record was examined; a diff rule judged {judged_paths} changed path(s)")
+    };
     let message = if reached_before_narrowing > 0 {
         format!(
-            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); nothing was examined"
+            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); {examined}"
         )
     } else {
         format!(
-            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); nothing was examined"
+            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); {examined}"
         )
     };
     Notice {

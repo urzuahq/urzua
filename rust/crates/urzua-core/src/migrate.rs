@@ -115,6 +115,8 @@ mod tests {
             block_on: None,
             attestation: Default::default(),
             new: Default::default(),
+            waive: Default::default(),
+            migrate: Default::default(),
             discovery: Default::default(),
             harness: None,
             authority: None,

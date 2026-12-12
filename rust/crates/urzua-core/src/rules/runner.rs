@@ -118,6 +118,9 @@ pub struct RuleCtx<'a> {
     /// The source files `code.dangling-bug-reference` reads, filtered to its
     /// declared extensions; `None` when the rule is absent or off.
     pub code_citation_sources: Option<&'a BackPointerSources>,
+    /// The root documents `document.resolution` reads, from its `documents`
+    /// option; `None` when the rule is absent or off.
+    pub document_sources: Option<&'a BackPointerSources>,
     pub back_pointed: &'a BackPointerEvidence,
     pub drifted: &'a HashSet<PathBuf>,
     pub fresh: &'a HashSet<PathBuf>,
@@ -462,6 +465,7 @@ mod tests {
             population: None,
             status: RuleStatus::Ran,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }

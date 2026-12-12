@@ -99,6 +99,14 @@ pub struct Config {
     /// took. Absent means it does not, and touches no remote.
     #[serde(default, skip_serializing_if = "NewDecl::is_default")]
     pub new: NewDecl,
+    /// The values `urzua waive --from-report` writes and bounds a run by
+    /// (`MILE-234`, `SPEC-3`). Absent means today's values.
+    #[serde(default, skip_serializing_if = "WaiveDecl::is_default")]
+    pub waive: WaiveDecl,
+    /// The bound `urzua migrate --filenames` reads files under (`MILE-234`,
+    /// `SPEC-3`). Absent means today's value.
+    #[serde(default, skip_serializing_if = "MigrateDecl::is_default")]
+    pub migrate: MigrateDecl,
     /// Which files discovery reads beyond the tracked ones (`ADR-92`,
     /// `MILE-206`, `SPEC-3`). Absent means the tracked and staged files only.
     #[serde(default, skip_serializing_if = "DiscoveryDecl::is_default")]
@@ -368,6 +376,10 @@ pub struct NewDecl {
     /// Seconds a second `new` waits for the numbering lock. Default 10.
     #[serde(default = "NewDecl::default_lock_timeout")]
     pub lock_timeout_seconds: u32,
+    /// Seconds a lock file with no readable holder, or a reaper guard, may sit
+    /// before it is taken as left behind. Default 5.
+    #[serde(default = "NewDecl::default_stale_lock")]
+    pub stale_lock_seconds: u32,
 }
 
 impl NewDecl {
@@ -383,6 +395,9 @@ impl NewDecl {
     fn default_lock_timeout() -> u32 {
         10
     }
+    fn default_stale_lock() -> u32 {
+        5
+    }
     pub fn is_default(&self) -> bool {
         *self == NewDecl::default()
     }
@@ -396,6 +411,85 @@ impl Default for NewDecl {
             remote: Self::default_remote(),
             fetch_timeout_seconds: Self::default_fetch_timeout(),
             lock_timeout_seconds: Self::default_lock_timeout(),
+            stale_lock_seconds: Self::default_stale_lock(),
+        }
+    }
+}
+
+/// The `waive` key (`MILE-234`, `SPEC-3`): the values `urzua waive --from-report`
+/// writes into a draft and bounds a run by.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaiveDecl {
+    /// Characters of a draft's title kept before the file name is built.
+    /// Default 100.
+    #[serde(default = "WaiveDecl::default_title_max_chars")]
+    pub title_max_chars: usize,
+    /// How many times a run takes a number again because another file claimed
+    /// it. Default 5.
+    #[serde(default = "WaiveDecl::default_retakes")]
+    pub retakes: usize,
+    /// The heading over the findings in a draft's body. Default `Findings`.
+    #[serde(default = "WaiveDecl::default_findings_heading")]
+    pub findings_heading: String,
+}
+
+impl WaiveDecl {
+    fn default_title_max_chars() -> usize {
+        100
+    }
+    fn default_retakes() -> usize {
+        5
+    }
+    fn default_findings_heading() -> String {
+        "Findings".to_string()
+    }
+    pub fn is_default(&self) -> bool {
+        *self == WaiveDecl::default()
+    }
+}
+
+/// A title is slugged to ASCII, one byte a character, so this leaves 55 of a
+/// file system's 255 bytes for the rest of the name. For the default
+/// `PREFIX-N-slug.md` name that holds a prefix of 40 bytes or less (the number,
+/// two hyphens and `.md` take 15); a longer prefix, or a declared `identity`
+/// pattern, can still overflow.
+const WAIVE_TITLE_MAX_CHARS_CEILING: usize = 200;
+
+impl Default for WaiveDecl {
+    fn default() -> Self {
+        WaiveDecl {
+            title_max_chars: Self::default_title_max_chars(),
+            retakes: Self::default_retakes(),
+            findings_heading: Self::default_findings_heading(),
+        }
+    }
+}
+
+/// The `migrate` key (`MILE-234`, `SPEC-3`): the bound `urzua migrate
+/// --filenames` reads files under.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MigrateDecl {
+    /// Bytes above which a tracked file is not read for citations of a renamed
+    /// record. Default 2097152 (2 MiB).
+    #[serde(default = "MigrateDecl::default_max_scanned_bytes")]
+    pub max_scanned_bytes: u64,
+}
+
+impl MigrateDecl {
+    fn default_max_scanned_bytes() -> u64 {
+        2 * 1024 * 1024
+    }
+    pub fn is_default(&self) -> bool {
+        *self == MigrateDecl::default()
+    }
+}
+
+impl Default for MigrateDecl {
+    fn default() -> Self {
+        MigrateDecl {
+            max_scanned_bytes: Self::default_max_scanned_bytes(),
         }
     }
 }
@@ -977,6 +1071,11 @@ pub struct RuleSetting {
     /// meaningful to that rule, which needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extensions: Option<Vec<String>>,
+    /// The root documents `document.resolution` reads (`MILE-37`): exact
+    /// repository paths, normalised at load. Only meaningful to that rule,
+    /// which needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documents: Option<Vec<String>>,
     /// The comment leaders `code.dangling-bug-reference` reads, per extension
     /// (`rs: ["//"]`, `sh: ["#"]`). An extension with no entry, and a rule that
     /// declares none, read the built-in leader set the back-pointer rules use.
@@ -3123,6 +3222,12 @@ const RULE_OPTIONS: &[RuleOption] = &[
         fallback_for_undeclared_statuses: false,
     },
     RuleOption {
+        name: "documents",
+        consequence_if_missing: "reads no document and can never report",
+        optional: false,
+        fallback_for_undeclared_statuses: false,
+    },
+    RuleOption {
         name: "extensions",
         consequence_if_missing: "reads no source file extension and can never report",
         optional: false,
@@ -4791,12 +4896,13 @@ fn normalize_rule_paths(config: &mut Config) -> Result<(), ConfigError> {
     // findings all use the same spelling.
     for (name, setting) in config.rules.iter_mut() {
         let level = setting.level;
-        let path_options: [(&'static str, &mut Option<Vec<String>>); 6] = [
+        let path_options: [(&'static str, &mut Option<Vec<String>>); 7] = [
             ("published_paths", &mut setting.published_paths),
             ("source_paths", &mut setting.source_paths),
             ("application_paths", &mut setting.application_paths),
             ("exclude_paths", &mut setting.exclude_paths),
             ("back_pointer_paths", &mut setting.back_pointer_paths),
+            ("documents", &mut setting.documents),
             ("test_paths", &mut setting.test_paths),
         ];
         for (option, paths) in path_options {
@@ -5819,6 +5925,24 @@ fn check_declared_keys(config: &Config) -> Result<(), ConfigError> {
     }
     if config.new.lock_timeout_seconds == 0 {
         return bad("new.lock_timeout_seconds must be at least 1".to_string());
+    }
+    if config.new.stale_lock_seconds == 0 {
+        return bad("new.stale_lock_seconds must be at least 1".to_string());
+    }
+    if !(1..=WAIVE_TITLE_MAX_CHARS_CEILING).contains(&config.waive.title_max_chars) {
+        return bad(format!(
+            "waive.title_max_chars must be between 1 and {WAIVE_TITLE_MAX_CHARS_CEILING}, so the file name stays within a 255-byte file system limit"
+        ));
+    }
+    let heading = &config.waive.findings_heading;
+    if heading.trim().is_empty() || heading.contains(['\n', '\r']) {
+        return bad(format!(
+            "waive.findings_heading '{}' must be one non-empty line",
+            heading.escape_debug()
+        ));
+    }
+    if config.migrate.max_scanned_bytes == 0 {
+        return bad("migrate.max_scanned_bytes must be at least 1".to_string());
     }
     // `asserted` takes `--by` as given, so there is no verification to require
     // (`ADR-89` section 5).
@@ -8896,6 +9020,35 @@ mod option_table_tests {
 mod validation_order_tests {
     use super::*;
 
+    /// `MILE-234`: a configuration declaring none of the authoring values reads
+    /// the values the commands carried before they were configurable.
+    #[test]
+    fn a_config_declaring_no_authoring_value_reads_todays_values() {
+        let config = parse("schema_version: 2\nrecord_types: {}\n").unwrap();
+        assert_eq!(config.new.stale_lock_seconds, 5);
+        assert_eq!(config.waive.title_max_chars, 100);
+        assert_eq!(config.waive.retakes, 5);
+        assert_eq!(config.waive.findings_heading, "Findings");
+        assert_eq!(config.migrate.max_scanned_bytes, 2 * 1024 * 1024);
+    }
+
+    /// `MILE-234`: a title cut the file name cannot hold is refused at load, not
+    /// at the write; the ceiling itself is accepted.
+    #[test]
+    fn a_title_cut_beyond_the_file_name_ceiling_is_refused() {
+        let with = |n: usize| {
+            parse(&format!(
+                "schema_version: 2\nrecord_types: {{}}\nwaive:\n  title_max_chars: {n}\n"
+            ))
+        };
+        assert!(with(200).is_ok());
+        let err = with(201).unwrap_err().to_string();
+        assert!(
+            err.contains("waive.title_max_chars") && err.contains("200"),
+            "{err}"
+        );
+    }
+
     /// A valid config. Every `@NAME` is a slot: `SLOTS` holds its valid
     /// default and `FAULTS` the faulty value that replaces it.
     const TEMPLATE: &str = "schema_version: 2
@@ -8903,6 +9056,8 @@ mod validation_order_tests {
 @TOPB
 @TOPC
 @TOPD
+@TOPE
+@TOPF
 record_types:
   adr:
     dir: @ADRDIR
@@ -8996,6 +9151,8 @@ rules:
         ("@TOPB", ""),
         ("@TOPC", ""),
         ("@TOPD", ""),
+        ("@TOPE", ""),
+        ("@TOPF", ""),
         ("@ADRDIR", "docs/adr"),
         ("@ADREXCL", ""),
         ("@ADRLOG", ""),
@@ -9058,6 +9215,12 @@ rules:
         ),
         ("@TOPC", "new:\n  fetch_timeout_seconds: 0",
             "relation_pairs: new.fetch_timeout_seconds must be at least 1",
+        ),
+        ("@TOPE", "waive:\n  title_max_chars: 0",
+            "relation_pairs: waive.title_max_chars must be between 1 and 200, so the file name stays within a 255-byte file system limit",
+        ),
+        ("@TOPF", "migrate:\n  max_scanned_bytes: 0",
+            "relation_pairs: migrate.max_scanned_bytes must be at least 1",
         ),
         ("@TOPD", "attestation:\n  identity: asserted\n  require_verified: true",
             "relation_pairs: attestation.require_verified: true cannot be combined with identity: asserted, which takes --by as given and verifies nothing",

@@ -1,0 +1,8 @@
+# Never reflow or normalize these fixtures: the pin hashes and the revision-log rows are the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; the adr type declares a version field a re-pin may bump; not a record.
+  - path: docs/adr/ADR-1-pinned.md
+    irregularity: none -- an Accepted ADR pinning the whole of src/a.rs, the state two branches each re-pin.
+  - path: src/a.rs
+    irregularity: the pinned file; one case edits its first function on one branch and its last on the other, which git merges without a conflict.
