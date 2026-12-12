@@ -182,14 +182,14 @@ fn process_alive(pid: u32) -> bool {
 /// Removes `path` if it still names the dead `holder` (or nobody), under a guard file
 /// that only one waiter can hold at a time. A waiter that cannot take the guard
 /// leaves the lock alone and retries.
-fn remove_if_stale(path: &Path, holder: Option<u32>) {
+fn remove_if_stale(path: &Path, holder: Option<u32>, stale_after: Duration) {
     let guard = path.with_extension("lock.reap");
     // A guard left by a crashed reaper is old; the work under it takes microseconds.
     let old = std::fs::metadata(&guard)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age > Duration::from_secs(5));
+        .is_some_and(|age| age > stale_after);
     if old {
         let _ = std::fs::remove_file(&guard);
     }
@@ -208,7 +208,11 @@ fn remove_if_stale(path: &Path, holder: Option<u32>) {
     let _ = std::fs::remove_file(&guard);
 }
 
-pub(crate) fn acquire_lock(repo_root: &Path, timeout_seconds: u32) -> LockOutcome {
+pub(crate) fn acquire_lock(
+    repo_root: &Path,
+    timeout_seconds: u32,
+    stale_lock_seconds: u32,
+) -> LockOutcome {
     let dir = match git_common_dir(repo_root) {
         Ok(d) => d,
         Err(e) => return LockOutcome::Unavailable(format!("no git common directory ({e})")),
@@ -216,6 +220,7 @@ pub(crate) fn acquire_lock(repo_root: &Path, timeout_seconds: u32) -> LockOutcom
     let path = dir.join("urzua-new.lock");
     let started = Instant::now();
     let deadline = Duration::from_secs(u64::from(timeout_seconds));
+    let stale_after = Duration::from_secs(u64::from(stale_lock_seconds));
     loop {
         match std::fs::OpenOptions::new()
             .write(true)
@@ -237,7 +242,7 @@ pub(crate) fn acquire_lock(repo_root: &Path, timeout_seconds: u32) -> LockOutcom
                         .and_then(|m| m.modified())
                         .ok()
                         .and_then(|t| t.elapsed().ok())
-                        .is_some_and(|age| age < Duration::from_secs(5));
+                        .is_some_and(|age| age < stale_after);
                 let stale = match holder {
                     Some(pid) => !process_alive(pid),
                     None => !young_and_empty,
@@ -248,7 +253,7 @@ pub(crate) fn acquire_lock(repo_root: &Path, timeout_seconds: u32) -> LockOutcom
                     // the lock the faster one had just taken. So removal is guarded
                     // by a second `create_new` file, and the lock is read again
                     // under the guard; only a lock still stale is removed.
-                    remove_if_stale(&path, holder);
+                    remove_if_stale(&path, holder, stale_after);
                     continue;
                 }
                 if started.elapsed() >= deadline {
@@ -341,7 +346,7 @@ mod tests {
         gone.wait().unwrap();
         let lock = dir.join(".git/urzua-new.lock");
         std::fs::write(&lock, format!("{}\n", gone.id())).unwrap();
-        match acquire_lock(&dir, 2) {
+        match acquire_lock(&dir, 2, 5) {
             LockOutcome::Held(held) => {
                 assert_eq!(
                     std::fs::read_to_string(&lock).unwrap().trim(),
@@ -353,5 +358,39 @@ mod tests {
         }
         assert!(!lock.exists());
         assert!(!dir.join(".git/urzua-new.lock.reap").exists());
+    }
+
+    fn aged(path: &Path, seconds: u64) {
+        std::fs::write(path, "").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(seconds))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_reaper_guard_is_cleared_only_once_older_than_the_declared_stale_age() {
+        let scratch =
+            Scratch(std::env::temp_dir().join(format!("urzua-guard-{}", std::process::id())));
+        let dir = scratch.0.clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = dir.join("urzua-new.lock");
+        let guard = dir.join("urzua-new.lock.reap");
+
+        aged(&lock, 0);
+        aged(&guard, 100);
+        remove_if_stale(&lock, None, Duration::from_secs(10_000));
+        assert!(lock.exists(), "a guard younger than the stale age is kept");
+        assert!(guard.exists());
+
+        remove_if_stale(&lock, None, Duration::from_secs(10));
+        assert!(
+            !lock.exists(),
+            "a guard older than the stale age is cleared"
+        );
+        assert!(!guard.exists());
     }
 }
