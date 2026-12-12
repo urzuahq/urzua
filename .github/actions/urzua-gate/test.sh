@@ -243,6 +243,75 @@ code=$?
 { [ "$code" -eq 0 ] && grep -qx 'check_code=2' "$d/out" && grep -q '^dir=' "$d/out" && grep -q 'NOT RUN' "$tmp/c.md"; }
 expect "run: a working directory that cannot be entered is recorded as exit 2 and reported NOT RUN" $?
 
+# ---- the run step: --actors-expected ----
+# A fake urzua logs each invocation, so these cases see the arguments that reach
+# `check --base`. A pull-request run passes `--actors-expected` whatever `actors`
+# says and whether or not the actors file was written, so `require_evidence:
+# expected` fails closed on it (MILE-375); a merge-queue run, with no pull
+# request number, passes nothing.
+cat >"$tmp/fakebin/urzua-fake" <<'BIN'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_URZUA_LOG"
+echo '{}'
+exit "${FAKE_URZUA_CODE:-0}"
+BIN
+chmod +x "$tmp/fakebin/urzua-fake"
+pr_step() { # ACTORS, PR_NUMBER, FAKE_API [, action dir] -> base.txt, output.txt, step.txt
+  local action="${4:-$here}"
+  rm -rf "$tmp/runner" && mkdir -p "$tmp/runner/ws"
+  : >"$tmp/base.txt" && : >"$tmp/output.txt"
+  ACTORS="$1" PR_NUMBER="$2" FAKE_API="$3" FAKE_PULL="$here/fixtures/pull.json" \
+    FAKE_REVIEWS="$here/fixtures/reviews-approved.json" REPO=o/r BASE_REF=main WORKDIR=. \
+    BIN="$tmp/fakebin/urzua-fake" FAKE_URZUA_LOG="$tmp/urzua.log" \
+    GITHUB_WORKSPACE="$tmp/runner/ws" RUNNER_TEMP="$tmp/runner" GITHUB_OUTPUT="$tmp/output.txt" \
+    GITHUB_ACTION_PATH="$action" \
+    bash -e -o pipefail -c '"$GITHUB_ACTION_PATH/run-check.sh"' >"$tmp/step.txt" 2>&1
+  local rc=$?
+  grep '^check --base' "$tmp/urzua.log" >"$tmp/base.txt" 2>/dev/null
+  rm -f "$tmp/urzua.log"
+  return "$rc"
+}
+gate_out="$tmp/runner/urzua-gate"
+
+pr_step true 7 ok
+{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected --actors $gate_out/actors.json" ] \
+  && grep -qx 'base_code=0' "$tmp/output.txt"; }
+expect "run step: a pull-request run with the actors file passes --actors-expected and --actors" $?
+
+pr_step true 7 fail
+{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ] \
+  && grep -q 'could not be written' "$tmp/step.txt"; }
+expect "run step: a pull-request run whose actors file could not be written still passes --actors-expected" $?
+
+pr_step false 7 ok
+[ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ]
+expect "run step: a pull-request run with actors off passes --actors-expected" $?
+
+pr_step true "" ok
+{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main" ] && grep -q 'no pull request number' "$tmp/step.txt"; }
+expect "run step: a merge-queue run, with no pull request number, passes nothing" $?
+
+FAKE_URZUA_CODE=1 pr_step false "" ok
+grep -qx 'base_code=1' "$tmp/output.txt"
+expect "run step: check --base's exit code is the step's base_code" $?
+
+# A helper the step runs that cannot run (a lost exec bit) either still lets
+# --actors-expected reach `check --base` or fails the step; it never runs the
+# check unmarked and passes.
+cp -a "$here" "$tmp/action"
+helper_ok=0
+for helper in "$tmp/action"/*.sh; do
+  case "$(basename "$helper")" in run-check.sh | test.sh) continue ;; esac
+  chmod -x "$helper"
+  pr_step true 7 ok "$tmp/action"; rc=$?
+  chmod +x "$helper"
+  if ! grep -q -- '--actors-expected' "$tmp/base.txt" && [ "$rc" -eq 0 ]; then
+    echo "     $(basename "$helper") not executable: $(cat "$tmp/base.txt"), step exit $rc" >&2
+    helper_ok=1
+  fi
+done
+expect "run step: a helper that cannot run never leaves a pull-request run unmarked" "$helper_ok"
+
 # ---- base resolution ----
 base() { # event, input, queue base
   EVENT_NAME="$1" BASE_REF="$2" QUEUE_BASE="$3" "$here/resolve-base.sh"
