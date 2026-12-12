@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "bundle_version": "0.4.22",
+  "bundle_version": "0.4.23",
   "adapters": [
     "claude-code"
   ],
