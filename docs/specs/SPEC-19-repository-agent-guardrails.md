@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.41'
+Version: '0.43'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -59,7 +59,8 @@ nine sections, grouped by what kind of guardrail they are:
 - **Never silently rewrite an Accepted decision** — a correction after `Accepted` gets a dated
   Amendment or a new narrowing/superseding record, never a silent edit to Decision/Consequences.
 - **A record's Status: who sets it** — filing a record isn't deciding it; an ADR's or RFC's `Status`
-  is the maintainer's. The PR that fully delivers a milestone sets its `Realized-by` and `Done`
+  is the maintainer's decision, which an agent writes only when the maintainer has asked for that move
+  (the maintainer, 2026-12-11). The PR that fully delivers a milestone sets its `Realized-by` and `Done`
   itself (`MILE-183`). A bug fixed in the PR that files it is filed `Fixed` there, with the test that
   proves the fix in `Realized-by`, and the maintainer's merge of that PR is the decision (`ADR-84`,
   `MILE-117`); a bug filed without a fix stays `Open`. Covers any other field asserting a decision was reached on someone's behalf,
@@ -325,3 +326,5 @@ and this section claims only what each place does.
 > | 2026-12-07 | Bumped to `0.39`. `AGENTS.md`'s list of protected paths follows `authority.gates` in `.urzua/config.yaml`, which now names the same paths as garita's `protected` list and `.github/CODEOWNERS`: `.github` whole, the files the harness keeps (`.urzua/override-log.md`, `.urzua/harness.lock`), the release files, installers, toolchain and supply-chain settings, secret files, `.gitignore`, `.coderabbit.yaml`, `.garita`, `.orch`, `AGENTS.md` and TLA+ and Quint specs. The review loop's merge step says an agent merges its own PR once checks, garita and a fresh independent review pass, and that the maintainer merges a protected path, a decided `Status` and a release. **Why:** the maintainer's decision 1064 of 2026-12-02 ("A": auto-merge guarded; protected stays mine), relayed by central with their words "Let's relax garita policy to allow you to ship without my approval, auto merge"; part 1, garita's `protected` class, merged in #730. | **structural** |
 > | 2026-12-08 | Bumped to `0.40`. `/repin` and `/reverify` put their lines for the pull request body in the `pull_request_lines` of the one JSON report `urzua harness record` prints, not on stderr, and `AGENTS.md`'s instruction to list every re-pin and its reason is to name those lines once the maintainer applies that protected-path patch (the edit to `AGENTS.md` and the regenerated `.claude/commands/`); until then it does not. **Why:** `MILE-366` items 5 and 6; the maintainer's decision 1529 on the org status page, 2026-12-08: "a: One wrapper report: status, the child reports in a list, schema_version; refusal is status not-run, exit 2". | **substantive** |
 > | 2026-12-09 | Bumped to `0.41`. Which acts are refused and which are reported: with `protected-paths.refuse_at_edit` only the protected paths it names are refused at edit time and the rest are reported after the edit, and the editor hook's fallback when urzua cannot run lets the edit through with the `not-run` report instead of refusing. `AGENTS.md`'s accepted-risk list changes with the maintainer's patch. **Why:** `ADR-114` items 1 and 3, built by `MILE-417`. | **substantive** |
+> | 2026-12-11 | Bumped to `0.42`. `AGENTS.md`'s "A record's Status: who sets it" and "Who accepts a record, and the accepted risk" say an agent may move an ADR or RFC to a decided status when the maintainer has asked for it, with a revision row quoting the instruction; `authority` gates only the protected paths, the `acceptance` guardrail is off once the maintainer applies the configuration change, and the protected paths, releases, host settings and irreversible actions stay the maintainer's. The accepted-risk list drops the route of a Bash command writing a status. The installed `urzua harness` block is unchanged, since `harness install` writes it; `MILE-424` plans making it follow the configuration. **Why:** the maintainer, in their chat with the orchestrator on 2026-12-11: "Yeah can we just remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11. | **substantive** |
+> | 2026-12-11 | Bumped to `0.43`. `AGENTS.md`'s "Who accepts a record, and the accepted risk" states the configuration as it is: `.urzua/config.yaml` declares no `adr` or `rfc` type gate and the `acceptance` guardrail is off, and `authority` gates only the protected paths, which stay the maintainer's; it no longer says the gates still refuse or ask until the change is applied. **Why:** the maintainer applied the configuration change in #840 (e98903a). | **structural** |

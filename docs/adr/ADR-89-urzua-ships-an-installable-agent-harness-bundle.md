@@ -1193,6 +1193,32 @@ Status of this amendment: accepted by the maintainer on 2026-12-09, through `ADR
 The protected-path list itself, `authority`, and the accepted-risk list are otherwise unchanged until
 the configuration and documentation changes `ADR-114` names are made.
 
+## Amendment (2026-12-11): agents may move an ADR or RFC to a decided status
+
+The maintainer decided on 2026-12-11, in their chat with the orchestrator: "Yeah can we just remove the
+agents can't move an ADR or RFC". The Decision text above is unchanged; this repository's use of section 4
+narrows to the protected paths:
+
+1. **The type gates are removed.** This repository's `authority.gates` no longer names `adr` or `rfc`. An
+   agent may move an ADR to `Accepted`, `Rejected`, `Superseded` or `Retired`, or an RFC to `Accepted`,
+   `Rejected` or `Superseded`, when the maintainer has asked for that move; neither the editor hook nor
+   `diff.decider-required` treats a status move as gated.
+2. **The paths gate stays.** The protected paths of decision 2607 are still the maintainer's: an edit to
+   them is refused or reported as the amendment of 2026-12-09 (`ADR-114`) sets, and `diff.decider-required`
+   still requires a decider for a change to one. `decider_table`, `waivable` and `evidence` are unchanged.
+3. **The acceptance guardrail is off.** With no type gate it has nothing to gate, and an enabled
+   `acceptance` with no type gate is a load error (`SPEC-3`); `ADR-102`'s amendment of the same date records
+   it.
+4. **The engine is unchanged.** Type gates in `authority`, the `acceptance` guardrail and
+   `diff.decider-required` remain what any repository may configure (`SPEC-3`); only this repository stops
+   gating status moves.
+5. **The accepted risk.** The routes past the guardrail that concern a status (a Bash command that writes
+   one, a waiver that silences a gated move) no longer apply here, since no status move is gated; for the
+   protected paths the list stands.
+
+`.urzua/config.yaml` is a protected path, so the maintainer applies the configuration change; until it is
+applied, the type gates and the guardrail stay in force.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1260,3 +1286,5 @@ the configuration and documentation changes `ADR-114` names are made.
 > | 2026-11-18 | Closing note on this pull request's earlier rows: the second and third rows of 2026-11-17 about the amendment on approvals given at the agent host's prompt (the rewrite after a security review, and the change for a gated move with no approval) describe intermediate states the merged change does not contain (a stored approval, its pending, confirmed and invalid states, and a report of approvals a shell command wrote); the latest rewrite describes what ships. **Why:** rows are history and stay; this says which of them never shipped. | **structural** |
 > | 2026-12-09 | Amendment added: item 4, an agent acting as the maintainer, tied to two exposures (a merge past the gate; Accept and Apply commits under the maintainer's git identity). The Decision is unchanged. **Why:** a security report relayed by central on 2026-12-09 asked that the entry name both exposures so their mitigation is recorded in one place: "Tie that entry to two concrete exposures, so the mitigation lives in one place". | **substantive** |
 > | 2026-12-09 | Amendment added: `on_unjudged` for `protected-paths` becomes allow and section 4's edit-time refusal narrows, per `ADR-114`. Decision text unchanged. **Why:** `ADR-114`, accepted by the maintainer on 2026-12-09 (status page task 2348, ff03e31), amends this record. | **substantive** |
+> | 2026-12-11 | Amendment added: agents may move an ADR or RFC to a decided status; this repository's section 4 gates narrow to the protected paths and the acceptance guardrail is off. Decision text unchanged. **Why:** the maintainer, in their chat with the orchestrator on 2026-12-11: "Yeah can we just remove the agents can't move an ADR or RFC". | **substantive** |
+> | 2026-12-11 | Note: #840 applied the amendment of 2026-12-11 to `.urzua/config.yaml` (e98903a): no `adr` or `rfc` type gate and the `acceptance` guardrail off. Amendment and Decision text unchanged. **Why:** records where the amendment's configuration change landed. | **structural** |

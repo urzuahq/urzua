@@ -232,8 +232,11 @@ narrows/supersedes it and say so explicitly in both places. `Status` is never si
 ## A record's Status: who sets it
 
 Filing a record is not deciding it. Create records as `Draft`/`Open`/`Planned` and leave `Status`
-there, with two exceptions. An ADR's or RFC's `Status` (`Accepted`, `Rejected`, `Superseded`) is the
-maintainer's decision and is never yours to set, however finished the work looks. A `milestone` is
+there, with two exceptions. An ADR's or RFC's `Status` (`Accepted`, `Rejected`, `Superseded`, an ADR
+also `Retired`) is the maintainer's decision: you may write it when the maintainer has asked for that
+move (the maintainer, 2026-12-11: "Yeah can we just remove the agents can't move an ADR or RFC";
+`ADR-89` and `ADR-102`, amendments of 2026-12-11), with a revision row quoting their instruction, and
+never on your own judgement, however finished the work looks. A `milestone` is
 different: the PR that fully delivers it sets its `Realized-by` locators (the code and tests that
 deliver it) and `Status: Done` in that same PR, with a structural revision row citing the PR, and the
 maintainer reviewing the PR is the human decision. `status.delivery-agreement` fails when they
@@ -254,11 +257,11 @@ text and waive it with the decision quoted (`ADR-96`, item waivers; `ADR-101`, n
 ## Who accepts a record, and the accepted risk
 
 `authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
-decider for an ADR or RFC moving to `Accepted`, `Rejected` or `Superseded` (an ADR also `Retired`) and for the protected paths, the maintainer's always-them list of decision 2607 (`.github/workflows`,
+decider for the protected paths, the maintainer's always-them list of decision 2607 (`.github/workflows`,
 `.github/actions`, `knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, any `.env`,
 `.env.*`, `*.pem` or `*.key` file, and `.gitignore`), the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
-edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that does either (a
-file hard-linked to a protected or gated one included, on Unix), and no override lifts it;
+edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that writes one (a
+file hard-linked to a protected one included, on Unix), and no override lifts it;
 a person edits outside the agent harness. In CI `diff.decider-required` checks that the pull request's
 author is the maintainer. That is **authorship, not who decided**: agents here run under the
 maintainer's token, so it cannot tell an agent from the maintainer.
@@ -270,11 +273,18 @@ and the post-command check, `check` and `diff.decider-required` report it; it is
 to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
 report (`ADR-114` item 1); CI's gate still fails closed.
 
+An ADR or RFC moving to a decided status is not gated (the maintainer, 2026-12-11: "Yeah can we just
+remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11): an agent
+may make that move when the maintainer has asked for it, and the `acceptance` guardrail is off. The
+protected paths, a release, the repository's host settings and any action that cannot be undone stay the
+maintainer's. This repository's `.urzua/config.yaml` declares no type gate for `adr` or `rfc`, and its
+`acceptance` guardrail is off; its `authority` gates only the protected paths.
+
 **Accepted risk (the maintainer, 2026-11-05: "We just need to clearly document this for now and accept
 the risk"; narrowed 2026-11-06, `ADR-89`).** These routes still get past the guardrail, so the rule that you
-never accept a record or touch a guardrail rests on this file and on the person reading the diff:
+never touch a guardrail rests on this file and on the person reading the diff:
 
-- a Bash command that writes a `Status` (`sed -i`, `python -c`, `cp`, `tee`, a heredoc) or a protected path.
+- a Bash command that writes a protected path (`sed -i`, `python -c`, `cp`, `tee`, a heredoc).
   The post-command check reports it and cannot stop it. It reports a gated status move, a changed protected
   path (a gitignored one such as `.claude/settings.local.json` included, found by content hash from the
   baseline `session-start` records), a record hidden with `git update-index --assume-unchanged` and a commit
