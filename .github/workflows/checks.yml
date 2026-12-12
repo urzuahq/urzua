@@ -19,6 +19,23 @@ on:
         required: false
         type: string
         default: "true"
+      mode:
+        description: >-
+          "fast" runs the rust tests over the touched packages only (RFC-1
+          R13's pull-request lane); "full" runs everything.
+        required: false
+        type: string
+        default: full
+      packages:
+        description: Space-separated workspace packages the fast lane tests.
+        required: false
+        type: string
+        default: ""
+      os:
+        description: A JSON array of runner labels the rust tests run on.
+        required: false
+        type: string
+        default: '["ubuntu-latest"]'
 
 permissions:
   contents: read
@@ -31,11 +48,14 @@ jobs:
   # The acceptance runner is one custom-harness process nextest cannot
   # partition, so the filter leaves it to the acceptance jobs below.
   rust:
-    uses: urzuahq/platform/.github/workflows/rust.yml@206fff26b529d1b685b84f1367dab37c12d228fa # v0.9.0
+    uses: urzuahq/platform/.github/workflows/rust.yml@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
     permissions:
       contents: read
     with:
       ref: ${{ inputs.ref }}
+      mode: ${{ inputs.mode }}
+      packages: ${{ inputs.packages }}
+      os: ${{ inputs.os }}
       working-directory: rust
       leak-prefix: urzua-
       shards: 3
@@ -47,7 +67,8 @@ jobs:
       cargo-install: everystate@0.4.5
       # acceptance_bug_gate.rs fails when a pull request adds an entry to the bug
       # gap files, their ceiling or the ledger (SPEC-4, "Bug coverage gate"); the
-      # `bug-lists-grow` label is the explicit override, so the addition is named.
+      # `bug-lists-grow` label is the explicit override, so the addition is named. The
+      # label comes from the pull request event, which a merge-group run lacks.
       test-env: |
         CARGO_PROFILE_DEV_DEBUG=line-tables-only
         URZUA_BUG_LISTS_MAY_GROW=${{ contains(github.event.pull_request.labels.*.name, 'bug-lists-grow') && '1' || '' }}
@@ -60,6 +81,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-checks-scripts-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,7 +95,7 @@ jobs:
       # The release tool must tolerate the structured claim field a changeset
       # fragment carries (`closes`). The knope pin and its checksum are written
       # once, in the platform install-knope unit the two release workflows use too.
-      - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      - uses: urzuahq/platform/ci/actions/install-knope@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
       - name: knope tolerates the closes key (ADR-85)
         run: .github/scripts/knope-closes-compat.test.sh
       # Guards that previously ran only under `make ci`, so a broken release
@@ -99,6 +123,9 @@ jobs:
       # at least this; a token that cannot write (a fork) only loses the
       # comment, never the verdict.
       pull-requests: write
+    concurrency:
+      group: ${{ github.workflow }}-checks-build-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: rust
@@ -209,6 +236,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-checks-acceptance-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -248,6 +278,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-checks-acceptance-gate-${{ strategy.job-index }}-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -287,6 +320,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
+      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
         with:
           needs: ${{ toJSON(needs) }}
