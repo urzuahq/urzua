@@ -28,6 +28,14 @@ fn lifecycle_spec_agrees_with_config() {
         "Lifecycle.tla and .urzua/config.yaml disagree:\n{}",
         problems.join("\n")
     );
+    let gated = urzua_core::config::parse(&with_fixture_gates(&read(
+        &repo_root().join(".urzua/config.yaml"),
+    )))
+    .expect("the gated fixture config loads");
+    let problems = fixture_gate_disagreements(&tla, &gated);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    let problems = gate_names_disagreements(&tla);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
     let tables = config_tables(&repo_config());
     let types = &tables["Values"];
     assert_eq!(types.len(), 6, "types compared: {:?}", types.keys());
@@ -48,7 +56,7 @@ fn lifecycle_spec_agrees_with_config() {
         );
     }
     println!(
-        "compared Values, Initial, Success, Failure, Transitions, Gated and NarrativeTypes for {} types: {:?}",
+        "compared Values, Initial, Success, Failure, Transitions, Gated, FixtureGated and NarrativeTypes for {} types: {:?}",
         types.len(),
         types.keys().collect::<Vec<_>>()
     );
@@ -69,6 +77,25 @@ fn lifecycle_agreement_reports_a_planted_disagreement() {
         found
             .iter()
             .any(|p| p.starts_with("Transitions[milestone]")),
+        "{found:?}"
+    );
+
+    let gated = urzua_core::config::parse(&with_fixture_gates(&text)).unwrap();
+    let line = "FixtureGated == [\n    adr       |-> {\"Accepted\", \"Rejected\", \"Superseded\", \"Retired\"},";
+    assert!(tla.contains(line), "the FixtureGated adr line moved");
+    let ungated = tla.replace(line, &line.replace(", \"Retired\"", ""));
+    let found = fixture_gate_disagreements(&ungated, &gated);
+    assert!(
+        found.iter().any(|p| p.starts_with("FixtureGated[adr]")),
+        "{found:?}"
+    );
+    assert!(!fixture_gate_disagreements(&tla, &repo_config()).is_empty());
+
+    let names = "t = \"adr\" /\\ s \\in {\"Accepted\", \"Rejected\", \"Superseded\", \"Retired\"}";
+    assert!(tla.contains(names), "the GateNames adr line moved");
+    let found = gate_names_disagreements(&tla.replace(names, &names.replace(", \"Retired\"", "")));
+    assert!(
+        found.iter().any(|p| p.starts_with("GateNames[adr]")),
         "{found:?}"
     );
 
