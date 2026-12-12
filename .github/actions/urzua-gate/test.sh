@@ -209,6 +209,40 @@ expect "install: a reported version that only contains the pinned one fails" $?
 [ -z "$(ls -A "$tmp/inst-tmp")" ]
 expect "install: no work directory is left behind, on success or on a refusal" $?
 
+# ---- run step ----
+# GitHub runs a `shell: bash` step as `bash -e -o pipefail`; the step must
+# still record a blocking exit so the report and verdict steps see it.
+run_step() { # urzua's exit code, base ref -> GITHUB_OUTPUT path on stdout
+  local d="$tmp/run-$1-$2"
+  mkdir -p "$d/ws" "$d/runner"
+  printf '#!/usr/bin/env bash\ncat %q\nexit %s\n' "$here/fixtures/whole-findings.json" "$1" >"$d/urzua"
+  chmod +x "$d/urzua"
+  : >"$d/out"
+  GITHUB_WORKSPACE="$d/ws" RUNNER_TEMP="$d/runner" GITHUB_OUTPUT="$d/out" GITHUB_ACTION_PATH="$here" \
+    BIN="$d/urzua" WORKDIR=. BASE_REF="$2" ACTORS=false PR_NUMBER="" REPO=o/r GH_TOKEN="" \
+    bash -e -o pipefail "$here/run-check.sh" >/dev/null 2>&1
+  echo "$d/out"
+}
+o="$(run_step 1 main)"
+{ grep -qx 'check_code=1' "$o" && grep -qx 'base_code=1' "$o" && grep -q '^dir=' "$o"; }
+expect "run: a blocking exit under bash -e still writes check_code, base_code and dir" $?
+dir="$(sed -n 's/^dir=//p' "$o")"
+"$here/render.sh" "$tmp/c.md" check "$dir/check.json" "$(sed -n 's/^check_code=//p' "$o")" >/dev/null
+{ [ -n "$dir" ] && ! grep -q '^Clean' "$tmp/c.md" && ! grep -q 'NOT RUN' "$tmp/c.md" && grep -qi 'blocking\|fail' "$tmp/c.md"; }
+expect "run: a blocking finding renders a failing comment, not a stale pass" $?
+o="$(run_step 0 "")"
+{ grep -qx 'check_code=0' "$o" && ! grep -q '^base_code=' "$o" && grep -q '^dir=' "$o"; }
+expect "run: a clean run with no base writes check_code=0 and dir, no base_code" $?
+
+d="$tmp/run-missing"; mkdir -p "$d/ws" "$d/runner"; : >"$d/out"; : >"$d/urzua"
+GITHUB_WORKSPACE="$d/ws" RUNNER_TEMP="$d/runner" GITHUB_OUTPUT="$d/out" GITHUB_ACTION_PATH="$here" \
+  BIN="$d/urzua" WORKDIR=no-such-dir BASE_REF=main ACTORS=false PR_NUMBER="" REPO=o/r GH_TOKEN="" \
+  bash -e -o pipefail "$here/run-check.sh" >/dev/null 2>&1
+code=$?
+"$here/render.sh" "$tmp/c.md" check "$(sed -n 's/^dir=//p' "$d/out")/check.json" "$(sed -n 's/^check_code=//p' "$d/out")" >/dev/null
+{ [ "$code" -eq 0 ] && grep -qx 'check_code=2' "$d/out" && grep -q '^dir=' "$d/out" && grep -q 'NOT RUN' "$tmp/c.md"; }
+expect "run: a working directory that cannot be entered is recorded as exit 2 and reported NOT RUN" $?
+
 # ---- base resolution ----
 base() { # event, input, queue base
   EVENT_NAME="$1" BASE_REF="$2" QUEUE_BASE="$3" "$here/resolve-base.sh"
