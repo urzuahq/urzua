@@ -2,7 +2,7 @@
 Stable-Id: 01M8RD0R69H5T5SMA8TX5EJT7T
 Status: Fixed
 Found-in: "urzua-gate on release 0.4.17, a consuming repository's pull request whose check had a blocking finding, 2026-12-01; reported through the org orchestrator and checked against action.yml the same day"
-Realized-by: test:.github/actions/urzua-gate/test.sh@sha256:fd033360713fbbf324884b882acda88e2338c5fa12310286b80a45b7e1e2b42d
+Realized-by: test:.github/actions/urzua-gate/test.sh@sha256:a8aad8eb9938756dbc6f2ee40e8dd4d0010163d64a205fc30b63dc0fceb0fa6c
 ---
 # 245 — The gate action's check step exits on a blocking result before recording it, so the report is skipped and the job fails with nothing shown
 
@@ -34,3 +34,4 @@ Exit 2 ends the step the same way, and so do the step's own `|| exit 2` lines fo
 > | 2026-12-10 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by computes to Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
 > | 2026-12-10 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: .github/actions/urzua-gate/test.sh@sha256:9c840c120c72 Reason: test.sh runs the gate's check step under bash -e -o pipefail with a urzua that exits 1, and checks check_code, base_code, dir and a failing comment; the fix ships in run-check.sh (set +e) and action.yml (report if: always()) **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` 9c840c120c72 -> fd033360713f. Reason: test.sh: added run-step cases that run run-check.sh with a fake urzua and assert --actors-expected reaches check --base on every pull-request run (actors on/off, API failure, unrunnable helper) and not on a merge-queue run (MILE-419); existing cases unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` fd033360713f -> a8aad8eb9938. Reason: run-check.sh and test.sh: one comment each drops its '(MILE-375)' citation (published path; adopters cannot resolve our record ids); no code or test case changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
