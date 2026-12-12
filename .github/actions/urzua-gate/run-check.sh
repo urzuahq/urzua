@@ -27,7 +27,7 @@ if [ -n "$BASE_REF" ]; then
   # Who made the change, for `diff.decider-required`.
   # Written by the API, passed as data: urzua fetches nothing.
   # A pull-request run expects the actors file whatever `actors` says, so under
-  # `require_evidence: expected` its absence fails closed (MILE-375). Decided
+  # `require_evidence: expected` its absence fails closed. Decided
   # here, before any helper runs, so a helper that fails cannot unmark it.
   actors_args=()
   if [ -n "$PR_NUMBER" ]; then

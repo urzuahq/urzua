@@ -247,7 +247,7 @@ expect "run: a working directory that cannot be entered is recorded as exit 2 an
 # A fake urzua logs each invocation, so these cases see the arguments that reach
 # `check --base`. A pull-request run passes `--actors-expected` whatever `actors`
 # says and whether or not the actors file was written, so `require_evidence:
-# expected` fails closed on it (MILE-375); a merge-queue run, with no pull
+# expected` fails closed on it; a merge-queue run, with no pull
 # request number, passes nothing.
 cat >"$tmp/fakebin/urzua-fake" <<'BIN'
 #!/usr/bin/env bash
