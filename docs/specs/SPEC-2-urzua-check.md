@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.227'
+Version: '0.229'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:946798ca9063c7e947f45fd3582eb33db58bd6206420f05f9205009461d014be, code:rust/crates/urzua-core/src/rules.rs@sha256:a9fe89affdd6399181d57c49d4ea796f58047b6afcee130806bc569ae753c41a, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:43f6992d4559137421ab185314db6cba6fdde2c92522ef989abe7606f1739de5, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47350e845c7afdc66892fc27e5e16a75d022efcb22761b2939bf1a797d5435c8, code:rust/crates/urzua-core/src/rules.rs@sha256:82389fa66a313ded6b50d832a483bbd8b4c76bee84f7fe8ecfe4473e0352d358, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:43f6992d4559137421ab185314db6cba6fdde2c92522ef989abe7606f1739de5, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -272,7 +272,10 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   record the other side deleted is judged. A merge head that is an annotated tag is compared as the
   commit it tags. Any other `<ref>` during a merge keeps the rule above.
 - The **examined set** is the changed records plus their dependents, and `files_examined`,
-  `records_read_by_any_rule` and the findings are limited to it. A dependent is an unchanged record
+  `records_read_by_any_rule` and the findings are limited to it. `files_examined` also counts each
+  changed path a diff rule (population unit `changed-path`, status `ran`) judged, once, so a diff
+  that changes only a gated path is not reported as examining nothing (`ADR-106` amendment of
+  2026-12-11); `records_read_by_any_rule` stays a count of records. A dependent is an unchanged record
   that (a) names a changed or deleted record's id in any header field (a pointer, narrative or
   relation field), (b) shares a changed record's id, or (c) cites changed or deleted evidence in
   its `Realized-by` (a glob locator such as `src/**/*.rs` counts as citing every changed file it
@@ -301,9 +304,11 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
 - `scope` carries the account of the examined set: `changed_paths` (every path git reports,
   deletions included), `dependents` (the unchanged records pulled in) and `whole_corpus_reason`
   (`null` unless the configuration changed). These fields appear only on `git-diff` runs.
-- Path arguments still apply and narrow the examined set further.
-- A diff with no changed record and no configuration change examines nothing and reports `ok`
-  (exit 0, `files_examined: 0`), not `not-run`, provided some rule is enabled and looked at
+- Path arguments still apply and narrow the examined set further. On a `--base` run a changed path a diff rule
+  judged still counts in `examined.files` and `files_examined` when a path argument excludes it, because those
+  rules' findings survive a path argument.
+- A diff with no changed record and no configuration change examines no record and reports `ok`
+  (exit 0, `files_examined: 0` unless a diff rule judged a changed path, which it then counts), not `not-run`, provided some rule is enabled and looked at
   anything (a configuration with no rule enabled is `not-run` here exactly as in a full run): the question asked had the answer "nothing to
   judge". It is told apart from a whole-corpus pass by an info `notice` and by `scope`
   (`changed_paths` is empty, or holds no record), and a blocking finding that survives the scope
@@ -772,8 +777,9 @@ report unchanged. `claim_max_age_days` and the audit grace measure elapsed secon
 ```
 
 `examined` is an object of per-unit counts of what the run examined, under the unit names a consuming gate shares
-(`ADR-106`, `MILE-358`). `check` counts one unit, `files`, and `examined.files` always equals `files_examined`: the same
-record files, over the same scope. It is added beside `files_examined`, which stays; neither key is renamed or removed,
+(`ADR-106`, `MILE-358`). `check` counts one unit, `files`, and `examined.files` always equals `files_examined`: every distinct
+file the run examined over the same scope, the record files loaded and the changed paths a diff rule judged, a
+record that is also a changed path counted once (`ADR-106` amendment of 2026-12-11). It is added beside `files_examined`, which stays; neither key is renamed or removed,
 because consumers read the existing one (`ADR-46` rejects a shared envelope, `RFC-3` §3 a shared status enum). A unit
 `check` does not count is absent from the object rather than `0`. A report whose `status` is `not-run` and that could not start (it carries `error`) prints neither key; one that started and selected nothing prints both at `0`.
 The report validates against the published agent CLI contract's gate-report schema, a vendored copy of which
@@ -1979,3 +1985,10 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 11c0e60e1f55 and 1730106b1a7c -> 511bca7228b6; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.225 by this merge, the next number above the higher side's 0.224, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.224, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 4a5a08bf59be and 511bca7228b6 -> 946798ca9063; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.227 by this merge, the next number above the higher side's 0.226, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.225 and 0.226, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-11 | Bumped to `0.227`. The rows above that read `0.218`, `0.219` and `0.220` (the symlink-refusal text of `MILE-236`) were numbered against an earlier main and now follow main's `0.226` rows; they are left as written, and that text is delivered at `0.227`, the next number above main's highest, with no text of either side changed. **Why:** `0.219` and `0.220` also name main's `section.amendment-dated` rows, so the version a row names is no longer unique to one change. | **structural** |
+> | 2026-12-11 | Bumped to `0.227`. On a `--base` run `files_examined` and `examined.files` also count each changed path a `changed-path` rule that ran judged, a record that is also such a path once; `records_read_by_any_rule` stays a count of records. **Why:** `BUG-277`: a diff changing only a gated path reported `examined.files: 0` though `diff.decider-required` ran on it; `ADR-106` amendment of 2026-12-11. | **substantive** |
+> | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 9ae161f97b00 -> c62c55c22bb8, `rust/crates/urzua-core/src/rules.rs` 3d40e71911d5 -> 5534261ce0d0. Reason: Read the diff of each re-pinned file: RuleExecution gains a serde-skipped examined_paths field (set to empty in every struct literal in rules.rs, runner.rs, type_scope.rs, waiver.rs and gate.rs) and report.rs adds census_paths and with_examined_paths and rewords the Examined, records_read_by_any_rule and records_read_by_any_rule_within doc comments; decider.rs and diff_gate.rs's two changed-path rules call census_paths and record the paths they judged, with the same populations and findings; check.rs counts files_examined as the union of in-scope records and those judged paths and words the empty-diff notice by it. The claim each record makes about the file still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 1730106b1a7c and c62c55c22bb8 -> cc94d5464a9c, `rust/crates/urzua-core/src/rules.rs` (Realized-by) 5534261ce0d0 and 6bcc9562da59 -> 7e704ace088e; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.225 by this merge, the next number above the higher side's 0.224, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.224, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 4a5a08bf59be -> c8eaaa763eb1, `rust/crates/urzua-core/src/rules.rs` a9fe89affdd6 -> 82389fa66a31. Reason: Read each pinned file's diff against origin/main: check.rs, report.rs, rules.rs, runner.rs, waiver.rs, type_scope.rs, decider.rs and gate.rs differ only by BUG-277's change (RuleExecution gains examined_paths, examined.files counts changed paths a changed-path rule judged); SPEC-10 gains the matching revision row; nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-12 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/check.rs` (Realized-by) 946798ca9063 and c8eaaa763eb1 -> 47350e845c7a; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.228 by this merge, the next number above the higher side's 0.227, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.227, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-12 | Bumped to `0.228`. The row of 2026-12-11 reading `0.227` (the `examined.files` text of `BUG-277`) was numbered against an earlier main, and main's `MILE-236` row now also reads `0.227`; it is left as written, and that text is delivered at `0.228`, the next number above main's highest, with no text of either side changed. **Why:** the version a row names must not repeat a number main already used. | **structural** |
+> | 2026-12-12 | Bumped to `0.229`. On a `--base` run a changed path a diff rule judged still counts in `examined.files` and `files_examined` when a path argument excludes it, because those rules' findings survive a path argument. **Why:** the review of the `BUG-277` pull request noted that the sentence on path arguments narrowing the examined set did not say this. | **substantive** |

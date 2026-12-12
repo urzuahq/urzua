@@ -62,7 +62,9 @@ change that did not touch it.
   hide the dangling reference it leaves behind.
 - **References still resolve against the whole tracked corpus**, not just the changed files.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
-- **An empty diff is `ok`**, with an info notice (subject `scope`) saying nothing was examined, not `not-run`.
+- **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
+  When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
+  the notice says how many, and `files_examined` counts them: the run examined those files.
   So is a repository with no record yet whose declared record directories all exist (the state `urzua init`
   leaves): `ok`, `files_examined: 0`, and an `empty-corpus` info notice.
 - **Diff rules only judge here.** Rules that compare a change with its base, such as
@@ -139,9 +141,9 @@ change that did not touch it.
 | `status` | `ok` (no findings), `findings-present`, or `not-run` (could not run; see `error`, or the warning notice when there is no `error`). Branch on this, and on `blocking`. |
 | `error` | Present when `status` is `not-run` because the run could not start: why. A run that started and established nothing has no `error`; its reason is a warning notice (subject `scope` for a path argument that matched no record, `not-run` for the rest). |
 | `as_of` | The date comparisons were made against: `date`, and `source` (`clock`, or the `--as-of` flag). |
-| `files_examined` | How many record files the run loaded. |
+| `files_examined` | How many distinct files the run examined: the record files it loaded, plus the changed paths a diff rule (one whose population unit is `changed-path`, such as `diff.decider-required`) judged on a `--base` run, each file counted once (`ADR-106`, amendment of 2026-12-11). On a run without `--base` it is the record files loaded. |
 | `examined` | What the run examined as one count per unit, added beside `files_examined`, which stays (`ADR-106`). `check` counts `files`, and `examined.files` always equals `files_examined`. A `not-run` report that could not start (it carries `error`) has neither key; one that started and selected nothing has both at `0`. |
-| `records_read_by_any_rule` | How many distinct records at least one rule examined. |
+| `records_read_by_any_rule` | How many distinct records at least one rule examined. Records only: a changed path that is not a record is never counted here, so on a `--base` run it can be lower than `files_examined` without any record going unjudged. |
 | `rules_executed` | One entry per rule this build ships (a rule that judges a second population, such as `citation.resolution` with `non_reference_field`, has a second entry, so the list can be longer than the rule count), each with its `status`, so a check that found nothing is distinguishable from a check that ran on nothing. |
 | `rules_executed[].status` | `ran`; `not-enabled` (the rule is off or not declared); `not-applicable` (enabled but the run cannot supply what it judges, for example a diff rule without `--base`). |
 | `rules_executed[].population` | For a rule that ran: its `unit` (`record`, `field`, `section`, `record-type`, ...), how many things were `eligible`, how many `examined`, how many were `out_of_scope` and how many `unreadable`. `eligible` greater than `examined` means the rule could not look at some, and the difference is not a pass. `deferred_by_scope`, present only when non-zero, counts candidates left unjudged on purpose by a path-scoped run or a `scope: changed` rule; it is part of the difference, with a notice saying why. |
