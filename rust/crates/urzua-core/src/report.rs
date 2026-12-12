@@ -354,6 +354,11 @@ pub struct RuleExecution {
     /// filename and an external assertion are not records read.
     #[serde(skip)]
     pub examined_records: Vec<PathBuf>,
+    /// The changed paths a `ChangedPath`-unit rule reached a verdict about, for
+    /// the report's `examined.files` (`ADR-106` amendment of 2026-12-11): a
+    /// diff that changes only a gated path was still examined. Not serialized.
+    #[serde(skip)]
+    pub examined_paths: Vec<PathBuf>,
     /// `file:line` of each marker line the rule could not read an id from and
     /// reported as a notice, not a finding (`unread_markers` undeclared). Not
     /// serialized: `check` turns it into one info notice.
@@ -379,9 +384,16 @@ impl RuleExecution {
             population: Some(population),
             status: RuleStatus::Ran,
             examined_records,
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }
+    }
+
+    /// This execution with the changed paths it judged.
+    pub fn with_examined_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.examined_paths = paths;
+        self
     }
 
     /// This execution with the marker lines it reported as a notice.
@@ -412,6 +424,7 @@ impl RuleExecution {
             population: None,
             status,
             examined_records: Vec::new(),
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }
@@ -439,7 +452,8 @@ pub fn records_read_by_any_rule(executed: &[RuleExecution]) -> usize {
 ///
 /// Rules run over the whole corpus because a reference resolves against records
 /// outside the scope (`BUG-67`). Counting those here would put this number on a
-/// different denominator from `files_examined` in the same report.
+/// different denominator from the records `files_examined` counts in the same
+/// report.
 pub fn records_read_by_any_rule_within(
     executed: &[RuleExecution],
     in_scope: &std::collections::HashSet<&std::path::Path>,
@@ -681,6 +695,22 @@ pub fn census_records<T>(
         outcome
     });
     (population, examined_records.into_iter().collect())
+}
+
+/// `census` over changed paths, also reporting *which* paths were judged.
+pub fn census_paths(
+    candidates: Vec<&PathBuf>,
+    mut body: impl FnMut(&PathBuf) -> Outcome,
+) -> (Population, Vec<PathBuf>) {
+    let mut examined = Vec::new();
+    let population = census(PopulationUnit::ChangedPath, candidates, |path| {
+        let outcome = body(path);
+        if outcome == Outcome::Examined {
+            examined.push((*path).clone());
+        }
+        outcome
+    });
+    (population, examined)
 }
 
 /// A rule's input population: what it was eligible to examine, and what it
@@ -1012,7 +1042,9 @@ pub enum AsOfSourceKind {
 }
 
 /// The per-unit counts of what a `check` run examined. `files` is the only
-/// unit `check` counts.
+/// unit `check` counts: every distinct file the run examined, the in-scope
+/// records loaded and the changed paths a diff-scoped rule judged, each once
+/// (`ADR-106` amendment of 2026-12-11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Examined {
     pub files: usize,
@@ -1038,9 +1070,11 @@ pub struct CheckReport {
     /// (`ADR-106`).
     pub examined: Examined,
     /// How many records some rule actually reached a verdict about
-    /// ([`records_read_by_any_rule`]). `files_examined` says what was read off
-    /// disk; this says what was judged, and the gap between them is a run whose
-    /// declared rules could not address the corpus (`BUG-61`). The verdict
+    /// ([`records_read_by_any_rule`]); records only, never a changed path.
+    /// `files_examined` counts the records read off disk and the changed paths
+    /// a diff rule judged; this says which records were judged, and a gap
+    /// between it and the records read is a run whose declared rules could not
+    /// address the corpus (`BUG-61`). The verdict
     /// deliberately does not read it -- what gets checked is the adopter's call
     /// (`ADR-53`) -- but no reader takes `0` here for a clean corpus.
     pub records_read_by_any_rule: usize,
@@ -2433,6 +2467,7 @@ mod tests {
                 population: Some(Population::of(PopulationUnit::Field, 4, 4)),
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
                 info_notes: Vec::new(),
             },
@@ -2441,6 +2476,7 @@ mod tests {
                 population: Some(Population::of(PopulationUnit::Record, 2, 2)),
                 status: RuleStatus::Ran,
                 examined_records: vec![path("a.md"), path("b.md")],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
                 info_notes: Vec::new(),
             },
@@ -2449,6 +2485,7 @@ mod tests {
                 population: Some(Population::of(PopulationUnit::RecordType, 1, 1)),
                 status: RuleStatus::Ran,
                 examined_records: vec![],
+                examined_paths: Vec::new(),
                 unread_markers: Vec::new(),
                 info_notes: Vec::new(),
             },
@@ -2528,6 +2565,7 @@ mod tests {
             population: None,
             status: RuleStatus::NotEnabled,
             examined_records: vec![std::path::PathBuf::from("a.md")],
+            examined_paths: Vec::new(),
             unread_markers: Vec::new(),
             info_notes: Vec::new(),
         }];

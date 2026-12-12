@@ -436,3 +436,189 @@ fn a_rename_under_a_path_gate_writes_nothing() {
         "{v}"
     );
 }
+
+#[test]
+fn a_file_over_the_declared_scan_size_is_not_read_but_is_reported() {
+    let dir = fixture("scan-size", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 10\n"),
+    )
+    .unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    let unrewritten = report["unrewritten"].as_array().unwrap();
+    assert!(
+        !unrewritten.iter().any(|u| u["file"] == "notes.txt"),
+        "{report}"
+    );
+    let unscanned = report["unscanned"].as_array().unwrap();
+    let notes = unscanned
+        .iter()
+        .find(|u| u["file"] == "notes.txt")
+        .unwrap_or_else(|| panic!("notes.txt is named as unscanned: {report}"));
+    assert_eq!(notes["reason"], "over-limit", "{report}");
+    assert!(notes["size"].as_u64().unwrap() > 10, "{report}");
+    let notices = report["notices"].to_string();
+    assert!(notices.contains("unscanned"), "{report}");
+    assert!(notices.contains("max_scanned_bytes"), "{report}");
+}
+
+#[test]
+fn an_apply_that_skipped_a_large_file_says_the_renamed_records_may_still_be_cited_there() {
+    let dir = fixture("scan-size-apply", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 10\n"),
+    )
+    .unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames", "--apply"]);
+    assert_eq!(code, Some(0), "{report}");
+    assert!(
+        report["notices"].to_string().contains("may still be cited"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_zero_scan_size_is_refused_at_load() {
+    let dir = fixture("scan-size-zero", Some(PATTERN));
+    bare_corpus(&dir);
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: 0\n"),
+    )
+    .unwrap();
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(2), "{report}");
+    assert!(report.to_string().contains("max_scanned_bytes"), "{report}");
+}
+
+fn set_scan_limit(dir: &Path, bytes: u64) {
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!("{config}\nmigrate:\n  max_scanned_bytes: {bytes}\n"),
+    )
+    .unwrap();
+}
+
+fn unscanned_entry<'a>(report: &'a serde_json::Value, file: &str) -> Option<&'a serde_json::Value> {
+    report["unscanned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["file"] == file)
+}
+
+#[test]
+fn a_file_of_exactly_the_scan_limit_is_read_and_one_byte_more_is_not() {
+    let dir = fixture("scan-boundary", Some(PATTERN));
+    bare_corpus(&dir);
+    let size = std::fs::metadata(dir.join("notes.txt")).unwrap().len();
+    set_scan_limit(&dir, size);
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    assert!(
+        report["unrewritten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["file"] == "notes.txt"),
+        "a file of exactly the limit is read: {report}"
+    );
+    assert!(unscanned_entry(&report, "notes.txt").is_none(), "{report}");
+
+    let dir = fixture("scan-boundary-over", Some(PATTERN));
+    bare_corpus(&dir);
+    set_scan_limit(&dir, size - 1);
+    commit(&dir);
+    let (_, report) = run(&dir, &["migrate", "filenames"]);
+    let entry = unscanned_entry(&report, "notes.txt").unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(entry["reason"], "over-limit", "{report}");
+    assert_eq!(entry["size"], size, "{report}");
+}
+
+#[test]
+fn an_unreadable_tracked_file_is_reported_not_skipped_silently() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture("scan-unreadable", Some(PATTERN));
+    bare_corpus(&dir);
+    write(&dir, "secret.txt", "see docs/adr/0002-second.md\n");
+    commit(&dir);
+    let path = dir.join("secret.txt");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_to_string(&path).is_ok() {
+        eprintln!("skipped: this user reads a 0o000 file");
+        return;
+    }
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    let entry = unscanned_entry(&report, "secret.txt").unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(entry["reason"], "unreadable", "{report}");
+    assert!(
+        report["notices"].to_string().contains("secret.txt"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_reported_not_skipped_silently() {
+    let dir = fixture("scan-not-utf8", Some(PATTERN));
+    bare_corpus(&dir);
+    std::fs::write(dir.join("latin1.txt"), b"caf\xe9 docs/adr/0002-second.md\n").unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    let entry = unscanned_entry(&report, "latin1.txt").unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(entry["reason"], "not-utf8", "{report}");
+    assert!(entry["size"].as_u64().is_some(), "{report}");
+}
+
+#[test]
+fn a_tracked_symlink_is_reported_not_skipped_silently() {
+    let dir = fixture("scan-symlink", Some(PATTERN));
+    bare_corpus(&dir);
+    std::os::unix::fs::symlink("notes.txt", dir.join("link.txt")).unwrap();
+    commit(&dir);
+    let (code, report) = run(&dir, &["migrate", "filenames"]);
+    assert_eq!(code, Some(0), "{report}");
+    let entry = unscanned_entry(&report, "link.txt").unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(entry["reason"], "not-a-file", "{report}");
+    assert!(entry.get("size").is_none(), "{report}");
+}
+
+#[test]
+fn the_notice_lists_the_first_few_files_and_the_json_lists_them_all() {
+    let dir = fixture("scan-many", Some(PATTERN));
+    bare_corpus(&dir);
+    for n in 0..8 {
+        std::fs::write(dir.join(format!("bin{n}.txt")), b"\xff\xfe").unwrap();
+    }
+    commit(&dir);
+    let (_, report) = run(&dir, &["migrate", "filenames"]);
+    let listed = report["unscanned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|u| u["reason"] == "not-utf8")
+        .count();
+    assert_eq!(listed, 8, "{report}");
+    let notice = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == "unscanned")
+        .unwrap_or_else(|| panic!("{report}"))["message"]
+        .to_string();
+    assert!(notice.contains("and 3 more"), "{notice}");
+    assert!(!notice.contains("bin7.txt"), "{notice}");
+}

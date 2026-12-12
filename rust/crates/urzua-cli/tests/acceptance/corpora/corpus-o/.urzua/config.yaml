@@ -13,3 +13,4 @@ authority:
     maintainers: {logins: [Alice]}
   gates:
     - {type: adr, to: [Accepted, Rejected], by: maintainers}
+    - {paths: [ci], by: maintainers}

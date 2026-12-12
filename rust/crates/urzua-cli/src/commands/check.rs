@@ -826,7 +826,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     notices.extend(unmatched);
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
-    // Counted over the same set `files_examined` counts (`BUG-40`). Rules run
+    // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
     // over the whole corpus because a reference resolves against records outside
     // the scope (`BUG-67`); what is *reported on* is the scope.
     let records_read_by_any_rule = urzua_core::report::records_read_by_any_rule_within(
@@ -1568,6 +1568,20 @@ fn propose(
     if !session.discovered.paths.contains(&rel) {
         session.discovered.paths.push(rel.clone());
         session.discovered.paths.sort();
+        // A link git does not track yet is still where the edit would write.
+        if rules::effective_level(&session.config, rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES)
+            != RuleLevel::Off
+        {
+            let found = crate::discovery::escaping_records(
+                &session.repo_root,
+                std::slice::from_ref(&rel),
+                &HashSet::new(),
+                &session.config,
+            );
+            session
+                .escaping_records
+                .extend(found.into_iter().filter(|e| e.path == rel));
+        }
     }
     Ok(Prospective { path: rel, content })
 }
@@ -3201,9 +3215,10 @@ fn scope_findings(session: &Session, scope: &ReportScope, findings: &mut Vec<Fin
         findings.retain(|f| rules::finding_in_scope(config, f, &narrowing));
     }
     // A proposed record reports the findings on that record alone: a finding
-    // anchored to another file concerns something this edit does not touch.
+    // anchored to another file concerns something this edit does not touch. A
+    // finding on a directory that holds it (a linked record directory) does.
     if let Some(p) = &scope.prospective {
-        findings.retain(|f| f.file == p.path);
+        findings.retain(|f| p.path.starts_with(&f.file));
     }
     // The config rules were handed the loaded (absolute) path, so the same
     // finding differed by checkout (BUG-185). Relativized after the filters
@@ -3341,11 +3356,15 @@ fn status_and_examined(
     (notices, has_unmatched): (&mut Vec<Notice>, bool),
     (base, selection): (Option<&str>, Option<&[String]>),
 ) -> (urzua_core::report::ReportStatus, usize) {
-    let examined = session
+    let records: std::collections::BTreeSet<&Path> = session
         .records
         .iter()
-        .filter(|r| scope.in_scope.contains(r.path.as_path()))
-        .count();
+        .map(|r| r.path.as_path())
+        .filter(|p| scope.in_scope.contains(*p))
+        .collect();
+    let examined = records.len();
+    let judged_paths = changed_paths_judged(executions);
+    let files = records.union(&judged_paths).count();
     let empty_diff = scope
         .diff
         .as_ref()
@@ -3353,7 +3372,7 @@ fn status_and_examined(
     if let Some(d) = scope.diff.as_ref().filter(|_| empty_diff) {
         notices.push(empty_diff_notice(
             scope.reached_before_narrowing,
-            d.changed_paths.len(),
+            (d.changed_paths.len(), judged_paths.len()),
             base.unwrap_or_default(),
         ));
     }
@@ -3382,7 +3401,22 @@ fn status_and_examined(
     if status == urzua_core::report::ReportStatus::NotRun && !(examined == 0 && has_unmatched) {
         notices.push(not_run_reason(examined));
     }
-    (status, examined)
+    (status, files)
+}
+
+/// The changed paths a diff-scoped rule reached a verdict about: files a run
+/// examined though they are not records (`ADR-106` amendment of 2026-12-11).
+fn changed_paths_judged(executions: &[RuleExecution]) -> std::collections::BTreeSet<&Path> {
+    executions
+        .iter()
+        .filter(|e| e.status == urzua_core::report::RuleStatus::Ran)
+        .filter(|e| {
+            e.population
+                .as_ref()
+                .is_some_and(|p| p.unit() == urzua_core::report::PopulationUnit::ChangedPath)
+        })
+        .flat_map(|e| e.examined_paths.iter().map(|p| p.as_path()))
+        .collect()
 }
 
 /// Whether every declared record directory is there and holds no record yet: the
@@ -3489,14 +3523,23 @@ fn unmatched_path_notices(session: &Session, scope: &ReportScope) -> Vec<Notice>
         .collect()
 }
 
-fn empty_diff_notice(reached_before_narrowing: usize, changed_paths: usize, base: &str) -> Notice {
+fn empty_diff_notice(
+    reached_before_narrowing: usize,
+    (changed_paths, judged_paths): (usize, usize),
+    base: &str,
+) -> Notice {
+    let examined = if judged_paths == 0 {
+        "nothing was examined".to_string()
+    } else {
+        format!("no record was examined; a diff rule judged {judged_paths} changed path(s)")
+    };
     let message = if reached_before_narrowing > 0 {
         format!(
-            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); nothing was examined"
+            "the path argument excluded all {reached_before_narrowing} record(s) the change since {base} reached (changed or dependent); {examined}"
         )
     } else {
         format!(
-            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); nothing was examined"
+            "no governed record changed since {base} ({changed_paths} changed path(s), none a record or the configuration); {examined}"
         )
     };
     Notice {
