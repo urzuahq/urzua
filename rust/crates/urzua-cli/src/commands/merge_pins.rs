@@ -236,22 +236,41 @@ fn git_resolved_a_conflict(repo_root: &Path, path: &str) -> bool {
 /// The 1-based line of the first conflict marker in the working-tree file at `path`.
 fn first_marker_line(repo_root: &Path, path: &str) -> Option<usize> {
     let bytes = std::fs::read(repo_root.join(path)).ok()?;
+    let size = marker_size(repo_root, path);
     String::from_utf8_lossy(&bytes)
         .lines()
-        .position(is_marker_line)
+        .position(|l| is_marker_line(l, size))
         .map(|i| i + 1)
 }
 
-/// A run of at least seven `<`, `|` or `>` alone or before a space, or a line
-/// of seven or more `=`: any marker of any `conflict-marker-size`, so a file
-/// left half resolved is caught by any one of them.
-fn is_marker_line(line: &str) -> bool {
-    if line.len() >= 7 && line.bytes().all(|b| b == b'=') {
+/// The `conflict-marker-size` git merges `path` with: its attribute, or 7.
+fn marker_size(repo_root: &Path, path: &str) -> usize {
+    urzua_io::git::stdout_in(
+        repo_root,
+        &["check-attr", "conflict-marker-size", "--", path],
+    )
+    .ok()
+    .and_then(|out| {
+        String::from_utf8_lossy(&out)
+            .trim_end()
+            .rsplit(": ")
+            .next()
+            .and_then(|v| v.parse::<usize>().ok())
+    })
+    .filter(|&n| n > 0)
+    .unwrap_or(7)
+}
+
+/// A run of at least `size` `<`, `|` or `>` alone or before a space, or a
+/// line of at least `size` `=`. Longer runs count too: git lengthens the
+/// markers of a conflict nested inside another.
+fn is_marker_line(line: &str, size: usize) -> bool {
+    if line.len() >= size && line.bytes().all(|b| b == b'=') {
         return true;
     }
     ['<', '|', '>'].iter().any(|&c| {
         let rest = line.trim_start_matches(c);
-        line.len() - rest.len() >= 7 && (rest.is_empty() || rest.starts_with(' '))
+        line.len() - rest.len() >= size && (rest.is_empty() || rest.starts_with(' '))
     })
 }
 

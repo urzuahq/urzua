@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.94'
+Version: '0.95'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -484,8 +484,9 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   conditions cannot hold. Git's own state decides it, not a `git merge-file` run again: the file is still unmerged
   in the index, or, once staged, `git ls-files --resolve-undo` lists it. Then the pin is the hash of the
   working-tree file, provided the two sides' attestations above hold, the file is a regular file as above, it
-  carries no conflict marker line (a run of seven or more `<`, `|` or `>` alone or before a space, or a line of
-  seven or more `=`, so a marker of any `conflict-marker-size` and a half-resolved file are caught), and, when it
+  carries no conflict marker line (a run of at least the file's `conflict-marker-size`, read with `git check-attr`
+  and 7 when unset, of `<`, `|` or `>` alone or before a space, or a line of that many or more `=`; longer runs
+  count, since git lengthens the markers of a nested conflict, and any one line catches a half-resolved file), and, when it
   is staged, the working tree equals the index. It need not be staged: a file git still lists as unmerged and that
   carries no marker is the file as merged by hand, unless `git merge-file` merges its two commits cleanly (a
   rename, mode or delete conflict, or a merge driver that failed), which is refused until it is staged. The merge
@@ -988,3 +989,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a0a8071117ac -> 9cdb5b0e7dc6. Reason: commands/fix.rs: read the diff against origin/main; the merged file is main's with one changed condition, check_usage no longer demands --ids or --force when --conflicts is set; nothing else in the file differs, so what each record cites it for still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a0a8071117ac -> 9cdb5b0e7dc6. Reason: commands/fix.rs: still main's file with one changed condition (check_usage no longer demands --ids or --force when --conflicts is set); the pins on these records came from main's side of the merge and predate that one-line change; nothing else differs **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-12 | Bumped to `0.94`. "A pinned file git could not merge" now says that a file a merge driver (`merge=union`, a custom driver) or a strategy option merged to a result a plain `git merge-file` would not give is refused even unedited, because the index must equal a plain `git merge-file` of the two commits; it said only that a hand edit to such a file is refused. A refusal for a conflict marker in a pinned file names the file and the line of the first marker. **Why:** `MILE-342` review round: the earlier wording implied an unedited union-merged file passes, which the code and `a_file_a_union_driver_merged_is_refused_even_unedited` show it does not. | **substantive** |
+> | 2026-12-12 | Bumped to `0.95`. "A pinned file git could not merge" reads a conflict marker at the pinned file's `conflict-marker-size` (`git check-attr`, 7 when unset): a run of at least that many `<`, `\|` or `>` alone or before a space, or a line of at least that many `=`. It said a run of seven or more caught a marker of any size, and the `0.93` row said "no conflict marker line of any length"; both were wrong for a size below seven. **Why:** `MILE-342` review: a file merged under `conflict-marker-size=3` was pinned as merged by hand with its markers in it; `a_pinned_file_with_markers_shorter_than_seven_is_refused` shows it refused. | **substantive** |

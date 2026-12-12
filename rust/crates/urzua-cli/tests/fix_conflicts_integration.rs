@@ -2773,6 +2773,32 @@ fn a_pinned_file_with_longer_conflict_markers_is_refused() {
     assert!(reason.contains("conflict markers"), "{v}");
 }
 
+#[test]
+fn a_pinned_file_with_markers_shorter_than_seven_is_refused() {
+    for (name, stage) in [("short-markers", false), ("short-markers-staged", true)] {
+        let dir = fixture_edits(name, CONFIG, ("2", "3", "structural"), (None, None), true);
+        set_merge_attribute(&dir, "conflict-marker-size=3");
+        assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+        let text = std::fs::read_to_string(dir.join("src/a.rs")).unwrap();
+        assert!(
+            text.lines().any(|l| l.starts_with("<<< ")) && !text.contains("<<<<"),
+            "git wrote three-character markers: {text}"
+        );
+        if stage {
+            ok(&dir, &["add", "src/a.rs"]);
+        }
+        let (code, v) = apply(&dir);
+        assert_eq!(code, Some(1), "{v}");
+        let line = text.lines().position(|l| l.starts_with("<<< ")).unwrap() + 1;
+        assert!(
+            refused_reason(&v).contains(&format!("src/a.rs:{line}")),
+            "{v}"
+        );
+        let rec = std::fs::read_to_string(dir.join(REC)).unwrap();
+        assert!(!rec.contains("merged by hand"), "{rec}");
+    }
+}
+
 fn refused_reason(v: &serde_json::Value) -> String {
     v["conflicts"][0]["reason"]
         .as_str()
