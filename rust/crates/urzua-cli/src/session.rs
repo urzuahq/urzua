@@ -132,7 +132,12 @@ impl Session {
         {
             Vec::new()
         } else {
-            crate::discovery::escaping_records(&repo_root, &discovered.paths, &config)
+            crate::discovery::escaping_records(
+                &repo_root,
+                &discovered.paths,
+                &discovered.index_symlinks,
+                &config,
+            )
         };
         let readable: Vec<PathBuf> = discovered
             .paths
