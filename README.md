@@ -113,7 +113,7 @@ Even Google's own [AIP process](https://google.aip.dev/1) (200+ API decisions th
 Real rules, running against this repository's own `docs/` in CI on every commit. See [status](#status) for what's implemented versus designed but not yet built.
 
 <!-- readme-rules:start -->
-This build ships 88 rules in 26 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
+This build ships 89 rules in 27 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
 
 | Family | Rules | Rule ids |
 |---|---|---|
@@ -124,6 +124,7 @@ This build ships 88 rules in 26 families. A rule's id starts with its family. Ea
 | `config` | 9 | `config.companion-declaration-missing`, `config.header-none-has-no-required-fields`, `config.known-fields-declaration-missing`, `config.pointer-declaration-missing`, `config.pointer-field-not-known`, `config.pointer-narrative-overlap`, `config.relation-field-not-known`, `config.schema-version-outdated`, `config.scope-matches-nothing` |
 | `date` | 2 | `date.field-order`, `date.field-valid` |
 | `diff` | 4 | `diff.decider-required`, `diff.pin-changed-unattested`, `diff.source-and-records-mixed`, `diff.source-requires-record` |
+| `document` | 1 | `document.resolution` |
 | `embodiment` | 10 | `embodiment.back-pointer-decision-accepted`, `embodiment.back-pointer-resolution`, `embodiment.claim-expired`, `embodiment.claim-renewal-unattested`, `embodiment.consistency`, `embodiment.locator-exists`, `embodiment.locator-on-back-pointer-path`, `embodiment.locator-promotion-candidate`, `embodiment.pin-stale`, `embodiment.requires-accepted-status` |
 | `evidence` | 1 | `evidence.accepted-uncited` |
 | `field` | 6 | `field.leading-reserved-indicator`, `field.pending`, `field.quality`, `field.untrimmed-value`, `field.value-format`, `field.value-not-declared` |

@@ -81,6 +81,7 @@ struct Context<'a> {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
     back_pointed: rules::BackPointerEvidence,
     drift: crate::discovery::DriftedRecords,
     claim_ages: HashMap<PathBuf, u64>,
@@ -386,6 +387,7 @@ impl<'a> Context<'a> {
             back_pointer_sources: self.back_pointer_sources.as_ref(),
             decision_gate_sources: self.decision_gate_sources.as_ref(),
             code_citation_sources: self.code_citation_sources.as_ref(),
+            document_sources: self.document_sources.as_ref(),
             back_pointed: &self.back_pointed,
             drifted: &self.drift.drifted,
             fresh: &self.drift.fresh,
@@ -1788,6 +1790,7 @@ struct SourceInputs {
     back_pointer_sources: Option<rules::BackPointerSources>,
     decision_gate_sources: Option<rules::BackPointerSources>,
     code_citation_sources: Option<rules::BackPointerSources>,
+    document_sources: Option<rules::BackPointerSources>,
 }
 
 /// The claims the declared commit trailers make on the `--base` range. Without
@@ -1909,6 +1912,12 @@ fn read_source_inputs(
         rules::RULE_CODE_DANGLING_BUG_REFERENCE,
         code_citation_sources.as_ref(),
     ));
+    let document_sources = if wanted(&[rules::RULE_DOCUMENT_RESOLUTION]) {
+        crate::discovery::read_document_sources(repo_root, discovered, config)?
+    } else {
+        None
+    };
+    notices.extend(unread_document_notice(repo_root, document_sources.as_ref()));
     Ok(SourceInputs {
         claims,
         trailer_claims,
@@ -1920,6 +1929,7 @@ fn read_source_inputs(
         back_pointer_sources,
         decision_gate_sources,
         code_citation_sources,
+        document_sources,
     })
 }
 
@@ -1949,6 +1959,45 @@ fn non_text_source_notice(
             "{} source file(s) are not valid UTF-8 and were not read, so a citation in them is not judged: {shown}{}; convert them to UTF-8 or take them out of the declared paths",
             paths.len(),
             if more > 0 { format!(" and {more} more") } else { String::new() }
+        ),
+        detail: None,
+    })
+}
+
+/// A warning naming each declared document `document.resolution` could not
+/// read as text, and why: a symlink is never followed, anything else that is
+/// not UTF-8 is not text.
+fn unread_document_notice(
+    repo_root: &Path,
+    sources: Option<&rules::BackPointerSources>,
+) -> Option<Notice> {
+    let mut unread: Vec<String> = sources?
+        .files
+        .iter()
+        .filter(|f| f.content.is_none())
+        .map(|f| {
+            let regular = std::fs::symlink_metadata(repo_root.join(&f.path))
+                .map(|m| m.is_file())
+                .unwrap_or(false);
+            let why = if regular {
+                "not valid UTF-8"
+            } else {
+                "not a regular file (a symlink is not followed)"
+            };
+            format!("{} ({why})", f.path.display())
+        })
+        .collect();
+    if unread.is_empty() {
+        return None;
+    }
+    unread.sort();
+    Some(Notice {
+        severity: NoticeSeverity::Warning,
+        subject: rules::RULE_DOCUMENT_RESOLUTION.to_string(),
+        message: format!(
+            "{} declared document(s) were not read, so a citation or link in them is not judged: {}; point `documents` at a regular text file",
+            unread.len(),
+            unread.join(", ")
         ),
         detail: None,
     })
@@ -2778,6 +2827,7 @@ fn load_context<'a>(
             back_pointer_sources: sources.back_pointer_sources,
             decision_gate_sources: sources.decision_gate_sources,
             code_citation_sources: sources.code_citation_sources,
+            document_sources: sources.document_sources,
             back_pointed,
             drift,
             claim_ages,

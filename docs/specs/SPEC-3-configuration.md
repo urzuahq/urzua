@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.205'
+Version: '0.206'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:f5b63b76b1590d58ff79bf5683824cce5a9522994c2325a2392dd94d7bbdcc9e, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:f7be8de7725f15f19e27bf2f77640438c919b71ade7239e336c11d34240c1289, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -2879,6 +2879,42 @@ rules:
   Undeclared, nothing is read. The rule's findings are kept under `check <path>` scoping, like the
   back-pointer rules'; scoping the read itself belongs to `MILE-207`.
 
+### Root documents that cite records: `document.resolution` (`MILE-37`)
+
+An opt-in rule for the files that are not records: a `README.md` that cites a renumbered ADR or links
+to a renamed record file passed every rule, since `pointer.resolution` and `citation.resolution` read
+records only. It declares the files it reads, so no document name is compiled in.
+
+```yaml
+rules:
+  document.resolution:
+    level: error
+    documents: ["README.md", "CONTRIBUTING.md"]   # required: exact repository paths
+    external_ids: ["RFC-822", "RFC-4122"]          # optional: ids that are not records
+```
+
+- `documents` is required. Each entry is one repository path, normalised at load (a prefix or glob
+  names no file and reads nothing). A declared document that is not tracked and present on disk is a
+  finding at the configuration, so a document that was not read never reads as a clean one. A document
+  that is present but not read as text, a file that is not valid UTF-8 or a symlink (never followed), is
+  counted in the population's `unreadable` and named in a warning notice with the reason.
+- A record id in a document's prose (a declared prefix, a hyphen and a number, standing alone, outside
+  fenced code) must resolve to a record, compared by value as `citation.resolution` compares it.
+  `external_ids` is that rule's option, with the same entries and load errors.
+- An inline or reference-definition link whose destination is a relative path is resolved against the
+  document's own directory and must name a tracked file present on disk, or a directory holding one. A
+  destination with a scheme, an absolute path (`/docs/a.md`) or only a fragment is not read; the
+  fragment and query of the rest are dropped, so a heading is never judged. A destination climbing out
+  of the repository does not resolve; one naming the repository root itself (`.`, `./`, `docs/..`) does.
+  Code spans and fenced code are not read, and neither are HTML
+  `<a href>` and `<img src>` attributes: only markdown link syntax is, so a link written in HTML is
+  not judged.
+- Only existence is judged, never currency: a citation of a superseded record is not reported.
+- The population is the citations and links read (unit `citation`), plus one `unreadable` candidate per
+  declared document that is not read as text. A citation matching `external_ids` is eligible and
+  unexamined, as in `citation.resolution`. A path-scoped run reads every declared document and
+  reports its findings whatever the requested paths.
+
 ### Preferring the lighter mechanism: `embodiment.locator-on-back-pointer-path` (`ADR-78` item 4, `MILE-189`)
 
 An opt-in warning for a `Realized-by` locator on a file the back-pointer scan already reads, where an
@@ -3512,3 +3548,13 @@ proves this configuration produces the three findings.
 > | 2026-12-11 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 3eb021dc5049 and 5b81b55251f6 -> 0298d98fc0ec; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. This merge set no `Version` that survives: main's `0.199` is the highest of its rows, and the branch's `Bumped to` rows are renumbered above it, so the number this row once stated is superseded. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-12 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): Main's `0.200` and this branch's `Bumped to` rows `0.200` to `0.204` collided, so the branch's rows are renumbered `0.201` to `0.205` and `Version` is set to `0.205`; no row claims a number another row claims, and the earlier row that states the renumbering to `0.200`-`0.203` is superseded by this one. **Why:** merging origin/main into `mile-234` took main's `0.200` row; a person's row is never rewritten, so the numbers of the branch's own rows moved and this row says so. | **evidence** |
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 13c5a96cd951 -> f5b63b76b159. Reason: Read each pinned file's diff against origin/main: the merged files are main's current content plus MILE-234's own change only (config.rs waive/migrate/new authoring keys, waive.rs, migrate_filenames.rs, new_refs.rs and their tests, and SPEC-3, SPEC-12, SPEC-25 prose); main's changes in the same files were merged unchanged and the claims still hold **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.192`. Documents the opt-in rule `document.resolution` and its required `documents` option: the root documents it reads, a record id cited in one and a relative link in one resolving as `citation.resolution` and `embodiment.locator-exists` resolve, and a declared document that is not tracked and present being a finding. **Why:** `MILE-37`: a renamed, renumbered or deleted record a root document names was caught by no rule. | **substantive** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 71e5a1102096 -> f27d0fdf8f95. Reason: Read the diff of each pinned file against main; the claim still holds. check.rs: SourceInputs and the run context gain document_sources, read when document.resolution is selected, and nothing else in the run changed. rules.rs: declares and re-exports the root_doc module. config.rs: RuleSetting gains the optional documents field, RULE_OPTIONS the documents entry, and normalize_rule_paths normalises it; no existing option, parse or default changed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/own_config_integration.rs` f7be8de7725f -> c526587db161. Reason: Read the diff of own_config_integration.rs against the earlier pin: NOT_YET_RELEASED now lists document.resolution, because the latest release rejects a rule key it does not know and the repository's own config declares the rule once a release carries it; no assertion changed and the claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-10 | Bumped to `0.193`. The `document.resolution` section states that absolute `/…` links and HTML `<a href>` and `<img src>` are not read, that a declared document that is a symlink or not valid UTF-8 is counted `unreadable` and named in a warning, and that a citation matching `external_ids` is eligible and unexamined. **Why:** `MILE-37` review: each was true of the rule and unstated. | **substantive** |
+> | 2026-12-10 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) 918d45fd8d06 and f27d0fdf8f95 -> 3453b22cac63; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-10 | Bumped to `0.194`. The `document.resolution` section states that a link naming the repository root itself (`.`, `./`, `docs/..`) resolves, and that one climbing above it does not. **Why:** `MILE-37` review: such a link collapsed to the empty path, which is no tracked path, so a valid link was reported. | **substantive** |
+> | 2026-12-12 | Bumped to `0.201`. Merged main's `0.200` with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: the branch's `0.192` to `0.194` revisions and main's collided on the same version numbers. | **structural** |
+> | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 13c5a96cd951 -> fb61e5183150, `rust/crates/urzua-cli/tests/own_config_integration.rs` f7be8de7725f -> c526587db161. Reason: Merged origin/main into the MILE-37 branch and read the diff of each pinned file against origin/main; every difference is this branch's additive document.resolution work and the claim still holds. discovery.rs: adds read_document_sources. catalog.rs: adds RULE_DOCUMENT_RESOLUTION. config.rs: RuleSetting gains the optional documents field, RULE_OPTIONS the documents entry, normalize_rule_paths normalises it. rules.rs: declares and re-exports root_doc. runner.rs: RuleCtx gains document_sources. check.rs: SourceInputs and the run context gain document_sources, read when the rule is selected, plus unread_document_notice. folder.rs: markdown_link_targets delegates to markdown_link_targets_at, which also returns each target's line; targets and order unchanged. table.rs: adds the document.resolution RuleDef (with judges_no_type for main's new judged_types field) and tracked_presence, which citation.path-exists now calls; behaviour unchanged. own_config_integration.rs: NOT_YET_RELEASED lists document.resolution; no assertion changed. SPEC-3 and MILE-189 changed only by main and this branch's appended revision rows and version bump. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-12 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) f5b63b76b159 and fb61e5183150 -> 3193abd24ef8; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.206 by this merge, the next number above the higher side's 0.205, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.201 and 0.205, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-12 | Bumped to `0.206`. Merged main's `0.205` (`MILE-234`) with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: main published `0.202` to `0.205` while this branch's merge was open. | **structural** |
