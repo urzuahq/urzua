@@ -3277,6 +3277,7 @@ fn execution_notices(
 ) -> Vec<Notice> {
     let mut notices = excused_line_notices(executions);
     notices.extend(unread_marker_notices(executions));
+    notices.extend(unmatched_marker_notices(executions));
     notices.extend(executions.iter().flat_map(|e| {
         e.info_notes.iter().map(|line| Notice {
             severity: NoticeSeverity::Info,
@@ -3287,6 +3288,28 @@ fn execution_notices(
     }));
     notices.extend(undeclared_section_key_notices(config, executions));
     notices
+}
+
+/// One warning per rule that read decided records and matched none of their
+/// headings against its `amendment_marker`: a mistyped marker looks the same as
+/// a corpus with no amendment (`MILE-88`, `ADR-101`).
+fn unmatched_marker_notices(executions: &[RuleExecution]) -> Vec<Notice> {
+    executions
+        .iter()
+        .filter_map(|e| {
+            let population = e.population.as_ref()?;
+            let examined = population.examined();
+            (population.matched_headings() == Some(0) && examined > 0).then(|| Notice {
+                severity: NoticeSeverity::Warning,
+                subject: e.rule.clone(),
+                message: format!(
+                    "amendment_marker -- matched no heading in the {examined} decided record{} examined, so none was judged; check the pattern",
+                    if examined == 1 { "" } else { "s" }
+                ),
+                detail: None,
+            })
+        })
+        .collect()
 }
 
 /// A section rule enabled with no type declaring the key it reads passes

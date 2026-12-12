@@ -655,6 +655,20 @@ pub fn judges_every_type_under_base(config: &Config) -> Vec<JudgedType> {
     under_base(judges_every_type(config))
 }
 
+/// The types `section.amendment-dated` judges: those `decision_types` names, on
+/// every run, since it reads the file as it stands.
+pub fn judges_amendment_dated(config: &Config) -> Vec<JudgedType> {
+    let decision = config
+        .rules
+        .get(RULE_SECTION_AMENDMENT_DATED)
+        .and_then(|s| s.decision_types.clone())
+        .unwrap_or_default();
+    pick(config, |name, _| match decision.contains_key(name) {
+        true => vec![rule_option(RULE_SECTION_AMENDMENT_DATED, "decision_types")],
+        false => Vec::new(),
+    })
+}
+
 /// The types `section.decided-body-changed` freezes, on a run with `--base`.
 pub fn judges_decision_types(config: &Config) -> Vec<JudgedType> {
     let decision = config

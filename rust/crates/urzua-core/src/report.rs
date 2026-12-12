@@ -762,6 +762,13 @@ pub struct Population {
     /// before.
     #[serde(skip_serializing_if = "is_zero")]
     excused_lines: usize,
+    /// The headings `section.amendment-dated` matched against its
+    /// `amendment_marker` inside the records it examined, `0` included: a
+    /// marker that matches nothing leaves every decided record clean, which
+    /// reads the same as a corpus with no amendment. Serialized only when the
+    /// rule sets it, so no other rule's population changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matched_headings: Option<usize>,
     /// The part of `out_of_scope` that is records of a `header_shape: none`
     /// type handed to a rule that reads a header. Not serialized: the JSON
     /// `out_of_scope` is unchanged.
@@ -838,6 +845,17 @@ impl Population {
         self.excused_lines
     }
 
+    /// The headings the rule matched against its marker, when it counts them.
+    pub fn matched_headings(&self) -> Option<usize> {
+        self.matched_headings
+    }
+
+    /// This population with the headings the rule matched against its marker.
+    pub fn with_matched_headings(mut self, matched: usize) -> Self {
+        self.matched_headings = Some(matched);
+        self
+    }
+
     /// This population with the lines a declared `ignore_marker` excused.
     pub fn with_excused_lines(mut self, excused_lines: usize) -> Self {
         self.excused_lines = excused_lines;
@@ -895,6 +913,7 @@ impl Population {
             unreadable,
             deferred_by_scope,
             excused_lines: 0,
+            matched_headings: None,
             no_header: 0,
             no_identity: 0,
             out_of_types: 0,

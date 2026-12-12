@@ -1,0 +1,38 @@
+---
+Stable-Id: 01M9HC9N316P1CWNZ281QB482M
+Status: Planned
+Phase: '1'
+Track: harness
+Implements: ADR-89
+Blocked-on:
+---
+# 424 — The installed agent-instructions block follows the enabled guardrails
+
+## What
+
+`urzua harness install` and `update` write the agent-instructions block from the guardrails the
+configuration enables, so a repository whose `acceptance` guardrail is off, or whose `authority`
+declares no type gate, is not told "Do not accept or reject a record yourself".
+
+## Why
+
+The block is copied verbatim from `rust/crates/urzua-cli/bundle/instructions.md`, whatever the
+configuration says. This repository turned the `acceptance` guardrail off and removed its `adr` and
+`rfc` type gates (`ADR-89` and `ADR-102`, amendments of 2026-12-11, the maintainer: "Yeah can we just
+remove the agents can't move an ADR or RFC"), and its `AGENTS.md` says an agent may make that move when
+asked; the regenerated block still forbids it. A sentence that only holds for one configuration,
+written into every repository, is the hardcoded assumption the config-driven thesis rules out.
+
+## Done means
+
+- With `acceptance` off, or no type gate in `authority`, `urzua harness install` writes a block with no
+  instruction against moving a record's status, and a test shows the line present with the guardrail
+  on and absent with it off.
+- `urzua harness status` reports the block as current after the configuration changes and `update` runs,
+  in this repository's own checkout.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-11 | Filed as Planned. **Why:** found while removing this repository's ADR and RFC type gates at the maintainer's instruction of 2026-12-11 ("Yeah can we just remove the agents can't move an ADR or RFC"): the installed block contradicts the amended `AGENTS.md`. | **substantive** |
