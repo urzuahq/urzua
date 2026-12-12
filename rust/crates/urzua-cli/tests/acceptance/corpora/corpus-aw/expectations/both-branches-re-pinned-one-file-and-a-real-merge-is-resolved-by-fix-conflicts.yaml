@@ -1,0 +1,86 @@
+id: both-branches-re-pinned-one-file-and-a-real-merge-is-resolved-by-fix-conflicts
+corpus: corpus-aw
+# Branch x edits the first function of src/a.rs and re-pins it; branch y edits the last function
+# and re-pins it. git merges the source file and leaves ADR-1 unmerged in its pin, its version and
+# the rows each side appended. `fix --conflicts --apply` resolves the record: both sides' rows are
+# kept (main's first), the version is the higher, and the pin is recomputed over the merged file
+# with a row saying both sides re-pinned. The merge commit's hook then judges it against MERGE_HEAD.
+mutation_exempt: "a positive control: diff.pin-changed-unattested runs at the stricter of the head's and the base's level, so switching it off in the head leaves it on; the case asserts the finding is absent, and the setup step's exit code is what shows the record resolved"
+commits:
+  - branch: x
+    write:
+      src/a.rs: |
+        fn f() {
+            2;
+        }
+
+        fn spacer() {}
+        fn spacer2() {}
+        fn spacer3() {}
+
+        fn g() {
+            1;
+        }
+
+      docs/adr/ADR-1-pinned.md: |
+        ---
+        Version: '2'
+        Status: Accepted
+        Embodiment: Implemented
+        Realized-by: 'code:src/a.rs@sha256:4a928db4dad099da73525102eab2600abe9185c33f311ef9525f2fcce2374218'
+        ---
+        # ADR-1: Pinned
+
+        Body.
+
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+        > | 2026-03-02 | Re-baselined by x: re-pinned `src/a.rs`. | **structural** |
+
+  - branch: y
+    write:
+      src/a.rs: |
+        fn f() {
+            1;
+        }
+
+        fn spacer() {}
+        fn spacer2() {}
+        fn spacer3() {}
+
+        fn g() {
+            3;
+        }
+
+      docs/adr/ADR-1-pinned.md: |
+        ---
+        Version: '3'
+        Status: Accepted
+        Embodiment: Implemented
+        Realized-by: 'code:src/a.rs@sha256:e96b1c99459b7ababbe6c35014548cd8448f3c888fe60be44a872a04efcfe5a1'
+        ---
+        # ADR-1: Pinned
+
+        Body.
+
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+        > | 2026-03-01 | Re-baselined by y: re-pinned `src/a.rs`. | **structural** |
+
+merge: x
+setup:
+  - [fix, --conflicts, --apply, --force, --by, acceptance, --actor, agent]
+invocation: [check, --base, MERGE_HEAD]
+expect_exit: 0
+expect_rules_ran:
+  - diff.pin-changed-unattested
+expect_no_findings:
+  - {rule: diff.pin-changed-unattested, file: docs/adr/ADR-1-pinned.md}
+expect_notices:
+  - subject: pins-recomputed-on-merge

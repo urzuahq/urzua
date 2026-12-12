@@ -87,6 +87,11 @@ fn fixture_config(real: &str) -> String {
         }
         types.insert(name.clone(), rt);
     }
+    // A gate on a type the fixture drops would not load.
+    let mut authority = v["authority"].clone();
+    if let Some(gates) = authority.get_mut("gates").and_then(Y::as_sequence_mut) {
+        gates.retain(|g| g.get("type").is_none_or(|t| types.contains_key(t)));
+    }
     let mut rules = Mapping::new();
     for rule in [
         "status.delivery-agreement",
@@ -107,7 +112,7 @@ fn fixture_config(real: &str) -> String {
     out.insert(k("schema_version"), v["schema_version"].clone());
     out.insert(k("record_types"), Y::Mapping(types));
     out.insert(k("rules"), Y::Mapping(rules));
-    out.insert(k("authority"), v["authority"].clone());
+    out.insert(k("authority"), authority);
     out.insert(k("harness"), Y::Mapping(harness));
     yaml_serde::to_string(&Y::Mapping(out)).expect("serialise the fixture config")
 }

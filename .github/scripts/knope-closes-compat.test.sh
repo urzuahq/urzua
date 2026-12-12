@@ -30,7 +30,8 @@ git init -q
 git config user.email "test@example.com"
 git config user.name "test"
 cp "$root/knope.toml" .
-mkdir -p rust .changeset
+mkdir -p rust .changeset docs/reference
+printf 'urzuahq/urzua@v0.3.0\n' > docs/reference/adopt.md
 printf '[workspace.package]\nversion = "0.3.0"\n' > rust/Cargo.toml
 printf '# Changelog\n' > CHANGELOG.md
 git add -A

@@ -679,6 +679,16 @@ fn mask_pins(
     (text, pins)
 }
 
+/// The merged hash of a pin both sides moved, by its index in `Prepared::pins`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recomputed {
+    pub index: usize,
+    pub hash: String,
+    /// Git could not merge the pinned file; the hash is of the file as merged
+    /// by hand in the working tree, not of an automatic merge.
+    pub by_hand: bool,
+}
+
 /// A pin as the resolution leaves it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PinOutcome {
@@ -689,6 +699,9 @@ pub struct PinOutcome {
     pub theirs: Option<String>,
     pub merged: String,
     pub recomputed: bool,
+    /// The recomputed hash is of the pinned file merged by hand.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub merged_by_hand: bool,
     /// The locator this one replaced on the side that changed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<String>,
@@ -731,7 +744,7 @@ pub fn higher_version(a: &str, b: &str) -> Result<String, String> {
 pub fn rebuild(
     merged: &str,
     prepared: &Prepared,
-    recomputed: &[(usize, String)],
+    recomputed: &[Recomputed],
     shape: &Shape<'_>,
     today: &str,
     attestation: &Attestation,
@@ -788,7 +801,7 @@ pub fn rebuild(
 fn restore_pins(
     merged: &str,
     prepared: &Prepared,
-    recomputed: &[(usize, String)],
+    recomputed: &[Recomputed],
     shape: &Shape<'_>,
 ) -> Result<(String, Vec<PinOutcome>), String> {
     let mut doc = LineDoc::parse(merged);
@@ -813,12 +826,12 @@ fn restore_pins(
         if lines.is_empty() {
             continue;
         }
-        let merged_hash = match p.kept() {
-            Some(h) => h,
+        let (merged_hash, merged_by_hand) = match p.kept() {
+            Some(h) => (h, false),
             None => recomputed
                 .iter()
-                .find(|(at, _)| *at == i)
-                .map(|(_, h)| h.clone())
+                .find(|r| r.index == i)
+                .map(|r| (r.hash.clone(), r.by_hand))
                 .ok_or_else(|| format!("no merged hash for '{}' ({})", p.spelling, p.site))?,
         };
         let pinned = format!("{}@sha256:{merged_hash}", p.spelling);
@@ -837,6 +850,7 @@ fn restore_pins(
             theirs: p.theirs.clone(),
             merged: merged_hash,
             recomputed: p.needs_recompute(),
+            merged_by_hand,
             moved_from: p.moved_from.as_ref().map(|m| m.spelling.clone()),
             moved_from_pin: p.moved_from.as_ref().map(|m| m.other_hash.clone()),
         });
@@ -1046,6 +1060,21 @@ fn merge_narrative(moved: &[&PinOutcome], attestation: &Attestation, note: Optio
     } else {
         "commits"
     };
+    let by_hand: Vec<String> = moved
+        .iter()
+        .filter(|p| p.merged_by_hand)
+        .map(|p| format!("`{}`", p.locator))
+        .collect();
+    let origin = match (by_hand.len(), moved.len()) {
+        (0, _) => format!("which is git's automatic merge of the two {commits}"),
+        (n, m) if n == m => format!(
+            "which is the pinned file as merged by hand in the working tree, because git could not merge the two {commits} of it automatically"
+        ),
+        _ => format!(
+            "which is git's automatic merge of the two {commits}, except for {}, which git could not merge automatically and whose hash is the file as merged by hand in the working tree",
+            by_hand.join(", ")
+        ),
+    };
     let moved = moved
         .iter()
         .filter_map(|p| {
@@ -1063,7 +1092,7 @@ fn merge_narrative(moved: &[&PinOutcome], attestation: &Attestation, note: Optio
         .map(|n| format!(" {n}"))
         .collect::<String>();
     format!(
-        "{MERGE_ROW_PREFIX}{}): {lead}, {list}; the new hash is the merged file's, which is git's automatic merge of the two {commits}. No person wrote a reason for the merged state.{note} **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin.",
+        "{MERGE_ROW_PREFIX}{}): {lead}, {list}; the new hash is the merged file's, {origin}. No person wrote a reason for the merged state.{note} **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin.",
         attestation.label()
     )
 }
