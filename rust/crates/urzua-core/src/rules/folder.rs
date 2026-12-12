@@ -364,9 +364,18 @@ fn path_tokens(text: &str) -> impl Iterator<Item = &str> {
 /// (`https:`, `mailto:`), an absolute path or only a fragment is left out:
 /// it names nothing in the folder.
 pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
+    markdown_link_targets_at(text)
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect()
+}
+
+/// [`markdown_link_targets`] with the 1-indexed line each target is on.
+pub(super) fn markdown_link_targets_at(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut fence: Option<(char, usize)> = None;
-    for line in text.lines() {
+    for (index, line) in text.lines().enumerate() {
+        let number = index + 1;
         let trimmed = line.trim_start_matches(' ');
         let marker = trimmed
             .chars()
@@ -394,7 +403,7 @@ pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
             continue;
         }
         if let Some(raw) = reference_definition(line) {
-            out.extend(link_target(raw));
+            out.extend(link_target(raw).map(|t| (number, t)));
             continue;
         }
         let masked = mask_inline_code(line);
@@ -404,7 +413,7 @@ pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
             match inline_destination(rest) {
                 Inline::Link(raw, after) => {
                     rest = after;
-                    out.extend(link_target(raw));
+                    out.extend(link_target(raw).map(|t| (number, t)));
                 }
                 Inline::NotLink => {}
                 Inline::Unclosed => break,

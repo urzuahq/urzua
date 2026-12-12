@@ -299,6 +299,7 @@ mod tests {
             | "embodiment.back-pointer-decision-accepted"
             | "embodiment.locator-on-back-pointer-path" => "{level: warn, back_pointer_paths: [\"docs/claims\"]}",
             "code.dangling-bug-reference" => "{level: warn, back_pointer_paths: [\"docs/claims\"], extensions: [\"md\"]}",
+            "document.resolution" => "{level: warn, documents: [\"docs/claims/c.md\"]}",
             "date.field-valid" => "{level: warn, date_fields: [\"Date\"]}",
             "evidence.accepted-uncited" => "{level: warn, tiers: [test]}",
             "embodiment.claim-expired" => "{level: warn, anchor_field: Date, periods: [{type: known, days: 30}]}",

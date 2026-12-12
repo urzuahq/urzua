@@ -1250,6 +1250,40 @@ pub const RULE_TABLE: &[RuleDef] = &[
         },
     },
     RuleDef {
+        id: RULE_DOCUMENT_RESOLUTION,
+        description: "A record id cited in a root document the configuration declares, and a relative markdown link in it, resolve (`MILE-37`): the mirror of `citation.resolution` and `embodiment.locator-exists` for the files that are not records, such as `README.md`, so a renamed, renumbered or deleted record a document names is reported with the file and line. The required `documents` option lists the files (exact repository paths, normalised at config load, no globs and no prefixes); each is read as prose outside fenced code. An identifier with a declared type prefix (`ADR-12`, compared numerically, so `ADR-0012` is `ADR-12`) must resolve to a record, as `citation.resolution` resolves one, and the optional `external_ids` option (that rule's) lists ids that share a record prefix but are not records. An inline or reference-definition link whose destination is a relative path is resolved against the document's own directory and must name a tracked file present on disk, or a directory holding one; a destination with a scheme, an absolute path (`/docs/a.md`) or only a fragment names nothing in the repository and is not read, a `#fragment` or `?query` is dropped so a heading is never judged, a destination that climbs out of the repository is unresolved, and code spans and fenced code are not read, nor are HTML `<a href>` and `<img src>` attributes, only markdown link syntax. Only existence is judged, never currency, so a citation of a superseded record is not reported. A declared document that is not tracked and on disk is itself a finding, and a document that is present but not read as text (not valid UTF-8, or a symlink, which is never followed) is counted `unreadable` and named in a warning notice, so a document that was not read never reads as a clean one. The population is the citations and links read plus one unreadable candidate per such document, so a run over documents that cite nothing reports `0` examined; a citation matching `external_ids` is eligible and unexamined, as in `citation.resolution`. A path-scoped run reads every declared document and reports its findings whatever the requested paths, as the run, not a record, is what they are about. Undeclared, nothing is read and nothing changes.",
+        scope: Scope::Files,
+        anchor: Anchor::Outside,
+        judges: Judges::NotRecordLevel,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("population is citations and links in declared documents, not records"),
+        judged_types: judges_no_type,
+        options: &["documents", "external_ids"],
+        population: PopulationUnit::Citation,
+        actions: &[
+            VariantAction::new("document-citation-unresolved", ActionDecl::Exempt("the edit is to a root document, and no action kind addresses a non-record file yet")),
+            VariantAction::new("document-link-unresolved", ActionDecl::Exempt("the edit is to a root document, and no action kind addresses a non-record file yet")),
+            VariantAction::new("document-missing", ActionDecl::CONFIG_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            let none = BackPointerSources::default();
+            let present = tracked_presence(c);
+            document_resolution(
+                c.document_sources.unwrap_or(&none),
+                c.config,
+                c.config_path,
+                (c.index, &present),
+            )
+        },
+    },
+    RuleDef {
         id: RULE_EMBODIMENT_LOCATOR_EXISTS,
         description: "A `Realized-by` locator names a path that is not both git-tracked **and** present on disk, is empty, does not parse, or carries a scope (`#symbol` or `#L<a>-L<b>`) that does not resolve in the file, a scope without a pin, or a commit anchor (not yet supported). Tracked alone passes a staged deletion; on disk alone passes a gitignored file. A locator that resolves outside the repository (absolute, `..` or a link out) is never probed on disk, so it reads as not in the working tree, and a Done-means item that carries a valid waiver is not examined (the waiver holds while its evidence does not resolve). A locator naming a file that exists on disk but is not tracked by git is a separate variant from one naming nothing (`BUG-13`), because the repair is to track the file. A comma separates `Realized-by` entries only when a category name and `:` follow it (a lowercase letter, then lowercase letters, digits, `-` or `_`); any other comma is part of the path (`BUG-129`), and a path that itself contains `,<name>:` is read as two entries. The `locator_kinds` option (`file`, `directory`, `glob`; default `[file]`) declares which kinds a locator may be: a directory or glob is legal when it matches at least one tracked file present on disk, and one of a kind not declared is reported naming the option. The `pinnable` option (default `[file]`, each kind also in `locator_kinds`) declares which kinds may carry a `@sha256:` pin (`BUG-176`). The categories are `spec`, `code`, `test` and `record`; `record` cites a record's file by its path, which must name a record of a declared type (a `Realized-by` header and a Done-means item alike; one that does not is `locator-missing`), and counts toward the tier a configuration declares with `evidence: record` under `embodiment.tiers`. A configuration may declare a further category by naming it as a tier's `evidence` under `embodiment.tiers` (`MILE-405`); a locator whose prefix neither a built-in nor a declared category names is `locator-category-unknown`, naming the prefix, and counts as no evidence.",
         scope: Scope::Records,
@@ -2426,25 +2460,8 @@ pub const RULE_TABLE: &[RuleDef] = &[
         phase: Phase::Main,
         companion: None,
         run: |c| {
-            // A file is present when tracked and on disk (as for
-            // `embodiment.locator-exists`); a directory when a tracked file
-            // sits below it.
-            let tracked: std::collections::HashSet<&std::path::Path> =
-                c.tracked_paths.iter().map(|p| p.as_path()).collect();
-            let directories: std::collections::HashSet<&std::path::Path> = c
-                .tracked_paths
-                .iter()
-                .flat_map(|p| p.ancestors().skip(1))
-                .filter(|a| !a.as_os_str().is_empty())
-                .collect();
-            let present = |p: &str| {
-                let path = std::path::Path::new(p);
-                if directories.contains(path) {
-                    return true;
-                }
-                // Only a definite absence counts, as for `embodiment.locator-exists`.
-                tracked.contains(path) && (c.may_exist)(path)
-            };
+            let present = tracked_presence(c);
+            let present = |p: &str| present(std::path::Path::new(p));
             citation_path_exists(c.records, c.config, c.full_text, &present, c.tree)
         },
     },
@@ -3003,6 +3020,22 @@ const fn ids<const N: usize>(table: &[RuleDef]) -> [&'static str; N] {
 /// valid set rather than a check that silently never runs. Derived from
 /// `RULE_TABLE`.
 pub const ALL_RULES: &[&str] = &ids::<{ RULE_TABLE.len() }>(RULE_TABLE);
+
+/// Whether a repository path is present, as `citation.path-exists` and
+/// `document.resolution` judge it: a file when tracked and on disk (as for
+/// `embodiment.locator-exists`, where only a definite absence counts), a
+/// directory when a tracked file sits below it.
+fn tracked_presence<'a>(c: &'a RuleCtx<'a>) -> impl Fn(&std::path::Path) -> bool + 'a {
+    let tracked: std::collections::HashSet<&std::path::Path> =
+        c.tracked_paths.iter().map(|p| p.as_path()).collect();
+    let directories: std::collections::HashSet<&std::path::Path> = c
+        .tracked_paths
+        .iter()
+        .flat_map(|p| p.ancestors().skip(1))
+        .filter(|a| !a.as_os_str().is_empty())
+        .collect();
+    move |path| directories.contains(path) || (tracked.contains(path) && (c.may_exist)(path))
+}
 
 /// Whether `rule` accepts the option named `option`.
 pub fn rule_accepts_option(rule: &str, option: &str) -> bool {
