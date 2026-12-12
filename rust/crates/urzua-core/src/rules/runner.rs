@@ -368,7 +368,9 @@ pub fn run_phase_with(
         }
         let can_report_on_a_record =
             matches!(d.anchor, Anchor::Record | Anchor::RecordOrDeclaredFile(_));
-        if plan.record_only && !can_report_on_a_record {
+        // The pinned refusal judges where the proposed record's path resolves,
+        // which the record's content cannot change, so it still runs (`MILE-236`).
+        if plan.record_only && !can_report_on_a_record && !pinned {
             out.push(gate_and_run(ctx.config, d.id, || not_applicable(d.id)));
             continue;
         }
