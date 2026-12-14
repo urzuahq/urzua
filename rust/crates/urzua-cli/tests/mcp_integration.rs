@@ -27,6 +27,15 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
+fn git_config(dir: &Path, key: &str) -> String {
+    let out = Command::new("git")
+        .args(["config", "--get", key])
+        .current_dir(dir)
+        .output()
+        .expect("git should run");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 fn adr(status: &str, extra: &str, n: u32) -> String {
     format!("---\nStatus: {status}\nDate: 2026-01-01\n{extra}---\n# ADR-{n}: Decision {n}\n\n## Context\n\nreason {n}\n")
 }
@@ -64,6 +73,9 @@ fn fixture(name: &str) -> common::TempDir {
     git(&dir, &["init", "-q"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "test"]);
+    // Git's auto-maintenance writes `.git/objects/maintenance.lock` in the background, which a hash of `.git` would read as the server writing.
+    git(&dir, &["config", "maintenance.auto", "false"]);
+    git(&dir, &["config", "gc.auto", "0"]);
     std::fs::write(dir.join(".urzua/config.yaml"), CONFIG).unwrap();
     let files = [
         ("ADR-1-a.md", adr("Accepted", "", 1)),
@@ -416,6 +428,8 @@ fn check_narrows_by_rules_and_path_and_reports_a_could_not_run_as_an_error_resul
 #[test]
 fn a_write_attempt_is_refused_and_the_tree_is_unchanged() {
     let dir = fixture("write");
+    assert_eq!(git_config(&dir, "maintenance.auto"), "false");
+    assert_eq!(git_config(&dir, "gc.auto"), "0");
     let before = tree_hash(&dir);
     for tool in [
         "urzua_write_record",
