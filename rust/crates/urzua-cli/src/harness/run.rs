@@ -136,8 +136,9 @@ struct Verdict {
 #[serde(untagged)]
 enum Extra {
     Gates(GatesAnswer),
-    /// Text for the agent alone: the adapter passes it on an `allow` session
-    /// start, which shows the person nothing.
+    /// Text for the agent alone on a session start: the adapter passes it on
+    /// an `allow` verdict, and appends it to the agent's context, never the
+    /// person's message, on any other.
     Agent {
         agent: String,
     },

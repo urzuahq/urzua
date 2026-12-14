@@ -1246,3 +1246,31 @@ fn an_equal_or_older_bundle_says_nothing_about_updating_the_binary() {
         assert!(!text.contains("make urzua-install"), "{locked}: {text}");
     }
 }
+
+#[test]
+fn the_info_notice_reaches_the_agent_but_not_the_person_beside_another_problem() {
+    let config = config("").replace("session-start: {enabled: true}", INFO);
+    let dir = fixture("info-beside-problem", &config);
+    install(&dir);
+    let lock = std::fs::read_to_string(dir.join(".urzua/harness.lock")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/harness.lock"),
+        lock.replace(env!("CARGO_PKG_VERSION"), "999.0.0"),
+    )
+    .unwrap();
+    let start =
+        serde_json::json!({"session_id": "info-1", "cwd": dir.to_string_lossy()}).to_string();
+    let out = translate_event(&dir, "session-start", &start);
+    let person = out["systemMessage"].as_str().unwrap();
+    let agent = out["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        person.contains("git-hook") && !person.contains("newer than"),
+        "{out}"
+    );
+    assert!(
+        agent.contains("git-hook") && agent.contains("newer than"),
+        "{out}"
+    );
+}

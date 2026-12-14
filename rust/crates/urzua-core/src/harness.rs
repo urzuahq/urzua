@@ -538,8 +538,6 @@ impl GuardrailInfo {
     fn keys(&self) -> &'static [&'static str] {
         if self.name == "editor-hook" {
             &["enabled", "on_unjudged", "pending_pair", "output"]
-        } else if self.name == "session-start" && self.takes_on_unjudged {
-            &["enabled", "on_unjudged", "output"]
         } else if self.name == "session-start" {
             &["enabled", "output"]
         } else if self.name == "acceptance" {
