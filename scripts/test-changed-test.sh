@@ -214,6 +214,10 @@ expect_has "the temporary worktree shares this tree's target directory" "$log" "
 expect_has "the run says it used a temporary worktree" "$out" "temporary worktree"
 [ "$(git -C "$repo" worktree list | wc -l)" -eq 1 ] && pass "the temporary worktree is removed afterwards" || flunk "a worktree was left behind"
 
+out="$(cd "$repo" && env PATH="$tmp/bin:$PATH" URZUA_TEST_BASE=main ./scripts/test-changed.sh --push-refs --dry-run 2>&1 <<<"refs/heads/broken $broken_sha refs/heads/broken $zero")"
+expect_lacks "a dry run makes no temporary worktree" "$out" "temporary worktree"
+expect_has "a dry run still prints the pushed commit's selection" "$out" "cargo test -p b"
+
 push <<<"refs/heads/topic $topic_sha refs/heads/topic $zero"
 log="$(cat "$STUB_LOG")"
 expect_has "a pushed HEAD runs in place" "$log" "PWD=$repo/rust"

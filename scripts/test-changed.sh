@@ -7,7 +7,8 @@
 # the unit tests of every crate and the guards instead, and says why.
 #
 #   scripts/test-changed.sh              run the selection
-#   scripts/test-changed.sh --dry-run    print the selection, run nothing
+#   scripts/test-changed.sh --dry-run    print the selection, run nothing (a pushed commit that
+#                                        is not HEAD is selected from the checked-out tree's crates)
 #   scripts/test-changed.sh --push-refs  test each commit a pre-push hook's stdin says is
 #                                        being pushed (once each; a delete-only push runs
 #                                        nothing), not HEAD
@@ -97,7 +98,7 @@ fi
 wt=""
 cleanup() { [ -z "$wt" ] || git worktree remove --force "$wt" >/dev/null 2>&1; }
 trap cleanup EXIT
-if [ -z "${URZUA_TEST_CHANGED_FILES+x}" ] && [ -n "$changed$fallback" ]; then
+if [ "$dry" -eq 0 ] && [ -z "${URZUA_TEST_CHANGED_FILES+x}" ] && [ -n "$changed$fallback" ]; then
   if [ "$(git rev-parse "$tip^{commit}" 2>/dev/null)" != "$(git rev-parse HEAD 2>/dev/null)" ]; then
     wt="$(mktemp -d)"
     if git worktree add -q --detach "$wt" "$tip" 2>/dev/null; then
