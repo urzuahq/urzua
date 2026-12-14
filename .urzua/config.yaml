@@ -7,6 +7,15 @@ fail_on: warning
 # identity.open-pr-collision. Plain git: no gh, no API.
 new:
   check_open_prs: true
+  stale_lock_seconds: 5
+# What `urzua waive --from-report` writes and is bounded by, and the largest
+# file `urzua migrate filenames` reads for citations (MILE-234).
+waive:
+  title_max_chars: 100
+  retakes: 5
+  findings_heading: Findings
+migrate:
+  max_scanned_bytes: 2097152
 # What `urzua export` adds to a record: the address of a hosted view of its file.
 export:
   link_prefix: "https://github.com/urzuahq/urzua/blob/main/"
