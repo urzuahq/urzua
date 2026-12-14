@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.209'
+Version: '0.211'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1186,6 +1186,7 @@ harness:
                     # output: {level: short}   # silent | short | verbose, and a part set on its own wins
     session-start:  {enabled: true}
     post-command:   {enabled: false, base: origin/HEAD, base_match: info}   # a ref; info | warning | error
+                    # output: {level: short}   # silent | short | verbose; parts findings, detail, repeat
     acceptance:     {enabled: false, on_unjudged: deny, in_session: refuse}   # refuse | ask
     protected-paths: {enabled: false, on_unjudged: deny}
   limits:                            # optional; each key undeclared is its built-in value
@@ -1284,6 +1285,23 @@ harness:
   quiet pass at `silent` stays distinguishable from an edit that was not judged (`SPEC-1`, no silent no-op).
   `urzua check` reports every rule, skipped ones included, whatever this key says. The part names and the
   `blocking_detail` scope were decided by the builder on 2026-12-14, pending maintainer review.
+- **`post-command.output`** is a mapping that sets what the post-command check tells the agent and the person
+  (`MILE-427`, `ADR-78` amendment of 2026-12-14, second). `level` is `silent`, `short` or `verbose`; each other key
+  is `true` or `false` and sets one part, winning over the level. Any other key or value is a load error.
+
+  | Part | What it is | `silent` | `short` | `verbose` |
+  |---|---|---|---|---|
+  | `findings` | the new findings in records the command changed, one line each, for the agent | off | on | on |
+  | `detail` | the full explanation in place of one short line: the unjudged report to the person, the findings report to the agent | off | off | on |
+  | `repeat` | a reason the command could not be judged, and the protected-path scan's file-cap note, said on every command rather than once per session | off | off | off |
+
+  The default is `short`, the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". With no setting, a shell inside a submodule git cannot open is judged
+  normally (`git status` compares a submodule's pointer and does not look inside it), so it prints nothing on a clean tree. What no level hides: a gated
+  move, a gated deletion and a protected-path change, to the agent and the person; the gated paths an unjudged
+  command changed, on every command; and the first report of each reason a command could not be judged, once per
+  session. So a quiet command stays distinguishable from one that was not judged (`SPEC-1`, no silent no-op). The
+  verdict's JSON (`verdict`, `message`, `findings`) is the same at every level. The part names were decided by the
+  builder on 2026-12-14, pending maintainer review.
 - **`post-command.base`** and **`post-command.base_match`** (`MILE-311`) set how the post-command report
   weighs a gated change (a gated status move, a gated deletion, or a change to a protected path) that holds
   exactly the content on a base ref. `base` is a git ref (default `origin/HEAD`, the remote's default branch
@@ -1408,7 +1426,7 @@ text. Configuring one would let two copies of urzua disagree about where a file 
 
 | Value | Where | Reason |
 |---|---|---|
-| `.urzua/cache/post-command.json`, `.urzua/cache/post-command-head`, `.urzua/cache/protected-hashes.json` | `harness/post_command.rs` | the post-command baselines; the protected-path guardrail keeps `.urzua/cache` for the harness itself, so a configured location would be a baseline no gate protects from an agent's write |
+| `.urzua/cache/post-command.json`, `.urzua/cache/post-command-head`, `.urzua/cache/protected-hashes.json`, `.urzua/cache/post-command-said.json` | `harness/post_command.rs` | the post-command baselines and the reasons already told this session; the protected-path guardrail keeps `.urzua/cache` for the harness itself, so a configured location would be a baseline no gate protects from an agent's write |
 | `.urzua/harness.lock` | `harness/lock.rs` | what `install`, `status`, `update`, `uninstall`, `doctor` and the session-start check read to find what was installed; moving it would orphan an installed harness |
 | the pin marker `@sha256:` | `locator.rs` | every pinned locator in every record is written with it, and `fix`, `explain` and other copies of urzua read pins by it; another marker would read every existing pin as part of the path |
 | the scaffold placeholder `<resolved by urzua new>` | `rules/scaffold_header.rs` | `urzua new` writes it and `header.scaffold-unresolved` finds it; the two must agree byte for byte, across versions of urzua that wrote and check the file |
@@ -3590,4 +3608,6 @@ proves this configuration produces the three findings.
 > | 2026-12-12 | Bumped to `0.206`. Merged main's `0.205` (`MILE-234`) with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: main published `0.202` to `0.205` while this branch's merge was open. | **structural** |
 > | 2026-12-14 | Bumped to `0.207`. Adds `harness.guardrails.editor-hook.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and seven parts that each override it. **Why:** `MILE-426`: the editor hook spent about 1,000 characters of the agent's context on a passing edit and sent each warning twice; the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |
 > | 2026-12-14 | Bumped to `0.208`. `editor-hook.output`'s `system_message` row: a report carrying the embodiment-drift or pending-pair note reaches the person whatever `system_message` says (review of #850). | **substantive** |
-> | 2026-12-14 | Bumped to `0.209`. Adds `harness.version_notice` (default `true`) and `harness.update_command`. **Why:** `MILE-428`: the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3736 correction): the newer-bundle nudge can be turned off and can name the repository's own update command. | **substantive** |
+> | 2026-12-14 | Bumped to `0.209`. Adds `harness.guardrails.post-command.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and the parts `findings`, `detail` and `repeat`; lists `.urzua/cache/post-command-said.json` among the format invariants. **Why:** `MILE-427`: the post-command hook told the agent NOT judged after every command from inside a broken submodule, and repeated the file-cap note on every command; the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". | **substantive** |
+> | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |
+> | 2026-12-14 | Bumped to `0.211`. Adds `harness.version_notice` (default `true`) and `harness.update_command`. **Why:** `MILE-428`: the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3736 correction): the newer-bundle nudge can be turned off and can name the repository's own update command. | **substantive** |

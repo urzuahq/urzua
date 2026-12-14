@@ -305,6 +305,30 @@ protected-path change is reported once, to you, however it arrived. Ordinary fin
 checkout brought in are not reported. The agent gets a short line; you get a message only for a gated
 move, a protected-path change, or a check that could not run.
 
+A check that could not run says so in one line, once per session for each reason:
+
+```text
+urzua harness (post-command): NOT judged (git status failed, ...); run 'urzua check' before committing.
+```
+
+The same reason on a later command says nothing; a new session says it again. The note that the protected-path
+scan stopped at its file cap is said once per session the same way. A shell inside a submodule git cannot open
+(common in a worktree whose submodules were never initialised) is judged through the repository around it, so
+it says nothing at all. `post-command.output` changes this:
+
+```yaml
+harness:
+  guardrails:
+    post-command:
+      enabled: true
+      output: {level: short}   # silent | short | verbose
+```
+
+`silent` drops the agent's findings lines; `verbose` gives the full explanation. Any part can be set on its own:
+`findings`, `detail`, and `repeat` (say an unjudged reason on every command), each `true` or `false` (`SPEC-3`
+has the table). No level hides a gated move or a protected-path change, or the first report of a reason a
+command could not be judged.
+
 When the repository enables `status.children-agreement` ([config](config.md#containment-part_of)), the post-command report
 also says, in one line per parent, when a record the command changed contradicts the status of the record it is part of
 ("PARENT is still 'Planned' while CHILD is now 'Active'"), and the editor hook's message for an allowed edit says it for a

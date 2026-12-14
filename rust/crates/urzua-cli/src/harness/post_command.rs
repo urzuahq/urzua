@@ -171,6 +171,8 @@ fn history_rewritten(repo_root: &Path) -> bool {
 }
 const P: &str = "urzua harness (post-command)";
 const CACHE: &str = ".urzua/cache/post-command.json";
+/// The causes this session was already told it could not be judged on.
+const SAID_FILE: &str = ".urzua/cache/post-command-said.json";
 const HEAD_FILE: &str = ".urzua/cache/post-command-head";
 const PROTECTED_FILE: &str = ".urzua/cache/protected-hashes.json";
 /// How far back the reflog is read for the moves since the last check.
@@ -181,6 +183,10 @@ struct Request {
     cwd: Option<String>,
     #[serde(default)]
     project_dir: Option<String>,
+    /// The host's session id, when it sends one: a new id starts the
+    /// once-per-session memory afresh, as session-start does.
+    #[serde(default)]
+    session: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -216,6 +222,13 @@ struct PostVerdict {
     /// finding is on the parent's file, which the command did not change.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     parent_state: Vec<String>,
+    /// Why the command was not judged; empty when it was.
+    #[serde(skip)]
+    cause: String,
+    /// The gated paths an unjudged command changed, by the previous
+    /// configuration: told at every level and on every command.
+    #[serde(skip)]
+    gated_note: String,
 }
 
 #[derive(Serialize)]
@@ -240,6 +253,8 @@ impl PostVerdict {
             adopted: Vec::new(),
             base_match: None,
             parent_state: Vec::new(),
+            cause: String::new(),
+            gated_note: String::new(),
         }
     }
 
@@ -251,6 +266,7 @@ impl PostVerdict {
         v.verdict = "allow-unjudged";
         v.person = message;
         v.agent = format!("{P}: NOT judged; run 'urzua check' before committing.");
+        v.cause = why.to_string();
         v
     }
 }
@@ -276,11 +292,15 @@ fn judge(config: Option<PathBuf>) -> PostVerdict {
         .and_then(|_| serde_json::from_str(&input).map_err(|e| e.to_string()))
     {
         Ok(r) => r,
-        Err(e) => return PostVerdict::unjudged(&format!("the request was unreadable: {e}")),
+        Err(e) => {
+            let v = PostVerdict::unjudged(&format!("the request was unreadable: {e}"));
+            return shaped(v, &config, None, None);
+        }
     };
     if let Some(cwd) = &request.cwd {
         if std::env::set_current_dir(cwd).is_err() {
-            return PostVerdict::unjudged(&format!("the request's cwd '{cwd}' cannot be entered"));
+            let v = PostVerdict::unjudged(&format!("the request's cwd '{cwd}' cannot be entered"));
+            return shaped(v, &config, None, request.session.as_deref());
         }
     }
     // A command that ran inside a nested repository (`git init sub && cd sub`)
@@ -299,6 +319,11 @@ fn judge(config: Option<PathBuf>) -> PostVerdict {
     // that committed its own change leaves a clean tree, so the working tree
     // alone cannot show it.
     let (top, head) = top_and_head();
+    let top = top.or_else(|| {
+        std::env::current_dir()
+            .ok()
+            .and_then(|d| super::run::nearest_governed_root(&d))
+    });
     let last = top.as_deref().and_then(read_head);
     let committed = match (&last, &head) {
         (Some(l), Some(h)) if l != h => committed_since(l, h),
@@ -320,7 +345,16 @@ fn judge(config: Option<PathBuf>) -> PostVerdict {
         }
         _ => Vec::new(),
     };
-    let v = judge_changes(&config, top.as_deref(), &base, committed, &absorbed);
+    let session = request.session.as_deref();
+    let v = judge_changes(
+        &config,
+        top.as_deref(),
+        &base,
+        committed,
+        &absorbed,
+        session,
+    );
+    let v = shaped(v, &config, top.as_deref(), session);
     // The range is consumed once it has been judged; an unjudged run keeps it.
     if v.verdict != "allow-unjudged" {
         if let (Some(t), Some(h)) = (&top, &head) {
@@ -549,6 +583,7 @@ fn judge_changes(
     base: &str,
     committed: Vec<String>,
     absorbed: &[String],
+    session: Option<&str>,
 ) -> PostVerdict {
     // The gate: git's own view of the working tree, before any configuration.
     let mut tree = match changed_paths() {
@@ -577,7 +612,8 @@ fn judge_changes(
     let prior = read_protected(&repo_root);
 
     // Protected files git does not show (ignored ones), by content hash.
-    let scan = scan_protected(&repo_root, &config_path, &loaded, true);
+    let mut scan = scan_protected(&repo_root, &config_path, &loaded, true);
+    let parts = drop_told_note(&repo_root, &loaded, &mut scan, session);
     let paths = changed_path_map(&repo_root, tree, committed, scan.changes.clone());
     let Selected {
         fresh,
@@ -637,9 +673,44 @@ fn judge_changes(
         .collect();
     write_memory(&repo_root, &remembered);
 
-    let mut v = report_verdict(&to_check, &gates, (new, old), scan.note.as_deref());
+    let v = report_verdict(&to_check, &gates, (new, old), scan.note.as_deref());
+    let v = with_parent_state(v, parent_state_lines(config, &loaded, &to_check, &already));
+    finished(v, adopted, parts, &gates, scan.note.as_deref())
+}
+
+/// The configured output parts; the file-cap note is kept only the first time
+/// this session hears it unless `repeat` is on.
+fn drop_told_note(
+    root: &Path,
+    loaded: &Config,
+    scan: &mut ProtectedScan,
+    session: Option<&str>,
+) -> urzua_core::harness::PostOutputParts {
+    let parts = output_parts(Some(loaded));
+    if scan.note.is_some()
+        && !parts.repeat
+        && !first_time(root, session, "protected-path hash scan file cap")
+    {
+        scan.note = None;
+    }
+    parts
+}
+
+/// The verdict with the records it adopted. With `findings` off, the agent's
+/// lines about findings go; the findings stay in the JSON and a gated change is
+/// still told.
+fn finished(
+    mut v: PostVerdict,
+    adopted: Vec<String>,
+    parts: urzua_core::harness::PostOutputParts,
+    gates: &Gates,
+    note: Option<&str>,
+) -> PostVerdict {
     v.adopted = adopted;
-    with_parent_state(v, parent_state_lines(config, &loaded, &to_check, &already))
+    if !parts.findings {
+        v.agent = agent_line(&[], 0, gates, note);
+    }
+    v
 }
 
 /// Adds the parent lines to what the agent and the person are told.
@@ -1043,6 +1114,7 @@ fn name_gated(
         );
         v.message.push_str(&extra);
         v.person.push_str(&extra);
+        v.gated_note = extra;
     }
     v
 }
@@ -2016,6 +2088,7 @@ fn compare_baseline(
 /// check compares with. The session-start check calls it.
 pub(super) fn seed_protected(root: &Path, config_path: &Path, config: &Config) {
     scan_protected(root, config_path, config, false);
+    let _ = std::fs::remove_file(root.join(SAID_FILE));
     // A new session starts from what is on disk: what an earlier session was
     // told is not remembered, so the same change made again is reported again.
     forget_all(Some(root));
@@ -2048,6 +2121,10 @@ fn changed_paths() -> Result<Vec<(String, bool)>, String> {
             "-z",
             "--no-renames",
             "--untracked-files=all",
+            // A submodule git cannot open (a gitfile into a modules directory
+            // never initialised) fails a status that looks inside it; its
+            // pointer, which `dirty` still compares, is this repository's.
+            "--ignore-submodules=dirty",
         ])
         .output()
         .map_err(|e| format!("git could not be run: {}", e.into_io()))?;
@@ -2290,6 +2367,86 @@ fn write_memory(root: &Path, candidates: &BTreeMap<String, String>) {
     if let Ok(text) = serde_json::to_string(&Memory { records }) {
         let _ = urzua_io::write_atomic(&path, &text);
     }
+}
+
+fn output_parts(config: Option<&Config>) -> urzua_core::harness::PostOutputParts {
+    config
+        .and_then(|c| c.harness.as_ref())
+        .map(|h| h.post_output())
+        .unwrap_or_else(|| urzua_core::harness::PostOutputDecl::default().parts())
+}
+
+/// The report as `post-command.output` sets it (`SPEC-24`). A cause that could
+/// not be judged is told once per session, in one line unless `detail` is on;
+/// a gated move and a protected-path change are told at every level.
+fn shaped(
+    mut v: PostVerdict,
+    config: &Option<PathBuf>,
+    top: Option<&Path>,
+    session: Option<&str>,
+) -> PostVerdict {
+    if v.agent.is_empty() && v.person.is_empty() {
+        return v;
+    }
+    let loaded = Workspace::open(&[PathBuf::from(".")], config.clone())
+        .ok()
+        .map(|ws| ws.config);
+    let parts = output_parts(loaded.as_ref());
+    if v.verdict == "allow-unjudged" {
+        let root = top.map(Path::to_path_buf).or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .and_then(|d| super::run::nearest_governed_root(&d))
+        });
+        let told = root.is_some_and(|r| !first_time(&r, session, &v.cause));
+        if told && !parts.repeat && v.gated_note.is_empty() {
+            v.agent.clear();
+            v.person.clear();
+        } else if !parts.detail {
+            v.person = format!(
+                "{P}: NOT judged ({}); run 'urzua check' before committing.{}",
+                v.cause, v.gated_note
+            );
+        }
+        return v;
+    }
+    if parts.detail && v.verdict != "allow" {
+        v.agent = v.message.clone();
+    }
+    v
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Said {
+    session: Option<String>,
+    causes: Vec<String>,
+}
+
+/// Whether `cause` is new to this session, remembering it. A memory that
+/// cannot be read or written costs a repeated line, never a missed one.
+fn first_time(root: &Path, session: Option<&str>, cause: &str) -> bool {
+    let path = root.join(SAID_FILE);
+    let mut said: Said = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    if session.is_some() && said.session.as_deref() != session {
+        said = Said {
+            session: session.map(str::to_string),
+            causes: Vec::new(),
+        };
+    }
+    if said.causes.iter().any(|c| c == cause) {
+        return false;
+    }
+    said.causes.push(cause.to_string());
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(&said) {
+        let _ = urzua_io::write_atomic(&path, &text);
+    }
+    true
 }
 
 #[cfg(test)]

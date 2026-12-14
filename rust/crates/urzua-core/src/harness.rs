@@ -237,11 +237,39 @@ impl OutputDecl {
 /// `editor-hook.output`: a mapping of `level` (silent, short or verbose) and
 /// the parts, each true or false.
 fn read_output(val: &yaml_serde::Value) -> Result<OutputDecl, String> {
-    const AT: &str = "harness.guardrails.editor-hook.output";
+    let mut out = OutputDecl::default();
+    out.level = read_level_parts(
+        val,
+        "harness.guardrails.editor-hook.output",
+        OUTPUT_KEYS,
+        |key, on| {
+            let slot = match key {
+                "pass_line" => &mut out.pass_line,
+                "rules_ran" => &mut out.rules_ran,
+                "skipped_rules" => &mut out.skipped_rules,
+                "warnings" => &mut out.warnings,
+                "info" => &mut out.info,
+                "blocking_detail" => &mut out.blocking_detail,
+                _ => &mut out.system_message,
+            };
+            *slot = Some(on);
+        },
+    )?;
+    Ok(out)
+}
+
+/// An `output` mapping: `level` (silent, short or verbose) and boolean parts
+/// named in `keys`, each handed to `set`. Returns the level, if declared.
+fn read_level_parts(
+    val: &yaml_serde::Value,
+    at: &str,
+    keys: &[&str],
+    mut set: impl FnMut(&str, bool),
+) -> Result<Option<OutputLevel>, String> {
     let map = val
         .as_mapping()
-        .ok_or_else(|| format!("{AT} must be a mapping of level and parts"))?;
-    let mut out = OutputDecl::default();
+        .ok_or_else(|| format!("{at} must be a mapping of level and parts"))?;
+    let mut level = None;
     for (k, v) in map {
         let written;
         let key = match k.as_str() {
@@ -252,34 +280,81 @@ fn read_output(val: &yaml_serde::Value) -> Result<OutputDecl, String> {
             }
         };
         if key == "level" {
-            out.level = Some(match v.as_str() {
+            level = Some(match v.as_str() {
                 Some("silent") => OutputLevel::Silent,
                 Some("short") => OutputLevel::Short,
                 Some("verbose") => OutputLevel::Verbose,
-                _ => return Err(format!("{AT}.level must be silent, short or verbose")),
+                _ => return Err(format!("{at}.level must be silent, short or verbose")),
             });
             continue;
         }
-        let slot = match key {
-            "pass_line" => &mut out.pass_line,
-            "rules_ran" => &mut out.rules_ran,
-            "skipped_rules" => &mut out.skipped_rules,
-            "warnings" => &mut out.warnings,
-            "info" => &mut out.info,
-            "blocking_detail" => &mut out.blocking_detail,
-            "system_message" => &mut out.system_message,
-            other => {
-                return Err(format!(
-                    "{AT} has the key '{other}', which it does not take (it reads {})",
-                    OUTPUT_KEYS.join(", ")
-                ))
-            }
-        };
-        *slot = Some(
+        if !keys.contains(&key) {
+            return Err(format!(
+                "{at} has the key '{key}', which it does not take (it reads {})",
+                keys.join(", ")
+            ));
+        }
+        set(
+            key,
             v.as_bool()
-                .ok_or_else(|| format!("{AT}.{key} must be true or false"))?,
+                .ok_or_else(|| format!("{at}.{key} must be true or false"))?,
         );
     }
+    Ok(level)
+}
+
+/// The `post-command.output` mapping as declared: a level and any part set on
+/// its own, which wins over the level.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PostOutputDecl {
+    pub level: Option<OutputLevel>,
+    pub findings: Option<bool>,
+    pub detail: Option<bool>,
+    pub repeat: Option<bool>,
+}
+
+/// What the post-command check tells the agent and the person, each part
+/// resolved. A gated move, a protected-path change and the first report of a
+/// cause that could not be judged are told at every level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostOutputParts {
+    /// The findings in records the command changed, one line each, for the agent.
+    pub findings: bool,
+    /// The full explanation in place of one short line.
+    pub detail: bool,
+    /// A cause that could not be judged, or a scan limit, said on every
+    /// command rather than once per session.
+    pub repeat: bool,
+}
+
+const POST_OUTPUT_KEYS: &[&str] = &["level", "findings", "detail", "repeat"];
+
+impl PostOutputDecl {
+    pub fn parts(&self) -> PostOutputParts {
+        let level = self.level.unwrap_or_default();
+        PostOutputParts {
+            findings: self.findings.unwrap_or(level != OutputLevel::Silent),
+            detail: self.detail.unwrap_or(level == OutputLevel::Verbose),
+            repeat: self.repeat.unwrap_or(false),
+        }
+    }
+}
+
+fn read_post_output(val: &yaml_serde::Value) -> Result<PostOutputDecl, String> {
+    let mut out = PostOutputDecl::default();
+    out.level = read_level_parts(
+        val,
+        "harness.guardrails.post-command.output",
+        POST_OUTPUT_KEYS,
+        |key, on| {
+            let slot = match key {
+                "findings" => &mut out.findings,
+                "detail" => &mut out.detail,
+                _ => &mut out.repeat,
+            };
+            *slot = Some(on);
+        },
+    )?;
     Ok(out)
 }
 
@@ -321,6 +396,8 @@ pub struct Guardrail {
     pub pending_pair: Option<PendingPair>,
     /// `editor-hook` only; `None` is the `short` level.
     pub output: Option<OutputDecl>,
+    /// `post-command` only; `None` is the `short` level.
+    pub post_output: Option<PostOutputDecl>,
     /// `post-command` only: the ref whose tree a gated change is compared
     /// with; `None` is [`DEFAULT_BASE`].
     pub base: Option<String>,
@@ -411,7 +488,7 @@ impl GuardrailInfo {
         } else if self.name == "acceptance" {
             &["enabled", "on_unjudged", "in_session"]
         } else if self.name == "post-command" {
-            &["enabled", "base", "base_match"]
+            &["enabled", "base", "base_match", "output"]
         } else if self.name == "protected-paths" {
             &["enabled", "on_unjudged", "refuse_at_edit"]
         } else if self.takes_on_unjudged {
@@ -449,6 +526,7 @@ impl HarnessDecl {
             on_unjudged: None,
             pending_pair: None,
             output: None,
+            post_output: None,
             base: None,
             base_match: None,
             in_session: None,
@@ -485,6 +563,10 @@ impl HarnessDecl {
                 }
                 "output" if name == "editor-hook" => {
                     guardrail.output = Some(read_output(val).map_err(D::Error::custom)?)
+                }
+                "output" if name == "post-command" => {
+                    guardrail.post_output =
+                        Some(read_post_output(val).map_err(D::Error::custom)?)
                 }
                 "in_session" if name == "acceptance" => {
                     read_in_session(&mut guardrail, val)
@@ -553,6 +635,16 @@ impl HarnessDecl {
         self.guardrails
             .get("editor-hook")
             .and_then(|g| g.output.clone())
+            .unwrap_or_default()
+            .parts()
+    }
+
+    /// The effective `post-command.output`: the declared parts over the
+    /// declared level, else the `short` level.
+    pub fn post_output(&self) -> PostOutputParts {
+        self.guardrails
+            .get("post-command")
+            .and_then(|g| g.post_output.clone())
             .unwrap_or_default()
             .parts()
     }
