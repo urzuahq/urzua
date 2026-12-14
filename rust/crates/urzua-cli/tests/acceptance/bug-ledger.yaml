@@ -132,3 +132,5 @@
   reason: "where the roadmap HTML page places a note about one repository among several read with --repo; a corpus case runs one command over one corpus and asserts its JSON, which holds the notes either way, so roadmap_repo_integration builds the page from two repositories and asserts the markup"
 - bug: BUG-255
   reason: "check --at running a script through the repository's git config (core.fsmonitor, a filter driver); a corpus case carries no git config or executable, so the planted-repo tests in check_stdin_at_integration.rs are the evidence"
+- bug: BUG-280
+  reason: "git's background auto-maintenance writing a lock under .git while mcp_integration's tree check snapshots the fixture; a race in the test's own fixture, which no urzua command over a corpus runs, so the fixed test is the evidence"
