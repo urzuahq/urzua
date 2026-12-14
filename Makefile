@@ -10,7 +10,7 @@ SHELL := /bin/bash
 
 RUST_DIR := rust
 
-.PHONY: help build check test fmt fmt-check lint clean records records-base roadmap rule-table rule-table-check bench-stdin-path ci test-no-leak release-guard release-invariants knope-closes-compat gate-action-test install-script-test conform hooks-install hooks-auto \
+.PHONY: help build check test fmt fmt-check lint clean records records-base roadmap rule-table rule-table-check bench-stdin-path ci test-no-leak release-guard release-invariants knope-closes-compat gate-action-test install-script-test test-changed test-changed-script-test conform hooks-install hooks-auto \
 	rust-build rust-check rust-test rust-fmt rust-fmt-check rust-lint deny rust-clean
 
 help: ## Show available commands
@@ -33,7 +33,7 @@ clean: rust-clean ## Remove build artifacts
 # changeset gate reads the pull request's labels from the GitHub API; the
 # pinned-release gate downloads a release and verifies its attestation; the
 # gate's --actors file comes from the pull request's reviews. CI runs all three.
-ci: fmt-check lint deny rust-build test-no-leak records records-base rule-table-check bench-stdin-path release-guard release-invariants knope-closes-compat gate-action-test install-script-test ## Run the CI checks that can run locally (not the changeset label gate, the pinned-release gate or --actors)
+ci: fmt-check lint deny rust-build test-no-leak records records-base rule-table-check bench-stdin-path release-guard release-invariants knope-closes-compat gate-action-test install-script-test test-changed-script-test ## Run the CI checks that can run locally (not the changeset label gate, the pinned-release gate or --actors)
 	@echo "make ci: the local checks passed; CI also runs the changeset label gate, the pinned-release gate and the --actors file"
 
 gate-action-test: ## Test the reusable CI gate action's scripts (recorded fixtures, no network)
@@ -50,7 +50,13 @@ conform: ## Run the published agent CLI contract's runner against the built bina
 install-script-test: ## Test scripts/install.sh under bash and dash (stubbed curl, wget, gh and uname, no network)
 	scripts/install-test.sh
 
-hooks-install: ## Wire the versioned git hooks (core.hooksPath=.git-hooks): pre-commit (urzua check --base HEAD, or MERGE_HEAD during a merge), pre-push (fmt + clippy + urzua check)
+test-changed: ## Run the tests the push can have broken: changed crates, their dependents and the repo-wide guards (URZUA_PREPUSH_TESTS=skip skips, URZUA_TEST_BASE sets the base)
+	scripts/test-changed.sh
+
+test-changed-script-test: ## Test scripts/test-changed.sh's selection (a temp workspace, no builds)
+	scripts/test-changed-test.sh
+
+hooks-install: ## Wire the versioned git hooks (core.hooksPath=.git-hooks): pre-commit (urzua check --base HEAD, or MERGE_HEAD during a merge), pre-push (fmt + clippy + urzua check + make test-changed)
 	@current="$$(git config --get core.hooksPath || true)"; \
 	if [ -n "$$current" ] && [ "$$current" != ".git-hooks" ]; then \
 	  echo "hooks-install: core.hooksPath is already '$$current'; not overriding it." >&2; \

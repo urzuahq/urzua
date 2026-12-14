@@ -256,10 +256,10 @@ fn today_epoch_day() -> i64 {
     })
 }
 
-/// `YYYY-MM-DDT12:00:00Z`, `n` whole days before today (UTC, read once per process).
-pub fn date_days_ago(n: u32) -> String {
-    // Days to civil date (Howard Hinnant's algorithm).
-    let z = today_epoch_day() - i64::from(n) + 719_468;
+/// The proleptic Gregorian `(year, month, day)` of `epoch_day` days since 1970-01-01
+/// (Howard Hinnant's algorithm).
+pub fn civil_from_days(epoch_day: i64) -> (i64, i64, i64) {
+    let z = epoch_day + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
@@ -267,8 +267,35 @@ pub fn date_days_ago(n: u32) -> String {
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T12:00:00Z")
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// `YYYY-MM-DD`, `offset` days from today (UTC, read once per process); negative is the past.
+/// Computed here, not by the system `date`, whose flag for a relative day differs between
+/// GNU and BSD.
+pub fn day_offset(offset: i64) -> String {
+    let (year, month, day) = civil_from_days(today_epoch_day() + offset);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// `YYYY-MM-DDT12:00:00Z`, `n` whole days before today (UTC, read once per process).
+pub fn date_days_ago(n: u32) -> String {
+    format!("{}T12:00:00Z", day_offset(-i64::from(n)))
+}
+
+/// A prelude for a `sh -c` script that makes `sed -i EXPR FILE` mean the same under GNU and
+/// BSD `sed` (BSD reads the expression as the backup suffix).
+pub const PORTABLE_SED: &str = "sed() { if [ \"$1\" = -i ]; then _e=$2; shift 2; for _f in \"$@\"; do command sed \"$_e\" \"$_f\" > \"$_f.sedtmp\" && cat \"$_f.sedtmp\" > \"$_f\"; _r=$?; rm -f \"$_f.sedtmp\"; [ $_r = 0 ] || return $_r; done; else command sed \"$@\"; fi; }\n";
+
+/// Runs `script` under `sh` in `dir` the way the agent's Bash tool does, with a portable
+/// `sed -i`, and asserts it succeeded.
+pub fn sh_in(dir: &Path, script: &str) {
+    let status = std::process::Command::new("sh")
+        .args(["-c", &format!("{PORTABLE_SED}{script}")])
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success(), "{script}");
 }
 
 /// Stages everything and commits it as `days_ago` days ago (author and committer).

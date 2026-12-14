@@ -3,7 +3,7 @@ Version: '0.12'
 Date: 2026-09-19
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:Makefile@sha256:8f97f1082b39a758df8b334bfe605748b6d74d402a57cd5b6904c591d71202fa
+Realized-by: code:Makefile@sha256:7998f2ca5e99784f22c4f0aad1b8f713fdcfda0e252c9b742ff471769fdff5b3
 Author: beauwilliams
 Stable-Id: 01M2VNAMK7V28A67T84JZ5NZPP
 Subject: 'What each top-level directory holds, and the rules the root obeys -- the living counterpart to ADR-4''s decision to organize by language.'
@@ -110,3 +110,4 @@ the speculative reservation this spec exists to stop accumulating.
 > | 2026-12-02 | Bumped to `0.11`. The layout table lists `.orch/`, the orchestration page's settings. **Why:** pull request 706 adds `.orch/config.yml`, at the org orchestrator's request of 2026-12-02 relaying the maintainer's decision that the page's Merge and Accept buttons work only for repositories that turn them on there. | **structural** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 3dfcdd16fc11 -> 8f97f1082b39. Reason: Makefile adds the bench-stdin-path target, which runs scripts/bench-stdin-path.py (MILE-398), and lists it in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.12`. The `.orch/` row names the Apply button and the review gates (`gates`) as well as Merge and Accept. **Why:** pull request 756 adds `gates.coderabbit` to `.orch/config.yml` (the maintainer's Apply, task 1642 on the org status page, at the org orchestrator's request relaying kit decision 0006), and the row had not named `page.apply`. | **structural** |
+> | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7998f2ca5e99. Reason: added the test-changed and test-changed-script-test targets, put the latter in make ci, and extended the hooks-install help text; no existing target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

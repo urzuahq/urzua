@@ -2245,6 +2245,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("urzua-hops-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // A temp dir under a symlinked prefix (`/var` on macOS) would add a hop to every link.
+        let dir = dir.canonicalize().unwrap();
         std::fs::write(dir.join("l0"), "x").unwrap();
         for n in 1..=45 {
             std::os::unix::fs::symlink(dir.join(format!("l{}", n - 1)), dir.join(format!("l{n}")))

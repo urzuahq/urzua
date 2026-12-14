@@ -16,7 +16,7 @@ make ci        # exactly what CI runs: fmt-check, clippy, build, test
 
 `core.hooksPath` is set per clone, so each fresh clone is wired once: `make build` or `urzua hooks install`
 (this repository's configuration names its hook directory, `hooks.path`). The first `make build` of a clone wires the versioned hooks: `pre-commit` runs `urzua check --base HEAD` (`MERGE_HEAD` during a merge, as CI judges a pull request against its base)
-and `pre-push` runs fmt, clippy and `urzua check`. `make hooks-install` does only the wiring. When
+and `pre-push` runs fmt, clippy, `urzua check` and `make test-changed`. `make hooks-install` does only the wiring. When
 the binary is not built, or `check` cannot run, the commit hook prints a `NOT RUN` banner on stderr
 and lets the commit through, because CI is the guarantee (ADR-71); blocking findings stop the
 commit. In Claude Code an editor hook (`.claude/settings.json`, ADR-69) also judges a `Write` or
@@ -133,3 +133,14 @@ tag-triggered release workflow takes it from there.
 - **A waiver, not an ignore list.** If `urzua check` flags something in your own corpus that's a
   reviewed exception, see SPEC-10 for the waiver record shape — don't reach for a config-level
   exclusion.
+
+## Tests before a push
+
+`make test-changed` (`scripts/test-changed.sh`) runs only what the push can have broken: the tests of
+the crates whose files changed against the merge-base with `origin/main` and of the crates that depend on
+them, plus the `fn_length_ratchet` guard when Rust changed, and the release-invariant scripts when
+`.changeset/`, `rust/Cargo.toml` or the release scripts changed. A records-only or docs-only push runs no
+tests. `URZUA_TEST_BASE=<ref>` sets the base; `scripts/test-changed.sh --dry-run` prints the selection.
+`URZUA_PREPUSH_TESTS=skip git push` skips the tests, and only the tests, and prints that it did; fmt,
+clippy and `urzua check` still run, and CI runs the full suite either way. A change to a workspace-wide file
+(the Cargo manifest or lock) names that CI alone runs every crate.
