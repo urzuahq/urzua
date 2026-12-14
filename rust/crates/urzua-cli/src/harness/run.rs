@@ -2242,11 +2242,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_raised_symlink_hop_count_follows_a_longer_chain() {
-        let dir = std::env::temp_dir().join(format!("urzua-hops-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        // A temp dir under a symlinked prefix (`/var` on macOS) would add a hop to every link.
-        let dir = dir.canonicalize().unwrap();
+        let base = std::env::temp_dir().join(format!("urzua-hops-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real")).unwrap();
+        // The directory is reached through a symlink, as `/var` is on macOS; a link target
+        // written with that prefix would cost one more hop than the chain is long.
+        std::os::unix::fs::symlink(base.join("real"), base.join("alias")).unwrap();
+        let dir = base.join("alias").canonicalize().unwrap();
         std::fs::write(dir.join("l0"), "x").unwrap();
         for n in 1..=45 {
             std::os::unix::fs::symlink(dir.join(format!("l{}", n - 1)), dir.join(format!("l{n}")))
@@ -2259,6 +2261,6 @@ mod tests {
             resolve_links(&top),
             Some(dir.canonicalize().unwrap().join("l0"))
         );
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

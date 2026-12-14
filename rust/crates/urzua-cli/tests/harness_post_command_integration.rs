@@ -1262,7 +1262,12 @@ fn crlf_on_disk_under_autocrlf_does_not_match_the_base() {
     upstream_change(&up);
     bash(
         &dir,
-        "git pull -q --ff-only && git config core.autocrlf true && sed -i 's/$/\\r/' .github/workflows/ci.yml",
+        "git pull -q --ff-only && git config core.autocrlf true && awk '{ printf \"%s\\r\\n\", $0 }' .github/workflows/ci.yml > ci.crlf && mv ci.crlf .github/workflows/ci.yml",
+    );
+    let bytes = std::fs::read(dir.join(".github/workflows/ci.yml")).unwrap();
+    assert!(
+        bytes.windows(2).any(|w| w == b"\r\n"),
+        "the fixture file holds CRLF line endings"
     );
     let v = post(&dir);
     assert!(

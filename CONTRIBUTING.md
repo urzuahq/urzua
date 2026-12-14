@@ -16,7 +16,7 @@ make ci        # exactly what CI runs: fmt-check, clippy, build, test
 
 `core.hooksPath` is set per clone, so each fresh clone is wired once: `make build` or `urzua hooks install`
 (this repository's configuration names its hook directory, `hooks.path`). The first `make build` of a clone wires the versioned hooks: `pre-commit` runs `urzua check --base HEAD` (`MERGE_HEAD` during a merge, as CI judges a pull request against its base)
-and `pre-push` runs fmt, clippy, `urzua check` and `make test-changed`. `make hooks-install` does only the wiring. When
+and `pre-push` runs fmt, clippy and `urzua check`, and runs `make test-changed` once the hook change that calls it is applied (`MILE-429`). `make hooks-install` does only the wiring. When
 the binary is not built, or `check` cannot run, the commit hook prints a `NOT RUN` banner on stderr
 and lets the commit through, because CI is the guarantee (ADR-71); blocking findings stop the
 commit. In Claude Code an editor hook (`.claude/settings.json`, ADR-69) also judges a `Write` or
@@ -136,14 +136,24 @@ tag-triggered release workflow takes it from there.
 
 ## Tests before a push
 
-`make test-changed` (`scripts/test-changed.sh`, run by `pre-push`) runs only what the push can have broken,
-against the merge-base with `origin/main`: the unit tests (`--lib --bins`) of each crate whose files changed
-and of the crates that depend on them; the integration test files the push itself changed
-(`crates/*/tests/<name>.rs`); the `fn_length_ratchet` guard when Rust changed; and the release-invariant
-scripts when `.changeset/`, `rust/Cargo.toml` or the release scripts changed. It does not run the
-rest of a crate's integration tests, the `acceptance` corpus runner or the doctests, and a changed shared
-helper under `tests/common/` is only named: CI runs those. A records-only or docs-only push runs no tests.
-`URZUA_TEST_BASE=<ref>` sets the base; `scripts/test-changed.sh --dry-run` prints the selection.
+`make test-changed` (`scripts/test-changed.sh`) runs only what a push can have broken, against the
+merge-base of `origin/main` and the commit being pushed. It is run by the `pre-push` hook once the hook
+change that calls it is applied (`MILE-429`); until then run it by hand. It runs:
+
+- the unit tests (`--lib --bins`) of each crate whose files changed and of the crates that depend on them;
+- the integration test files the push itself changed (`crates/*/tests/<name>.rs`), and
+  `acceptance_bug_gate` for a change under `tests/acceptance/`;
+- the `fn_length_ratchet` guard when Rust or `rust/fn-length-ceilings.tsv` changed;
+- the release-invariant scripts when `.changeset/`, `rust/Cargo.toml` or the release scripts changed.
+
+A change to `Cargo.lock`, a Cargo manifest, `rust/.cargo/` or the toolchain file runs the unit tests of
+every crate. The rest of a crate's integration tests, the `acceptance` corpus runner and the doctests stay
+in CI, and a changed shared helper under `tests/common/` is only named, since CI runs its dependents. A
+records-only or docs-only push runs no tests. When the selection itself cannot be made (no merge-base in a
+shallow clone, `cargo metadata` failing), it says why and runs the unit tests of every crate and the guards,
+never nothing. The tests run without the hook's `GIT_*` variables, so fixture repositories never touch the
+repository being pushed.
+
+`TEST_CHANGED_ARGS=--dry-run make test-changed` prints the selection; `URZUA_TEST_BASE=<ref>` sets the base.
 `URZUA_PREPUSH_TESTS=skip git push` skips the tests, and only the tests, and prints that it did; fmt,
-clippy and `urzua check` still run, and CI runs the full suite either way. A change to a workspace-wide
-file (the Cargo manifest or lock) names that only CI runs every crate.
+clippy and `urzua check` still run, and CI runs the full suite either way.

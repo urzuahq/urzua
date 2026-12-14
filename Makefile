@@ -50,8 +50,8 @@ conform: ## Run the published agent CLI contract's runner against the built bina
 install-script-test: ## Test scripts/install.sh under bash and dash (stubbed curl, wget, gh and uname, no network)
 	scripts/install-test.sh
 
-test-changed: ## Run the tests the push can have broken: changed crates, their dependents and the repo-wide guards (URZUA_PREPUSH_TESTS=skip skips, URZUA_TEST_BASE sets the base)
-	scripts/test-changed.sh
+test-changed: ## Run the tests the push can have broken: changed crates, their dependents and the repo-wide guards (TEST_CHANGED_ARGS=--dry-run prints the selection; URZUA_PREPUSH_TESTS=skip skips; URZUA_TEST_BASE sets the base)
+	scripts/test-changed.sh $(TEST_CHANGED_ARGS)
 
 test-changed-script-test: ## Test scripts/test-changed.sh's selection (a temp workspace, no builds)
 	scripts/test-changed-test.sh

@@ -10,15 +10,15 @@ Blocked-on:
 
 ## What
 
-`make test-changed` (`scripts/test-changed.sh`) runs, before a push leaves, the unit tests (`--lib --bins`) of the workspace crates the push changed and of the crates that depend on them, the integration test files the push itself changed, the repo-wide guard `fn_length_ratchet` when Rust changed, and the release invariants when the paths they read changed. Every other test stays in CI, and the run says so. A push that changes only records or docs runs no tests. `URZUA_PREPUSH_TESTS=skip` skips it and says so. The pre-push hook calls it after fmt, clippy and `urzua check`.
+`make test-changed` (`scripts/test-changed.sh`) runs, before a push leaves, the unit tests (`--lib --bins`) of the workspace crates the push changed and of the crates that depend on them, the integration test files the push itself changed, the `fn_length_ratchet` guard when Rust or its ceilings file changed, and the release invariants when the paths they read changed. Every other test stays in CI, and the run says so. A push that changes only records or docs runs no tests; a selection that cannot be made falls back to the unit tests of every crate and the guards. `URZUA_PREPUSH_TESTS=skip` skips it and says so. Once the protected `.git-hooks/pre-push` change is applied, the hook calls it after fmt, clippy and `urzua check`, with the pushed commit read from the hook's stdin.
 
 ## Why
 
-Two red results on 2026-12-14 were reachable before the push: a 0.6 s guard test (`fn_length_ratchet`) failed PR 854 because the hook runs no tests, and the nightly macOS run failed on test helpers no one runs locally. ADR-71 keeps CI as the guarantee and wants the same gate earlier; this moves the cheap part of it to the push.
+A 0.6 s guard test (`fn_length_ratchet`) failed PR 854 on 2026-12-14 because the pre-push hook runs no tests. ADR-71 keeps CI as the guarantee and wants the same gate earlier; this moves the cheap part of it to the push. It does not run the integration suite, so it would not have caught a platform-specific failure in a test it did not select.
 
 ## Done means
 
-- `scripts/test-changed.sh --dry-run` over a records-only file list prints that no tests ran, and over a file in one crate prints each affected crate's unit-test call (`--lib --bins`), a changed integration file by name, and the guard (`make test-changed-script-test`).
+- `scripts/test-changed.sh --dry-run` over a records-only file list prints that no tests ran, and over a file in one crate prints each affected crate's unit-test call (`--lib --bins` where the crate has them), a changed integration file by name, and the guard (`make test-changed-script-test`).
 - `URZUA_PREPUSH_TESTS=skip make test-changed` prints that no tests ran and exits 0.
 - `.git-hooks/pre-push` calls `make test-changed`. This is a protected path; the maintainer applies it from the patch, so this item is not delivered by the pull request that adds the script.
 
