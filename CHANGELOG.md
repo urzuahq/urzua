@@ -4,6 +4,21 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.26 (2026-12-14)
+
+### Features
+
+- The editor hook says much less about an edit it judged. A passing record edit is one line for the agent, `urzua: <path> ok (<n> rules ran)`, in place of a paragraph that listed every rule a single-record edit cannot judge; each warning is one line and goes to the agent alone, not also to the person; a block lists its findings with one line on what to do. On a record with a few info findings this takes the hook's output from about 10 KB to under 200 bytes. A new `harness.guardrails.editor-hook.output` mapping sets how much it says: `level` is `silent`, `short` (the default) or `verbose` (the earlier, full report, also shown to the person), and `pass_line`, `rules_ran`, `skipped_rules`, `warnings`, `info`, `blocking_detail` and `system_message` each override the level. No setting hides a block or an edit urzua could not judge, and `urzua check` still reports every rule. A configuration that wants the earlier output sets `output: {level: verbose}`.
+
+#### The post-command hook no longer tells the agent "NOT judged" after every shell command run from inside a
+
+submodule git cannot open (a worktree whose submodules were never initialised): `git status`
+compares a submodule's pointer without looking inside it, so such a command is judged normally and a clean tree prints nothing. A command that genuinely
+cannot be judged says so in one line, once per session for each reason, and the protected-path file-cap note
+is said once per session too. `harness.guardrails.post-command.output` sets a level (`silent`, `short`,
+`verbose`; `short` by default) and the parts `findings`, `detail` and `repeat`. A gated move and a
+protected-path change are reported at every level.
+
 ## 0.4.25 (2026-12-14)
 
 ### Features
