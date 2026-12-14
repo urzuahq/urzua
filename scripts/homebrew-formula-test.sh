@@ -98,4 +98,8 @@ for shell in bash dash; do
 done
 [ "$ran" -gt 0 ] || flunk "no bash or dash to run the renderer under"
 
-[ "$fails" -eq 0 ] && echo "homebrew-formula.sh: all tests passed" || { echo "homebrew-formula.sh: $fails test(s) failed" >&2; exit 1; }
+if [ "$fails" -ne 0 ]; then
+  echo "homebrew-formula.sh: $fails test(s) failed" >&2
+  exit 1
+fi
+echo "homebrew-formula.sh: all tests passed"
