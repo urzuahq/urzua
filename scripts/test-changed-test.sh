@@ -44,12 +44,12 @@ expect_lacks "a records and docs push runs no guard" "$out" "fn_length_ratchet"
 
 out="$(plan 'rust/crates/a/src/lib.rs')"
 expect_has "a change in a crate runs that crate" "$out" "cargo test -p a"
-expect_has "a change in a crate runs the crates that depend on it" "$out" "cargo test -p b"
+expect_has "a change in a crate runs the crates that depend on it" "$out" "cargo test -p b "
 expect_lacks "a change in a crate leaves an unrelated crate alone" "$out" "cargo test -p d"
 expect_has "a Rust change runs the length guard" "$out" "cargo test -p urzua-cli --test fn_length_ratchet"
 
 out="$(plan 'rust/crates/b/src/lib.rs')"
-expect_has "a change in a dependent crate runs it" "$out" "cargo test -p b"
+expect_has "a change in a dependent crate runs it" "$out" "cargo test -p b "
 expect_lacks "a change in a dependent crate does not run what it depends on" "$out" "cargo test -p a"
 
 out="$(plan 'rust/crates/urzua-cli/src/lib.rs')"

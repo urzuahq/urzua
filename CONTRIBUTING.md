@@ -143,4 +143,5 @@ them, plus the `fn_length_ratchet` guard when Rust changed, and the release-inva
 tests. `URZUA_TEST_BASE=<ref>` sets the base; `scripts/test-changed.sh --dry-run` prints the selection.
 `URZUA_PREPUSH_TESTS=skip git push` skips the tests, and only the tests, and prints that it did; fmt,
 clippy and `urzua check` still run, and CI runs the full suite either way. A change to a workspace-wide file
-(the Cargo manifest or lock) names that CI alone runs every crate.
+(the Cargo manifest or lock) names that CI alone runs every crate. The `acceptance` corpus runner is left to CI, which shards it, and almost every crate
+is depended on by `urzua-cli`, so a Rust push runs that crate's whole integration suite: many CPU-minutes, not seconds.

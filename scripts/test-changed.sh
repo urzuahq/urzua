@@ -38,7 +38,9 @@ if [ -z "$changed" ]; then
   exit 0
 fi
 
-# Prints "<package>\t<manifest dir relative to the root>\t<dependencies, space separated>".
+# Prints "<package>\t<manifest dir relative to the root>\t<dependencies>\t<cargo target flags>".
+# The flags name every test target but `acceptance`, the corpus runner: one process of several
+# minutes that CI shards, which would be most of the push.
 packages="$(cd rust && cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I -c '
 import json, os, sys
 meta = json.load(sys.stdin)
@@ -47,7 +49,16 @@ root = os.path.dirname(meta["workspace_root"].rstrip("/"))
 for p in meta["packages"]:
     d = os.path.relpath(os.path.dirname(p["manifest_path"]), root)
     deps = " ".join(sorted(x["name"] for x in p["dependencies"] if x["name"] in names))
-    print(p["name"], d, deps, sep="\t")
+    flags = []
+    for t in p["targets"]:
+        k = t["kind"]
+        if "lib" in k or "rlib" in k:
+            flags.append("--lib")
+        elif "bin" in k:
+            flags += ["--bin", t["name"]]
+        elif "test" in k and t["name"] != "acceptance":
+            flags += ["--test", t["name"]]
+    print(p["name"], d, deps, " ".join(flags), sep="\t")
 ')" || packages=""
 if [ -z "$packages" ]; then
   echo "test-changed: cargo metadata gave no workspace packages; no tests ran (CI runs them)." >&2
@@ -58,7 +69,7 @@ selected="$(printf '%s\n' "$changed" | python3 -I -c '
 import sys
 pk = {}
 for line in sys.argv[1].splitlines():
-    n, d, deps = (line.split("\t") + [""])[:3]
+    n, d, deps = (line.split("\t") + ["", ""])[:3]
     pk[n] = (d, deps.split())
 changed = [l for l in sys.stdin.read().splitlines() if l]
 hit = set()
@@ -82,11 +93,14 @@ print(" ".join(sorted(hit)))
 has() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
 plan=()
-for p in $selected; do plan+=("cargo test -p $p"); done
+for p in $selected; do
+  flags="$(printf '%s\n' "$packages" | awk -F'\t' -v p="$p" '$1 == p { print $4 }')"
+  plan+=("cargo test -p $p $flags --no-fail-fast")
+done
 if printf '%s\n' "$packages" | grep -q '^urzua-cli	' && { [ -n "$selected" ] || has '^rust/.*\.rs$'; }; then
   case " $selected " in
     *" urzua-cli "*) ;;
-    *) plan+=("cargo test -p urzua-cli --test fn_length_ratchet") ;;
+    *) plan+=("cargo test -p urzua-cli --test fn_length_ratchet --no-fail-fast") ;;
   esac
 fi
 if has '^(\.changeset/|rust/Cargo\.toml$|\.github/scripts/release-)'; then
@@ -104,10 +118,10 @@ fi
 
 fails=0
 for cmd in "${plan[@]}"; do
-  echo "test-changed: $cmd"
+  echo "test-changed: ${cmd:0:110}$([ "${#cmd}" -gt 110 ] && echo ' ...')"
   [ "$dry" -eq 1 ] && continue
   case "$cmd" in
-    cargo*) (cd rust && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" eval "$cmd" --locked) || fails=$((fails + 1)) ;;
+    cargo*) (cd rust && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" eval "$cmd --locked") || fails=$((fails + 1)) ;;
     *) eval "$cmd" || fails=$((fails + 1)) ;;
   esac
 done
