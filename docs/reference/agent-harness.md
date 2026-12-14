@@ -363,7 +363,10 @@ change keeps level `error`, and the report says there is no base ref to compare 
 When `.urzua/harness.lock` was written by a newer urzua than the one running, the session-start check
 reports it: "the installed bundle (X) is newer than this binary (Y): update urzua". Set
 `harness.update_command` (for example `make urzua-install`) and the line ends "update urzua: run
-`make urzua-install`" instead. Set `harness.version_notice: false` to remove the line; it is on by default.
+`make urzua-install`" instead. `harness.guardrails.session-start.output.version` sets how it is reported: `warning` (the default) lists it
+as a problem, `info` tells the agent alone (not counted, not shown to the person), `off` drops it. `harness
+status` names `update_command` too. Only a binary that includes this change reads these keys; an older one
+reports them as unknown.
 
 ## Limits
 

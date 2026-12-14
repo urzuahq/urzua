@@ -139,7 +139,7 @@ enum Extra {
     /// Text for the agent alone: the adapter passes it on an `allow` session
     /// start, which shows the person nothing.
     Agent {
-        agent: &'static str,
+        agent: String,
     },
     /// A judged edit's report under `editor-hook.output`: `agent` for the
     /// agent, `person` (the same text) only when the person is told too.
@@ -1853,24 +1853,32 @@ fn version_problem(
     lock: &lock::Lock,
     harness: &urzua_core::harness::HarnessDecl,
     problems: &mut Vec<Problem>,
+    notes: &mut Vec<String>,
 ) {
+    use urzua_core::harness::VersionNotice;
     let version = super::engine_version();
-    if lock.bundle_version != version {
-        let older = super::version_is_older(&lock.bundle_version, version);
+    if lock.bundle_version == version {
+        return;
+    }
+    if super::version_is_older(&lock.bundle_version, version) {
         problems.push(Problem {
             check: "version",
-            message: if older {
-                format!("the installed bundle ({}) is older than this binary ({version}): run `urzua harness update`", lock.bundle_version)
-            } else if harness.version_notice == Some(false) {
-                return;
-            } else {
-                let update = harness
-                    .update_command
-                    .as_ref()
-                    .map_or_else(|| "update urzua".to_string(), |c| format!("update urzua: run `{c}`"));
-                format!("the installed bundle ({}) is newer than this binary ({version}): {update}", lock.bundle_version)
-            },
+            message: format!("the installed bundle ({}) is older than this binary ({version}): run `urzua harness update`", lock.bundle_version),
         });
+        return;
+    }
+    let message = format!(
+        "the installed bundle ({}) is newer than this binary ({version}): {}",
+        lock.bundle_version,
+        super::update_phrase(Some(harness))
+    );
+    match harness.version_notice() {
+        VersionNotice::Off => {}
+        VersionNotice::Info => notes.push(message),
+        VersionNotice::Warning => problems.push(Problem {
+            check: "version",
+            message,
+        }),
     }
 }
 
@@ -2102,9 +2110,10 @@ fn session_start(config: Option<PathBuf>) -> Verdict {
         });
     }
     let Some(lock) = installed_lock_problems(&ws.repo_root, &mut problems) else {
-        return finish(problems, &harness);
+        return finish(problems, Vec::new(), &harness);
     };
-    version_problem(&lock, &harness, &mut problems);
+    let mut notes: Vec<String> = Vec::new();
+    version_problem(&lock, &harness, &mut problems, &mut notes);
     let command_dirs = adapter_problems(&lock, &mut problems);
     let mut docs = SettingsDocs::new();
     let wanted = super::wanted_entries(&ws.repo_root, &ws.config, &lock.adapters);
@@ -2124,13 +2133,17 @@ fn session_start(config: Option<PathBuf>) -> Verdict {
             message,
         });
     }
-    finish(problems, &harness)
+    finish(problems, notes, &harness)
 }
 
 /// One line naming the command that prints the repository's record types.
 const TYPES_LINE: &str = "Record types: `urzua explain --types`";
 
-fn finish(problems: Vec<Problem>, harness: &urzua_core::harness::HarnessDecl) -> Verdict {
+fn finish(
+    problems: Vec<Problem>,
+    notes: Vec<String>,
+    harness: &urzua_core::harness::HarnessDecl,
+) -> Verdict {
     const P: &str = "urzua harness (session-start)";
     if problems.is_empty() {
         let mut v = Verdict::new(
@@ -2138,7 +2151,14 @@ fn finish(problems: Vec<Problem>, harness: &urzua_core::harness::HarnessDecl) ->
             None,
             format!("{P}: the harness is installed and wired"),
         );
-        v.extra = Some(Box::new(Extra::Agent { agent: TYPES_LINE }));
+        v.extra = Some(Box::new(Extra::Agent {
+            agent: notes
+                .iter()
+                .map(String::as_str)
+                .chain([TYPES_LINE])
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }));
         return v;
     }
     let mut message = format!(
@@ -2160,6 +2180,11 @@ fn finish(problems: Vec<Problem>, harness: &urzua_core::harness::HarnessDecl) ->
     }
     message.push_str(&format!("\n{TYPES_LINE}"));
     let mut v = Verdict::new("allow-with-warnings", None, message);
+    if !notes.is_empty() {
+        v.extra = Some(Box::new(Extra::Agent {
+            agent: notes.join("\n"),
+        }));
+    }
     v.findings = problems
         .iter()
         .map(|p| serde_json::to_value(p).expect("a problem serializes"))

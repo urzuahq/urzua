@@ -1119,25 +1119,87 @@ fn status_reports_the_kill_switch_and_compares_versions_numerically() {
     }
 }
 
-fn session_with_lock_version(harness_keys: &str, locked: &str) -> String {
-    let config = config("").replace("harness:\n", &format!("harness:\n{harness_keys}"));
+fn session_json_with_lock_version(
+    harness_keys: &str,
+    session_start: &str,
+    locked: &str,
+    wired: bool,
+) -> serde_json::Value {
+    let config = config("")
+        .replace("harness:\n", &format!("harness:\n{harness_keys}"))
+        .replace("session-start: {enabled: true}", session_start);
     let dir = fixture("version-notice", &config);
     install(&dir);
+    if wired {
+        wire_git_hooks(&dir);
+    }
     let lock = std::fs::read_to_string(dir.join(".urzua/harness.lock")).unwrap();
     std::fs::write(
         dir.join(".urzua/harness.lock"),
         lock.replace(env!("CARGO_PKG_VERSION"), locked),
     )
     .unwrap();
-    session(&dir)["message"].as_str().unwrap().to_string()
+    session(&dir)
+}
+
+fn session_with_lock_version(harness_keys: &str, locked: &str) -> String {
+    let v = session_json_with_lock_version(
+        harness_keys,
+        "session-start: {enabled: true}",
+        locked,
+        false,
+    );
+    v["message"].as_str().unwrap().to_string()
+}
+
+const INFO: &str = "session-start: {enabled: true, output: {version: info}}";
+const OFF: &str = "session-start: {enabled: true, output: {version: off}}";
+const WARNING: &str = "session-start: {enabled: true, output: {version: warning}}";
+
+#[test]
+fn the_newer_bundle_notice_is_a_warning_by_default_and_when_declared() {
+    for decl in ["session-start: {enabled: true}", WARNING] {
+        let v = session_json_with_lock_version("", decl, "999.0.0", true);
+        assert_eq!(v["verdict"], "allow-with-warnings", "{v}");
+        let text = msg(&v);
+        assert!(
+            text.contains("1 thing(s)") && text.contains("[version]"),
+            "{text}"
+        );
+        assert!(text.contains("is newer than this binary"), "{text}");
+    }
 }
 
 #[test]
-fn the_newer_bundle_notice_is_on_by_default_and_a_config_switch_turns_it_off() {
-    let on = session_with_lock_version("", "999.0.0");
-    assert!(on.contains("is newer than this binary"), "{on}");
-    let off = session_with_lock_version("  version_notice: false\n", "999.0.0");
-    assert!(!off.contains("newer than this binary"), "{off}");
+fn the_info_level_tells_the_agent_alone_and_is_not_counted() {
+    let v = session_json_with_lock_version("", INFO, "999.0.0", true);
+    assert_eq!(v["verdict"], "allow", "{v}");
+    assert!(!msg(&v).contains("newer than this binary"), "{v}");
+    assert!(
+        v["agent"]
+            .as_str()
+            .unwrap()
+            .contains("is newer than this binary"),
+        "{v}"
+    );
+    let v = session_json_with_lock_version("", INFO, "999.0.0", false);
+    let text = msg(&v);
+    assert!(text.contains("2 thing(s)"), "{text}");
+    assert!(!text.contains("[version]"), "{text}");
+    assert!(
+        v["agent"]
+            .as_str()
+            .unwrap()
+            .contains("is newer than this binary"),
+        "{v}"
+    );
+}
+
+#[test]
+fn the_off_level_drops_the_notice_everywhere() {
+    let v = session_json_with_lock_version("", OFF, "999.0.0", true);
+    assert_eq!(v["verdict"], "allow", "{v}");
+    assert!(!v.to_string().contains("newer than this binary"), "{v}");
 }
 
 #[test]
@@ -1153,6 +1215,27 @@ fn the_newer_bundle_notice_names_the_repositorys_update_command_when_it_sets_one
         "{unset}"
     );
     assert!(!unset.contains("run `"), "{unset}");
+}
+
+#[test]
+fn status_names_the_update_command_for_a_bundle_newer_than_the_binary() {
+    let config = config("").replace(
+        "harness:\n",
+        "harness:\n  update_command: make urzua-install\n",
+    );
+    let dir = fixture("status-update-command", &config);
+    install(&dir);
+    let lock = std::fs::read_to_string(dir.join(".urzua/harness.lock")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/harness.lock"),
+        lock.replace(env!("CARGO_PKG_VERSION"), "999.0.0"),
+    )
+    .unwrap();
+    let notices = status_of(&dir)["notices"].to_string();
+    assert!(
+        notices.contains("update urzua: run `make urzua-install`"),
+        "{notices}"
+    );
 }
 
 #[test]
