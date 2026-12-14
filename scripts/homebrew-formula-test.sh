@@ -62,6 +62,8 @@ suite() {
   fi
   if command -v ruby >/dev/null 2>&1; then
     if ruby -c "$tmp/formula.rb" >/dev/null; then pass "$shell: formula is valid Ruby"; else flunk "$shell: formula is valid Ruby"; fi
+  else
+    echo "SKIPPED: ruby -c (no ruby)"
   fi
 
   release; rm "$rel/urzua-$mac.tar.gz"
