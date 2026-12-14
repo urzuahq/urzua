@@ -39,8 +39,7 @@ if [ -z "$changed" ]; then
 fi
 
 # Prints "<package>\t<manifest dir relative to the root>\t<dependencies>\t<cargo target flags>".
-# The flags name every test target but `acceptance`, the corpus runner: one process of several
-# minutes that CI shards, which would be most of the push.
+# The flags name the crate's unit-test targets (lib and bins); integration tests are chosen below.
 packages="$(cd rust && cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I -c '
 import json, os, sys
 meta = json.load(sys.stdin)
@@ -56,8 +55,6 @@ for p in meta["packages"]:
             flags.append("--lib")
         elif "bin" in k:
             flags += ["--bin", t["name"]]
-        elif "test" in k and t["name"] != "acceptance":
-            flags += ["--test", t["name"]]
     print(p["name"], d, deps, " ".join(flags), sep="\t")
 ')" || packages=""
 if [ -z "$packages" ]; then
@@ -66,43 +63,62 @@ if [ -z "$packages" ]; then
 fi
 
 selected="$(printf '%s\n' "$changed" | python3 -I -c '
-import sys
+import re, sys
 pk = {}
 for line in sys.argv[1].splitlines():
-    n, d, deps = (line.split("\t") + ["", ""])[:3]
-    pk[n] = (d, deps.split())
+    n, d, deps, flags = (line.split("\t") + ["", ""])[:4]
+    pk[n] = (d, deps.split(), flags)
 changed = [l for l in sys.stdin.read().splitlines() if l]
-hit = set()
-for f in changed:
+
+def owner(f):
     best = None
-    for n, (d, _) in pk.items():
+    for n, (d, _, _) in pk.items():
         if f.startswith(d + "/") and (best is None or len(d) > len(pk[best][0])):
             best = n
-    if best:
-        hit.add(best)
+    return best
+
+hit, tests, notes = set(), {}, []
+for f in changed:
+    o = owner(f)
+    if not o:
+        continue
+    hit.add(o)
+    rel = f[len(pk[o][0]) + 1:]
+    m = re.fullmatch(r"tests/([^/]+)\.rs", rel)
+    if m and m.group(1) != "acceptance":
+        tests.setdefault(o, set()).add(m.group(1))
+    elif rel.startswith("tests/common/"):
+        notes.append("a shared test helper changed (" + f + "); CI runs the tests that use it")
 grew = True
 while grew:
     grew = False
-    for n, (_, deps) in pk.items():
+    for n, (_, deps, _) in pk.items():
         if n not in hit and any(x in hit for x in deps):
             hit.add(n)
             grew = True
-print(" ".join(sorted(hit)))
+guard = any(f.startswith("rust/") and f.endswith(".rs") for f in changed) and "urzua-cli" in pk
+if guard:
+    tests.setdefault("urzua-cli", set()).add("fn_length_ratchet")
+for n in sorted(set(hit) | set(tests)):
+    cmd = "cargo test -p " + n
+    if n in hit:
+        cmd += " " + pk[n][2]
+    for t in sorted(tests.get(n, ())):
+        cmd += " --test " + t
+    print("PLAN\t" + cmd + " --no-fail-fast")
+for note in notes:
+    print("NOTE\t" + note)
 ' "$packages")"
 
 has() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
 plan=()
-for p in $selected; do
-  flags="$(printf '%s\n' "$packages" | awk -F'\t' -v p="$p" '$1 == p { print $4 }')"
-  plan+=("cargo test -p $p $flags --no-fail-fast")
-done
-if printf '%s\n' "$packages" | grep -q '^urzua-cli	' && { [ -n "$selected" ] || has '^rust/.*\.rs$'; }; then
-  case " $selected " in
-    *" urzua-cli "*) ;;
-    *) plan+=("cargo test -p urzua-cli --test fn_length_ratchet --no-fail-fast") ;;
+while IFS=$'\t' read -r kind text; do
+  case "$kind" in
+    PLAN) plan+=("$text") ;;
+    NOTE) echo "test-changed: $text." ;;
   esac
-fi
+done <<<"$selected"
 if has '^(\.changeset/|rust/Cargo\.toml$|\.github/scripts/release-)'; then
   plan+=(".github/scripts/release-invariants.test.sh")
   plan+=(".github/scripts/release-invariants.sh .changeset rust/Cargo.toml \"\$(git tag --sort=-v:refname | head -1)\"")
@@ -111,6 +127,9 @@ if has '^rust/(Cargo\.(toml|lock)|rust-toolchain|\.cargo/)'; then
   echo "test-changed: a workspace-wide file changed (Cargo manifest, lock or toolchain); only CI runs every crate."
 fi
 
+if [ "${#plan[@]}" -gt 0 ]; then
+  echo "test-changed: unit tests of the changed crates and their dependents, the guards, and the integration tests this push changed; every other test stays in CI."
+fi
 if [ "${#plan[@]}" -eq 0 ]; then
   echo "test-changed: no Rust or release path changed; no tests ran."
   exit 0

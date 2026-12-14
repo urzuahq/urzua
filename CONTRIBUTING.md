@@ -136,12 +136,14 @@ tag-triggered release workflow takes it from there.
 
 ## Tests before a push
 
-`make test-changed` (`scripts/test-changed.sh`) runs only what the push can have broken: the tests of
-the crates whose files changed against the merge-base with `origin/main` and of the crates that depend on
-them, plus the `fn_length_ratchet` guard when Rust changed, and the release-invariant scripts when
-`.changeset/`, `rust/Cargo.toml` or the release scripts changed. A records-only or docs-only push runs no
-tests. `URZUA_TEST_BASE=<ref>` sets the base; `scripts/test-changed.sh --dry-run` prints the selection.
+`make test-changed` (`scripts/test-changed.sh`, run by `pre-push`) runs only what the push can have broken,
+against the merge-base with `origin/main`: the unit tests (`--lib --bins`) of each crate whose files changed
+and of the crates that depend on them; the integration test files the push itself changed
+(`crates/*/tests/<name>.rs`); the `fn_length_ratchet` guard when Rust changed; and the release-invariant
+scripts when `.changeset/`, `rust/Cargo.toml` or the release scripts changed. It does not run the
+rest of a crate's integration tests, the `acceptance` corpus runner or the doctests, and a changed shared
+helper under `tests/common/` is only named: CI runs those. A records-only or docs-only push runs no tests.
+`URZUA_TEST_BASE=<ref>` sets the base; `scripts/test-changed.sh --dry-run` prints the selection.
 `URZUA_PREPUSH_TESTS=skip git push` skips the tests, and only the tests, and prints that it did; fmt,
-clippy and `urzua check` still run, and CI runs the full suite either way. A change to a workspace-wide file
-(the Cargo manifest or lock) names that CI alone runs every crate. The `acceptance` corpus runner is left to CI, which shards it, and almost every crate
-is depended on by `urzua-cli`, so a Rust push runs that crate's whole integration suite: many CPU-minutes, not seconds.
+clippy and `urzua check` still run, and CI runs the full suite either way. A change to a workspace-wide
+file (the Cargo manifest or lock) names that only CI runs every crate.

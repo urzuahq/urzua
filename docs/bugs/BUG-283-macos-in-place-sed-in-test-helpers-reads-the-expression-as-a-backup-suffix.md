@@ -18,6 +18,7 @@ The nightly `full` workflow is the only job that runs on macOS, and it runs afte
 ## References
 
 - Fix: the four helpers call `common::sh_in`, which prefixes the script with a `sed` shell function that gives `sed -i EXPR FILE` one meaning under GNU and BSD `sed`. Test: `an_in_place_sed_edit_works_where_sed_reads_the_expression_as_a_backup_suffix` puts a BSD-like `sed` (one that refuses `-i EXPR`) first on PATH; it failed with the prelude emptied and passes with it. Not run on macOS itself.
+- The fix was verified on Linux only (with a BSD-like `sed` stub); the next macOS nightly `full` run is the real check.
 
 > **Revision log**
 >

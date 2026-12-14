@@ -10,7 +10,7 @@ Blocked-on:
 
 ## What
 
-`make test-changed` (`scripts/test-changed.sh`) runs, before a push leaves, the Rust tests of the workspace crates the push changed and of the crates that depend on them, plus the repo-wide guard `fn_length_ratchet` and the release invariants when the paths they read changed. A push that changes only records or docs runs no tests. `URZUA_PREPUSH_TESTS=skip` skips it and says so. The pre-push hook calls it after fmt, clippy and `urzua check`.
+`make test-changed` (`scripts/test-changed.sh`) runs, before a push leaves, the unit tests (`--lib --bins`) of the workspace crates the push changed and of the crates that depend on them, the integration test files the push itself changed, the repo-wide guard `fn_length_ratchet` when Rust changed, and the release invariants when the paths they read changed. Every other test stays in CI, and the run says so. A push that changes only records or docs runs no tests. `URZUA_PREPUSH_TESTS=skip` skips it and says so. The pre-push hook calls it after fmt, clippy and `urzua check`.
 
 ## Why
 
@@ -18,7 +18,7 @@ Two red results on 2026-12-14 were reachable before the push: a 0.6 s guard test
 
 ## Done means
 
-- `scripts/test-changed.sh --dry-run` over a records-only file list prints that no tests ran, and over a file in one crate prints that crate, its dependents and the guard (`make test-changed-script-test`).
+- `scripts/test-changed.sh --dry-run` over a records-only file list prints that no tests ran, and over a file in one crate prints each affected crate's unit-test call (`--lib --bins`), a changed integration file by name, and the guard (`make test-changed-script-test`).
 - `URZUA_PREPUSH_TESTS=skip make test-changed` prints that no tests ran and exits 0.
 - `.git-hooks/pre-push` calls `make test-changed`. This is a protected path; the maintainer applies it from the patch, so this item is not delivered by the pull request that adds the script.
 

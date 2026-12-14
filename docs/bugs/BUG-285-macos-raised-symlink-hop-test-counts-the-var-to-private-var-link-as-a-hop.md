@@ -18,6 +18,7 @@ On Linux the temp directory has no symlinked prefix, so the hop count was exactl
 ## References
 
 - Fix: the test canonicalises its directory before writing the links. Test: `a_raised_symlink_hop_count_follows_a_longer_chain` (it passes on Linux either way; the failure is macOS-only and the cause is read from the CI paths, not reproduced).
+- The fix was verified on Linux only; the next macOS nightly `full` run is the real check.
 
 > **Revision log**
 >

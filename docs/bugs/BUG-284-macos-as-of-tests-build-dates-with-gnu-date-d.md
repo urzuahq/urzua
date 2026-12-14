@@ -18,6 +18,7 @@ The same file already had `common::date_days_ago`, computed in Rust, but `day()`
 ## References
 
 - Fix: `common::day_offset(n)` computes the date in Rust (`civil_from_days`), `day()` calls it, and `date_days_ago` is built on it. Test: `a_date_offset_is_computed_without_the_system_date` pins `civil_from_days` and `day_offset`; it did not compile before the helper existed. Not run on macOS itself.
+- The fix was verified on Linux only; the next macOS nightly `full` run is the real check.
 
 > **Revision log**
 >

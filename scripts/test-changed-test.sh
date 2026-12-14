@@ -16,7 +16,7 @@ mkdir -p "$repo/scripts" "$repo/.github/scripts"
 cp "$here/test-changed.sh" "$repo/scripts/"
 (
   cd "$repo" || exit 1
-  mkdir -p rust/crates/a/src rust/crates/b/src rust/crates/d/src rust/crates/urzua-cli/src
+  mkdir -p rust/crates/a/tests rust/crates/urzua-cli/tests rust/crates/a/src rust/crates/b/src rust/crates/d/src rust/crates/urzua-cli/src
   printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n' >rust/Cargo.toml
   for c in a b d urzua-cli; do
     dep=""
@@ -53,8 +53,24 @@ expect_has "a change in a dependent crate runs it" "$out" "cargo test -p b "
 expect_lacks "a change in a dependent crate does not run what it depends on" "$out" "cargo test -p a"
 
 out="$(plan 'rust/crates/urzua-cli/src/lib.rs')"
-expect_has "the cli crate's own tests include the guard, which is not listed twice" "$out" "cargo test -p urzua-cli"
-expect_lacks "the guard is not run separately when the whole crate runs" "$out" "fn_length_ratchet"
+expect_has "a cli source change runs the cli unit tests" "$out" "cargo test -p urzua-cli --lib"
+expect_has "the guard rides in the same cargo call" "$out" "--lib --test fn_length_ratchet"
+expect_lacks "a source change runs no integration test but the guard" "$out" "--test as_of"
+
+out="$(plan 'rust/crates/urzua-cli/tests/as_of_integration.rs')"
+expect_has "a changed integration file is run by name" "$out" "--test as_of_integration"
+expect_has "a changed integration file also runs the crate's unit tests" "$out" "cargo test -p urzua-cli --lib"
+expect_lacks "an integration file change does not run other integration files" "$out" "--test other_integration"
+
+out="$(plan 'rust/crates/urzua-cli/tests/acceptance.rs')"
+expect_lacks "the corpus runner is never run before a push" "$out" "--test acceptance"
+
+out="$(plan 'rust/crates/urzua-cli/tests/common/mod.rs')"
+expect_has "a changed shared test helper is left to CI, and says so" "$out" "CI runs the tests that use it"
+expect_lacks "a changed shared test helper does not run every integration test" "$out" "--test as_of"
+
+out="$(plan 'rust/crates/a/src/lib.rs')"
+expect_has "the run says what stays in CI" "$out" "every other test stays in CI"
 
 out="$(plan '.changeset/x.md')"
 expect_has "a changeset runs the release invariants' own tests" "$out" "release-invariants.test.sh"
