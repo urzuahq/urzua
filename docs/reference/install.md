@@ -12,6 +12,19 @@ The script is fetched at the release tag you install, so the script you run is t
 ships. It exists from the first release that includes it; for earlier releases (up to `v0.4.4`) use
 [the manual steps](#install-by-hand).
 
+### With Homebrew
+
+On Apple Silicon macOS or x86_64 Linux:
+
+```sh
+brew install urzuahq/tap/urzua
+```
+
+The formula in `urzuahq/homebrew-tap` names each archive's sha256, and the release workflow writes it
+only after the archives match the digests the release publishes and their build provenance verifies.
+It serves those two platforms only; on an Intel Mac or ARM Linux it refuses with an architecture
+requirement, so build from source there.
+
 ### On a machine with `gh`
 
 `gh` verifies the archive's build provenance, so no checksum is needed. This installs the latest
