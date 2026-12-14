@@ -140,9 +140,9 @@ jobs:
             exit 1
           fi
           unexpected=$(git diff --name-status "$GITHUB_SHA" release \
-            | awk -F'\t' 'NF != 2 || !(($1 == "M" && ($2 == "CHANGELOG.md" || $2 == "rust/Cargo.toml" || $2 == "rust/Cargo.lock" || $2 == ".urzua/harness.lock")) || ($1 == "D" && $2 ~ /^\.changeset\/[^\/]+\.md$/))')
+            | awk -F'\t' 'NF != 2 || !(($1 == "M" && ($2 == "CHANGELOG.md" || $2 == "rust/Cargo.toml" || $2 == "rust/Cargo.lock" || $2 == ".urzua/harness.lock" || $2 == "docs/reference/adopt.md")) || ($1 == "D" && $2 ~ /^\.changeset\/[^\/]+\.md$/))')
           if [ -n "$unexpected" ]; then
-            echo "::error::the release commit changes more than the changelog, version, lockfiles and changesets:"
+            echo "::error::the release commit changes more than the changelog, version, lockfiles, the adopt page's release tag and changesets:"
             printf '%s\n' "$unexpected"
             exit 1
           fi
@@ -160,6 +160,18 @@ jobs:
           if [ -n "$other" ]; then
             echo "::error::the release commit changes the manifests or harness lock beyond their version lines:"
             printf '%s\n' "$other"
+            exit 1
+          fi
+          # adopt.md may change only its `urzuahq/urzua@v<version>` tokens, and only to the release's version (MILE-379).
+          tag_token() { sed -E 's#urzuahq/urzua@v[0-9]+\.[0-9]+\.[0-9]+#urzuahq/urzua@v<version>#g'; }
+          if ! diff -q <(git show "$GITHUB_SHA:docs/reference/adopt.md" | tag_token) <(git show release:docs/reference/adopt.md | tag_token) >/dev/null; then
+            echo "::error::the release commit changes docs/reference/adopt.md beyond its release tag"
+            exit 1
+          fi
+          stale=$(git show release:docs/reference/adopt.md | grep -oE 'urzuahq/urzua@v[0-9]+\.[0-9]+\.[0-9]+' | grep -vxF "urzuahq/urzua@v$version" || true)
+          if [ -n "$stale" ]; then
+            echo "::error::docs/reference/adopt.md names a release tag other than v$version:"
+            printf '%s\n' "$stale"
             exit 1
           fi
           git switch -q release
