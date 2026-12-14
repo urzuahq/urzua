@@ -609,10 +609,7 @@ fn judge_changes(
 
     // Protected files git does not show (ignored ones), by content hash.
     let mut scan = scan_protected(&repo_root, &config_path, &loaded, true);
-    let parts = output_parts(Some(&loaded));
-    if !parts.repeat && !first_time(&repo_root, session, "protected-path hash scan file cap") {
-        scan.note = None;
-    }
+    let parts = drop_told_note(&repo_root, &loaded, &mut scan, session);
     let paths = changed_path_map(&repo_root, tree, committed, scan.changes.clone());
     let Selected {
         fresh,
@@ -672,12 +669,39 @@ fn judge_changes(
         .collect();
     write_memory(&repo_root, &remembered);
 
-    let mut v = report_verdict(&to_check, &gates, (new, old), scan.note.as_deref());
+    let v = report_verdict(&to_check, &gates, (new, old), scan.note.as_deref());
+    let v = with_parent_state(v, parent_state_lines(config, &loaded, &to_check, &already));
+    finished(v, adopted, parts, &gates, scan.note.as_deref())
+}
+
+/// The configured output parts; the file-cap note is kept only the first time
+/// this session hears it unless `repeat` is on.
+fn drop_told_note(
+    root: &Path,
+    loaded: &Config,
+    scan: &mut ProtectedScan,
+    session: Option<&str>,
+) -> urzua_core::harness::PostOutputParts {
+    let parts = output_parts(Some(loaded));
+    if !parts.repeat && !first_time(root, session, "protected-path hash scan file cap") {
+        scan.note = None;
+    }
+    parts
+}
+
+/// The verdict with the records it adopted. With `findings` off, the agent's
+/// lines about findings go; the findings stay in the JSON and a gated change is
+/// still told.
+fn finished(
+    mut v: PostVerdict,
+    adopted: Vec<String>,
+    parts: urzua_core::harness::PostOutputParts,
+    gates: &Gates,
+    note: Option<&str>,
+) -> PostVerdict {
     v.adopted = adopted;
-    let mut v = with_parent_state(v, parent_state_lines(config, &loaded, &to_check, &already));
     if !parts.findings {
-        // The findings stay in the JSON; only the agent's lines about them go.
-        v.agent = agent_line(&[], 0, &gates, scan.note.as_deref());
+        v.agent = agent_line(&[], 0, gates, note);
     }
     v
 }
