@@ -243,7 +243,14 @@ fn read_output(val: &yaml_serde::Value) -> Result<OutputDecl, String> {
         .ok_or_else(|| format!("{AT} must be a mapping of level and parts"))?;
     let mut out = OutputDecl::default();
     for (k, v) in map {
-        let key = k.as_str().unwrap_or("?");
+        let written;
+        let key = match k.as_str() {
+            Some(s) => s,
+            None => {
+                written = yaml_serde::to_string(k).unwrap_or_default();
+                written.trim()
+            }
+        };
         if key == "level" {
             out.level = Some(match v.as_str() {
                 Some("silent") => OutputLevel::Silent,

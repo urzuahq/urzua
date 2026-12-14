@@ -1228,6 +1228,9 @@ struct Allowed<'a> {
     parts: OutputParts,
     pending: bool,
     hidden: Vec<String>,
+    /// A note the person is never spared: what the edit could not be judged on,
+    /// or the other half of a pair still owed.
+    standing: bool,
 }
 
 impl Allowed<'_> {
@@ -1285,7 +1288,8 @@ impl Allowed<'_> {
         let mut v = Verdict::new(kind, Some(self.rel), message.clone());
         v.findings = to_json(shown);
         v.extra = Some(Box::new(Extra::Relay {
-            person: (self.parts.system_message && !message.is_empty()).then(|| message.clone()),
+            person: ((self.parts.system_message || self.standing) && !message.is_empty())
+                .then(|| message.clone()),
             agent: message,
         }));
         v
@@ -1351,7 +1355,13 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
     };
 
     let parts = output_parts(j.config);
-    let (mut note, hidden) = standing_note(&histnote, &existing, &others, parts);
+    let (mut note, hidden) = standing_note(
+        &histnote,
+        &existing,
+        &others,
+        usize::from(!parts.warnings && !parent_note.is_empty()),
+        parts,
+    );
 
     if introduced.is_empty() {
         let shown: Vec<&Finding> = existing
@@ -1376,6 +1386,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
             parts,
             pending: !pending.is_empty(),
             hidden,
+            standing: !histnote.is_empty() || !pending_note.is_empty(),
         };
         return allowed.verdict(kind, &body, &shown);
     }
@@ -1425,6 +1436,7 @@ fn standing_note(
     histnote: &str,
     existing: &[&Finding],
     others: &[&Finding],
+    unshown_parent: usize,
     parts: OutputParts,
 ) -> (String, Vec<String>) {
     let mut note = histnote.to_string();
@@ -1433,7 +1445,7 @@ fn standing_note(
         .iter()
         .copied()
         .partition(|f| f.severity == FindingSeverity::Info);
-    let count = existing.len() + warnings.len();
+    let count = existing.len() + warnings.len() + unshown_parent;
     if parts.warnings {
         note.push_str(&tagged("already failing on disk (not blocked)", existing));
         note.push_str(&tagged("warning", &warnings));
