@@ -56,7 +56,7 @@ test-changed: ## Run the tests the push can have broken: changed crates, their d
 test-changed-script-test: ## Test scripts/test-changed.sh's selection (a temp workspace, no builds)
 	scripts/test-changed-test.sh
 
-hooks-install: ## Wire the versioned git hooks (core.hooksPath=.git-hooks): pre-commit (urzua check --base HEAD, or MERGE_HEAD during a merge), pre-push (fmt + clippy + urzua check + make test-changed)
+hooks-install: ## Wire the versioned git hooks (core.hooksPath=.git-hooks): pre-commit (urzua check --base HEAD, or MERGE_HEAD during a merge), pre-push (fmt + clippy + urzua check, and test-changed once the hook change is applied)
 	@current="$$(git config --get core.hooksPath || true)"; \
 	if [ -n "$$current" ] && [ "$$current" != ".git-hooks" ]; then \
 	  echo "hooks-install: core.hooksPath is already '$$current'; not overriding it." >&2; \

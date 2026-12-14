@@ -3,7 +3,7 @@ Version: '0.12'
 Date: 2026-09-19
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:Makefile@sha256:ed5b5ab0b623ef6ca29485fb5630e1a42cfa310830d43192448b0b728a97708e
+Realized-by: code:Makefile@sha256:09b29e5ba3d7a8f16e386b3f346f21fc19a688bba55cd5c62955de6111e7092b
 Author: beauwilliams
 Stable-Id: 01M2VNAMK7V28A67T84JZ5NZPP
 Subject: 'What each top-level directory holds, and the rules the root obeys -- the living counterpart to ADR-4''s decision to organize by language.'
@@ -112,3 +112,4 @@ the speculative reservation this spec exists to stop accumulating.
 > | 2026-12-08 | Bumped to `0.12`. The `.orch/` row names the Apply button and the review gates (`gates`) as well as Merge and Accept. **Why:** pull request 756 adds `gates.coderabbit` to `.orch/config.yml` (the maintainer's Apply, task 1642 on the org status page, at the org orchestrator's request relaying kit decision 0006), and the row had not named `page.apply`. | **structural** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7998f2ca5e99. Reason: added the test-changed and test-changed-script-test targets, put the latter in make ci, and extended the hooks-install help text; no existing target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 7998f2ca5e99 -> ed5b5ab0b623. Reason: Makefile: the test-changed target passes TEST_CHANGED_ARGS to the script and its help text names it; the ci target's prerequisites gained test-changed-script-test; no existing target's recipe changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` ed5b5ab0b623 -> 09b29e5ba3d7. Reason: Makefile: only the hooks-install help text changed since the last pin (pre-push runs test-changed once the hook change is applied). Correction to the previous row's reason: the change before it was only the test-changed recipe, which now passes TEST_CHANGED_ARGS, and its help text; the ci prerequisite change belongs to the earlier row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

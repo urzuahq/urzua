@@ -36,7 +36,7 @@ if [ "\$1" = metadata ]; then
   [ -n "\${STUB_METADATA_FAIL:-}" ] && exit 1
   exec "$real_cargo" "\$@"
 fi
-{ echo "ARGV \$*"; echo "GIT_DIR=\${GIT_DIR-unset}"; echo "GIT_INDEX_FILE=\${GIT_INDEX_FILE-unset}"; } >>"\$STUB_LOG"
+{ echo "ARGV \$*"; echo "PWD=\$PWD"; echo "TARGET=\${CARGO_TARGET_DIR-unset}"; echo "GIT_DIR=\${GIT_DIR-unset}"; echo "GIT_INDEX_FILE=\${GIT_INDEX_FILE-unset}"; } >>"\$STUB_LOG"
 [ -n "\${STUB_CARGO_FAIL:-}" ] && exit 3
 exit 0
 STUB
@@ -160,6 +160,7 @@ log="$(cat "$STUB_LOG")"
 expect_has "a failing cargo metadata says why" "$out" "cargo metadata gave no workspace packages"
 expect_has "a failing cargo metadata runs every crate's unit tests" "$log" "test --workspace --lib --bins"
 expect_has "a failing cargo metadata still runs the guard" "$log" "fn_length_ratchet"
+expect_has "the fallback command keeps --no-fail-fast" "$log" "--workspace --lib --bins --no-fail-fast"
 run 'rust/crates/a/src/lib.rs' STUB_PY_FAIL_SECOND=1
 log="$(cat "$STUB_LOG")"
 expect_has "a failing selection step says so" "$out" "the selection step failed"
@@ -188,6 +189,54 @@ expect_has "the pushed sha is tested, not HEAD" "$out" "nothing changed against 
 (cd "$repo" && git tag before-move && echo z >rust/crates/d/src/extra.rs && git add -A && git commit -qm extra && git tag with-extra && git mv rust/crates/d/src/extra.rs rust/crates/a/src/moved.rs && git commit -qm move) >/dev/null 2>&1
 out="$(cd "$repo" && URZUA_TEST_BASE=with-extra ./scripts/test-changed.sh --dry-run 2>&1)"
 expect_has "a file moved out of a crate still selects that crate" "$out" "cargo test -p d"
+
+# Pushed refs: the pushed commit is tested where it is, not the checked-out tree.
+git_in() { (cd "$repo" && git "$@") >/dev/null 2>&1; }
+git_in checkout -q main
+git_in checkout -qb broken
+(cd "$repo" && echo b >rust/crates/b/src/lib.rs) && git_in add -A && git_in commit -qm broken
+git_in checkout -q topic
+broken_sha="$(git -C "$repo" rev-parse broken)"
+topic_sha="$(git -C "$repo" rev-parse topic)"
+zero=0000000000000000000000000000000000000000
+push() { # stdin lines -> output of a real run in the repo, with the stub cargo
+  : >"$STUB_LOG"
+  out="$(cd "$repo" && env PATH="$tmp/bin:$PATH" URZUA_TEST_BASE=main ./scripts/test-changed.sh --push-refs 2>&1)"
+  code=$?
+}
+push <<<"refs/heads/broken $broken_sha refs/heads/broken $zero"
+log="$(cat "$STUB_LOG")"
+expect_code "pushing another branch's commit passes with the stub" "$code" 0
+expect_has "a pushed commit that is not HEAD is selected from its own diff" "$log" "test -p b"
+expect_lacks "a pushed commit that is not HEAD does not select HEAD's crate" "$log" "test -p d"
+case "$log" in *"PWD=$repo/rust"*) flunk "a pushed commit that is not HEAD ran in the checked-out tree" ;; *) pass "a pushed commit that is not HEAD ran outside the checked-out tree" ;; esac
+expect_has "the temporary worktree shares this tree's target directory" "$log" "TARGET=$repo/rust/target"
+expect_has "the run says it used a temporary worktree" "$out" "temporary worktree"
+[ "$(git -C "$repo" worktree list | wc -l)" -eq 1 ] && pass "the temporary worktree is removed afterwards" || flunk "a worktree was left behind"
+
+push <<<"refs/heads/topic $topic_sha refs/heads/topic $zero"
+log="$(cat "$STUB_LOG")"
+expect_has "a pushed HEAD runs in place" "$log" "PWD=$repo/rust"
+expect_lacks "a pushed HEAD does not make a worktree" "$out" "temporary worktree"
+expect_lacks "a clean pushed HEAD does not warn about uncommitted changes" "$out" "uncommitted"
+echo dirty >"$repo/untracked.txt"
+push <<<"refs/heads/topic $topic_sha refs/heads/topic $zero"
+expect_has "a dirty tree at the pushed HEAD says its changes are included" "$out" "uncommitted changes, and they are included"
+rm -f "$repo/untracked.txt"
+
+push <<EOS
+refs/heads/broken $broken_sha refs/heads/broken $zero
+refs/heads/topic $topic_sha refs/heads/topic $zero
+refs/heads/again $broken_sha refs/heads/again $zero
+EOS
+log="$(cat "$STUB_LOG")"
+expect_has "every pushed ref is tested: the first" "$log" "test -p b"
+expect_has "every pushed ref is tested: the second" "$log" "test -p d"
+[ "$(printf '%s\n' "$out" | grep -c "testing pushed commit ${broken_sha:0:12}")" -eq 1 ] && pass "a ref equal to an earlier one is not run again" || flunk "the repeated sha ran twice: $out"
+
+push <<<"(delete) $zero refs/heads/gone abc"
+expect_has "a delete-only push says it ran nothing" "$out" "deletes refs"
+[ ! -s "$STUB_LOG" ] && pass "a delete-only push starts no cargo" || flunk "a delete-only push ran cargo: $(cat "$STUB_LOG")"
 
 [ "$fails" -eq 0 ] || { echo "$fails scenario(s) failed" >&2; exit 1; }
 echo "all scenarios passed"

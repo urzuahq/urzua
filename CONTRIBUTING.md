@@ -137,7 +137,7 @@ tag-triggered release workflow takes it from there.
 ## Tests before a push
 
 `make test-changed` (`scripts/test-changed.sh`) runs only what a push can have broken, against the
-merge-base of `origin/main` and the commit being pushed. It is run by the `pre-push` hook once the hook
+merge-base of `origin/main` and each commit being pushed (every pushed ref, once each; a delete-only push runs nothing). It is run by the `pre-push` hook once the hook
 change that calls it is applied (`MILE-429`); until then run it by hand. It runs:
 
 - the unit tests (`--lib --bins`) of each crate whose files changed and of the crates that depend on them;
@@ -146,12 +146,12 @@ change that calls it is applied (`MILE-429`); until then run it by hand. It runs
 - the `fn_length_ratchet` guard when Rust or `rust/fn-length-ceilings.tsv` changed;
 - the release-invariant scripts when `.changeset/`, `rust/Cargo.toml` or the release scripts changed.
 
-A change to `Cargo.lock`, a Cargo manifest, `rust/.cargo/` or the toolchain file runs the unit tests of
+A change to `Cargo.lock`, the workspace manifest `rust/Cargo.toml`, `rust/.cargo/` or the toolchain file runs the unit tests of
 every crate. The rest of a crate's integration tests, the `acceptance` corpus runner and the doctests stay
 in CI, and a changed shared helper under `tests/common/` is only named, since CI runs its dependents. A
 records-only or docs-only push runs no tests. When the selection itself cannot be made (no merge-base in a
 shallow clone, `cargo metadata` failing), it says why and runs the unit tests of every crate and the guards,
-never nothing. The tests run without the hook's `GIT_*` variables, so fixture repositories never touch the
+never nothing. A pushed commit that is not the checked-out `HEAD` is tested in a temporary detached worktree sharing this tree's cargo target directory, so what runs is what is pushed; at `HEAD` the run is in place and says when uncommitted changes are included. The tests run without the hook's `GIT_*` variables, so fixture repositories never touch the
 repository being pushed.
 
 `TEST_CHANGED_ARGS=--dry-run make test-changed` prints the selection; `URZUA_TEST_BASE=<ref>` sets the base.

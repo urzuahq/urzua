@@ -8,8 +8,12 @@
 #
 #   scripts/test-changed.sh              run the selection
 #   scripts/test-changed.sh --dry-run    print the selection, run nothing
-#   scripts/test-changed.sh --push-refs  take the commit to test from a pre-push
-#                                        hook's stdin (the first pushed ref), not HEAD
+#   scripts/test-changed.sh --push-refs  test each commit a pre-push hook's stdin says is
+#                                        being pushed (once each; a delete-only push runs
+#                                        nothing), not HEAD
+#   scripts/test-changed.sh --tip <sha>  test one commit. A commit that is not HEAD is run
+#                                        in a temporary detached worktree sharing this
+#                                        tree's cargo target directory; HEAD runs in place
 #
 #   URZUA_TEST_BASE            the base ref (default origin/main); the diff is taken
 #                              from its merge-base with the tip
@@ -22,11 +26,14 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root" || exit 2
 dry=0
 push_refs=0
-for a in "$@"; do
-  case "$a" in
+tip=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --dry-run) dry=1 ;;
     --push-refs) push_refs=1 ;;
+    --tip) tip="${2:-}"; shift ;;
   esac
+  shift
 done
 
 if [ "${URZUA_PREPUSH_TESTS:-}" = "skip" ]; then
@@ -34,7 +41,33 @@ if [ "${URZUA_PREPUSH_TESTS:-}" = "skip" ]; then
   exit 0
 fi
 
+if [ "$push_refs" -eq 1 ] && [ -z "$tip" ] && [ ! -t 0 ]; then
+  seen=" " tips=() lines=0
+  while read -r _lref lsha _rref _rsha; do
+    [ -n "$lsha" ] || continue
+    lines=$((lines + 1))
+    case "$lsha" in 0000000000000000000000000000000000000000) continue ;; esac
+    git cat-file -e "$lsha^{commit}" 2>/dev/null || continue
+    case "$seen" in *" $lsha "*) continue ;; esac
+    seen="$seen$lsha "
+    tips+=("$lsha")
+  done
+  if [ "${#tips[@]}" -eq 0 ] && [ "$lines" -gt 0 ]; then
+    echo "test-changed: this push deletes refs and sends no commit; no tests ran."
+    exit 0
+  fi
+  if [ "${#tips[@]}" -gt 0 ]; then
+    rc=0
+    for t in "${tips[@]}"; do
+      echo "test-changed: testing pushed commit ${t:0:12}"
+      "$root/scripts/test-changed.sh" --tip "$t" $([ "$dry" -eq 1 ] && echo --dry-run) || rc=1
+    done
+    exit "$rc"
+  fi
+fi
+
 fallback=""
+work="$root"
 changed="" live=""
 if [ -n "${URZUA_TEST_CHANGED_FILES+x}" ]; then
   changed="$URZUA_TEST_CHANGED_FILES"
@@ -43,13 +76,7 @@ if [ -n "${URZUA_TEST_CHANGED_FILES+x}" ]; then
     live="$(printf '%s\n' "$changed" | grep -vxF -f <(printf '%s\n' "$URZUA_TEST_DELETED_FILES"))"
   fi
 else
-  tip=HEAD
-  if [ "$push_refs" -eq 1 ] && [ ! -t 0 ]; then
-    while read -r _lref lsha _rref _rsha; do
-      case "$lsha" in "" | 0000000000000000000000000000000000000000) continue ;; esac
-      if git cat-file -e "$lsha^{commit}" 2>/dev/null; then tip="$lsha"; break; fi
-    done
-  fi
+  [ -n "$tip" ] || tip=HEAD
   if base="$(git merge-base "${URZUA_TEST_BASE:-origin/main}" "$tip" 2>/dev/null)"; then
     changed="$(git diff --no-renames --name-only "$base" "$tip")"
     live="$(git diff --no-renames --diff-filter=d --name-only "$base" "$tip")"
@@ -67,6 +94,25 @@ if [ -z "$fallback" ] && [ -z "$changed" ]; then
   exit 0
 fi
 
+wt=""
+cleanup() { [ -z "$wt" ] || git worktree remove --force "$wt" >/dev/null 2>&1; }
+trap cleanup EXIT
+if [ -z "${URZUA_TEST_CHANGED_FILES+x}" ] && [ -n "$changed$fallback" ]; then
+  if [ "$(git rev-parse "$tip^{commit}" 2>/dev/null)" != "$(git rev-parse HEAD 2>/dev/null)" ]; then
+    wt="$(mktemp -d)"
+    if git worktree add -q --detach "$wt" "$tip" 2>/dev/null; then
+      work="$wt"
+      export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/rust/target}"
+      echo "test-changed: running $tip in a temporary worktree, not this working tree."
+    else
+      rm -rf "$wt"; wt=""
+      echo "test-changed: could not make a worktree for $tip; running in this working tree." >&2
+    fi
+  elif [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    echo "test-changed: this working tree has uncommitted changes, and they are included in the run."
+  fi
+fi
+
 plan=()
 guards_only_plan() {
   plan+=("cargo test -p urzua-cli --test fn_length_ratchet --no-fail-fast")
@@ -80,7 +126,7 @@ all_units_plan() {
 
 if [ -z "$fallback" ]; then
   # "<package>\t<manifest dir relative to the root>\t<dependencies>\t<unit-test flags>"
-  packages="$(cd rust && cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I -c '
+  packages="$(cd "$work/rust" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I -c '
 import json, os, sys
 meta = json.load(sys.stdin)
 names = {p["name"] for p in meta["packages"]}
@@ -194,9 +240,9 @@ for cmd in "${plan[@]}"; do
       # builds a fixture repository would otherwise commit to the branch being pushed.
       (
         unset $(git rev-parse --local-env-vars)
-        cd rust && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" eval "$cmd --locked"
+        cd "$work/rust" && CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" eval "$cmd --locked"
       ) || fails=$((fails + 1)) ;;
-    *) eval "$cmd" || fails=$((fails + 1)) ;;
+    *) (cd "$work" && eval "$cmd") || fails=$((fails + 1)) ;;
   esac
 done
 if [ "$dry" -eq 1 ]; then

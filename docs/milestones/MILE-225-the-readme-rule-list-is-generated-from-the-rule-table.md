@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7FVTJ4BVJY5D0AEX22774F7
 Status: Done
-Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:ed5b5ab0b623ef6ca29485fb5630e1a42cfa310830d43192448b0b728a97708e, code:README.md@sha256:9bad594243c7a51e250beb2fa023d9fd1dc56e4c623ce207a90578862b453bbd
+Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:09b29e5ba3d7a8f16e386b3f346f21fc19a688bba55cd5c62955de6111e7092b, code:README.md@sha256:9bad594243c7a51e250beb2fa023d9fd1dc56e4c623ce207a90578862b453bbd
 Phase: '1'
 Track: user-docs
 Blocked-on: null
@@ -18,7 +18,7 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 
 ## Done means
 
-- The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:ed5b5ab0b623ef6ca29485fb5630e1a42cfa310830d43192448b0b728a97708e
+- The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:09b29e5ba3d7a8f16e386b3f346f21fc19a688bba55cd5c62955de6111e7092b
 - The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:9bad594243c7a51e250beb2fa023d9fd1dc56e4c623ce207a90578862b453bbd, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
 
 > **Revision log**
@@ -37,3 +37,4 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` b5e152f999bf -> 9bad594243c7. Reason: README.md: the gate example's version v0.4.7 -> v0.4.23 and nothing else; the rule list is untouched **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7998f2ca5e99. Reason: added the test-changed and test-changed-script-test targets, put the latter in make ci, and extended the hooks-install help text; no existing target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 7998f2ca5e99 -> ed5b5ab0b623. Reason: Makefile: the test-changed target passes TEST_CHANGED_ARGS to the script and its help text names it; the ci target's prerequisites gained test-changed-script-test; no existing target's recipe changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` ed5b5ab0b623 -> 09b29e5ba3d7. Reason: Makefile: only the hooks-install help text changed since the last pin (pre-push runs test-changed once the hook change is applied). Correction to the previous row's reason: the change before it was only the test-changed recipe, which now passes TEST_CHANGED_ARGS, and its help text; the ci prerequisite change belongs to the earlier row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
