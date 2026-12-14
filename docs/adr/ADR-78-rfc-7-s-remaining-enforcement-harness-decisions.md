@@ -256,6 +256,16 @@ were told the protected-path scan's file-cap note after nearly every command.
 
 The build is `MILE-427`.
 
+## Amendment (2026-12-14): a submodule's pointer is still compared
+
+*Status of this amendment: drafted by an agent from an independent review of `MILE-427`'s pull request, pending
+maintainer review. `Status` stays `Accepted` and the Decision text above is unchanged.*
+
+Item 1 of the amendment above names `--ignore-submodules=all`. That also hid an uncommitted move of a submodule's
+pointer, which is this repository's own change and can sit at a gated or protected path. `git status` runs with
+`--ignore-submodules=dirty` instead: it compares the pointer and does not look inside the submodule, so a broken
+submodule gitfile still does not fail the check and a moved pointer is still reported.
+
 ## References
 
 - `RFC-7` -- the enforcement harness; sections 2 to 6 and its open questions.

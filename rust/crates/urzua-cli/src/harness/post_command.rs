@@ -292,11 +292,15 @@ fn judge(config: Option<PathBuf>) -> PostVerdict {
         .and_then(|_| serde_json::from_str(&input).map_err(|e| e.to_string()))
     {
         Ok(r) => r,
-        Err(e) => return PostVerdict::unjudged(&format!("the request was unreadable: {e}")),
+        Err(e) => {
+            let v = PostVerdict::unjudged(&format!("the request was unreadable: {e}"));
+            return shaped(v, &config, None, None);
+        }
     };
     if let Some(cwd) = &request.cwd {
         if std::env::set_current_dir(cwd).is_err() {
-            return PostVerdict::unjudged(&format!("the request's cwd '{cwd}' cannot be entered"));
+            let v = PostVerdict::unjudged(&format!("the request's cwd '{cwd}' cannot be entered"));
+            return shaped(v, &config, None, request.session.as_deref());
         }
     }
     // A command that ran inside a nested repository (`git init sub && cd sub`)
@@ -683,7 +687,10 @@ fn drop_told_note(
     session: Option<&str>,
 ) -> urzua_core::harness::PostOutputParts {
     let parts = output_parts(Some(loaded));
-    if !parts.repeat && !first_time(root, session, "protected-path hash scan file cap") {
+    if scan.note.is_some()
+        && !parts.repeat
+        && !first_time(root, session, "protected-path hash scan file cap")
+    {
         scan.note = None;
     }
     parts
@@ -2115,9 +2122,9 @@ fn changed_paths() -> Result<Vec<(String, bool)>, String> {
             "--no-renames",
             "--untracked-files=all",
             // A submodule git cannot open (a gitfile into a modules directory
-            // never initialised) fails the whole status; its files are not
-            // this repository's records.
-            "--ignore-submodules=all",
+            // never initialised) fails a status that looks inside it; its
+            // pointer, which `dirty` still compares, is this repository's.
+            "--ignore-submodules=dirty",
         ])
         .output()
         .map_err(|e| format!("git could not be run: {}", e.into_io()))?;

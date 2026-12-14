@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.209'
+Version: '0.210'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1290,7 +1290,7 @@ harness:
   | `repeat` | a reason the command could not be judged, and the protected-path scan's file-cap note, said on every command rather than once per session | off | off | off |
 
   The default is `short`, the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". With no setting, a shell inside a submodule git cannot open is judged
-  normally (`git status` skips submodules), so it prints nothing on a clean tree. What no level hides: a gated
+  normally (`git status` compares a submodule's pointer and does not look inside it), so it prints nothing on a clean tree. What no level hides: a gated
   move, a gated deletion and a protected-path change, to the agent and the person; the gated paths an unjudged
   command changed, on every command; and the first report of each reason a command could not be judged, once per
   session. So a quiet command stays distinguishable from one that was not judged (`SPEC-1`, no silent no-op). The
@@ -3603,3 +3603,4 @@ proves this configuration produces the three findings.
 > | 2026-12-14 | Bumped to `0.207`. Adds `harness.guardrails.editor-hook.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and seven parts that each override it. **Why:** `MILE-426`: the editor hook spent about 1,000 characters of the agent's context on a passing edit and sent each warning twice; the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |
 > | 2026-12-14 | Bumped to `0.208`. `editor-hook.output`'s `system_message` row: a report carrying the embodiment-drift or pending-pair note reaches the person whatever `system_message` says (review of #850). | **substantive** |
 > | 2026-12-14 | Bumped to `0.209`. Adds `harness.guardrails.post-command.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and the parts `findings`, `detail` and `repeat`; lists `.urzua/cache/post-command-said.json` among the format invariants. **Why:** `MILE-427`: the post-command hook told the agent NOT judged after every command from inside a broken submodule, and repeated the file-cap note on every command; the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". | **substantive** |
+> | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |

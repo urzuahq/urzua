@@ -298,3 +298,163 @@ fn an_unjudged_command_still_names_its_gated_paths_every_time() {
         assert!(text(&v, "person").contains("ops/run.sh"), "{v}");
     }
 }
+
+fn protected_ops_config(post: &str) -> String {
+    config(post)
+        .replace(
+            "  guardrails:\n",
+            "  guardrails:\n    protected-paths: {enabled: true}\n",
+        )
+        .replace(
+            "  gates:\n",
+            "  gates:\n    - {paths: [ops], by: maintainers}\n",
+        )
+}
+
+/// The cap first crossed after an earlier judged command still says so: the
+/// note is remembered only once it has been said.
+#[test]
+fn the_file_cap_note_is_said_when_the_cap_is_first_crossed_later_in_the_session() {
+    let dir = fixture("cap-later", &protected_ops_config("{enabled: true}"), GOOD);
+    std::fs::write(dir.join(".gitignore"), ".urzua/cache/\nops/\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "ignore ops"]);
+    session_start(&dir);
+    std::fs::write(dir.join("src/a.rs"), "fn a() { }\n").unwrap();
+    let judged = post(&dir);
+    assert!(!text(&judged, "agent").contains("file cap"), "{judged}");
+    let ops = dir.join("ops");
+    std::fs::create_dir_all(&ops).unwrap();
+    for i in 0..=50_001 {
+        std::fs::write(ops.join(i.to_string()), "").unwrap();
+    }
+    let crossed = post(&dir);
+    assert!(text(&crossed, "agent").contains("file cap"), "{crossed}");
+}
+
+/// A submodule's pointer is still a change: moving it, uncommitted, at a gated
+/// and protected path is reported.
+#[test]
+fn a_moved_submodule_pointer_at_a_protected_path_is_reported() {
+    let cfg = protected_ops_config("{enabled: true}").replace("[ops]", "[vendor]");
+    let dir = fixture("vendor", &cfg, GOOD);
+    let vendor = dir.join("vendor");
+    std::fs::create_dir_all(&vendor).unwrap();
+    git(&vendor, &["init", "-q"]);
+    git(&vendor, &["config", "user.email", "t@example.com"]);
+    git(&vendor, &["config", "user.name", "t"]);
+    git(&vendor, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&dir, &["add", "vendor"]);
+    git(&dir, &["commit", "-q", "-m", "vendor"]);
+    session_start(&dir);
+    git(&vendor, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    let v = post(&dir);
+    let changes = v["protected_changes"].as_array().map_or(0, Vec::len);
+    assert!(changes >= 1, "{v}");
+    assert!(text(&v, "person").contains("vendor"), "{v}");
+}
+
+fn adapter(dir: &Path, session: &str) -> String {
+    let payload = serde_json::json!({
+        "hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": dir.to_string_lossy(),
+        "session_id": session, "tool_input": {"command": "true"}, "tool_response": {"stdout": ""},
+    })
+    .to_string();
+    let out = run(
+        dir,
+        &["harness", "hook", "claude-code", "post-command"],
+        &payload,
+        Some(dir),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+#[test]
+fn the_claude_code_adapter_hands_on_the_session_id() {
+    let dir = fixture("adapter-session", &config("{enabled: true}"), GOOD);
+    corrupt_index(&dir);
+    assert!(adapter(&dir, "a").contains("NOT judged"));
+    assert_eq!(adapter(&dir, "a"), "", "the same session is not told twice");
+    assert!(
+        adapter(&dir, "b").contains("NOT judged"),
+        "a new session id is told again"
+    );
+}
+
+#[test]
+fn with_findings_off_the_agent_is_not_told_them_and_the_json_keeps_them() {
+    let dir = fixture(
+        "findings-off",
+        &config("{enabled: true, output: {findings: false}}"),
+        GOOD,
+    );
+    std::fs::write(dir.join(PATH_1), BAD).unwrap();
+    let v = post(&dir);
+    assert_eq!(v["findings"].as_array().map_or(0, Vec::len), 1, "{v}");
+    assert!(!text(&v, "agent").contains("embodiment.consistency"), "{v}");
+}
+
+#[test]
+fn with_detail_on_the_agent_gets_the_full_findings_report() {
+    let dir = fixture(
+        "detail-on",
+        &config("{enabled: true, output: {detail: true}}"),
+        GOOD,
+    );
+    std::fs::write(dir.join(PATH_1), BAD).unwrap();
+    let v = post(&dir);
+    assert!(text(&v, "agent").contains("remain the hard gate"), "{v}");
+    let plain = fixture("detail-off", &config("{enabled: true}"), GOOD);
+    std::fs::write(plain.join(PATH_1), BAD).unwrap();
+    let v = post(&plain);
+    assert!(!text(&v, "agent").contains("remain the hard gate"), "{v}");
+}
+
+/// With no commit yet git names no top level, and the governed root stands
+/// in: an unjudged command still names the gated paths it changed, read from
+/// that root's baseline.
+#[test]
+fn a_repository_with_no_commit_yet_still_names_the_gated_paths_of_an_unjudged_command() {
+    let dir = common::TempDir::new("urzua-postout-unborn");
+    for d in ["docs/adr", "src", ".urzua", "ops"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    let cfg = protected_ops_config("{enabled: true}");
+    std::fs::write(dir.join(".gitignore"), ".urzua/cache/\n").unwrap();
+    std::fs::write(dir.join(".urzua/config.yaml"), &cfg).unwrap();
+    std::fs::write(dir.join(PATH_1), GOOD).unwrap();
+    std::fs::write(dir.join("ops/run.sh"), "one\n").unwrap();
+    session_start(&dir);
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        cfg.replace(
+            "post-command: {enabled: true}",
+            "post-command: {enabled: true, base_match: loud}",
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("ops/run.sh"), "two\n").unwrap();
+    let v = post(&dir);
+    assert_eq!(v["verdict"], "allow-unjudged", "{v}");
+    assert!(text(&v, "person").contains("ops/run.sh"), "{v}");
+}
+
+#[test]
+fn a_request_that_cannot_be_used_is_one_short_line() {
+    let dir = fixture("bad-request", &config("{enabled: true}"), GOOD);
+    let gone = serde_json::json!({"event": "post-command", "cwd": "/nonexistent/urzua-gone"});
+    let said = |stdin: &str| {
+        let out = run(&dir, &["harness", "run", "post-command"], stdin, None);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        text(&v, "person").to_string()
+    };
+    for stdin in ["not json".to_string(), gone.to_string()] {
+        let person = said(&stdin);
+        assert!(
+            person.contains("NOT judged") && !person.contains("no success is claimed"),
+            "{person}"
+        );
+    }
+    assert_eq!(said(&gone.to_string()), "", "the same cause is said once");
+}
