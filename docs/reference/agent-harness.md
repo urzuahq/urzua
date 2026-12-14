@@ -149,6 +149,32 @@ half and moves the record to a gated status is still refused for the status. A p
 `urzua check` finding, so the post-command hook reports it and pre-commit and CI block it. The default `allow`
 is the maintainer's decision of 2026-11-16; set `pending_pair: refuse` for the earlier behaviour.
 
+### How much the editor hook says
+
+By default the editor hook says one line about an edit nothing blocks, to the agent alone:
+
+```text
+urzua: docs/adr/ADR-7-cache.md ok (59 rules ran; 2 info)
+```
+
+A warning adds one line of its own, also to the agent alone. A block lists each finding on one line and says
+what to do. `editor-hook.output` changes this:
+
+```yaml
+harness:
+  guardrails:
+    editor-hook:
+      enabled: true
+      output: {level: short}   # silent | short | verbose
+```
+
+`silent` prints nothing for an edit nothing blocks, warnings included; `verbose` names the rules a single-record
+edit cannot judge, lists info findings and the full explanation under a block, and shows the report to the
+person as well. Any part can be set on its own and wins over the level: `pass_line`, `rules_ran`,
+`skipped_rules`, `warnings`, `info`, `blocking_detail` and `system_message`, each `true` or `false`
+(`SPEC-3` has the table). No level hides a block, an edit urzua could not judge, or the other half a relation
+pair still needs, and `urzua check` always reports every rule.
+
 `on_unjudged` (`allow` or `deny`) is what happens when the guardrail cannot run: the hook is missing,
 the config does not load. `acceptance` and `protected-paths` default to `deny` because an unjudged
 gate is not a gate; the agent's edit is refused, and a person's is not, since a person edits outside

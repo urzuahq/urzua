@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.95'
+Version: '0.96'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -165,11 +165,12 @@ rule of its own: it reports the findings of the enabled rules.
   proposed content, including one the record on disk already has; the baseline run is skipped and nothing
   is listed as already failing. The named override and its log behave the same under both values. A
   `block_on` value other than `introduced` or `all` is `allow-unjudged`, and the message names it.
-- `allow-with-warnings`: judged; the warnings (and any error already on disk) are in `message` and the
-  Claude Code adapter shows them to the agent. Nothing blocks.
-- `allow`: judged, no findings. The message counts the rules that ran and names each enabled rule
-  that cannot judge a single-record edit (`not-applicable` in the report), so an agent is never told
-  "every rule" when some were not run. Those rules run at commit and in CI.
+- `allow-with-warnings`: judged; the warnings (and any error already on disk) are in `message`, one line
+  each, and the Claude Code adapter shows them to the agent. Nothing blocks.
+- `allow`: judged, no findings. The message says so in one line and counts the rules that ran, so an
+  agent is never told "every rule" when some were not run; the enabled rules that cannot judge a
+  single-record edit (`not-applicable` in the report) are named only when `editor-hook.output` asks for
+  them (`SPEC-3`, `SPEC-24`). Those rules run at commit and in CI, and `check` always reports them.
 - `allow-unjudged`: urzua is missing, answers `not-run` (including a configuration in which no enabled
   rule can look at the record), or exits otherwise than 0 or 1, or prints non-JSON. The edit proceeds and the message says plainly that it was not judged. An `embodiment-drift-git` notice (a shallow clone, a failing git call) is not one of these: the hook still judges every finding that needs no history and blocks on them, and the message names the drift rule it could not judge (`allow-with-warnings` when nothing else is found).
 - `not-governed`: urzua reports that no record type governs the path (silent, the file is not a record).
@@ -990,3 +991,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a0a8071117ac -> 9cdb5b0e7dc6. Reason: commands/fix.rs: still main's file with one changed condition (check_usage no longer demands --ids or --force when --conflicts is set); the pins on these records came from main's side of the merge and predate that one-line change; nothing else differs **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-12 | Bumped to `0.94`. "A pinned file git could not merge" now says that a file a merge driver (`merge=union`, a custom driver) or a strategy option merged to a result a plain `git merge-file` would not give is refused even unedited, because the index must equal a plain `git merge-file` of the two commits; it said only that a hand edit to such a file is refused. A refusal for a conflict marker in a pinned file names the file and the line of the first marker. **Why:** `MILE-342` review round: the earlier wording implied an unedited union-merged file passes, which the code and `a_file_a_union_driver_merged_is_refused_even_unedited` show it does not. | **substantive** |
 > | 2026-12-12 | Bumped to `0.95`. "A pinned file git could not merge" reads a conflict marker at the pinned file's `conflict-marker-size` (`git check-attr`, 7 when unset): a run of at least that many `<`, `\|` or `>` alone or before a space, or a line of at least that many `=`. It said a run of seven or more caught a marker of any size, and the `0.93` row said "no conflict marker line of any length"; both were wrong for a size below seven. **Why:** `MILE-342` review: a file merged under `conflict-marker-size=3` was pinned as merged by hand with its markers in it; `a_pinned_file_with_markers_shorter_than_seven_is_refused` shows it refused. | **substantive** |
+> | 2026-12-14 | Bumped to `0.96`. The `allow` message counts the rules that ran in one line and names the rules a single-record edit cannot judge only under `editor-hook.output` (`SPEC-3`); warnings are one line each. **Why:** `MILE-426`, the maintainer's direction relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |

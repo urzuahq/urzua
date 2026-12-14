@@ -22,7 +22,7 @@ use std::process::ExitCode;
 
 use serde::{Deserialize, Serialize};
 use urzua_core::config::Config;
-use urzua_core::harness::OnUnjudged;
+use urzua_core::harness::{OnUnjudged, OutputParts};
 use urzua_core::report::{
     ActionKind, CheckReport, Finding, FindingSeverity, Notice, Report, ReportStatus, RuleStatus,
 };
@@ -140,6 +140,13 @@ enum Extra {
     /// start, which shows the person nothing.
     Agent {
         agent: &'static str,
+    },
+    /// A judged edit's report under `editor-hook.output`: `agent` for the
+    /// agent, `person` (the same text) only when the person is told too.
+    Relay {
+        agent: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        person: Option<String>,
     },
     /// For `ask`: the file as the approved edit writes it, receipt included.
     Ask {
@@ -1196,28 +1203,109 @@ pub(super) fn to_json(findings: &[&Finding]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-fn ran_summary(report: &CheckReport) -> String {
-    let ran = report
-        .rules_executed
-        .iter()
-        .filter(|e| e.status == RuleStatus::Ran)
-        .count();
+/// The enabled rules a single-record edit cannot judge, as one clause.
+fn skipped_rules(report: &CheckReport) -> Option<String> {
     let na: Vec<&str> = report
         .rules_executed
         .iter()
         .filter(|e| e.status == RuleStatus::NotApplicable)
         .map(|e| e.rule.as_str())
         .collect();
-    let mut out = format!("{ran} rules ran on this record");
-    if !na.is_empty() {
-        out.push_str(&format!(
-            "; {} enabled rules cannot judge a single-record edit and were NOT run here (they run at commit and in CI): {}",
+    (!na.is_empty()).then(|| {
+        format!(
+            "{} enabled rules cannot judge a single-record edit and were NOT run here (they run at commit and in CI): {}",
             na.len(),
             na.join(", ")
-        ));
+        )
+    })
+}
+
+/// What a judged edit that nothing blocks says, part by part as
+/// `editor-hook.output` sets them (`SPEC-24`).
+struct Allowed<'a> {
+    rel: &'a str,
+    report: &'a CheckReport,
+    parts: OutputParts,
+    pending: bool,
+    hidden: Vec<String>,
+}
+
+impl Allowed<'_> {
+    /// The pass line, with the parts it carries; empty when none is on.
+    fn head(&self) -> String {
+        let p = self.parts;
+        let mut out = String::new();
+        if p.pass_line {
+            let what = if self.pending {
+                "allowed as the first half of a relation pair"
+            } else {
+                "ok"
+            };
+            out = format!("urzua: {} {what}", self.rel);
+            let mut counts = Vec::new();
+            if p.rules_ran {
+                let ran = self
+                    .report
+                    .rules_executed
+                    .iter()
+                    .filter(|e| e.status == RuleStatus::Ran)
+                    .count();
+                counts.push(format!("{ran} rules ran"));
+            }
+            counts.extend(self.hidden.iter().cloned());
+            if !counts.is_empty() {
+                out.push_str(&format!(" ({})", counts.join("; ")));
+            }
+        }
+        if let Some(skipped) = p
+            .skipped_rules
+            .then(|| skipped_rules(self.report))
+            .flatten()
+        {
+            if out.is_empty() {
+                out = format!("urzua: {}:", self.rel);
+            } else {
+                out.push(';');
+            }
+            out.push_str(&format!(" {skipped}"));
+        }
+        out
     }
-    out.push('.');
-    out
+
+    fn message(&self, body: &str) -> String {
+        let mut out = self.head();
+        out.push_str(body);
+        out.trim_start_matches('\n').to_string()
+    }
+
+    /// The verdict, with the report for the agent and, under
+    /// `system_message`, for the person.
+    fn verdict(&self, kind: &'static str, body: &str, shown: &[&Finding]) -> Verdict {
+        let message = self.message(body);
+        let mut v = Verdict::new(kind, Some(self.rel), message.clone());
+        v.findings = to_json(shown);
+        v.extra = Some(Box::new(Extra::Relay {
+            person: (self.parts.system_message && !message.is_empty()).then(|| message.clone()),
+            agent: message,
+        }));
+        v
+    }
+}
+
+fn output_parts(config: &Config) -> OutputParts {
+    config
+        .harness
+        .as_ref()
+        .map(|h| h.editor_output())
+        .unwrap_or_else(|| urzua_core::harness::OutputDecl::default().parts())
+}
+
+/// One line per finding, each tagged with what it is.
+fn tagged(tag: &str, findings: &[&Finding]) -> String {
+    describe(findings, true)
+        .lines()
+        .map(|l| format!("\n  {tag}: {}", l.trim_start()))
+        .collect()
 }
 
 const EDIT_P: &str = "urzua harness (editor-hook)";
@@ -1231,33 +1319,10 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
     };
     let parent_note = kept.map_or_else(String::new, |c| parent_note(j, &c));
 
-    // Missing history costs only the rules that read it (embodiment drift).
-    // Every other finding is still judged and still blocks; the message says
-    // what was skipped.
-    let hist = report
-        .notices
-        .iter()
-        .filter(|n| n.subject == "embodiment-drift-git")
-        .map(|n| n.message.as_str())
-        .collect::<Vec<_>>()
-        .join("; ");
-    let histnote = if hist.is_empty() {
-        String::new()
-    } else {
-        format!("\nNOT judged here: embodiment drift (the age of the evidence), because git history is unreadable: {hist}")
-    };
-
-    let all = live(&report);
-    let errors: Vec<&Finding> = all
-        .iter()
-        .copied()
-        .filter(|f| f.severity == FindingSeverity::Error)
-        .collect();
-    let others: Vec<&Finding> = all
-        .iter()
-        .copied()
-        .filter(|f| f.severity != FindingSeverity::Error)
-        .collect();
+    let histnote = history_note(&report);
+    let (errors, others): (Vec<&Finding>, Vec<&Finding>) = live(&report)
+        .into_iter()
+        .partition(|f| f.severity == FindingSeverity::Error);
     let (introduced, existing) = split_introduced(j, errors);
     let (pending, introduced): (Vec<&Finding>, Vec<&Finding>) = introduced
         .into_iter()
@@ -1285,7 +1350,8 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
         (all, follow_up(&pending, false))
     };
 
-    let mut note = standing_note(&histnote, &existing, &others);
+    let parts = output_parts(j.config);
+    let (mut note, hidden) = standing_note(&histnote, &existing, &others, parts);
 
     if introduced.is_empty() {
         let shown: Vec<&Finding> = existing
@@ -1294,16 +1360,24 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
             .chain(&pending)
             .copied()
             .collect();
-        let (kind, mut message) = allow_message(rel, &report, &shown, &histnote, &note);
-        let (kind, message) = if pending.is_empty() {
-            with_parent_note(kind, message, &parent_note)
+        let parent_note = if parts.warnings {
+            parent_note
         } else {
-            message = format!("{EDIT_P}: urzua judged {rel}; the edit is allowed as the first half of a relation pair.{pending_note}\n{}{note}", ran_summary(&report));
-            with_parent_note(kind, message, &parent_note)
+            String::new()
         };
-        let mut v = Verdict::new(kind, Some(rel), message);
-        v.findings = to_json(&shown);
-        return v;
+        let (kind, body) = with_parent_note(
+            allow_kind(&shown, &histnote),
+            format!("{pending_note}{note}"),
+            &parent_note,
+        );
+        let allowed = Allowed {
+            rel,
+            report: &report,
+            parts,
+            pending: !pending.is_empty(),
+            hidden,
+        };
+        return allowed.verdict(kind, &body, &shown);
     }
     note.push_str(&pending_note);
     note.push_str(&protected_note);
@@ -1314,36 +1388,64 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
     let list = describe(&introduced, false);
     let mut v = Verdict::new("block", Some(rel), String::new());
     v.findings = to_json(&introduced);
-    override_verdict(j, request, v, &introduced, &list, &note)
+    override_verdict(
+        j,
+        request,
+        v,
+        &introduced,
+        &list,
+        &note,
+        parts.blocking_detail,
+    )
+}
+
+/// Missing history costs only the rules that read it (embodiment drift).
+/// Every other finding is still judged and still blocks; the note says what
+/// was skipped.
+fn history_note(report: &CheckReport) -> String {
+    let hist = report
+        .notices
+        .iter()
+        .filter(|n| n.subject == "embodiment-drift-git")
+        .map(|n| n.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    if hist.is_empty() {
+        String::new()
+    } else {
+        format!("\nNOT judged here: embodiment drift (the age of the evidence), because git history is unreadable: {hist}")
+    }
 }
 
 /// What the edit leaves standing: the history note, the errors the record on
-/// disk already has, the warnings, and the info findings under their own heading.
-fn standing_note(histnote: &str, existing: &[&Finding], others: &[&Finding]) -> String {
+/// disk already has, the warnings and the info findings, one line each, as far
+/// as `editor-hook.output` shows them; with the counts of those it hides, for
+/// the pass line.
+fn standing_note(
+    histnote: &str,
+    existing: &[&Finding],
+    others: &[&Finding],
+    parts: OutputParts,
+) -> (String, Vec<String>) {
     let mut note = histnote.to_string();
-    if !existing.is_empty() {
-        note.push_str(&format!(
-            "\nAlready failing on disk before this edit (not blocked):\n{}",
-            describe(existing, true)
-        ));
-    }
+    let mut hidden = Vec::new();
     let (info, warnings): (Vec<&Finding>, Vec<&Finding>) = others
         .iter()
         .copied()
         .partition(|f| f.severity == FindingSeverity::Info);
-    if !warnings.is_empty() {
-        note.push_str(&format!(
-            "\nWarnings (shown, not blocking):\n{}",
-            describe(&warnings, true)
-        ));
+    let count = existing.len() + warnings.len();
+    if parts.warnings {
+        note.push_str(&tagged("already failing on disk (not blocked)", existing));
+        note.push_str(&tagged("warning", &warnings));
+    } else if count > 0 {
+        hidden.push(format!("{count} warnings not shown"));
     }
-    if !info.is_empty() {
-        note.push_str(&format!(
-            "\nInfo (reported, never blocking):\n{}",
-            describe(&info, true)
-        ));
+    if parts.info {
+        note.push_str(&tagged("info", &info));
+    } else if !info.is_empty() {
+        hidden.push(format!("{} info", info.len()));
     }
-    note
+    (note, hidden)
 }
 
 /// An allowed edit's verdict with the parent note added; the note makes an
@@ -1500,39 +1602,12 @@ fn split_introduced<'a>(
     (introduced, existing)
 }
 
-/// The verdict kind and message of an edit that introduced no error.
-fn allow_message(
-    rel: &str,
-    report: &CheckReport,
-    shown: &[&Finding],
-    histnote: &str,
-    note: &str,
-) -> (&'static str, String) {
-    if !shown.is_empty() {
-        return (
-            "allow-with-warnings",
-            format!(
-                "{EDIT_P}: urzua judged {rel}; nothing this edit introduced blocks it. {}{note}",
-                ran_summary(report)
-            ),
-        );
-    }
-    if histnote.is_empty() {
-        (
-            "allow",
-            format!(
-                "{EDIT_P}: urzua judged {rel}; no findings. {}",
-                ran_summary(report)
-            ),
-        )
+/// The verdict kind of an edit that introduced no error.
+fn allow_kind(shown: &[&Finding], histnote: &str) -> &'static str {
+    if shown.is_empty() && histnote.is_empty() {
+        "allow"
     } else {
-        (
-            "allow-with-warnings",
-            format!(
-                "{EDIT_P}: urzua judged {rel} with what it can see; no findings. {}{histnote}",
-                ran_summary(report)
-            ),
-        )
+        "allow-with-warnings"
     }
 }
 
@@ -1545,6 +1620,7 @@ fn override_verdict(
     introduced: &[&Finding],
     list: &str,
     note: &str,
+    detail: bool,
 ) -> Verdict {
     const P: &str = EDIT_P;
     let rel = j.rel_text;
@@ -1563,6 +1639,12 @@ fn override_verdict(
             std::env::var("URZUA_HOOK_REASON").unwrap_or_default(),
         ),
     };
+    if !given && !detail {
+        v.message = format!(
+            "urzua: {rel} blocked; this edit introduced:\n{list}\nFix the record, or a person names an override (URZUA_HOOK_OVERRIDE=<name>).{note}"
+        );
+        return v;
+    }
     if !given {
         v.message = format!(
             "{P}: blocked. urzua reports errors this edit introduced:\n{list}\nFix the record as the findings say. The rest of the edit is fine. To proceed anyway, a named override is required: URZUA_HOOK_OVERRIDE=<name>.{note}"

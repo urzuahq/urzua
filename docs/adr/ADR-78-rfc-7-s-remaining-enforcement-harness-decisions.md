@@ -200,6 +200,34 @@ here, and neither the commit hook nor CI can tell who made the move on a reposit
 The build is `MILE-202`. Switching the post-command check off is a per-guardrail option in `ADR-89`'s
 `harness` configuration, on only when named.
 
+## Amendment (2026-12-14): how much the editor hook says is configurable, short by default
+
+*Status of this amendment: the direction is the maintainer's, relayed by the central session on 2026-12-14
+(ref 3664): "short by default, configurable". The text was drafted by an agent and is pending maintainer review.
+`Status` stays `Accepted` and the Decision text above is unchanged.*
+
+Item 2 says "a warning is shown and does not [block]". The hook did more than show it: on every passing
+record edit it printed a sentence saying the edit was judged, the count of the rules that ran, the full list of
+enabled rules that cannot judge a single-record edit (the same list on every edit), and each warning twice, once
+to the agent and once to the person. On this repository's `MILE-1` a no-change edit produced 10,234 bytes of
+hook output. The maintainer asked that this stop wasting the agent's context.
+
+1. **What the hook says is set by `harness.guardrails.editor-hook.output` (`SPEC-3`).** A level, `silent`,
+   `short` or `verbose`, sets every part; each part (`pass_line`, `rules_ran`, `skipped_rules`, `warnings`,
+   `info`, `blocking_detail`, `system_message`) can be set on its own and wins over the level.
+2. **The default is `short`.** A passing edit is one line naming the record and the count of rules that ran;
+   each warning is one line, sent to the agent alone; the skipped-rule list is not printed, and stays in
+   `urzua check`'s report.
+3. **Item 2's "a warning is shown" is the default, not a fixed rule.** A repository that sets `silent`, or
+   `warnings: false`, is not shown warnings at edit time. It still meets them where they matter: the
+   post-command check, `urzua check`, pre-commit and CI report them as before.
+4. **What no setting hides.** A block and its findings, an edit urzua could not judge (`ADR-69`: "cannot judge
+   means permit, loudly"), the note that embodiment drift could not be judged, and the other half a relation
+   pair still needs. That keeps a quiet pass distinguishable from an edit that ran on nothing, which is what the
+   no-silent-no-op principle (`SPEC-1`) asks of this hook.
+
+The build is `MILE-426`.
+
 ## References
 
 - `RFC-7` -- the enforcement harness; sections 2 to 6 and its open questions.
@@ -222,3 +250,4 @@ The build is `MILE-202`. Switching the post-command check off is a per-guardrail
 > | 2026-11-05 | Amendment added: after any Bash command the harness runs `check` on the records git shows as changed, untracked included, and reports the findings to the agent without parsing the command; it reports and does not block, and pre-commit and CI stay the hard gate. **Why:** the editor hook's matcher does not cover Bash (`.claude/settings.json:5`), so a record written by a shell command is never judged at the editor; maintainer decision, 2026-11-05; proposed, pending maintainer acceptance. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |
 > | 2026-11-05 | Post-command amendment corrected after review: untracked records are examined by `check PATHS` directly (`BUG-24`), so the `--stdin-path` relay is dropped and all changed paths go to one `check PATHS` call; a gated move by Bash is reported as an error and is no longer said to be stopped by the commit hook and CI. **Why:** Independent review of pull request 355 found the untracked-file claim false (`check.rs:446-470`) and the commit-hook and CI claim untrue for a single maintainer (`ADR-89` "Accepted risk"); proposed, pending maintainer acceptance, `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |
 > | 2026-11-05 | Amendment (post-Bash check) accepted. **Why:** Maintainer decision, 2026-11-05. | **substantive** |
+> | 2026-12-14 | Amendment added: the editor hook's output is set by `editor-hook.output`, `short` by default (one pass line, warnings one line each to the agent alone, no skipped-rule list); item 2's "a warning is shown" becomes the default; blocks and unjudged edits are never hidden. **Why:** the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable" (`MILE-426`); text pending maintainer review. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |

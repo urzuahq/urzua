@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.206'
+Version: '0.207'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1181,6 +1181,7 @@ harness:
   report_outside_writes: false       # say so when an allowed write outside the repository is not judged
   guardrails:
     editor-hook:    {enabled: true, on_unjudged: allow, pending_pair: allow}   # allow | deny; allow | refuse
+                    # output: {level: short}   # silent | short | verbose, and a part set on its own wins
     session-start:  {enabled: true}
     post-command:   {enabled: false, base: origin/HEAD, base_match: info}   # a ref; info | warning | error
     acceptance:     {enabled: false, on_unjudged: deny, in_session: refuse}   # refuse | ask
@@ -1254,6 +1255,29 @@ harness:
   refusal names the same command. Any other new error refuses either way, and the gates, `on_unjudged` and the
   override are unaffected. An unmatched pair left in the tree is still a `urzua check` finding, so the
   post-command hook reports it and pre-commit and CI block it. The default is `allow`, accepted by the maintainer on 2026-11-16 ("pad edit switch can be on by default", dictated for "paired edit switch"; confirmed: "Yeah, it should be on by default"): a deliberate exception to the `ADR-101` amendment of 2026-11-15, under which a configuration that does not declare a new key behaves as before. A configuration that wants the earlier refusal sets `refuse`. The key's name and values were decided by the builder on 2026-11-16, pending maintainer review.
+- **`editor-hook.output`** is a mapping that sets what the editor hook says about an edit it judged
+  (`MILE-426`, `ADR-78` amendment of 2026-12-14). `level` is `silent`, `short` or `verbose`; each other key is
+  `true` or `false` and sets one part, winning over the level. Any other key or value is a load error.
+
+  | Part | What it is | `silent` | `short` | `verbose` |
+  |---|---|---|---|---|
+  | `pass_line` | one line, `urzua: <path> ok`, on an edit nothing blocks | off | on | on |
+  | `rules_ran` | the count of rules that ran, in the pass line | off | on | on |
+  | `skipped_rules` | the enabled rules a single-record edit cannot judge, by name | off | off | on |
+  | `warnings` | warnings and errors already on disk, one line each | off | on | on |
+  | `info` | info findings, one line each; off, they are counted in the pass line | off | off | on |
+  | `blocking_detail` | the full explanation under a block; the findings are listed either way | off | off | on |
+  | `system_message` | the report shown to the person too, not only to the agent | off | off | on |
+
+  The default is `short`, the maintainer's direction relayed by the central session on 2026-12-14 (ref 3664):
+  "short by default, configurable". Like `pending_pair`'s default, this is a deliberate exception to the
+  `ADR-101` amendment of 2026-11-15: a configuration that does not declare the key no longer gets the earlier,
+  longer report; `level: verbose` gives it back. A hidden part is still counted where it can be (`2 warnings
+  not shown`, `1 info`). What the level never hides: a block and its findings, an edit urzua did not judge, the
+  history note when embodiment drift could not be judged, and the other half a relation pair still needs. So a
+  quiet pass at `silent` stays distinguishable from an edit that was not judged (`SPEC-1`, no silent no-op).
+  `urzua check` reports every rule, skipped ones included, whatever this key says. The part names and the
+  `blocking_detail` scope were decided by the builder on 2026-12-14, pending maintainer review.
 - **`post-command.base`** and **`post-command.base_match`** (`MILE-311`) set how the post-command report
   weighs a gated change (a gated status move, a gated deletion, or a change to a protected path) that holds
   exactly the content on a base ref. `base` is a git ref (default `origin/HEAD`, the remote's default branch
@@ -3558,3 +3582,4 @@ proves this configuration produces the three findings.
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 13c5a96cd951 -> fb61e5183150, `rust/crates/urzua-cli/tests/own_config_integration.rs` f7be8de7725f -> c526587db161. Reason: Merged origin/main into the MILE-37 branch and read the diff of each pinned file against origin/main; every difference is this branch's additive document.resolution work and the claim still holds. discovery.rs: adds read_document_sources. catalog.rs: adds RULE_DOCUMENT_RESOLUTION. config.rs: RuleSetting gains the optional documents field, RULE_OPTIONS the documents entry, normalize_rule_paths normalises it. rules.rs: declares and re-exports root_doc. runner.rs: RuleCtx gains document_sources. check.rs: SourceInputs and the run context gain document_sources, read when the rule is selected, plus unread_document_notice. folder.rs: markdown_link_targets delegates to markdown_link_targets_at, which also returns each target's line; targets and order unchanged. table.rs: adds the document.resolution RuleDef (with judges_no_type for main's new judged_types field) and tracked_presence, which citation.path-exists now calls; behaviour unchanged. own_config_integration.rs: NOT_YET_RELEASED lists document.resolution; no assertion changed. SPEC-3 and MILE-189 changed only by main and this branch's appended revision rows and version bump. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-12 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) f5b63b76b159 and fb61e5183150 -> 3193abd24ef8; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.206 by this merge, the next number above the higher side's 0.205, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.201 and 0.205, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-12 | Bumped to `0.206`. Merged main's `0.205` (`MILE-234`) with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: main published `0.202` to `0.205` while this branch's merge was open. | **structural** |
+> | 2026-12-14 | Bumped to `0.207`. Adds `harness.guardrails.editor-hook.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and seven parts that each override it. **Why:** `MILE-426`: the editor hook spent about 1,000 characters of the agent's context on a passing edit and sent each warning twice; the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |

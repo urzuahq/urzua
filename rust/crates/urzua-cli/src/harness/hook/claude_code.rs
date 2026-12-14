@@ -82,6 +82,8 @@ enum Kind {
     Block,
     Stated,
     Note,
+    /// For the agent alone: a judged edit's report under `editor-hook.output`.
+    Context,
     Allow,
 }
 
@@ -296,9 +298,23 @@ impl Run {
             let all: Vec<&str> = stated.into_iter().chain(notes).collect();
             return self.stated(&all.join("\n"), "edit");
         }
+        let context = pick(Kind::Context);
         if !notes.is_empty() {
-            self.note(&notes.join("\n"));
+            let all: Vec<&str> = notes.into_iter().chain(context).collect();
+            self.note(&all.join("\n"));
+        } else if !context.is_empty() {
+            self.context(&context.join("\n"));
         }
+    }
+
+    fn context(&mut self, message: &str) {
+        self.print(&obj(vec![(
+            "hookSpecificOutput",
+            obj(vec![
+                ("hookEventName", s("PreToolUse")),
+                ("additionalContext", s(message)),
+            ]),
+        )]));
     }
 
     fn unjudged_edit(
@@ -742,12 +758,30 @@ fn edit(run: &mut Run, payload: &J, cwd: Option<&str>) {
         }
     } else if kind == "block" {
         run.deny(message);
+    } else if let Some(r) = relayed(&verdict) {
+        run.decide(&[r]);
     } else if ALLOWED_NOTES.contains(&kind) {
         run.note(message);
     } else if !QUIET.contains(&kind) {
         let message = unknown_verdict(kind);
         run.unjudged_edit(&message, cwd, vec![path], true);
     }
+}
+
+/// A judged edit's report as `editor-hook.output` shaped it: to the agent
+/// alone, or to the person too when the verdict carries `person`. `None` for a
+/// verdict that carries no `agent` report.
+fn relayed(verdict: &serde_json::Value) -> Option<Result1> {
+    let agent = verdict.get("agent")?.as_str()?;
+    let kind = vtext(verdict, "verdict");
+    if kind != "allow" && kind != "allow-with-warnings" {
+        return None;
+    }
+    Some(if truthy(verdict.get("person")) {
+        (Kind::Note, agent.to_string())
+    } else {
+        (Kind::Context, agent.to_string())
+    })
 }
 
 /// An answer whose verdict word this build does not know is not an allow: it
