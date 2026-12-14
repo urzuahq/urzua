@@ -334,6 +334,13 @@ base branch), so it is advisory: it lowers how loudly a change is reported, neve
 compares with the real remote, is the guarantee. A base that does not resolve compares nothing, and every
 change keeps level `error`, and the report says there is no base ref to compare with.
 
+## The newer-bundle notice
+
+When `.urzua/harness.lock` was written by a newer urzua than the one running, the session-start check
+reports it: "the installed bundle (X) is newer than this binary (Y): update urzua". Set
+`harness.update_command` (for example `make urzua-install`) and the line ends "update urzua: run
+`make urzua-install`" instead. Set `harness.version_notice: false` to remove the line; it is on by default.
+
 ## Limits
 
 `limits` sets how much of one agent call the harness reads, and how long the agent waits for the

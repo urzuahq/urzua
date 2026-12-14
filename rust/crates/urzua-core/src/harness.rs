@@ -360,6 +360,12 @@ pub struct HarnessDecl {
     /// write outside the session's repository without judging it. Off by default
     /// (decided by the maintainer on 2026-11-16, MILE-278).
     pub report_outside_writes: bool,
+    /// `version_notice`: whether the session-start check says the installed
+    /// bundle is newer than this binary. `None` is the default, on.
+    pub version_notice: Option<bool>,
+    /// `update_command`: what the repository tells an agent to run when its
+    /// binary is older than the installed bundle.
+    pub update_command: Option<String>,
     /// `limits`: only the declared keys; the rest are built-in.
     pub limits: Limits,
     /// Keys and guardrails this build does not know, and values a guardrail
@@ -392,6 +398,8 @@ const HARNESS_KEYS: &[&str] = &[
     "outside_writes",
     "allow_paths",
     "report_outside_writes",
+    "version_notice",
+    "update_command",
     "limits",
 ];
 
@@ -654,12 +662,27 @@ impl<'de> Deserialize<'de> for HarnessDecl {
                         D::Error::custom("harness.report_outside_writes must be true or false")
                     })?
                 }
+                "version_notice" => {
+                    decl.version_notice = Some(v.as_bool().ok_or_else(|| {
+                        D::Error::custom("harness.version_notice must be true or false")
+                    })?)
+                }
+                "update_command" => match v.as_str().map(str::trim) {
+                    Some(c) if !c.is_empty() && !c.contains('\n') => {
+                        decl.update_command = Some(c.to_string())
+                    }
+                    _ => {
+                        return Err(D::Error::custom(
+                            "harness.update_command must be a one-line command",
+                        ))
+                    }
+                },
                 "limits" => decl.limits = Limits::read(v).map_err(D::Error::custom)?,
                 other => decl.note_unknown_key(
                     "harness".to_string(),
                     other,
                     HARNESS_KEYS,
-                    "which this build does not know (it reads adapters, instructions_file, guardrails, outside_writes, allow_paths, report_outside_writes, limits)",
+                    "which this build does not know (it reads adapters, instructions_file, guardrails, outside_writes, allow_paths, report_outside_writes, version_notice, update_command, limits)",
                 ),
             }
         }
@@ -774,6 +797,12 @@ impl Serialize for HarnessDecl {
         }
         if self.report_outside_writes {
             map.serialize_entry("report_outside_writes", &true)?;
+        }
+        if let Some(on) = self.version_notice {
+            map.serialize_entry("version_notice", &on)?;
+        }
+        if let Some(c) = &self.update_command {
+            map.serialize_entry("update_command", c)?;
         }
         if !self.limits.is_empty() {
             map.serialize_entry("limits", &self.limits)?;
@@ -1123,5 +1152,27 @@ mod report_outside_writes_tests {
         assert!(h.report_outside_writes);
         assert!(h.problems.is_empty(), "{:?}", h.problems);
         assert!(yaml_serde::from_str::<HarnessDecl>("report_outside_writes: loud\n").is_err());
+    }
+}
+
+#[cfg(test)]
+mod version_notice_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_notice_switch_and_the_update_command() {
+        let h: HarnessDecl = yaml_serde::from_str("outside_writes: allow\n").unwrap();
+        assert_eq!(
+            (h.version_notice, h.update_command.as_deref()),
+            (None, None)
+        );
+        let h: HarnessDecl =
+            yaml_serde::from_str("version_notice: false\nupdate_command: make urzua-install\n")
+                .unwrap();
+        assert_eq!(h.version_notice, Some(false));
+        assert_eq!(h.update_command.as_deref(), Some("make urzua-install"));
+        assert!(h.problems.is_empty() && h.unknown_keys.is_empty());
+        assert!(yaml_serde::from_str::<HarnessDecl>("version_notice: loud\n").is_err());
+        assert!(yaml_serde::from_str::<HarnessDecl>("update_command: ''\n").is_err());
     }
 }

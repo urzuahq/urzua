@@ -1849,7 +1849,11 @@ fn installed_lock_problems(root: &Path, problems: &mut Vec<Problem>) -> Option<l
     lock
 }
 
-fn version_problem(lock: &lock::Lock, problems: &mut Vec<Problem>) {
+fn version_problem(
+    lock: &lock::Lock,
+    harness: &urzua_core::harness::HarnessDecl,
+    problems: &mut Vec<Problem>,
+) {
     let version = super::engine_version();
     if lock.bundle_version != version {
         let older = super::version_is_older(&lock.bundle_version, version);
@@ -1857,8 +1861,14 @@ fn version_problem(lock: &lock::Lock, problems: &mut Vec<Problem>) {
             check: "version",
             message: if older {
                 format!("the installed bundle ({}) is older than this binary ({version}): run `urzua harness update`", lock.bundle_version)
+            } else if harness.version_notice == Some(false) {
+                return;
             } else {
-                format!("the installed bundle ({}) is newer than this binary ({version}): update urzua", lock.bundle_version)
+                let update = harness
+                    .update_command
+                    .as_ref()
+                    .map_or_else(|| "update urzua".to_string(), |c| format!("update urzua: run `{c}`"));
+                format!("the installed bundle ({}) is newer than this binary ({version}): {update}", lock.bundle_version)
             },
         });
     }
@@ -2094,7 +2104,7 @@ fn session_start(config: Option<PathBuf>) -> Verdict {
     let Some(lock) = installed_lock_problems(&ws.repo_root, &mut problems) else {
         return finish(problems, &harness);
     };
-    version_problem(&lock, &mut problems);
+    version_problem(&lock, &harness, &mut problems);
     let command_dirs = adapter_problems(&lock, &mut problems);
     let mut docs = SettingsDocs::new();
     let wanted = super::wanted_entries(&ws.repo_root, &ws.config, &lock.adapters);

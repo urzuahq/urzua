@@ -1118,3 +1118,48 @@ fn status_reports_the_kill_switch_and_compares_versions_numerically() {
         );
     }
 }
+
+fn session_with_lock_version(harness_keys: &str, locked: &str) -> String {
+    let config = config("").replace("harness:\n", &format!("harness:\n{harness_keys}"));
+    let dir = fixture("version-notice", &config);
+    install(&dir);
+    let lock = std::fs::read_to_string(dir.join(".urzua/harness.lock")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/harness.lock"),
+        lock.replace(env!("CARGO_PKG_VERSION"), locked),
+    )
+    .unwrap();
+    session(&dir)["message"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn the_newer_bundle_notice_is_on_by_default_and_a_config_switch_turns_it_off() {
+    let on = session_with_lock_version("", "999.0.0");
+    assert!(on.contains("is newer than this binary"), "{on}");
+    let off = session_with_lock_version("  version_notice: false\n", "999.0.0");
+    assert!(!off.contains("newer than this binary"), "{off}");
+}
+
+#[test]
+fn the_newer_bundle_notice_names_the_repositorys_update_command_when_it_sets_one() {
+    let set = session_with_lock_version("  update_command: make urzua-install\n", "999.0.0");
+    assert!(
+        set.contains("update urzua: run `make urzua-install`"),
+        "{set}"
+    );
+    let unset = session_with_lock_version("", "999.0.0");
+    assert!(
+        unset.contains("is newer than this binary (") && unset.contains("): update urzua\n"),
+        "{unset}"
+    );
+    assert!(!unset.contains("run `"), "{unset}");
+}
+
+#[test]
+fn an_equal_or_older_bundle_says_nothing_about_updating_the_binary() {
+    for locked in [env!("CARGO_PKG_VERSION"), "0.0.1"] {
+        let text = session_with_lock_version("  update_command: make urzua-install\n", locked);
+        assert!(!text.contains("newer than this binary"), "{locked}: {text}");
+        assert!(!text.contains("make urzua-install"), "{locked}: {text}");
+    }
+}

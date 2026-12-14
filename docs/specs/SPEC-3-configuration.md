@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.208'
+Version: '0.209'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1179,6 +1179,8 @@ harness:
   instructions_file: AGENTS.md       # carries the marked block; the engine assumes no file name
   outside_writes: shared             # allow | shared | deny; undeclared acts as allow
   report_outside_writes: false       # say so when an allowed write outside the repository is not judged
+  version_notice: true               # session-start says when the installed bundle is newer than this binary
+  update_command: make urzua-install # optional: what the notice tells an agent to run
   guardrails:
     editor-hook:    {enabled: true, on_unjudged: allow, pending_pair: allow}   # allow | deny; allow | refuse
                     # output: {level: short}   # silent | short | verbose, and a part set on its own wins
@@ -1217,6 +1219,10 @@ harness:
   reported either way (`SPEC-24`, `MILE-278`). The default is a behaviour change, not today's value: the
   maintainer chose it on 2026-11-16 ("yes hook should be silent by default and n config"), an exception to
   the rule of `ADR-101` that a new key's default equals the behaviour before it.
+- **`version_notice`** is `true` or `false` (default `true`; anything else is a load error). The session-start check
+  reports an installed bundle newer than the running binary; `false` removes that line. An older or equal bundle is
+  never reported by this key. **`update_command`** is an optional one-line command (empty or multi-line is a load error):
+  when set, the line reads "update urzua: run `<command>`", and when absent it reads "update urzua" as before (`MILE-428`).
 - **`guardrails`** names which guardrails are on: a guardrail is on only when named with `enabled: true`.
   The names are `editor-hook`, `post-command`, `session-start`, `acceptance` and `protected-paths`. Only
   `editor-hook`, `acceptance` and `protected-paths` take `on_unjudged`: `allow` (the default for
@@ -3584,3 +3590,4 @@ proves this configuration produces the three findings.
 > | 2026-12-12 | Bumped to `0.206`. Merged main's `0.205` (`MILE-234`) with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: main published `0.202` to `0.205` while this branch's merge was open. | **structural** |
 > | 2026-12-14 | Bumped to `0.207`. Adds `harness.guardrails.editor-hook.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and seven parts that each override it. **Why:** `MILE-426`: the editor hook spent about 1,000 characters of the agent's context on a passing edit and sent each warning twice; the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |
 > | 2026-12-14 | Bumped to `0.208`. `editor-hook.output`'s `system_message` row: a report carrying the embodiment-drift or pending-pair note reaches the person whatever `system_message` says (review of #850). | **substantive** |
+> | 2026-12-14 | Bumped to `0.209`. Adds `harness.version_notice` (default `true`) and `harness.update_command`. **Why:** `MILE-428`: the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3736 correction): the newer-bundle nudge can be turned off and can name the repository's own update command. | **substantive** |
