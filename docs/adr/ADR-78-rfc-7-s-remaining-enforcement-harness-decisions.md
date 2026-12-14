@@ -228,6 +228,34 @@ hook output. The maintainer asked that this stop wasting the agent's context.
 
 The build is `MILE-426`.
 
+## Amendment (2026-12-14): the post-command check finds its repository and says an unjudged reason once
+
+*Status of this amendment: the direction is the maintainer's, relayed by the central session on 2026-12-14: hook
+output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default".
+The text was drafted by an agent and is pending maintainer review. `Status` stays `Accepted` and the Decision
+text above is unchanged.*
+
+Item 4 of the amendment of 2026-11-05 says a command the check cannot judge is reported as NOT judged. An
+adopter's agent was told so after every Bash command: its shell sat inside a submodule whose gitfile pointed at
+a modules directory a git worktree never initialised, and `git status` fails on such a submodule in the
+superproject too, so walking up to the governed repository alone does not help. This repository's own sessions
+were told the protected-path scan's file-cap note after nearly every command.
+
+1. **A submodule is not this repository's records.** `git status` runs with `--ignore-submodules=all`, so a
+   submodule git cannot open does not fail the check, and a shell inside one is judged through the governed
+   repository its working directory or the session's project lies in. With no configuration, that case judges
+   normally and prints nothing for a clean tree.
+2. **Item 4's report is said once per session for each reason.** The first report of a reason is always told,
+   in one line at the default level; the same reason on a later command of the session is silent to the agent and
+   the person, and the verdict stays `allow-unjudged`. The file-cap note is told the same way. A new session
+   (a new host session id, or `session-start`) tells it again.
+3. **How much the check says is set by `harness.guardrails.post-command.output` (`SPEC-3`)**, `short` by
+   default, with the parts `findings`, `detail` and `repeat`.
+4. **What no setting hides.** A gated move, a gated deletion, a protected-path change, the gated paths an
+   unjudged command changed, and the first report of each reason a command could not be judged.
+
+The build is `MILE-427`.
+
 ## References
 
 - `RFC-7` -- the enforcement harness; sections 2 to 6 and its open questions.
