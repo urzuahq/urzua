@@ -578,7 +578,10 @@ fn main(run: &mut Run, payload: &[u8]) {
             if payload.get("tool_name").and_then(J::as_str) != Some("Bash") {
                 return;
             }
-            let request = run.request("post-command", Some("Bash"), cwd);
+            let mut request = run.request("post-command", Some("Bash"), cwd);
+            request["session"] = payload
+                .get("session_id")
+                .map_or(serde_json::Value::Null, to_value);
             judge_simple(run, request, cwd)
         }
         "question" | "answer" => question(run, &payload, cwd),
