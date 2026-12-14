@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.207'
+Version: '0.208'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1267,7 +1267,7 @@ harness:
   | `warnings` | warnings and errors already on disk, one line each | off | on | on |
   | `info` | info findings, one line each; off, they are counted in the pass line | off | off | on |
   | `blocking_detail` | the full explanation under a block; the findings are listed either way | off | off | on |
-  | `system_message` | the report shown to the person too, not only to the agent | off | off | on |
+  | `system_message` | the report shown to the person too, not only to the agent; a report carrying the drift or pending-pair note reaches the person whatever this says | off | off | on |
 
   The default is `short`, the maintainer's direction relayed by the central session on 2026-12-14 (ref 3664):
   "short by default, configurable". Like `pending_pair`'s default, this is a deliberate exception to the
@@ -3583,3 +3583,4 @@ proves this configuration produces the three findings.
 > | 2026-12-12 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-core/src/config.rs` (Realized-by) f5b63b76b159 and fb61e5183150 -> 3193abd24ef8; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.206 by this merge, the next number above the higher side's 0.205, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.201 and 0.205, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-12 | Bumped to `0.206`. Merged main's `0.205` (`MILE-234`) with this branch's `document.resolution` section; no passage was reworded. **Why:** `MILE-37`: main published `0.202` to `0.205` while this branch's merge was open. | **structural** |
 > | 2026-12-14 | Bumped to `0.207`. Adds `harness.guardrails.editor-hook.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and seven parts that each override it. **Why:** `MILE-426`: the editor hook spent about 1,000 characters of the agent's context on a passing edit and sent each warning twice; the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |
+> | 2026-12-14 | Bumped to `0.208`. `editor-hook.output`'s `system_message` row: a report carrying the embodiment-drift or pending-pair note reaches the person whatever `system_message` says (review of #850). | **substantive** |
