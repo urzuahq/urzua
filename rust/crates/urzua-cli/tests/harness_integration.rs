@@ -691,11 +691,11 @@ fn the_computed_value_and_an_error_already_on_disk_pass() {
         (0, Some("allow-with-warnings")),
         "{v}"
     );
-    assert!(msg(&v).contains("Already failing on disk"), "{v}");
+    assert!(msg(&v).contains("already failing on disk"), "{v}");
     let right = RECORD.replace("Not started", "Implemented");
     let (code, v) = edit(&dir, PATH_1, &right, "agent", &[]);
     assert_eq!((code, v["verdict"].as_str()), (0, Some("allow")), "{v}");
-    assert!(msg(&v).contains(" rules ran on this record"), "{v}");
+    assert!(msg(&v).contains(" rules ran"), "{v}");
 }
 
 #[test]
@@ -827,7 +827,7 @@ fn an_error_already_on_disk_does_not_block_an_unrelated_edit_but_a_new_one_does(
         (0, Some("allow-with-warnings")),
         "{v}"
     );
-    assert!(msg(&v).contains("Already failing on disk"), "{v}");
+    assert!(msg(&v).contains("already failing on disk"), "{v}");
     let worse = edited.replace(
         "---\nStatus",
         "---\nEmbodiment: Verified\nRealized-by: code:src/a.rs\nStatus",
@@ -839,7 +839,7 @@ fn an_error_already_on_disk_does_not_block_an_unrelated_edit_but_a_new_one_does(
     let dir = wide("block-all", "block_on: all\n", &broken);
     let (code, v) = edit(&dir, PATH_1, &edited, "agent", &[]);
     assert_eq!((code, v["verdict"].as_str()), (1, Some("block")), "{v}");
-    assert!(!msg(&v).contains("Already failing"), "{v}");
+    assert!(!msg(&v).contains("already failing"), "{v}");
 }
 
 #[test]
@@ -1155,7 +1155,7 @@ fn the_installed_hook_command_judges_an_edit_and_does_not_depend_on_the_project_
         .as_str()
         .unwrap()
         .contains("'Implemented'"));
-    // A correct edit is silent; an ungoverned tool is not touched.
+    // A correct edit is one line for the agent alone; an ungoverned tool is not touched.
     let right = RECORD.replace("Not started", "Implemented");
     let mut c = Command::new("sh");
     c.args(["-c", &cmd])
@@ -1163,7 +1163,15 @@ fn the_installed_hook_command_judges_an_edit_and_does_not_depend_on_the_project_
         .env("PATH", common::path_with_urzua());
     let out = run_with_stdin(&mut c, &payload(&dir, &right));
     assert_eq!(out.status.code(), Some(0));
-    assert!(out.stdout.is_empty(), "a clean edit says nothing: {out:?}");
+    let v = json(&out);
+    assert!(v.get("systemMessage").is_none(), "{v}");
+    let said = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        said.ends_with(" rules ran)") && !said.contains('\n'),
+        "{said}"
+    );
 }
 
 #[test]

@@ -125,7 +125,7 @@ fn introduced_does_not_block_an_error_already_on_disk_and_lists_it_as_existing()
             v["message"]
                 .as_str()
                 .unwrap()
-                .contains("Already failing on disk"),
+                .contains("already failing on disk"),
             "{name}: {v}"
         );
     }
@@ -157,7 +157,7 @@ fn all_blocks_an_error_already_on_disk_and_lists_no_existing_set() {
         msg.contains("[embodiment.consistency]"),
         "lists the error: {msg}"
     );
-    assert!(!msg.contains("Already failing"), "no existing set: {msg}");
+    assert!(!msg.contains("already failing"), "no existing set: {msg}");
     assert_eq!(v["findings"].as_array().unwrap().len(), 1, "{v}");
 }
 

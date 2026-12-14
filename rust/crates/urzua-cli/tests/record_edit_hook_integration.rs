@@ -201,7 +201,7 @@ fn the_computed_value_and_edits_to_other_fields_pass() {
         v["message"]
             .as_str()
             .unwrap()
-            .contains("Already failing on disk"),
+            .contains("already failing on disk"),
         "{v}"
     );
 }
@@ -395,7 +395,8 @@ fn a_header_error_in_the_edited_record_blocks_and_a_warning_is_shown() {
 #[test]
 fn an_info_finding_is_listed_under_its_own_heading_not_as_a_warning() {
     let info = WIDE.replace("section.required: warn", "section.required: info");
-    let root = fixture_with("info-level", GOOD, &info);
+    let listed = format!("{info}harness:\n  guardrails:\n    editor-hook: {{enabled: true, output: {{info: true}}}}\n");
+    let root = fixture_with("info-level", GOOD, &listed);
     let no_context = GOOD.replace("## Context\n\nwhy\n", "prose\n");
     let (code, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], &no_context);
     assert_eq!(
@@ -405,25 +406,31 @@ fn an_info_finding_is_listed_under_its_own_heading_not_as_a_warning() {
     );
     let msg = v["message"].as_str().unwrap();
     assert!(msg.contains("[section.required]"), "{msg}");
-    assert!(!msg.contains("Warnings"), "{msg}");
-    assert!(msg.contains("Info (reported, never blocking)"), "{msg}");
+    assert!(!msg.contains("warning:"), "{msg}");
+    assert!(msg.contains("info: "), "{msg}");
 
     let mixed = info.replace(
         "header.required-fields: error",
         "header.required-fields: warn",
     );
+    let mixed = format!("{mixed}harness:\n  guardrails:\n    editor-hook: {{enabled: true, output: {{info: true}}}}\n");
     let root = fixture_with("info-mixed", GOOD, &mixed);
     let both = GOOD
         .replace("## Context\n\nwhy\n", "prose\n")
         .replace("Date: 2026-01-01\n", "");
     let (_, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], &both);
     let msg = v["message"].as_str().unwrap();
-    let (w, i) = (msg.find("Warnings"), msg.find("Info (reported"));
-    assert!(w.is_some() && i.is_some() && w < i, "{msg}");
+    let line = |rule: &str| msg.lines().find(|l| l.contains(rule)).unwrap_or_default();
     assert!(
-        msg[w.unwrap()..i.unwrap()].contains("[header.required-fields]")
-            && !msg[w.unwrap()..i.unwrap()].contains("[section.required]")
-            && msg[i.unwrap()..].contains("[section.required]"),
+        line("[header.required-fields]")
+            .trim_start()
+            .starts_with("warning: "),
+        "{msg}"
+    );
+    assert!(
+        line("[section.required]")
+            .trim_start()
+            .starts_with("info: "),
         "{msg}"
     );
 }
@@ -445,7 +452,7 @@ fn an_error_already_on_disk_does_not_block_an_unrelated_edit() {
         v["message"]
             .as_str()
             .unwrap()
-            .contains("Already failing on disk"),
+            .contains("already failing on disk"),
         "{v}"
     );
     let worse = edited.replace(
@@ -487,12 +494,13 @@ fn the_allow_message_names_what_ran_and_what_could_not_be_judged() {
     assert_eq!((code, v["verdict"].as_str()), (0, Some("allow")), "{v}");
     let msg = v["message"].as_str().unwrap();
     assert!(!msg.contains("every enabled rule"), "{msg}");
-    assert!(msg.contains(" rules ran on this record"), "{msg}");
+    assert!(msg.contains(" rules ran"), "{msg}");
 }
 
 #[test]
 fn a_rule_anchored_outside_the_record_is_listed_as_not_judged() {
     let config = WIDE.replace("rules: {", "rules: {type.no-declared-spec: warn, ");
+    let config = format!("{config}harness:\n  guardrails:\n    editor-hook: {{enabled: true, output: {{skipped_rules: true}}}}\n");
     let root = fixture_with("notjudged", GOOD, &config);
     let (_, v) = core(&root, &["docs/adr/ADR-1-a.md"], &[], GOOD);
     let msg = v["message"].as_str().unwrap();
@@ -764,8 +772,5 @@ fn the_adapter_relays_an_info_finding_to_the_agent() {
     let root = fixture_with("info-adapter", RECORD, &config);
     let v = adapter(&root, "write-wrong", &[]);
     assert!(!denied(&v), "{v}");
-    assert!(
-        v.to_string().contains("Info (reported, never blocking)"),
-        "{v}"
-    );
+    assert!(v.to_string().contains("1 info"), "{v}");
 }

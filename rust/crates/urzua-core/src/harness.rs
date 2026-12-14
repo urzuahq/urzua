@@ -165,6 +165,124 @@ pub enum PendingPair {
     Allow,
 }
 
+/// How much the editor hook says about an edit it judged (`editor-hook.output`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutputLevel {
+    Silent,
+    #[default]
+    Short,
+    Verbose,
+}
+
+/// The `editor-hook.output` mapping as declared: a level and any part set on
+/// its own, which wins over the level.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutputDecl {
+    pub level: Option<OutputLevel>,
+    pub pass_line: Option<bool>,
+    pub rules_ran: Option<bool>,
+    pub skipped_rules: Option<bool>,
+    pub warnings: Option<bool>,
+    pub info: Option<bool>,
+    pub blocking_detail: Option<bool>,
+    pub system_message: Option<bool>,
+}
+
+/// What the editor hook prints about a judged edit, each part resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputParts {
+    /// The one line saying the edit was judged and passed.
+    pub pass_line: bool,
+    /// The count of rules that ran, in the pass line.
+    pub rules_ran: bool,
+    /// The enabled rules a single-record edit cannot judge, by name.
+    pub skipped_rules: bool,
+    /// Warnings and errors already on disk, one line each.
+    pub warnings: bool,
+    /// Info findings, one line each; when off they are counted in the pass line.
+    pub info: bool,
+    /// The full explanation under a block; the findings are always listed.
+    pub blocking_detail: bool,
+    /// Whether the person is shown the message too, not only the agent.
+    pub system_message: bool,
+}
+
+const OUTPUT_KEYS: &[&str] = &[
+    "level",
+    "pass_line",
+    "rules_ran",
+    "skipped_rules",
+    "warnings",
+    "info",
+    "blocking_detail",
+    "system_message",
+];
+
+impl OutputDecl {
+    pub fn parts(&self) -> OutputParts {
+        let level = self.level.unwrap_or_default();
+        let (on, verbose) = (level != OutputLevel::Silent, level == OutputLevel::Verbose);
+        OutputParts {
+            pass_line: self.pass_line.unwrap_or(on),
+            rules_ran: self.rules_ran.unwrap_or(on),
+            skipped_rules: self.skipped_rules.unwrap_or(verbose),
+            warnings: self.warnings.unwrap_or(on),
+            info: self.info.unwrap_or(verbose),
+            blocking_detail: self.blocking_detail.unwrap_or(verbose),
+            system_message: self.system_message.unwrap_or(verbose),
+        }
+    }
+}
+
+/// `editor-hook.output`: a mapping of `level` (silent, short or verbose) and
+/// the parts, each true or false.
+fn read_output(val: &yaml_serde::Value) -> Result<OutputDecl, String> {
+    const AT: &str = "harness.guardrails.editor-hook.output";
+    let map = val
+        .as_mapping()
+        .ok_or_else(|| format!("{AT} must be a mapping of level and parts"))?;
+    let mut out = OutputDecl::default();
+    for (k, v) in map {
+        let written;
+        let key = match k.as_str() {
+            Some(s) => s,
+            None => {
+                written = yaml_serde::to_string(k).unwrap_or_default();
+                written.trim()
+            }
+        };
+        if key == "level" {
+            out.level = Some(match v.as_str() {
+                Some("silent") => OutputLevel::Silent,
+                Some("short") => OutputLevel::Short,
+                Some("verbose") => OutputLevel::Verbose,
+                _ => return Err(format!("{AT}.level must be silent, short or verbose")),
+            });
+            continue;
+        }
+        let slot = match key {
+            "pass_line" => &mut out.pass_line,
+            "rules_ran" => &mut out.rules_ran,
+            "skipped_rules" => &mut out.skipped_rules,
+            "warnings" => &mut out.warnings,
+            "info" => &mut out.info,
+            "blocking_detail" => &mut out.blocking_detail,
+            "system_message" => &mut out.system_message,
+            other => {
+                return Err(format!(
+                    "{AT} has the key '{other}', which it does not take (it reads {})",
+                    OUTPUT_KEYS.join(", ")
+                ))
+            }
+        };
+        *slot = Some(
+            v.as_bool()
+                .ok_or_else(|| format!("{AT}.{key} must be true or false"))?,
+        );
+    }
+    Ok(out)
+}
+
 /// How the `acceptance` guardrail meets an agent's gated move: refuse it, or
 /// ask the person at the keyboard through the agent host (`ADR-102`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +319,8 @@ pub struct Guardrail {
     pub on_unjudged: Option<OnUnjudged>,
     /// `editor-hook` only; `None` is `allow`.
     pub pending_pair: Option<PendingPair>,
+    /// `editor-hook` only; `None` is the `short` level.
+    pub output: Option<OutputDecl>,
     /// `post-command` only: the ref whose tree a gated change is compared
     /// with; `None` is [`DEFAULT_BASE`].
     pub base: Option<String>,
@@ -279,7 +399,7 @@ impl GuardrailInfo {
     /// The keys a guardrail's mapping reads.
     fn keys(&self) -> &'static [&'static str] {
         if self.name == "editor-hook" {
-            &["enabled", "on_unjudged", "pending_pair"]
+            &["enabled", "on_unjudged", "pending_pair", "output"]
         } else if self.name == "acceptance" {
             &["enabled", "on_unjudged", "in_session"]
         } else if self.name == "post-command" {
@@ -320,6 +440,7 @@ impl HarnessDecl {
             enabled: false,
             on_unjudged: None,
             pending_pair: None,
+            output: None,
             base: None,
             base_match: None,
             in_session: None,
@@ -353,6 +474,9 @@ impl HarnessDecl {
                             "harness.guardrails.editor-hook.pending_pair must be refuse or allow",
                         )),
                     })
+                }
+                "output" if name == "editor-hook" => {
+                    guardrail.output = Some(read_output(val).map_err(D::Error::custom)?)
                 }
                 "in_session" if name == "acceptance" => {
                     read_in_session(&mut guardrail, val)
@@ -413,6 +537,16 @@ impl HarnessDecl {
             .get("editor-hook")
             .and_then(|g| g.pending_pair)
             .unwrap_or_default()
+    }
+
+    /// The effective `editor-hook.output`: the declared parts over the declared
+    /// level, else the `short` level.
+    pub fn editor_output(&self) -> OutputParts {
+        self.guardrails
+            .get("editor-hook")
+            .and_then(|g| g.output.clone())
+            .unwrap_or_default()
+            .parts()
     }
 
     /// The effective `acceptance.in_session`: the declared value, else `refuse`.
