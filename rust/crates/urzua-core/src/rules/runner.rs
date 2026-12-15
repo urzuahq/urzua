@@ -176,6 +176,9 @@ pub struct RuleCtx<'a> {
     /// The base revision's `authority` table (`authority.decider_table`);
     /// `Absent` on a run with no `--base`.
     pub base_authority: &'a crate::authority::BaseAuthority,
+    /// The full commit id `base_authority` was read from; `None` on a run with
+    /// no committed revision.
+    pub base_authority_rev: Option<&'a str>,
     pub refs_snapshot: &'a Result<crate::refs_snapshot::RefsSnapshot, String>,
     /// Every discovered path, staged deletions included.
     pub tracked_paths: &'a [PathBuf],

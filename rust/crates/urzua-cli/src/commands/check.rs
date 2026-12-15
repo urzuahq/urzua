@@ -118,6 +118,8 @@ struct Context<'a> {
     actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`).
     base_authority: urzua_core::authority::BaseAuthority,
+    /// The full commit id `base_authority` was read from.
+    base_authority_rev: Option<String>,
     /// The checkout's config with the base revision's stricter decider-gate
     /// settings applied (the rule's level and options, an `authority` the head
     /// dropped); `None` when the head's own config is what runs.
@@ -409,6 +411,7 @@ impl<'a> Context<'a> {
             session_receipts: self.session_receipts.as_ref(),
             actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
+            base_authority_rev: self.base_authority_rev.as_deref(),
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
             tree: &self.tree,
@@ -2169,6 +2172,7 @@ struct DiffInputs {
     committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
+    base_authority_rev: Option<String>,
     gate_config: Option<Config>,
     fail_on: urzua_core::config::FailOn,
 }
@@ -2303,12 +2307,18 @@ fn load_added_row_days(
 }
 
 /// The types an authority status or creation gate names (the head's and the
-/// base revision's), read only when `diff.decider-required` will use them.
+/// base revision's), read only when `diff.decider-required` or
+/// `status.decider-group-needed` will use them.
 fn gated_type_names<'a>(
     rule_config: &'a Config,
     base_authority: &'a urzua_core::authority::BaseAuthority,
 ) -> std::collections::BTreeSet<&'a str> {
-    if enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED).is_none() {
+    if enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED).is_none()
+        && rule_config
+            .rules
+            .get(rules::RULE_STATUS_DECIDER_GROUP_NEEDED)
+            .is_some_and(|s| s.level == RuleLevel::Off)
+    {
         return Default::default();
     }
     let mut types = rule_config
@@ -2399,6 +2409,9 @@ fn read_diff_inputs(
     let changed_paths = changes.map(|c| c.changed.iter().cloned().collect());
     let base_gate = load_base_gate(session, changes, notices);
     let base_authority = base_gate.authority.clone();
+    let base_authority_rev = changes
+        .filter(|_| base_authority.declared().is_some())
+        .and_then(|c| urzua_io::resolve_commit(repo_root, &c.merge_base).ok());
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);
     let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
@@ -2443,6 +2456,7 @@ fn read_diff_inputs(
         committed_headers,
         deleted_records,
         base_authority,
+        base_authority_rev,
         gate_config,
         fail_on,
     })
@@ -2855,6 +2869,7 @@ fn load_context<'a>(
             session_receipts: diff.receipts,
             actors_expected: false,
             base_authority: diff.base_authority,
+            base_authority_rev: diff.base_authority_rev,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,
             repo_root: repo_root.clone(),

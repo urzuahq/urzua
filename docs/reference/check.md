@@ -180,8 +180,10 @@ unchanged beside it. It runs on a `--base` run and a `--stdin-path` run, and is 
 on a plain sweep, which has no committed copy to move from.
 
 The group's logins are read from a committed `authority` table, never from the change being
-judged: under `--base` from the base revision, under `--stdin-path` from the commit `--at` names
-(`HEAD` without `--at`). A gate the head declares and that revision does not is not reported.
+judged: under `--base` from the base revision, under `--stdin-path` from the commit `--at` names,
+and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, even when the work
+tree's configuration differs. A gate the head declares and that revision does not is not reported;
+where that revision declares no `authority` or could not be read, the rule is `not-applicable`.
 
 ```json
 {

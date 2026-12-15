@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M8STRZDR99R3YF6B96FJZE8B
-Status: Planned
+Status: InProgress
 Phase: '2'
 Track: accountability-identity
 Blocked-on: —
@@ -21,8 +21,8 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 
 ## Done means
 
-- `urzua check --base`, and `urzua check --stdin-path` for a proposed edit, on a planted gated move each report the finding with rule, record, field, from and to status, gate, group id and logins, and the logins come from the base revision under `--base`, and from the commit given to `--stdin-path` (MILE-399), never from the proposed content.
-- The finding's JSON shape is documented in `docs/reference/` and covered by a test that fails if a field is dropped.
+- `urzua check --base`, and `urzua check --stdin-path` for a proposed edit, on a planted gated move each report the finding with rule, record, field, from and to status, gate, group id and logins, and the logins come from the base revision under `--base`, and from the commit given to `--stdin-path` (MILE-399), never from the proposed content. — evidence: test:rust/crates/urzua-cli/tests/decider_group_integration.rs#base_run_reads_the_logins_from_the_base_revision@sha256:9e12a775f90341df1f6d5834bfec1cb914dd99aa4c3e1b37dfa7a294204167e3, test:rust/crates/urzua-cli/tests/decider_group_integration.rs#stdin_at_reads_the_logins_from_the_named_commit@sha256:07f0c31a3ef6b8256be18d434ec1d55921c4ed83c6a430085ab277a25d241e58, test:rust/crates/urzua-cli/tests/decider_group_integration.rs#stdin_without_at_reads_the_logins_from_head_not_the_work_tree@sha256:1bd2d198cc648630936dcd1a839b3d8ecb6e140ae65618b80bf557b68a167f42
+- The finding's JSON shape is documented in `docs/reference/` and covered by a test that fails if a field is dropped. — evidence: code:docs/reference/check.md@sha256:0d25f39a4cca347ae927027d31b7282359b9b145dd3b4c5c18e0c2ba1f55c461, test:rust/crates/urzua-cli/tests/decider_group_integration.rs#base_run_reads_the_logins_from_the_base_revision@sha256:9e12a775f90341df1f6d5834bfec1cb914dd99aa4c3e1b37dfa7a294204167e3
 - A CI step in this repository runs garita's judge on a planted gated move and its log shows the needs-group finding taken from urzua's report.
 
 > **Revision log**
@@ -31,3 +31,7 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer approved the org plan (quoted above, relayed verbatim by the org orchestrator on 2026-12-01); filed at the orchestrator's request as planned work, not built. | **structural** |
 > | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; blocked externally, and a cross-repo migration rather than the adopter's linter. | **structural** |
+> | 2026-12-15 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: code:docs/reference/check.md@sha256:0d25f39a4cca Reason: the tests assert the whole status.decider-group-needed detail under --base, --stdin-path --at and --stdin-path at HEAD, and the reference documents its shape **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-15 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 0 file-level, 3 scoped. Evidence: test:rust/crates/urzua-cli/tests/decider_group_integration.rs#base_run_reads_the_logins_from_the_base_revision@sha256:9e12a775f903, test:rust/crates/urzua-cli/tests/decider_group_integration.rs#stdin_at_reads_the_logins_from_the_named_commit@sha256:07f0c31a3ef6, test:rust/crates/urzua-cli/tests/decider_group_integration.rs#stdin_without_at_reads_the_logins_from_head_not_the_work_tree@sha256:1bd2d198cc64 Reason: the tests assert the whole status.decider-group-needed detail under --base, --stdin-path --at and --stdin-path at HEAD, and the reference documents its shape **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-15 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 3 items resolved), lowest evidence tier Verified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
+> | 2026-12-15 | Items 1 and 2 delivered: `status.decider-group-needed` (on by default at `info`) and its JSON shape in `docs/reference/check.md`, with tests pinned above. What remains is item 3, a CI step running garita's judge on a planted gated move: it edits `.github/workflows`, a protected path the maintainer applies. `Status` is the `InProgress` `urzua fix --apply` computed from 2 of 3 items, not `Done`. **Why:** `MILE-391`, `ADR-109`. | **structural** |
