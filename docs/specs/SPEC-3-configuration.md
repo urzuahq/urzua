@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.210'
+Version: '0.211'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1179,10 +1179,12 @@ harness:
   instructions_file: AGENTS.md       # carries the marked block; the engine assumes no file name
   outside_writes: shared             # allow | shared | deny; undeclared acts as allow
   report_outside_writes: false       # say so when an allowed write outside the repository is not judged
+  update_command: make urzua-install # optional: what the notice tells an agent to run
   guardrails:
     editor-hook:    {enabled: true, on_unjudged: allow, pending_pair: allow}   # allow | deny; allow | refuse
                     # output: {level: short}   # silent | short | verbose, and a part set on its own wins
     session-start:  {enabled: true}
+                    # output: {version: warning}   # off | info | warning: the line saying the installed bundle is newer than this binary
     post-command:   {enabled: false, base: origin/HEAD, base_match: info}   # a ref; info | warning | error
                     # output: {level: short}   # silent | short | verbose; parts findings, detail, repeat
     acceptance:     {enabled: false, on_unjudged: deny, in_session: refuse}   # refuse | ask
@@ -1218,6 +1220,10 @@ harness:
   reported either way (`SPEC-24`, `MILE-278`). The default is a behaviour change, not today's value: the
   maintainer chose it on 2026-11-16 ("yes hook should be silent by default and n config"), an exception to
   the rule of `ADR-101` that a new key's default equals the behaviour before it.
+- **`update_command`** is an optional one-line command: printable text with no backtick, control character or
+  U+2028/2029 (anything else is a load error). When the installed bundle is newer than the running binary, the
+  session-start line and `harness status` read "update urzua: run `<command>`", and without it "update urzua". Only a
+  binary that includes this change reads the key; an older one reports it as unknown (`MILE-428`).
 - **`guardrails`** names which guardrails are on: a guardrail is on only when named with `enabled: true`.
   The names are `editor-hook`, `post-command`, `session-start`, `acceptance` and `protected-paths`. Only
   `editor-hook`, `acceptance` and `protected-paths` take `on_unjudged`: `allow` (the default for
@@ -3604,3 +3610,4 @@ proves this configuration produces the three findings.
 > | 2026-12-14 | Bumped to `0.208`. `editor-hook.output`'s `system_message` row: a report carrying the embodiment-drift or pending-pair note reaches the person whatever `system_message` says (review of #850). | **substantive** |
 > | 2026-12-14 | Bumped to `0.209`. Adds `harness.guardrails.post-command.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and the parts `findings`, `detail` and `repeat`; lists `.urzua/cache/post-command-said.json` among the format invariants. **Why:** `MILE-427`: the post-command hook told the agent NOT judged after every command from inside a broken submodule, and repeated the file-cap note on every command; the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". | **substantive** |
 > | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |
+> | 2026-12-14 | Bumped to `0.211`. Adds `harness.update_command` (one line, no control character, U+2028/2029 or backtick) and `harness.guardrails.session-start.output.version` (`off`, `info` or `warning`; default `warning`, today's behaviour): `info` tells the agent alone, uncounted; `off` drops the line. **Why:** `MILE-428`: the maintainer asked to "turn it off or change its level" (relayed by the central session, ref 3736 correction), and to show a repo-set update command. | **substantive** |
