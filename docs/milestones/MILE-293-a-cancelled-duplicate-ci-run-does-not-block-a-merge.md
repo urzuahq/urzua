@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P2
 ---
 # 293 — A cancelled duplicate CI run does not block a merge
 

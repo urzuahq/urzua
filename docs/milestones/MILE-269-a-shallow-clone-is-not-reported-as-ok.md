@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: embodiment-model
 Blocked-on: null
+Priority: P2
 ---
 # 269 — A shallow clone is not reported as ok
 

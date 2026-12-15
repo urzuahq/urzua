@@ -5,6 +5,7 @@ Phase: '4'
 Track: scale-and-analytics
 Kind: decision
 Blocked-on: —
+Priority: P3
 ---
 # 53 — Decide whether a hosted service can reconstruct corpus history retroactively
 

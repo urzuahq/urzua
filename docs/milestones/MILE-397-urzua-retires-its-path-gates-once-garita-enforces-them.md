@@ -6,6 +6,7 @@ Track: harness
 Blocked-on: garita's policy and GitHub's rulesets do not yet enforce this repository's protected paths
 Implements: ADR-109
 Depends-on: MILE-396
+Priority: P3
 ---
 # 397 — urzua retires its path gates once garita enforces them
 

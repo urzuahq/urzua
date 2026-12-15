@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 314 — The post-command report does not go silent when its cache is missing
 

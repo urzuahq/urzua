@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P2
 ---
 # 340 — urzua explain --types carries what a type declares to gate, constrain and log, and which evidence a checklist accepts
 

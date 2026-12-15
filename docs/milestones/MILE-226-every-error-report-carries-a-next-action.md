@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P2
 ---
 # 226 — Every error report carries a next action
 

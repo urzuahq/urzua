@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: —
+Priority: P3
 ---
 # 88 — Check ADR Amendment sections are dated and preserve the original Decision text
 

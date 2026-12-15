@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P2
 ---
 # 308 — Engine names carry no workflow's vocabulary
 

@@ -6,6 +6,7 @@ Track: accountability-identity
 Implements: ADR-89
 Depends-on: COND-6
 Blocked-on: null
+Priority: P3
 ---
 # 216 — Give agents a distinct identity, with CODEOWNERS and branch protection on the protected paths
 

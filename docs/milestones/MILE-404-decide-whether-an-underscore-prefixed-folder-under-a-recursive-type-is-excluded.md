@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: engine-extensibility
 Blocked-on: —
+Priority: P2
 ---
 # 404 — Decide whether an underscore-prefixed folder under a recursive type is excluded
 

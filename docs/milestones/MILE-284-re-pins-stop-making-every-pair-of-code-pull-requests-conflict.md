@@ -4,6 +4,7 @@ Status: InProgress
 Phase: '1'
 Track: embodiment-model
 Blocked-on: RFC-55, a locator that pins one workflow step by its name, before the whole-file pins on .github/workflows/checks.yml can narrow
+Priority: P2
 ---
 # 284 — Re-pins stop making every pair of code pull requests conflict
 

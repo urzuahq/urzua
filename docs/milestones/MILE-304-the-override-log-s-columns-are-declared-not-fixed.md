@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P3
 ---
 # 304 — The override log's columns are declared, not fixed
 

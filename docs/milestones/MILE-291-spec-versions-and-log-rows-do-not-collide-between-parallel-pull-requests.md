@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: embodiment-model
 Blocked-on: null
+Priority: P2
 ---
 # 291 — Spec versions and log rows do not collide between parallel pull requests
 

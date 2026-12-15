@@ -4,6 +4,8 @@ Status: Planned
 Phase: '1'
 Track: engine-extensibility
 Implements: ADR-113
+Priority: P1
+Target: 2026-12-24
 ---
 # 409 — Replace the hand-written bug coverage gate with urzua record rules
 

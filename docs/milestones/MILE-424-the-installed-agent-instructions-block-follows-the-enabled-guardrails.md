@@ -5,6 +5,7 @@ Phase: '1'
 Track: harness
 Implements: ADR-89
 Blocked-on:
+Priority: P3
 ---
 # 424 — The installed agent-instructions block follows the enabled guardrails
 

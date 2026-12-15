@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P2
 ---
 # 294 — This repository's hooks keep working between releases
 

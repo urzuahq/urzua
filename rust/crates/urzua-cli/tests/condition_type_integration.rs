@@ -462,9 +462,9 @@ fn the_four_waits_are_conditions_the_roadmap_reads() {
             assert_eq!(rec["blocked_by"], serde_json::json!([conds[0]]));
             assert_eq!(rec["ready"], false);
         } else {
-            assert_eq!(
-                status, "Met",
-                "a person moves a condition to Met or Dropped"
+            assert!(
+                status == "Met" || status == "Dropped",
+                "a person moves a condition to Met or Dropped: {status}"
             );
         }
     }

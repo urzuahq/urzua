@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: user-docs
 Blocked-on: null
+Priority: P2
 ---
 # 272 — Rule descriptions are written for a user
 

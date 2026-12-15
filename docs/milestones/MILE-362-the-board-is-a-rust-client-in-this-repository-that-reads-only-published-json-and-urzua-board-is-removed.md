@@ -5,6 +5,7 @@ Phase: '2'
 Track: integrations
 Implements: ADR-103
 Blocked-on: MILE-361
+Priority: P3
 ---
 # 362 — The board is a Rust client in this repository that reads only published JSON, and urzua board is removed
 

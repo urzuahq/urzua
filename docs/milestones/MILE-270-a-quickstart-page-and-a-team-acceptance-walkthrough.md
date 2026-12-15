@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: user-docs
 Blocked-on: null
+Priority: P2
 ---
 # 270 — A quickstart page and a team acceptance walkthrough
 

@@ -6,6 +6,7 @@ Track: schema-governance
 Implements: —
 Depends-on: MILE-98
 Blocked-on: —
+Priority: P3
 ---
 # 97 — A reference into a record, not only at it
 

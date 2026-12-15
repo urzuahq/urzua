@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: —
+Priority: P3
 ---
 # 389 — A person approves a gated move with a touch key, including from a devbox the key is not plugged into
 

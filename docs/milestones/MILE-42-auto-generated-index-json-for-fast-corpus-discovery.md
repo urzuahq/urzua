@@ -1,5 +1,5 @@
 ---
-Status: Planned
+Status: WontDo
 Stable-Id: 01M1YN82MMNP7V6P4WB6FK7XKB
 Phase: '2'
 Track: discoverability
@@ -49,3 +49,4 @@ handed each invocation); this is purely a forward note for a command that doesn'
 > | 2026-11-04 | Done means added. **Why:** maintainer decision of 2026-11-04: every milestone, open or closed, states its Done means, and `section.required` enforces it. Derived from this record's What and Why; `Status` unchanged. | **structural** |
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
 > | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; a discovery or schema extra with no equivalent in the adopter's linter that the plan found. | **structural** |
+> | 2026-12-15 | `Status` Planned -> WontDo. **Why:** decision 3885, the maintainer in chat 2026-12-15: "Yes, I'm okay with that ..."; nothing asks for an INDEX.json file; `urzua export` (MILE-115) and the MCP list tool (MILE-29) answer "what exists in this corpus". | **substantive** |

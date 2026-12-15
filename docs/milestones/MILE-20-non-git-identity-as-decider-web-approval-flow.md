@@ -5,6 +5,7 @@ Phase: '3'
 Track: accountability-identity
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 20 — Non-git identity as Decider / web approval flow
 

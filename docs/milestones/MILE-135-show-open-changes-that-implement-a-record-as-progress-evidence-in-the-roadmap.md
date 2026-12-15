@@ -4,6 +4,7 @@ Status: Planned
 Phase: '3'
 Track: roadmap-tracking
 Depends-on: MILE-182
+Priority: P3
 ---
 # 135 — Show open changes that implement a record as progress evidence in the roadmap
 

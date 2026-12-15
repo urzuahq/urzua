@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 282 — An acceptance receipt names the session, and the audit trail is documented
 

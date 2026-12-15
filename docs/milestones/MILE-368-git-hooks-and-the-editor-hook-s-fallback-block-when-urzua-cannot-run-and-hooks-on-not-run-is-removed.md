@@ -6,6 +6,7 @@ Track: integrations
 Implements: ADR-107
 Depends-on: MILE-359, MILE-365, MILE-367
 Blocked-on: —
+Priority: P2
 ---
 # 368 — Git hooks and the editor hook's fallback block when urzua cannot run, and hooks.on_not_run is removed
 

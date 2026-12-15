@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: embodiment-model
 Blocked-on: null
+Priority: P3
 ---
 # 253 — Evidence categories are declared, and evidence may be external with a hash
 

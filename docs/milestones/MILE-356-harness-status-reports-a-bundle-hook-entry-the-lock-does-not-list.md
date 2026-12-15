@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: harness
 Blocked-on:
+Priority: P3
 ---
 # 356 — harness status reports a bundle hook entry the lock does not list
 

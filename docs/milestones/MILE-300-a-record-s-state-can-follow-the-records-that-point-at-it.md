@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: engine-extensibility
 Blocked-on: null
+Priority: P3
 ---
 # 300 — A record's state can follow the records that point at it
 

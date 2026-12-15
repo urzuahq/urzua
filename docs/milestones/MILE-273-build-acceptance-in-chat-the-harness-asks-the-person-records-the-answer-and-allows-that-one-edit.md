@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 273 — Build acceptance in chat: the harness asks the person, records the answer and allows that one edit
 

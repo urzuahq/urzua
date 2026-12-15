@@ -4,6 +4,7 @@ Status: InProgress
 Phase: '1'
 Track: discoverability
 Blocked-on:
+Priority: P2
 ---
 # 341 — Each rule reports which record types it judges under a configuration, so a report can say it without guessing
 

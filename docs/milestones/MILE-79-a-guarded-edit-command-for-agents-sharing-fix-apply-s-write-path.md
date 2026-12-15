@@ -5,6 +5,7 @@ Phase: '2'
 Track: write-path
 Implements: ADR-14, ADR-20
 Blocked-on: —
+Priority: P3
 ---
 # 79 — A guarded edit command for agents, sharing fix apply's write path
 

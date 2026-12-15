@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: —
+Priority: P2
 ---
 # 373 — A release publishes a SHA256SUMS asset so a consumer without gh can verify a downloaded binary
 

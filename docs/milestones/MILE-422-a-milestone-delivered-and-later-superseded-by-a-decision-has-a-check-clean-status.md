@@ -5,6 +5,8 @@ Phase: '1'
 Track: schema-governance
 Implements: ADR-96
 Blocked-on:
+Priority: P1
+Target: 2026-12-29
 ---
 # 422 — A milestone delivered and later superseded by a decision has a check-clean status
 

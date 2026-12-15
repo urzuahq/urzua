@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: integrations
 Blocked-on: MILE-337
+Priority: P3
 ---
 # 338 — A guided setup ships with the harness bundle
 

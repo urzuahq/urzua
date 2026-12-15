@@ -4,6 +4,7 @@ Stable-Id: 01M1YJGWJP6SWNNWQ0Z6AX7YQ9
 Phase: '1'
 Track: roadmap-tracking
 Blocked-on: —
+Priority: P2
 ---
 # 37 — Extend urzua check to validate README's own links
 

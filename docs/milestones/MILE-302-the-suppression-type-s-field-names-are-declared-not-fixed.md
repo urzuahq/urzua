@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P2
 ---
 # 302 — The suppression type's field names are declared, not fixed
 

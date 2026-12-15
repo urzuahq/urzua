@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: harness
 Blocked-on:
+Priority: P3
 ---
 # 355 — The hook fallback without a usable urzua is bounded in time and names the release it needs
 
