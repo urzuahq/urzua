@@ -6,6 +6,11 @@
 # both postures -- wire it here AND in CI, or don't bother.
 set -e
 
+# git sends the refs being pushed on stdin. Read them once, before any step that
+# might read stdin itself, and hand them to the test step explicitly.
+refs=""
+[ -t 0 ] || refs="$(cat)"
+
 # Resolved before the cd: git exports GIT_DIR to a hook in a linked worktree, and
 # with it set `--show-toplevel` answers with the current directory.
 root="$(git rev-parse --show-toplevel)"
@@ -37,5 +42,12 @@ case "$code" in
     esac
     ;;
 esac
+
+# Unit tests of the crates each pushed commit changed, the integration files it changed
+# and the repo-wide guards; records-only pushes run none. A pushed commit that is not
+# the checked-out HEAD is tested in a temporary worktree, so what runs is what is pushed.
+# URZUA_PREPUSH_TESTS=skip skips this step alone and says so. CI runs the full suite.
+echo "pre-push: make test-changed"
+printf '%s\n' "$refs" | make -C "$root" test-changed TEST_CHANGED_ARGS=--push-refs
 
 echo "pre-push: ok"
