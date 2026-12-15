@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M9X81V42EKN21Y0HJK2TBF8S
 Status: Open
-Found-in: docs/milestones/MILE-276-the-edit-hook-fails-closed-when-it-times-out-or-crashes.md
+Found-in: docs/milestones/MILE-283-a-change-to-the-hook-settings-during-a-session-is-refused-or-reported.md
 Realized-by:
 Implements:
 ---
