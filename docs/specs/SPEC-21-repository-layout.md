@@ -1,5 +1,5 @@
 ---
-Version: '0.13'
+Version: '0.14'
 Date: 2026-09-19
 Status: Accepted
 Embodiment: Verified
@@ -43,6 +43,7 @@ inventory attached to it, which is what this spec now holds.
 | `.git-hooks/` | The pre-commit and pre-push hooks installed by `make hooks-install`. |
 | `.garita/` | `config.yaml`, the risk classes `garita risk` reads to say whether a change needs a person to merge. |
 | `.orch/` | `config.yml`, the orchestration settings for this repository: which of the status page's Merge, Accept and Apply buttons work, and the review gates orch runs on a pull request (`gates`); they are read from the default branch. |
+| `.podio/` | `config.yml`, a copy of `.orch/config.yml` that podio reads after its cutover; `.orch/config.yml` stays as the rollback path until the cutover closes. |
 
 Root files: `Makefile`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
 `SECURITY.md`, `LICENSE`, `CHANGELOG.md`, `knope.toml`, `.coderabbit.yaml`, `.gitignore`.
@@ -112,3 +113,4 @@ the speculative reservation this spec exists to stop accumulating.
 > | 2026-12-08 | Bumped to `0.12`. The `.orch/` row names the Apply button and the review gates (`gates`) as well as Merge and Accept. **Why:** pull request 756 adds `gates.coderabbit` to `.orch/config.yml` (the maintainer's Apply, task 1642 on the org status page, at the org orchestrator's request relaying kit decision 0006), and the row had not named `page.apply`. | **structural** |
 > | 2026-12-14 | Bumped to `0.13`. The `scripts/` row names `homebrew-formula.sh` and `homebrew-formula-test.sh`. **Why:** `MILE-217`'s Homebrew formula is rendered by a script in `scripts/`, so the layout table has to say it lives there. | **substantive** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7b3ad660ab0c. Reason: Makefile adds the homebrew-formula-test target, which runs scripts/homebrew-formula-test.sh, and lists it in .PHONY and in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-15 | Bumped to `0.14`. The layout table lists `.podio/`, podio's settings, a copy of `.orch/config.yml`. **Why:** pull request 863 adds `.podio/config.yml` at the org orchestrator's request for podio's cutover; `.orch/config.yml` stays as the rollback path. | **structural** |
