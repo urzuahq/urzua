@@ -29,6 +29,22 @@ The secrets are named exactly `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_K
 7. Let `prepare-release` open the release pull request on the next push to `main` that carries a changeset,
    and check that `ci` runs on it without approval.
 
+## Homebrew tap
+
+`homebrew-tap.yml` writes the formula to `urzuahq/homebrew-tap` with a second App, installed on that
+repository only with Contents (read and write). Its Client ID and private key are the secrets
+`HOMEBREW_TAP_APP_CLIENT_ID` and `HOMEBREW_TAP_APP_PRIVATE_KEY`. Once:
+
+1. Create the environment `homebrew-tap` (Settings, Environments). If the workflow has run already, it
+   exists, created with no protection.
+2. Under Deployment branches and tags, choose Selected branches and tags and add `main` only.
+3. Add `HOMEBREW_TAP_APP_CLIENT_ID` and `HOMEBREW_TAP_APP_PRIVATE_KEY` as environment secrets, then
+   delete the repository secrets of the same names.
+
+Then only a run from `main` reaches the token: the run after each release (`workflow_run` runs `main`'s
+copy) and a dispatch from `main`. A dispatch from any other branch is refused before the job starts.
+To backfill a release, run the workflow from `main` with its tag.
+
 ## What goes wrong
 
 - Either secret unset or empty: the "require the release app secrets" step fails, so every push to `main`
