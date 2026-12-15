@@ -75,10 +75,10 @@ fn config_open(path: &Path) -> bool {
         .is_some_and(|doc| open(&doc))
 }
 
-/// A configuration lets an unjudged edit through only when neither
-/// `acceptance` nor `protected-paths` is enabled without `on_unjudged: allow`
-/// (their default being deny), and `editor-hook` is not enabled with an
-/// `on_unjudged` other than `allow` (its default). A guardrail is off only when
+/// A configuration lets an unjudged edit through only when `acceptance` is not
+/// enabled without `on_unjudged: allow` (its default being deny), and neither
+/// `protected-paths` nor `editor-hook` is enabled with an `on_unjudged` other
+/// than `allow` (their default). A guardrail is off only when
 /// `enabled` is absent, null or `false`; `on_unjudged` allows only as exactly
 /// the string `allow`. The hook command's text fallback follows the same rule.
 pub(crate) fn open(doc: &yaml_serde::Value) -> bool {
@@ -109,7 +109,7 @@ pub(crate) fn open(doc: &yaml_serde::Value) -> bool {
         };
         off || allows
     };
-    rule("acceptance", false) && rule("protected-paths", false) && rule("editor-hook", true)
+    rule("acceptance", false) && rule("protected-paths", true) && rule("editor-hook", true)
 }
 
 #[cfg(test)]
@@ -133,7 +133,19 @@ mod tests {
                 true,
             ),
             (
-                "harness:\n  guardrails:\n    protected-paths: {enabled: 'yes'}\n",
+                "harness:\n  guardrails:\n    protected-paths: {enabled: 'yes', on_unjudged: deny}\n",
+                false,
+            ),
+            (
+                "harness:\n  guardrails:\n    protected-paths: {enabled: true}\n",
+                true,
+            ),
+            (
+                "harness:\n  guardrails:\n    protected-paths: {enabled: true, on_unjudged: deny}\n",
+                false,
+            ),
+            (
+                "harness:\n  guardrails:\n    protected-paths: {enabled: true, on_unjudged: Allow}\n",
                 false,
             ),
             (

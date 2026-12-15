@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.211'
+Version: '0.212'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1188,7 +1188,7 @@ harness:
     post-command:   {enabled: false, base: origin/HEAD, base_match: info}   # a ref; info | warning | error
                     # output: {level: short}   # silent | short | verbose; parts findings, detail, repeat
     acceptance:     {enabled: false, on_unjudged: deny, in_session: refuse}   # refuse | ask
-    protected-paths: {enabled: false, on_unjudged: deny}
+    protected-paths: {enabled: false, on_unjudged: allow}
   limits:                            # optional; each key undeclared is its built-in value
     hook_timeout_seconds: 120
     paths_per_call: 512
@@ -1227,9 +1227,10 @@ harness:
 - **`guardrails`** names which guardrails are on: a guardrail is on only when named with `enabled: true`.
   The names are `editor-hook`, `post-command`, `session-start`, `acceptance` and `protected-paths`. Only
   `editor-hook`, `acceptance` and `protected-paths` take `on_unjudged`: `allow` (the default for
-  `editor-hook`; the edit proceeds with a loud message, `ADR-71`) or `deny` (the default for the other two,
-  because an unjudged gate is not a gate; an agent's edit is refused while the guardrail cannot judge, a
-  person's is allowed). A denying guardrail that cannot judge refuses an agent's edit to the protected
+  `editor-hook` and `protected-paths`; the edit proceeds with a loud message, `ADR-71`, `ADR-114` item 2,
+  and CI's gate, which fails closed, judges the change) or `deny` (the default for `acceptance`, because an
+  unjudged status gate is not a gate, and the opt-in for `protected-paths`; an agent's edit is refused while
+  the guardrail cannot judge, a person's is allowed). A denying guardrail that cannot judge refuses an agent's edit to the protected
   paths too, including this file; a person repairs it by editing outside the agent harness (a plain editor
   or a terminal), where no hook runs. `urzua doctor` and the verdict's message say so.
 - **`protected-paths.refuse_at_edit`** is a list of non-blank path entries, matched against a path as
@@ -1561,7 +1562,7 @@ authority:
   command is reported by the post-command check, not stopped). When the configuration does not load, the
   raw file still says what a denying guardrail protects: an agent's edit to the configuration, a gated
   path or a record in a gated type's directory is refused with the way out (a person edits outside the
-  agent harness), unless the guardrail is set to `on_unjudged: allow`.
+  agent harness), unless the guardrail's `on_unjudged` is `allow` (for `protected-paths`, its default).
 - **In CI, the evidence is authorship.** `diff.decider-required` (`SPEC-2`), run with `--base` and
   `--actors FILE`, requires that one of the declared `evidence` kinds names a login in the gate's group for
   every gated move (judged against the merge base's copy) and every changed gated path. It proves who
@@ -3611,3 +3612,4 @@ proves this configuration produces the three findings.
 > | 2026-12-14 | Bumped to `0.209`. Adds `harness.guardrails.post-command.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and the parts `findings`, `detail` and `repeat`; lists `.urzua/cache/post-command-said.json` among the format invariants. **Why:** `MILE-427`: the post-command hook told the agent NOT judged after every command from inside a broken submodule, and repeated the file-cap note on every command; the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". | **substantive** |
 > | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |
 > | 2026-12-14 | Bumped to `0.211`. Adds `harness.update_command` (one line, no control character, U+2028/2029 or backtick) and `harness.guardrails.session-start.output.version` (`off`, `info` or `warning`; default `warning`, today's behaviour): `info` tells the agent alone, uncounted; `off` drops the line. **Why:** `MILE-428`: the maintainer asked to "turn it off or change its level" (relayed by the central session, ref 3736 correction), and to show a repo-set update command. | **substantive** |
+> | 2026-12-15 | Bumped to `0.212`. `protected-paths` defaults to `on_unjudged: allow`: an agent's edit it cannot judge goes through with a report, and a repository opts in to refusal with `on_unjudged: deny`; `acceptance` stays at `deny`. **Why:** `BUG-289`, the engine brought in line with `ADR-114` item 2; decision 3813, superseding decision 3778 (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness."). | **substantive** |

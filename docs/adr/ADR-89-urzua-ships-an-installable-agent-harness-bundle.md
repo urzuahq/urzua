@@ -1274,6 +1274,12 @@ The amendment of 2026-12-09 says `protected-paths` changes to `on_unjudged: allo
 `on_unjudged: deny`, and a repository may set `on_unjudged: allow` in its configuration, as this
 repository does. `ADR-114`'s amendment of 2026-12-15 records why: decision 3778, answer a; the user in chat, 2026-12-15: "Fine, let's default a deny, and then you can override that in the config."
 
+## Amendment (2026-12-15, superseding the one above): `protected-paths` defaults to `on_unjudged: allow` (`ADR-114`)
+
+The amendment of 2026-12-09 says `protected-paths` changes to `on_unjudged: allow`; the engine follows it, and a
+repository opts in to refusal with `on_unjudged: deny`. `ADR-114`'s second amendment of 2026-12-15 records why:
+decision 3813, superseding decision 3778 and the amendment above (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness.").
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1346,3 +1352,4 @@ repository does. `ADR-114`'s amendment of 2026-12-15 records why: decision 3778,
 > | 2026-12-10 | Added an `## Amendment (2026-12-10): the symlink refusal is only as strong as the gate on the configuration file`, decided by the builder on 2026-12-10, pending maintainer review: the default-on refusal can be lowered by whoever can change the configuration file, `urzua doctor` warns when it is lowered in a file no path gate covers, this repository's configuration file is not path-gated, and the refusal's coverage (symlinked record directories, mode 120000 under `core.symlinks` false, `check --stdin-path` and the editor hook) is stated. The Decision is unchanged. `Status` stays Accepted. **Why:** `MILE-236` asks that `ADR-89` state the limit; the review of 2026-11-15 reproduced the cases the refusal missed. | **substantive** |
 > | 2026-12-11 | Added an `## Amendment (2026-12-11): the maintainer's decisions on the symlink refusal, and coverage of linked record folders`: the hook policy ("the editor hook reports; CI refuses") and the gate on this repository's `.urzua/config.yaml` recorded as the maintainer's decisions of 2026-12-10 ("Yes to both."); the narrowing of the amendment of 2026-11-07 for governed paths stated; coverage of a link beneath a `recursive` or `layout: folder` type's directory, and `doctor` matching gates as CI does. The Decision is unchanged. **Why:** the review of pull request 836 found the recursive-folder gap, the case-folding mismatch and asked for the narrowing to be explicit; the maintainer decided both open points on 2026-12-10, relayed by the central session. | **substantive** |
 > | 2026-12-15 | Added the amendment of 2026-12-15: `protected-paths` keeps `on_unjudged: deny` by default (`ADR-114`). Decision text and the amendment of 2026-12-09 unchanged. **Why:** decision 3778, answer a ("Fine, let's default a deny, and then you can override that in the config."); `BUG-289`. | **substantive** |
+> | 2026-12-15 | Added a second amendment of 2026-12-15, superseding the first: `protected-paths` defaults to `on_unjudged: allow` (`ADR-114`). Decision text and the amendment of 2026-12-09 unchanged. **Why:** decision 3813 ("Yeah, I think we should have permissive by default, and they can opt in for more strictness."), superseding decision 3778; `BUG-289`. | **substantive** |

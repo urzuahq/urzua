@@ -19,7 +19,12 @@ const ACCEPTED: &str = "---\nStatus: Accepted\n---\n# ADR-1: T\n\nprose\n";
 const PATH_1: &str = "docs/adr/ADR-1-a.md";
 
 fn harness(extra: &str) -> String {
-    format!("harness:\n  guardrails:\n    acceptance: {{enabled: true{extra}}}\n    protected-paths: {{enabled: true{extra}}}\n    post-command: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n    session-start: {{enabled: true}}\n")
+    let protected = if extra.is_empty() {
+        ", on_unjudged: deny"
+    } else {
+        extra
+    };
+    format!("harness:\n  guardrails:\n    acceptance: {{enabled: true{extra}}}\n    protected-paths: {{enabled: true{protected}}}\n    post-command: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n    session-start: {{enabled: true}}\n")
 }
 
 fn config(extra: &str) -> String {

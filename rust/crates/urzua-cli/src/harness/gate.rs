@@ -746,7 +746,8 @@ pub(super) fn baseline_protected_report(
 /// leniently so a broken file does not silently turn a denying gate into an
 /// allowing one (`ADR-89` section 3).
 pub(super) struct RawGates {
-    /// The protected-paths guardrail, when enabled and set to deny.
+    /// The protected-paths guardrail, when enabled and set to deny (its default
+    /// is allow).
     pub protected: bool,
     /// The acceptance guardrail, when enabled and set to deny.
     pub acceptance: bool,
@@ -770,8 +771,12 @@ pub(super) fn raw_gates(config_text: &str) -> Option<RawGates> {
             return false;
         };
         let enabled = g.get("enabled").and_then(|e| e.as_bool()).unwrap_or(false);
-        let allow = g.get("on_unjudged").and_then(|o| o.as_str()) == Some("allow");
-        enabled && !allow
+        let deny = match g.get("on_unjudged") {
+            None | Some(yaml_serde::Value::Null) => urzua_core::harness::guardrail_info(name)
+                .is_some_and(|i| i.default_on_unjudged == urzua_core::harness::OnUnjudged::Deny),
+            Some(o) => o.as_str() != Some("allow"),
+        };
+        enabled && deny
     };
     let gates = value
         .get("authority")
@@ -849,7 +854,7 @@ impl RawGates {
 mod tests {
     use super::*;
 
-    const RAW: &str = "override_log: .urzua/log.md\nrecord_types:\n  adr:\n    dir: docs/adr\n    extra_dirs: [docs/old/adr]\nharness:\n  guardrails:\n    acceptance: {enabled: true}\n    protected-paths: {enabled: true}\nauthority:\n  gates:\n    - {type: adr, to: [Accepted], by: m}\n    - {paths: [.hooks], by: m}\n";
+    const RAW: &str = "override_log: .urzua/log.md\nrecord_types:\n  adr:\n    dir: docs/adr\n    extra_dirs: [docs/old/adr]\nharness:\n  guardrails:\n    acceptance: {enabled: true}\n    protected-paths: {enabled: true, on_unjudged: deny}\nauthority:\n  gates:\n    - {type: adr, to: [Accepted], by: m}\n    - {paths: [.hooks], by: m}\n";
 
     #[test]
     fn an_unreadable_configuration_still_covers_extra_dirs_subdirectories_and_what_the_harness_keeps(
