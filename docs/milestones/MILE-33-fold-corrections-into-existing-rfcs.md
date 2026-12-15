@@ -5,6 +5,7 @@ Phase: '1'
 Track: corpus-corrections
 Implements: RFC-1, RFC-5, RFC-8, RFC-11
 Blocked-on: —
+Priority: P3
 ---
 # 33 — Fold corrections into existing RFCs
 

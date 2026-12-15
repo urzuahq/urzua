@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P2
 ---
 # 322 — urzua new does not write a field it has no value for as null
 

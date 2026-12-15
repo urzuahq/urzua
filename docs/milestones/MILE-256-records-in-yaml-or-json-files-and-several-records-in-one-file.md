@@ -4,6 +4,7 @@ Status: Planned
 Phase: '3'
 Track: header-format
 Blocked-on: null
+Priority: P3
 ---
 # 256 — Records in YAML or JSON files, and several records in one file
 

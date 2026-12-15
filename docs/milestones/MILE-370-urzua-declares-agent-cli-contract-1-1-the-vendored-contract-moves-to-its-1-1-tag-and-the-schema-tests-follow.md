@@ -5,6 +5,7 @@ Phase: '1'
 Track: integrations
 Depends-on: MILE-359, MILE-365, MILE-366, MILE-367, MILE-368, MILE-369, ADR-114
 Blocked-on: —
+Priority: P3
 ---
 # 370 — urzua declares agent CLI contract 1.1: the vendored contract moves to its 1.1 tag and the schema tests follow
 

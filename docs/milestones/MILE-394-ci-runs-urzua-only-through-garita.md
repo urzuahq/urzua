@@ -6,6 +6,7 @@ Track: integrations
 Blocked-on: garita's judge query and urzua adapter are not built yet
 Implements: ADR-109
 Depends-on: MILE-391
+Priority: P3
 ---
 # 394 — CI runs urzua only through garita
 

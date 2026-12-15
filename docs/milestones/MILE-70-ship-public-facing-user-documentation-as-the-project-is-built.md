@@ -4,6 +4,7 @@ Stable-Id: 01M1YR7GH547SCN3Z4Q9Z9WCVH
 Phase: '1'
 Track: user-docs
 Blocked-on: —
+Priority: P2
 ---
 # 70 — Ship public-facing user documentation as the project is built
 

@@ -494,6 +494,22 @@ pub fn judges_schedule_target(config: &Config) -> Vec<JudgedType> {
     })
 }
 
+pub fn judges_schedule_require_priority(config: &Config) -> Vec<JudgedType> {
+    headed_with(config, |name, rt| {
+        match rt.schedule_require_priority().is_some() {
+            true => vec![at(name, "schedule.require_priority")],
+            false => Vec::new(),
+        }
+    })
+}
+
+pub fn judges_schedule_max_in(config: &Config) -> Vec<JudgedType> {
+    headed_with(config, |name, rt| match rt.schedule_max_in().is_some() {
+        true => vec![at(name, "schedule.max_in")],
+        false => Vec::new(),
+    })
+}
+
 /// A headed type that declares a field the rule's setting names.
 fn declaring_listed_field(
     config: &Config,

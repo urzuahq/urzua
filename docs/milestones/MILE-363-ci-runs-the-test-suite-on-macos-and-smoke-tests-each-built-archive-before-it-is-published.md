@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P2
 ---
 # 363 — CI runs the test suite on macOS and smoke-tests each built archive before it is published
 

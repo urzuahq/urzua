@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P2
 ---
 # 364 — The release runbook says how to recover each half-finished publish
 

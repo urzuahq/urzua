@@ -4,6 +4,8 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P1
+Target: 2026-12-29
 ---
 # 271 — First-run rough edges from the adopter walkthrough
 

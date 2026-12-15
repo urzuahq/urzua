@@ -5,6 +5,7 @@ Phase: '1'
 Track: integrations
 Implements: RFC-50
 Blocked-on: —
+Priority: P2
 ---
 # 377 — RFC-50 cross-repository citations: a record cites a sibling repository's record as repo:id, resolved against committed sibling snapshots
 

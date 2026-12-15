@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: scale-and-analytics
 Blocked-on: null
+Priority: P2
 ---
 # 230 — check reads git in batches: a full run and a base run within a stated time
 

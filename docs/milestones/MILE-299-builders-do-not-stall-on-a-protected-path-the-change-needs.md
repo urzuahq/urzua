@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 299 — Builders do not stall on a protected path the change needs
 

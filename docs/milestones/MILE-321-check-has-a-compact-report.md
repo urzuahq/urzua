@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P2
 ---
 # 321 — check has a compact report
 

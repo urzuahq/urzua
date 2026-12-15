@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: section-checks
 Blocked-on: RFC-53 -- the direction is set (decision 837); the rule model awaits the RFC's acceptance
+Priority: P2
 ---
 # 384 — A repository declares its own prose patterns over a record's body, required or forbidden, by type and section
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P2
 ---
 # 264 — doctor reports a decided status that no gate covers
 

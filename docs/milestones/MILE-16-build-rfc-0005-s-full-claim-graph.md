@@ -5,6 +5,7 @@ Phase: '2'
 Track: embodiment-model
 Implements: RFC-5
 Blocked-on: —
+Priority: P3
 ---
 # 16 — Build RFC-5's full claim graph
 

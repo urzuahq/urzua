@@ -5,6 +5,7 @@ Phase: '3'
 Track: escalation
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 28 — Paging/escalation with a reversibility threshold
 

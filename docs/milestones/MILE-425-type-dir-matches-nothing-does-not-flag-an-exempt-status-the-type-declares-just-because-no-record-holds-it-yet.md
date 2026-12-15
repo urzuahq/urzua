@@ -5,6 +5,7 @@ Phase: '1'
 Track: schema-governance
 Implements:
 Blocked-on: —
+Priority: P2
 ---
 # 425 — type.dir-matches-nothing does not flag an exempt status the type declares just because no record holds it yet
 

@@ -6,6 +6,8 @@ Track: schema-governance
 Implements: SPEC-1
 Depends-on: MILE-98, MILE-102
 Blocked-on: MILE-102 -- the adopter's switchover, which itself waits on the 0.4.0 release.
+Priority: P1
+Target: 2026-12-31
 ---
 # 100 — Run green in a second real codebase with a different primary language
 

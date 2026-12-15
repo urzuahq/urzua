@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 276 — The edit hook fails closed when it times out or crashes
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 283 — A change to the hook settings during a session is refused or reported
 

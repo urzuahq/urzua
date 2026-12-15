@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P2
 ---
 # 307 — A type named waiver is not a suppression type unless it says so
 

@@ -4,6 +4,8 @@ Status: InProgress
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P1
+Target: 2026-12-22
 ---
 # 217 — One-line install: an install script, a cargo install command and a Homebrew formula
 

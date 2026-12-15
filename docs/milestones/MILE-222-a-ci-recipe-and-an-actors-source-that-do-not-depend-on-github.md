@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 222 — A CI recipe and an actors source that do not depend on GitHub
 

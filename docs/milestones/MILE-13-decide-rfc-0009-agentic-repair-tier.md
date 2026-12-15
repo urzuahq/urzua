@@ -7,6 +7,7 @@ Kind: decision
 Implements: RFC-9
 Depends-on: COND-1
 Blocked-on: COND-1 -- RFC-9's own Q2; its Signal says exactly what counts as met.
+Priority: P3
 ---
 # 13 — Decide RFC-9: agentic repair tier
 

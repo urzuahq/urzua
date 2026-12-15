@@ -128,6 +128,10 @@ pub enum Declaration {
     FieldFormats,
     /// `schedule.target`, read by `schedule.past-target`.
     ScheduleTarget,
+    /// `schedule.require_priority`, read by `schedule.priority-missing`.
+    ScheduleRequirePriority,
+    /// `schedule.max_in`, read by `schedule.priority-cap`.
+    ScheduleMaxIn,
     /// `statuses.require`, read by `status.required-field-missing`.
     StatusRequire,
     /// `statuses.forbid`, read by `status.forbidden-field-present`.
@@ -169,6 +173,8 @@ impl Declaration {
             Declaration::FieldValues => "field_values",
             Declaration::FieldFormats => "field_formats",
             Declaration::ScheduleTarget => "schedule.target",
+            Declaration::ScheduleRequirePriority => "schedule.require_priority",
+            Declaration::ScheduleMaxIn => "schedule.max_in",
             Declaration::StatusRequire => "statuses.require",
             Declaration::StatusForbid => "statuses.forbid",
             Declaration::StatusTransitions => "statuses.transitions",
@@ -346,6 +352,20 @@ fn declares_schedule_target(config: &crate::config::Config) -> bool {
         .any(|t| t.schedule_target().is_some())
 }
 
+fn declares_schedule_require_priority(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_require_priority().is_some())
+}
+
+fn declares_schedule_max_in(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_max_in().is_some())
+}
+
 fn declares_status_require(config: &crate::config::Config) -> bool {
     config.declared_status_entries.require
 }
@@ -384,6 +404,20 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Info,
         under_selection: false,
         applies: Some(declares_schedule_target),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PRIORITY_MISSING,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_schedule_require_priority),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PRIORITY_CAP,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_schedule_max_in),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -2430,6 +2464,58 @@ pub const RULE_TABLE: &[RuleDef] = &[
         },
     },
     RuleDef {
+        id: RULE_SCHEDULE_PRIORITY_MISSING,
+        description: "A record whose status is one its type lists under `schedule.require_priority` and whose priority field, the one `schedule.priority` names, states no real value. Blank (absent or empty), placeholder and pending are three findings with their own wording (`priority-missing`, `priority-placeholder`, `priority-pending`), never one; a value that is present is not judged against `priority_order`. The statuses come from the type's own declaration, so the engine names none. A type declaring no `schedule.require_priority` is not examined; a record whose status is not listed is eligible and unexamined, and the population counts one slot per record of a declaring type, so a run over none is distinguishable from a clean one. On at `warn` wherever a type declares `schedule.require_priority`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::OneRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleRequirePriority),
+        header_none: HeaderNone::OutOfScope,
+        judged_types: judges_schedule_require_priority,
+        options: &[],
+        population: PopulationUnit::Field,
+        actions: &[
+            VariantAction::new("priority-missing", ActionDecl::FIELD_SET),
+            VariantAction::new("priority-placeholder", ActionDecl::FIELD_SET),
+            VariantAction::new("priority-pending", ActionDecl::FIELD_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_priority_missing(c.records, c.config)
+        },
+    },
+    RuleDef {
+        id: RULE_SCHEDULE_PRIORITY_CAP,
+        description: "More records of one type that are not done than `schedule.max_in` allows for a priority value. The finding is one per type and value, names the count, the cap and the records, and sits on the first of them. A record is done when its status is one its type declares `success` or `failure`, so the engine names no status. The values are the type's own `priority_order` and each cap is a positive number, both checked when the configuration loads. A type declaring no `schedule.max_in` is not examined, and a record that is done, or holds a value `max_in` does not cap, is eligible and unexamined; the population counts the records of declaring types, so a run over none is distinguishable from a clean one. On at `warn` wherever a type declares `schedule.max_in`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleMaxIn),
+        header_none: HeaderNone::OutOfScope,
+        judged_types: judges_schedule_max_in,
+        options: &[],
+        population: PopulationUnit::Record,
+        actions: &[
+            VariantAction::new("priority-cap", ActionDecl::Exempt("the remedy is a decision, not an edit: finish the work, move a record to another priority or raise the cap")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_priority_cap(c.records, c.config)
+        },
+    },
+    RuleDef {
         id: RULE_DATE_FIELD_ORDER,
         description: "Within one record, a date field that is later than the field `date_order` says must not be later is an error: `Date <= Accepted-on` reports a record accepted before it was written (`MILE-157`). Equal dates pass. A value that is blank, a placeholder, pending or not a real `YYYY-MM-DD` date is not compared and is left to `date.field-valid`, `field.quality` and `status.required-field-missing`, which own those states. Applies to every record type that declares both fields of an entry. Needs `date_order`. The population counts one slot per record and entry; a record missing either date is eligible and unexamined.",
         scope: Scope::Records,
@@ -3243,6 +3329,11 @@ mod tests {
                 (RULE_STATUS_WAIVED_ITEM_STALE, Declaration::DeliveryItems),
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
                 (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
+                (
+                    RULE_SCHEDULE_PRIORITY_MISSING,
+                    Declaration::ScheduleRequirePriority
+                ),
+                (RULE_SCHEDULE_PRIORITY_CAP, Declaration::ScheduleMaxIn),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
                 (RULE_SECTION_SHAPE, Declaration::SectionShape),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),

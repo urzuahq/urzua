@@ -3,6 +3,7 @@ Stable-Id: 01M2465H1TT7VMFW7FWQVFJASW
 Status: Planned
 Phase: '1'
 Track: schema-governance
+Priority: P3
 ---
 # 92 — Three codebase-survey findings deferred from MILE-90
 

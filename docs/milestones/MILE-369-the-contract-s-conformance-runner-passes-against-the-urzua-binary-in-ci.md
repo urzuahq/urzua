@@ -5,6 +5,7 @@ Phase: '1'
 Track: integrations
 Depends-on: COND-0007, MILE-359, MILE-365, MILE-366, MILE-367, MILE-368, ADR-114
 Blocked-on: —
+Priority: P3
 ---
 # 369 — The contract's conformance runner passes against the urzua binary in CI
 
