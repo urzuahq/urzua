@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/urzuahq/agent-cli-kit/main/schemas/judge-report.schema.json",
+  "title": "Report (judge query)",
+  "description": "A gate report that answers the judge query with one verdict for the whole call (RFC-7 §5).",
+  "allOf": [
+    {
+      "$ref": "gate-report.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "$ref": "verdict.schema.json"
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "not-run"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "else": {
+        "required": [
+          "verdict"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "properties": {
+              "kind": {
+                "const": "allow"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ask",
+                  "refuse"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking": {
+            "const": true
+          }
+        }
+      }
+    }
+  ]
+}

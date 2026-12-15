@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/urzuahq/agent-cli-kit/main/schemas/needs-finding.schema.json",
+  "title": "Finding that needs a group (draft)",
+  "description": "A finding saying a change needs a person in a group, with the group's members resolved at a given commit (RFC-7 §6).",
+  "allOf": [
+    {
+      "$ref": "finding.schema.json"
+    },
+    {
+      "type": "object",
+      "required": [
+        "needs"
+      ],
+      "properties": {
+        "needs": {
+          "type": "object",
+          "required": [
+            "group",
+            "logins",
+            "resolved_at"
+          ],
+          "properties": {
+            "group": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logins": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "resolved_at": {
+              "$ref": "verdict.schema.json#/$defs/commit"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

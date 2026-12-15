@@ -536,3 +536,18 @@ fn migrate_schema_declares_both_arguments_it_needs() {
         );
     }
 }
+
+/// MILE-431: `judge` is a safe gate that reads one JSON judge query on stdin.
+#[test]
+fn judge_is_a_safe_gate_reading_json_on_stdin() {
+    let d = serde_json::to_value(describe(urzua()).unwrap()).unwrap();
+    let judge = d["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "judge")
+        .expect("`judge` is described");
+    assert_eq!(judge["profile"], "gate");
+    assert_eq!(judge["safe"], true);
+    assert_eq!(judge["stdin"]["format"], "json");
+}
