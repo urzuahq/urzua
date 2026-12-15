@@ -5,6 +5,7 @@ Phase: '1'
 Track: accountability-identity
 Implements:
 Blocked-on:
+Priority: P2
 ---
 # 420 — A configuration setting lets fix --conflicts pin a hand-edited file git merged cleanly
 

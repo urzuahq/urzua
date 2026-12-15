@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P2
 ---
 # 312 — A git hook that passes prints nothing by default
 

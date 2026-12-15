@@ -5,6 +5,7 @@ Phase: '2'
 Track: governance-process
 Blocked-on:
 Implements: ADR-110
+Priority: P3
 ---
 # 406 — The decision-before-implementation gate reads test back-pointers
 

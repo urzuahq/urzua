@@ -6,6 +6,7 @@ Track: backfill
 Implements: —
 Depends-on: MILE-52
 Blocked-on: —
+Priority: P3
 ---
 # 31 — Backfill decision history from git/PR history
 

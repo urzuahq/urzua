@@ -5,6 +5,7 @@ Phase: '1'
 Track: governance-process
 Implements: RFC-6
 Blocked-on: —
+Priority: P3
 ---
 # 54 — Worked examples for the substantive/structural revision-log boundary
 

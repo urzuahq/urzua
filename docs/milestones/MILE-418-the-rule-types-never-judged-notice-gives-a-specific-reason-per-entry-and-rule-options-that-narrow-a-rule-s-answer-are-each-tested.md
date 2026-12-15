@@ -5,6 +5,7 @@ Phase: '1'
 Track: discoverability
 Implements: ADR-104
 Blocked-on:
+Priority: P2
 ---
 # 418 — The rule-types-never-judged notice gives a specific reason per entry and rule options that narrow a rule's answer are each tested
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P2
 ---
 # 292 — The gate in CI can be reproduced locally with one command
 

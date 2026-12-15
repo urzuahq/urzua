@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: interop
 Blocked-on: null
+Priority: P3
 ---
 # 223 — SARIF export of a check report
 

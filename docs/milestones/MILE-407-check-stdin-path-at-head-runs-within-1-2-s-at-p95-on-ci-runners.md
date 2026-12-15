@@ -5,6 +5,7 @@ Phase: '1'
 Track: code-health
 Implements:
 Blocked-on:
+Priority: P2
 ---
 # 407 — check --stdin-path --at HEAD runs within 1.2 s at p95 on CI runners
 

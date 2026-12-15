@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P3
 ---
 # 305 — The amendment helper is judged by the engine, not by fixed text in a script
 

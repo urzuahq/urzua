@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: governance-process
 Blocked-on: null
+Priority: P2
 ---
 # 260 — Every Draft RFC is decided, withdrawn or scheduled
 

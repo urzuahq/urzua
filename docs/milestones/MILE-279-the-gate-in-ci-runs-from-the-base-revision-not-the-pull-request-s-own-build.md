@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P2
 ---
 # 279 — The gate in CI runs from the base revision, not the pull request's own build
 

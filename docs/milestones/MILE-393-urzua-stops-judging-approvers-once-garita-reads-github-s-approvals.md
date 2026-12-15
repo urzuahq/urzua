@@ -6,6 +6,7 @@ Track: accountability-identity
 Blocked-on: garita's GitHub approvals reader is not built yet
 Implements: ADR-109
 Depends-on: MILE-391
+Priority: P3
 ---
 # 393 — urzua stops judging approvers once garita reads GitHub's approvals
 

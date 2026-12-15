@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: engine-extensibility
 Blocked-on: null
+Priority: P3
 ---
 # 250 — Configuration composition and nearest-config discovery
 

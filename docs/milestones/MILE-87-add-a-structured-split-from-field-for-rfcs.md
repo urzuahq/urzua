@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: —
+Priority: P3
 ---
 # 87 — Add a structured Split-from field for RFCs
 

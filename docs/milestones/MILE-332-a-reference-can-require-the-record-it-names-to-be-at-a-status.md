@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P2
 ---
 # 332 — A reference can require the record it names to be at a status
 

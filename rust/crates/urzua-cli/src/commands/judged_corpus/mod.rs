@@ -19,6 +19,8 @@ mod tests {
     ("fv", "    known_fields: [Status, Embodiment]\n    field_values: {Embodiment: [Planned]}\n"),
     ("ff", "    known_fields: [Status, Date]\n    field_formats: {Date: {max_length: 10}}\n"),
     ("sched", "    known_fields: [Status, Date]\n    schedule: {target: Date}\n    statuses: {values: [Open, Done], success: [Done]}\n"),
+    ("schedreq", "    known_fields: [Status, Priority]\n    schedule: {priority: Priority, require_priority: [Done]}\n    statuses: {values: [Open, Done], success: [Done]}\n"),
+    ("schedcap", "    known_fields: [Status, Priority]\n    schedule: {priority: Priority, priority_order: [P0], max_in: {P0: 1}}\n    statuses: {values: [Open, Done, Closed], failure: [Closed]}\n"),
     ("revlog", "    revision_log: {marker: \"**Revision log**\", classes: [substantive, structural], class_column: Class, date_column: Date}\n"),
     ("vbump", "    known_fields: [Status, Version]\n    revision_log: {version_bump: {field: Version, classes: [substantive]}}\n"),
     ("secreq", "    sections: {from: headings, depth: 2, required: [{name: What}]}\n"),
@@ -92,6 +94,7 @@ mod tests {
         ("Follows", format!("{id}-{other}")),
         ("Followed-by", format!("{id}-{other}")),
         ("Version", "1".to_string()),
+        ("Priority", "P0".to_string()),
     ];
         let mut header = format!("Status: {status}\n");
         for (field, value) in values {

@@ -1,0 +1,13 @@
+id: a-priority-held-over-its-cap-is-reported
+corpus: corpus-ax
+# Two milestones that are not done hold P0 against a cap of 1; the Done one holding P0 is not counted.
+invocation: [check, docs/]
+expect_exit: 0
+expect_rules_ran:
+  - schedule.priority-cap
+expect_findings:
+  - rule: schedule.priority-cap
+    file: docs/milestones/MILE-1-first.md
+    message_contains: "over the cap of 1"
+expect_no_findings:
+  - {rule: schedule.priority-cap, file: docs/milestones/MILE-5-fine.md}

@@ -5,6 +5,7 @@ Phase: '3'
 Track: accountability-identity
 Implements: RFC-5
 Blocked-on: —
+Priority: P3
 ---
 # 19 — Human attestation with expiry (verification tier 3)
 

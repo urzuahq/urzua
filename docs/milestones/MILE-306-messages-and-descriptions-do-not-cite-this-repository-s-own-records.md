@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: user-docs
 Blocked-on: null
+Priority: P2
 ---
 # 306 — Messages and descriptions do not cite this repository's own records
 

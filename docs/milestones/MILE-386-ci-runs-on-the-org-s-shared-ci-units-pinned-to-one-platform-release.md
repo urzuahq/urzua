@@ -5,6 +5,7 @@ Phase: '1'
 Track: release-process
 Blocked-on: —
 Depends-on: MILE-369
+Priority: P3
 ---
 # 386 — CI runs on the org's shared CI units, pinned to one platform release
 

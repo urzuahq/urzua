@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: roadmap-tracking
 Blocked-on: null
+Priority: P3
 ---
 # 259 — Relations can constrain the target's type, and graph shows relation pairs
 

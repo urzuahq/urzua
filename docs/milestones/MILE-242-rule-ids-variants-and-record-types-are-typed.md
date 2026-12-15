@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: code-health
 Blocked-on: null
+Priority: P3
 ---
 # 242 — Rule ids, variants and record types are typed
 

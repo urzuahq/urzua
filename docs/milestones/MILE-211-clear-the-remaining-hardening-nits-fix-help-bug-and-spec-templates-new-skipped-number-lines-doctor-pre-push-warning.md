@@ -4,6 +4,8 @@ Status: InProgress
 Phase: '1'
 Track: user-docs
 Blocked-on: null
+Priority: P1
+Target: 2026-12-18
 ---
 # 211 — Clear the remaining hardening nits: fix help, bug and spec templates, new skipped-number lines, doctor pre-push warning
 

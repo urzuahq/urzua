@@ -6,6 +6,7 @@ Track: harness
 Blocked-on: garita's judge query is not wired into the harness yet
 Implements: ADR-109
 Depends-on: MILE-392
+Priority: P3
 ---
 # 395 — The harness moves to agent-harness-kit and urzua drops its harness commands
 

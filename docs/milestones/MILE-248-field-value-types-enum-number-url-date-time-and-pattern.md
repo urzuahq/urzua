@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: engine-extensibility
 Blocked-on: null
+Priority: P3
 ---
 # 248 — Field value types: enum, number, URL, date-time and pattern
 

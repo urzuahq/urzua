@@ -5,6 +5,7 @@ Phase: '3'
 Track: schema-governance
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 95 — Rule presets: `init --preset`, so an adopter does not hand-write every rule
 

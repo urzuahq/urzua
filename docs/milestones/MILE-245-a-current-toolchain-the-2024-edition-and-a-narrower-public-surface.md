@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: code-health
 Blocked-on: null
+Priority: P2
 ---
 # 245 — A current toolchain, the 2024 edition and a narrower public surface
 

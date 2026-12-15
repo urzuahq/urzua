@@ -5,6 +5,7 @@ Phase: '1'
 Track: schema-governance
 Implements: RFC-1
 Blocked-on: —
+Priority: P3
 ---
 # 35 — Product-level work lives in urzua records, and a new kind needs config only
 

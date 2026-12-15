@@ -6,6 +6,7 @@ Track: harness
 Blocked-on: garita's path-policy query (garita RFC-12) is not built yet
 Implements: ADR-109
 Depends-on: MILE-392
+Priority: P3
 ---
 # 396 — The harness asks garita's path policy which paths need a person
 

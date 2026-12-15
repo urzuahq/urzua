@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: header-format
 Blocked-on: null
+Priority: P3
 ---
 # 255 — Fields may be read from a section, and identity need not be an integer
 

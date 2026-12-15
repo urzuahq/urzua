@@ -902,6 +902,8 @@ fn declaration_read_by(id: &str) -> &'static str {
         | rules::RULE_STATUS_WAIVED_ITEM_STALE => "`statuses.delivery.items`",
         rules::RULE_FIELD_VALUE_FORMAT => "`field_formats`",
         rules::RULE_SCHEDULE_PAST_TARGET => "`schedule.target`",
+        rules::RULE_SCHEDULE_PRIORITY_MISSING => "`schedule.require_priority`",
+        rules::RULE_SCHEDULE_PRIORITY_CAP => "`schedule.max_in`",
         _ => "`field_values`",
     }
 }

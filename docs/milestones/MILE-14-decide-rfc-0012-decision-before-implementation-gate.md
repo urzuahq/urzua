@@ -5,6 +5,7 @@ Phase: '1'
 Track: governance-process
 Implements: RFC-12
 Blocked-on: —
+Priority: P2
 ---
 # 14 — Decide RFC-12: decision-before-implementation gate
 

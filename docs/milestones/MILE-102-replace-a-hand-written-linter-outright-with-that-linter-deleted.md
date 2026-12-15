@@ -6,6 +6,8 @@ Track: schema-governance
 Implements: SPEC-1
 Depends-on: MILE-98, MILE-126, MILE-132, MILE-136, MILE-137, MILE-138, MILE-139, MILE-140, MILE-141, MILE-142, MILE-143, MILE-125, COND-5, COND-8
 Blocked-on: null
+Priority: P0
+Target: 2026-12-31
 ---
 # 102 — Replace a hand-written linter outright, with that linter deleted
 

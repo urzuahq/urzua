@@ -5,6 +5,7 @@ Phase: '2'
 Track: embodiment-model
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 84 — Line and commit-anchored locators, plus a richer evidence-query surface
 

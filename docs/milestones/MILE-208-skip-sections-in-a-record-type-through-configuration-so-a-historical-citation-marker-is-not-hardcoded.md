@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: section-checks
 Blocked-on: null
+Priority: P2
 ---
 # 208 — Skip sections in a record type through configuration, so a historical citation marker is not hardcoded
 

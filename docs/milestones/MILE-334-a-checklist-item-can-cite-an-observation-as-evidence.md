@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: embodiment-model
 Blocked-on: null
+Priority: P3
 ---
 # 334 — A checklist item can cite an observation as evidence
 

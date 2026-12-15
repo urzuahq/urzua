@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on:
+Priority: P2
 ---
 # 345 — CI checks that the latest released binary can load this repository's current config
 

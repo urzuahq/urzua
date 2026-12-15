@@ -5,6 +5,7 @@ Phase: '4'
 Track: integrations
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 32 — Jira/Linear/Confluence/Slack sync and a compliance/audit-trail export mode
 
