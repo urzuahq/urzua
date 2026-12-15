@@ -3,7 +3,7 @@ Stable-Id: 01M7H3V5X1MEQ2W1NBZNS402C1
 Status: Planned
 Phase: '1'
 Track: accountability-identity
-Blocked-on: Held on MILE-395; refile in agent-harness-kit and drop here
+Blocked-on: "MILE-395, held: refile in agent-harness-kit and drop here"
 Priority: P3
 ---
 # 285 — A repository-local urzua binary the hooks can trust
@@ -29,3 +29,4 @@ An adopter wants the hooks to use a pinned binary installed in the repository wi
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is refiled in the kit once it exists, then dropped here. | **structural** |
+> | 2026-12-15 | `Blocked-on` rewritten to lead with `MILE-395`; `Status` unchanged. **Why:** the previous wording put prose before the ID, so the tool parsed no edge and the hold was invisible to `urzua graph` and `urzua roadmap` (filed as `BUG-290`). | **structural** |

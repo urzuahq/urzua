@@ -4,7 +4,7 @@ Status: Planned
 Phase: '2'
 Track: harness
 Blocked-on: —
-Implements: ADR-109, MILE-395
+Implements: ADR-109
 Depends-on: MILE-392
 Priority: P2
 ---
@@ -36,3 +36,4 @@ The maintainer, decision 3885: "Yes, I'm okay with that ... Let's pull the harne
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-15 | Initial record, `Status: Planned`. **Why:** filed from the harness extraction plan of 2026-12-15 (phase 0b), approved in decision 3885 (quoted above); the maintainer pushes the first history and the kit's release workflow; planned work, not built. | **structural** |
+> | 2026-12-15 | `Implements` corrected to `ADR-109`; `Status` unchanged. **Why:** the independent review of the phase 0b pull request found `Implements: MILE-395` wrong, since `SPEC-6` has `Implements` name the decision a milestone realizes; the ordering is in `Depends-on`, and milestones declare no `Parent` field. | **structural** |

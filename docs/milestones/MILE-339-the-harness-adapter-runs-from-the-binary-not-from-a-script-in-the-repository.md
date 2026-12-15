@@ -3,7 +3,7 @@ Stable-Id: 01M7KSXQTJK9CSPTZ48GZ6S02Z
 Status: Planned
 Phase: '1'
 Track: integrations
-Blocked-on: Held on MILE-395; audit whether it is already Done before anything is built
+Blocked-on: "MILE-395, held: audit whether it is already Done before anything is built"
 Priority: P3
 ---
 # 339 — The harness adapter runs from the binary, not from a script in the repository
@@ -33,3 +33,4 @@ Move the translation between an agent harness's hook events and urzua's verdicts
 > |---|---|---|
 > | 2026-11-17 | Initial record, `Status: Planned`. **Why:** The maintainer said on 2026-11-17, on hearing that a formatter touching the installed hook script locks an agent out: "a formatter shouldn't break things", and of moving the script's work into the binary: "it should [be] in urzua. This is much better. If we just own that code, then we don't also have to install it, and then they have to be in their repo and everything. So much better." | **structural** |
 > | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is audited against the shipped code first, because it may already be delivered. | **structural** |
+> | 2026-12-15 | `Blocked-on` rewritten to lead with `MILE-395`; `Status` unchanged. **Why:** the previous wording put prose before the ID, so the tool parsed no edge and the hold was invisible to `urzua graph` and `urzua roadmap` (filed as `BUG-290`). | **structural** |

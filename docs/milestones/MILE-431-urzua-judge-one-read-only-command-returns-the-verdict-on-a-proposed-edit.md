@@ -28,6 +28,7 @@ The maintainer, decision 3885: "Yes, I'm okay with that ... Let's pull the harne
 - `urzua describe` lists `judge` with `profile: gate`, `safe` and `stdin: json`, shown by a test of the `describe` output.
 - A request that asks for an override is refused and writes nothing, so the command stays read-only; a test plants one and asserts the refusal and an unchanged work tree.
 - Run over this repository's own corpus, `urzua judge` and `urzua harness run edit` return the same verdict for the captured edit payloads in the harness tests.
+- The report's `findings` include `MILE-391`'s `status.decider-group-needed` for a gated move, shown by a test that judges one.
 - The `0.4.28` changeset names the command.
 
 > **Revision log**

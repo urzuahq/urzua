@@ -3,7 +3,7 @@ Stable-Id: 01M7KSH0YBASNSJPQGWPJW2RCN
 Status: Planned
 Phase: '2'
 Track: integrations
-Blocked-on: MILE-337; held on MILE-395, refile in agent-harness-kit and drop here
+Blocked-on: "MILE-395, MILE-337, held: refile in agent-harness-kit and drop here"
 Priority: P3
 ---
 # 338 — A guided setup ships with the harness bundle
@@ -31,3 +31,4 @@ Ship, from the harness bundle, a setup skill kept in one adapter-neutral source 
 > |---|---|---|
 > | 2026-11-17 | Initial record, `Status: Planned`. **Why:** Proposed on 2026-11-17 by the maintainer, relayed by an agent in an adopting repository: "I feel like we've missed a bunch of things during setup that we probably should have turned on. Is this a documentation issue?", with the proposal that the tool supply skills that "tell the agent all the things that you're missing ... like a guided setup with the user". | **structural** |
 > | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is refiled in the kit once it exists, then dropped here. | **structural** |
+> | 2026-12-15 | `Blocked-on` rewritten to lead with `MILE-395`; `Status` unchanged. **Why:** the previous wording put prose before the ID, so the tool parsed no edge and the hold was invisible to `urzua graph` and `urzua roadmap` (filed as `BUG-290`). | **structural** |
