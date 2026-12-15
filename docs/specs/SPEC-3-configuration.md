@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.211'
+Version: '0.212'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -647,6 +647,17 @@ Two details carry weight:
   empty or blank one or one listing a value twice, and a `target` on a type whose `statuses` declare
   no `success` or `failure` status, because a record that is done could not be told from one that is
   late. `urzua explain --types` lists the declaration.
+
+  Two more keys of `schedule` are opt-in and examine nothing while absent. `require_priority:
+  [<status>, ...]` lists the statuses at which a record must state its `priority`; the rule
+  `schedule.priority-missing` (`warn`, on where a type declares the key) reports a record at one of
+  them whose priority is missing or blank, a placeholder or pending, each worded apart. `max_in:
+  {<value>: <n>, ...}` caps how many records of the type that are not done (status not in `success`
+  or `failure`) may hold a priority value; the rule `schedule.priority-cap` (`warn`, on where a type
+  declares the key) reports a value held by more than `n` as one finding naming the count, the cap
+  and the records. The load refuses either key without `priority`, a `require_priority` that is
+  empty or lists a status not in the type's `statuses.values`, and a `max_in` that is empty, has no
+  `priority_order`, names a value `priority_order` does not list, or caps a value at less than 1.
 
   ```yaml
   record_types:
@@ -3611,3 +3622,4 @@ proves this configuration produces the three findings.
 > | 2026-12-14 | Bumped to `0.209`. Adds `harness.guardrails.post-command.output`: a `level` (`silent`, `short`, `verbose`; default `short`) and the parts `findings`, `detail` and `repeat`; lists `.urzua/cache/post-command-said.json` among the format invariants. **Why:** `MILE-427`: the post-command hook told the agent NOT judged after every command from inside a broken submodule, and repeated the file-cap note on every command; the maintainer's direction, relayed by the central session on 2026-12-14: hook output "must be FULLY configurable and SHORT by default", and (ref 3712) "configurable, but correct by default". | **substantive** |
 > | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |
 > | 2026-12-14 | Bumped to `0.211`. Adds `harness.update_command` (one line, no control character, U+2028/2029 or backtick) and `harness.guardrails.session-start.output.version` (`off`, `info` or `warning`; default `warning`, today's behaviour): `info` tells the agent alone, uncounted; `off` drops the line. **Why:** `MILE-428`: the maintainer asked to "turn it off or change its level" (relayed by the central session, ref 3736 correction), and to show a repo-set update command. | **substantive** |
+> | 2026-12-15 | Bumped to `0.212`. Adds `schedule.require_priority` and `schedule.max_in` and their rules `schedule.priority-missing` and `schedule.priority-cap`, both `warn` and on only where a type declares the key, with load errors for an undeclared status, a value not in `priority_order`, a non-positive cap and either key without `priority`. **Why:** the maintainer asked for an opt-in way to hold a repository to stating priorities, and none of this repository's Planned milestones carries one. | **substantive** |

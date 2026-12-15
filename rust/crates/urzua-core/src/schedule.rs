@@ -18,6 +18,10 @@
 //! Every key is optional. `priority_order` lists the values from most to least
 //! urgent; a value it does not list sorts after those it does. With no
 //! `priority_order` a numeric priority sorts ascending.
+//!
+//! `require_priority` (statuses that must state a priority) and `max_in` (a cap
+//! per priority value on records not done) are opt-in: with neither,
+//! `schedule.priority-missing` and `schedule.priority-cap` examine nothing.
 
 use crate::config::{ConfigError, RecordTypeConfig, RelationRole};
 use serde::{Deserialize, Serialize};
@@ -35,6 +39,14 @@ pub struct Schedule {
     pub priority: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_order: Option<Vec<String>>,
+    /// Statuses at which a record must state a real priority
+    /// (`schedule.priority-missing`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_priority: Option<Vec<String>>,
+    /// The most records of the type that are not done a priority value may
+    /// hold (`schedule.priority-cap`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_in: Option<BTreeMap<String, i64>>,
 }
 
 /// Where one record's priority sorts. Each record's key comes from its own
@@ -162,10 +174,56 @@ fn validate_one(rt: &RecordTypeConfig, schedule: &Schedule) -> Result<(), String
             }
         }
     }
+    validate_priority_rules(rt, schedule)?;
     if schedule.target.is_some() && !rt.status_decl().is_some_and(|d| has_terminal(&d)) {
         return Err(
             "`target` needs `statuses` declaring a `success` or `failure` status, so a record that is done can be told from one that is late".into(),
         );
+    }
+    Ok(())
+}
+
+fn validate_priority_rules(rt: &RecordTypeConfig, schedule: &Schedule) -> Result<(), String> {
+    if let Some(statuses) = &schedule.require_priority {
+        if schedule.priority.is_none() {
+            return Err("`require_priority` needs `priority`, the field it requires".into());
+        }
+        if statuses.is_empty() {
+            return Err("`require_priority` is empty; list the statuses or remove the key".into());
+        }
+        let declared = rt.status_decl().map(|d| d.values).unwrap_or_default();
+        for status in statuses {
+            if !declared.contains(status) {
+                return Err(format!(
+                    "`require_priority` lists '{status}', which is not in the type's `statuses.values`"
+                ));
+            }
+        }
+    }
+    if let Some(caps) = &schedule.max_in {
+        if schedule.priority.is_none() {
+            return Err("`max_in` needs `priority`, the field it counts".into());
+        }
+        let Some(order) = &schedule.priority_order else {
+            return Err(
+                "`max_in` needs `priority_order`, which lists the values it may cap".into(),
+            );
+        };
+        if caps.is_empty() {
+            return Err("`max_in` is empty; cap a value or remove the key".into());
+        }
+        for (value, cap) in caps {
+            if !order.contains(value) {
+                return Err(format!(
+                    "`max_in` names '{value}', which is not in `priority_order`"
+                ));
+            }
+            if *cap < 1 {
+                return Err(format!(
+                    "`max_in` caps '{value}' at {cap}; a cap is a positive number"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -175,6 +233,20 @@ fn has_terminal(decl: &crate::status_model::StatusDecl) -> bool {
 }
 
 impl RecordTypeConfig {
+    /// The priority field and the statuses that must state it, when the type
+    /// declares `require_priority`.
+    pub fn schedule_require_priority(&self) -> Option<(&str, &[String])> {
+        let s = self.schedule.as_ref()?;
+        Some((s.priority.as_deref()?, s.require_priority.as_deref()?))
+    }
+
+    /// The priority field and the cap per priority value, when the type
+    /// declares `max_in`.
+    pub fn schedule_max_in(&self) -> Option<(&str, &BTreeMap<String, i64>)> {
+        let s = self.schedule.as_ref()?;
+        Some((s.priority.as_deref()?, s.max_in.as_ref()?))
+    }
+
     /// The target-date field, when the type declares one.
     pub fn schedule_target(&self) -> Option<&str> {
         self.schedule.as_ref()?.target.as_deref()
