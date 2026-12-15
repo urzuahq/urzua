@@ -2361,7 +2361,15 @@ fn load_deleted_records(
         urzua_core::authority::DeciderTable::Base | urzua_core::authority::DeciderTable::Both
             if !gated_types.is_empty() =>
         {
-            load_base_record_types(session, c, notices)
+            load_base_record_types(
+                session,
+                c,
+                notices,
+                (
+                    rules::RULE_DIFF_DECIDER_REQUIRED,
+                    "a deleted record is matched to its type by the head's declarations only",
+                ),
+            )
         }
         _ => None,
     };
@@ -2417,9 +2425,7 @@ fn read_diff_inputs(
     let base_authority_rev = changes
         .filter(|_| base_authority.declared().is_some())
         .and_then(|c| urzua_io::resolve_commit(repo_root, &c.merge_base).ok());
-    let base_record_types = changes
-        .filter(|_| base_authority_rev.is_some())
-        .and_then(|c| load_committed_record_types(session, c, notices));
+    let base_record_types = committed_record_types(session, changes, &base_authority_rev, notices);
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);
     let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
@@ -2605,6 +2611,7 @@ fn load_base_record_types(
     session: &Session,
     changes: &urzua_io::GitChanges,
     notices: &mut Vec<Notice>,
+    (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
     let rel = crate::discovery::relative_to_root(&session.repo_root, &session.config_path).ok()?;
     let text = urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, &rel)
@@ -2614,8 +2621,10 @@ fn load_base_record_types(
         Err(e) => {
             notices.push(Notice {
                 severity: NoticeSeverity::Warning,
-                subject: rules::RULE_DIFF_DECIDER_REQUIRED.to_string(),
-                message: format!("the base revision's config does not load ({e}), so a deleted record is matched to its type by the head's declarations only"),
+                subject: subject.to_string(),
+                message: format!(
+                    "the base revision's config does not load ({e}), so {consequence}"
+                ),
                 detail: None,
             });
             None
@@ -2624,29 +2633,24 @@ fn load_base_record_types(
 }
 
 /// The record types of the config the committed `authority` table came from,
-/// so `status.decider-group-needed` resolves a record's type and status field
-/// from the same revision as the gates. A config that does not load is said in
-/// a warning notice and the head's declarations are used.
-fn load_committed_record_types(
+/// so `status.decider-group-needed` reads a record's type and status field
+/// from the same revision as the gates.
+fn committed_record_types(
     session: &Session,
-    changes: &urzua_io::GitChanges,
+    changes: Option<&urzua_io::GitChanges>,
+    rev: &Option<String>,
     notices: &mut Vec<Notice>,
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
-    let rel = crate::discovery::relative_to_root(&session.repo_root, &session.config_path).ok()?;
-    let text = urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, &rel)
-        .ok()??;
-    match urzua_core::config::parse(&text) {
-        Ok(base) => Some(base.record_types),
-        Err(e) => {
-            notices.push(Notice {
-                severity: NoticeSeverity::Warning,
-                subject: rules::RULE_STATUS_DECIDER_GROUP_NEEDED.to_string(),
-                message: format!("the base revision's config does not load ({e}), so a record's type and status field are read from the head's declarations"),
-                detail: None,
-            });
-            None
-        }
-    }
+    let c = changes.filter(|_| rev.is_some())?;
+    load_base_record_types(
+        session,
+        c,
+        notices,
+        (
+            rules::RULE_STATUS_DECIDER_GROUP_NEEDED,
+            "a record's type and status field are read from the head's declarations",
+        ),
+    )
 }
 
 /// The notices the decider gate owes a run: the missing-actors one and the
@@ -2842,13 +2846,7 @@ fn load_context<'a>(
     } else {
         (Default::default(), HashMap::new())
     };
-    notices.extend(crate::discovery::missing_record_notices(
-        &discovered.unstaged_deletions,
-    ));
-    notices.extend(crate::discovery::drift_notices(
-        drift.shallow,
-        &drift.git_problems,
-    ));
+    discovery_notices(discovered, &drift, &mut notices);
 
     let claim_wanted = selection_wants(selection, &[rules::RULE_EMBODIMENT_CLAIM_EXPIRED])
         && enabled_setting(config, rules::RULE_EMBODIMENT_CLAIM_EXPIRED).is_some();
@@ -2920,6 +2918,20 @@ fn load_context<'a>(
         },
         notices,
     ))
+}
+
+fn discovery_notices(
+    discovered: &urzua_io::DiscoveredFiles,
+    drift: &crate::discovery::DriftedRecords,
+    notices: &mut Vec<Notice>,
+) {
+    notices.extend(crate::discovery::missing_record_notices(
+        &discovered.unstaged_deletions,
+    ));
+    notices.extend(crate::discovery::drift_notices(
+        drift.shallow,
+        &drift.git_problems,
+    ));
 }
 
 /// The discovered paths that are not staged for deletion.

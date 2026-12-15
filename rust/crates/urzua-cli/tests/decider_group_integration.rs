@@ -235,7 +235,7 @@ fn a_lowercase_status_matches_the_gate() {
 }
 
 #[test]
-fn a_renamed_record_is_read_as_new_and_still_reported() {
+fn a_renamed_record_without_a_stable_id_is_read_as_new_and_still_reported() {
     let (dir, _) = fixture("rename", "Alice");
     git(&dir, &["mv", PATH_1, "docs/adr/ADR-1-renamed.md"]);
     std::fs::write(dir.join("docs/adr/ADR-1-renamed.md"), ACCEPTED).unwrap();
@@ -268,4 +268,52 @@ fn an_unreadable_committed_copy_gives_no_from() {
     let f = findings(&out);
     assert_eq!(f.len(), 1, "{out:?}");
     assert!(f[0]["detail"].get("from").is_none(), "{}", f[0]);
+}
+
+#[test]
+fn a_renamed_record_with_a_stable_id_keeps_its_committed_status_as_from() {
+    let dir = common::TempDir::new("urzua-decider-group-sid");
+    for d in ["docs/adr", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    git(&dir, &["config", "user.name", "t"]);
+    let with_sid = |status: &str| {
+        format!("---\nStable-Id: 01M6NWW8WX0N9Z2R86HX2E9SBM\nStatus: {status}\n---\n# ADR-1: T\n\nprose\n")
+    };
+    std::fs::write(dir.join(PATH_1), with_sid("Proposed")).unwrap();
+    std::fs::write(dir.join(CONFIG), config("Alice")).unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    git(&dir, &["mv", PATH_1, "docs/adr/ADR-1-renamed.md"]);
+    std::fs::write(dir.join("docs/adr/ADR-1-renamed.md"), with_sid("Accepted")).unwrap();
+    git(&dir, &["add", "-A"]);
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    let f = findings(&out);
+    assert_eq!(f.len(), 1, "{out:?}");
+    assert_eq!(f[0]["detail"]["from"], "Proposed", "{}", f[0]);
+}
+
+#[test]
+fn a_base_config_that_does_not_load_still_reports_and_says_so() {
+    let (dir, _) = fixture("unloadable", "Alice");
+    std::fs::write(
+        dir.join(CONFIG),
+        format!("{}bogus_top_level_key: 1\n", config("Alice")),
+    )
+    .unwrap();
+    git(&dir, &["commit", "-q", "-am", "unloadable"]);
+    std::fs::write(dir.join(CONFIG), config("Alice")).unwrap();
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    assert_eq!(findings(&out).len(), 1, "{out:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let notice = v["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == RULE)
+        .unwrap_or_else(|| panic!("no notice: {v}"));
+    assert_eq!(notice["severity"], "warning", "{notice}");
 }

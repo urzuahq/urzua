@@ -191,7 +191,9 @@ that renames a type or its status field cannot move a record out of a gate. Wher
 configuration does not load, the head's types and status field are used and a warning notice says
 so. The rule's own level comes from the change's configuration, and the type, field and gates do
 not: a configuration that sets `status.decider-group-needed: off` silences the rule. The rule is
-listed in a report only where the configuration declares `authority`.
+listed in a report only where the configuration declares `authority`: under `decider_table: head`,
+deleting `authority` in the change hides this rule, as it does `diff.decider-required`; under
+`decider_table: base`, the committed table still applies.
 
 ```json
 {
