@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P2
 ---
 # 318 — Re-pinning many records is one call and one pass
 

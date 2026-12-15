@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: code-health
 Blocked-on: null
+Priority: P3
 ---
 # 239 — The rule and command contexts are grouped into sub-structures
 

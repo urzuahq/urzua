@@ -5,6 +5,7 @@ Phase: '1'
 Track: accountability-identity
 Implements: null
 Blocked-on:
+Priority: P2
 ---
 # 423 — Decide whether a link to a non-record file beneath a recursive or folder-layout type's directory should block
 

@@ -6,6 +6,8 @@ Track: schema-governance
 Implements: SPEC-4
 Depends-on: MILE-170
 Blocked-on: —
+Priority: P1
+Target: 2026-12-31
 ---
 # 101 — Build `SPEC-4`'s corpus acceptance suite
 

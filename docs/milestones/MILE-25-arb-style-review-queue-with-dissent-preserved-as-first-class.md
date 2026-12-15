@@ -5,6 +5,7 @@ Phase: '2'
 Track: review-workflow
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 25 — ARB-style review queue with dissent preserved as first-class
 

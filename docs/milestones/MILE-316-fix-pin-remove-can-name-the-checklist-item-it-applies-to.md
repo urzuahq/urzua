@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P2
 ---
 # 316 — fix --pin --remove can name the checklist item it applies to
 

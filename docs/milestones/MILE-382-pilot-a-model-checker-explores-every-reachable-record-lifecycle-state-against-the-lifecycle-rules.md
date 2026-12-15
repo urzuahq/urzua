@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: schema-governance
 Blocked-on: —
+Priority: P3
 ---
 # 382 — Pilot: a model checker explores every reachable record lifecycle state against the lifecycle rules
 

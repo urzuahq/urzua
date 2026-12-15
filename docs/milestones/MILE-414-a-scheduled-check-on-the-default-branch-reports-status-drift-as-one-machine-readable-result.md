@@ -5,6 +5,8 @@ Phase: '1'
 Track: status
 Implements: —
 Blocked-on: —
+Priority: P1
+Target: 2026-12-29
 ---
 # 414 — a scheduled check on the default branch reports status drift as one machine-readable result
 

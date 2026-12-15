@@ -6,6 +6,7 @@ Track: governance-process
 Implements: SPEC-1
 Depends-on: MILE-177
 Blocked-on: —
+Priority: P2
 ---
 # 103 — `urzua new` is the faster path, so hand-authoring stops
 

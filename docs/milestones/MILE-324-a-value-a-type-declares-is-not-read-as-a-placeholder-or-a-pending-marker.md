@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P2
 ---
 # 324 — A value a type declares is not read as a placeholder or a pending marker
 

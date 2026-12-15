@@ -5,6 +5,8 @@ Phase: '1'
 Track: harness
 Implements: ADR-114
 Blocked-on: —
+Priority: P1
+Target: 2026-12-18
 ---
 # 417 — Build ADR-114: hooks that cannot run urzua report, and the edit-time refusal narrows
 

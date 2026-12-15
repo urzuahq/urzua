@@ -5,6 +5,7 @@ Phase: '2'
 Track: embodiment-model
 Implements: ADR-18
 Blocked-on: —
+Priority: P3
 ---
 # 93 — Build the claim record type for embodiment.locator-promotion-candidate
 

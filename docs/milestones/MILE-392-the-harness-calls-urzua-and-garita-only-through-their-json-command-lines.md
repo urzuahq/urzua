@@ -6,6 +6,7 @@ Track: harness
 Blocked-on: garita's judge query is not built yet
 Implements: ADR-109
 Depends-on: MILE-390, MILE-391
+Priority: P3
 ---
 # 392 — The harness calls urzua and garita only through their JSON command lines
 

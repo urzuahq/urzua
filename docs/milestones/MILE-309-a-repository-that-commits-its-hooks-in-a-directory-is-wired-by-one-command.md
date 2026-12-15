@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P2
 ---
 # 309 — A repository that commits its hooks in a directory is wired by one command
 

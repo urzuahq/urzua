@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: engine-extensibility
 Blocked-on: null
+Priority: P3
 ---
 # 249 — External rules: a rule that runs a command over the exported corpus
 

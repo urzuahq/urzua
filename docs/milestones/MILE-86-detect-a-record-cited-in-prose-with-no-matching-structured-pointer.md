@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: —
+Priority: P3
 ---
 # 86 — Detect a record cited in prose with no matching structured pointer
 

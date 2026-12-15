@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: roadmap-tracking
 Blocked-on: null
+Priority: P3
 ---
 # 262 — The roadmap reports a critical path per phase
 

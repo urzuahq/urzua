@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P2
 ---
 # 313 — check --base reports revision-log rows removed since the base
 

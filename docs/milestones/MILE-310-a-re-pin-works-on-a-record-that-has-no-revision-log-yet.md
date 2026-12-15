@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P2
 ---
 # 310 — A re-pin works on a record that has no revision log yet
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P2
 ---
 # 330 — The export carries what a view of the records needs
 

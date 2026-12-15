@@ -5,6 +5,7 @@ Phase: '2'
 Track: schema-governance
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 94 — A record's prose can assert what the code contradicts, and no rule reads it
 

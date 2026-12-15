@@ -5,6 +5,7 @@ Phase: '1'
 Track: schema-governance
 Implements: ADR-18
 Blocked-on: —
+Priority: P3
 ---
 # 76 — A realization model for foundational decisions with no single-file locator
 

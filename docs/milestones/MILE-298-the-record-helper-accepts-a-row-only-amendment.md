@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: write-path
 Blocked-on: null
+Priority: P2
 ---
 # 298 — The record helper accepts a row-only amendment
 

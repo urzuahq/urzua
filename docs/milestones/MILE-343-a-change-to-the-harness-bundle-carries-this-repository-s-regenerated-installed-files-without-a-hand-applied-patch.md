@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on:
+Priority: P3
 ---
 # 343 — A change to the harness bundle carries this repository's regenerated installed files without a hand-applied patch
 

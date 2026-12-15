@@ -6,6 +6,7 @@ Track: integrations
 Implements: RFC-50
 Depends-on: MILE-377
 Blocked-on: —
+Priority: P3
 ---
 # 416 — sequence rules resolve a repo-qualified Depends-on against the sibling snapshot
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 315 — A symlink under a gate is compared by its link text
 

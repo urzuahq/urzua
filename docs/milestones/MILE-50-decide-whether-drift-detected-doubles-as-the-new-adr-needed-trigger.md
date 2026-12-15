@@ -6,6 +6,7 @@ Track: governance-process
 Kind: decision
 Implements: RFC-6
 Blocked-on: —
+Priority: P3
 ---
 # 50 — Decide whether Drift detected doubles as the new-ADR-needed trigger
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 277 — Protected paths are write-denied to the agent's shell by the host sandbox
 

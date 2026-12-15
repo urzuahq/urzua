@@ -5,6 +5,7 @@ Phase: '1'
 Track: accountability-identity
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 18 — Real identity binding for roles
 

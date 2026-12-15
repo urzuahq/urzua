@@ -5,6 +5,7 @@ Phase: '2'
 Track: schema-governance
 Implements: RFC-1
 Blocked-on: —
+Priority: P3
 ---
 # 41 — Add a code-path binding field (affects) to the core schema
 

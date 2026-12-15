@@ -5,6 +5,7 @@ Phase: '1'
 Track: accountability-identity
 Depends-on: MILE-201
 Blocked-on: null
+Priority: P2
 ---
 # 210 — Say in the fix help that the verified gh login replaces --by under the default attestation policy
 

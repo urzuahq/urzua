@@ -5,6 +5,7 @@ Phase: '2'
 Track: harness
 Implements: RFC-56
 Blocked-on: —
+Priority: P3
 ---
 # 411 — harness status counts how often each guard fired
 

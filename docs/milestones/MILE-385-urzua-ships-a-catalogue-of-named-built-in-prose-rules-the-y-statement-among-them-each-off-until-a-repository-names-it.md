@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: section-checks
 Blocked-on: RFC-53 -- whether a built-in may name a format is decided there
+Priority: P3
 ---
 # 385 — urzua ships a catalogue of named built-in prose rules, the Y-statement among them, each off until a repository names it
 

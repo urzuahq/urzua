@@ -5,6 +5,7 @@ Phase: '2'
 Track: integrations
 Implements: ADR-103, RFC-50
 Blocked-on: 
+Priority: P3
 ---
 # 361 — The export carries a format version and the config-declared data a client needs, with a published schema
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: release-process
 Blocked-on: null
+Priority: P2
 ---
 # 218 — Release builds for Linux arm64, musl, Intel Mac and Windows
 

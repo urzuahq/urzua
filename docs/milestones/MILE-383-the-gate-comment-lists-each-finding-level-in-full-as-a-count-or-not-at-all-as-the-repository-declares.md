@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: —
+Priority: P2
 ---
 # 383 — The gate comment lists each finding level in full, as a count or not at all, as the repository declares
 

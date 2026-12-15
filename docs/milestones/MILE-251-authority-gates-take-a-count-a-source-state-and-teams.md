@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: accountability-identity
 Blocked-on: null
+Priority: P3
 ---
 # 251 — Authority gates take a count, a source state and teams
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: schema-governance
 Blocked-on: null
+Priority: P3
 ---
 # 235 — Output and network values are read from configuration
 

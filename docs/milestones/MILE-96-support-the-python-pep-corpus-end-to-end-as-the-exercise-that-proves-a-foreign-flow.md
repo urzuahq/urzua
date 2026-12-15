@@ -5,6 +5,7 @@ Phase: '2'
 Track: schema-governance
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 96 — Support the Python PEP corpus end to end, as the exercise that proves a foreign flow
 

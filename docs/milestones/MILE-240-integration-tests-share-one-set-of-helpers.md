@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: code-health
 Blocked-on: null
+Priority: P3
 ---
 # 240 — Integration tests share one set of helpers
 

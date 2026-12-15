@@ -6,6 +6,7 @@ Track: accountability-identity
 Blocked-on: —
 Implements: ADR-109
 Depends-on: MILE-390, MILE-399
+Priority: P3
 ---
 # 391 — urzua reports which decider group a gated move needs, through garita's adapter
 

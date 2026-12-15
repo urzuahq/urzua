@@ -5,6 +5,7 @@ Phase: '1'
 Track: governance-process
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 105 — Comments cite records as pointers, not as narrative
 

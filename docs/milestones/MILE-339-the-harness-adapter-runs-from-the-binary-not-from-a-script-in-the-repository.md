@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 339 — The harness adapter runs from the binary, not from a script in the repository
 

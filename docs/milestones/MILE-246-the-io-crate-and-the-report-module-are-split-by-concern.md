@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: code-health
 Blocked-on: null
+Priority: P3
 ---
 # 246 — The IO crate and the report module are split by concern
 

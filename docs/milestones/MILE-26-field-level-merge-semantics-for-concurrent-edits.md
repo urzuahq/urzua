@@ -6,6 +6,7 @@ Track: review-workflow
 Implements: —
 Depends-on: MILE-79
 Blocked-on: —
+Priority: P3
 ---
 # 26 — Field-level merge semantics for concurrent edits
 

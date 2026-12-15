@@ -5,6 +5,7 @@ Phase: '4'
 Track: scale-and-analytics
 Implements: —
 Blocked-on: —
+Priority: P3
 ---
 # 24 — Governance-health analytics: drift trends, multi-repo graph, org rollup, large-corpus performance
 

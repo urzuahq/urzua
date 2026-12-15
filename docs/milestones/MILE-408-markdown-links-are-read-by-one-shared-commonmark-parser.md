@@ -5,6 +5,7 @@ Phase: '1'
 Track: section-checks
 Implements:
 Blocked-on: —
+Priority: P2
 ---
 # 408 — Markdown links are read by one shared CommonMark parser
 

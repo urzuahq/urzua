@@ -6,6 +6,7 @@ Track: escalation
 Implements: RFC-14
 Depends-on: COND-4
 Blocked-on: COND-4 -- a decision to actually build it; its Signal says exactly what counts as met.
+Priority: P3
 ---
 # 30 — Forge app
 

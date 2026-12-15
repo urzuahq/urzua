@@ -5,6 +5,7 @@ Phase: '1'
 Track: governance-process
 Kind: decision
 Blocked-on: —
+Priority: P3
 ---
 # 48 — Decide whether Urzua adopts an executable-rule tier
 
