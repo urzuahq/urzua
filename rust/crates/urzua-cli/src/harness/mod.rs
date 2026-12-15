@@ -808,7 +808,7 @@ fn status(env: &Env, lock: &Lock) -> HarnessReport {
         Ok(w) => w,
         Err(m) => return run.report.refuse(m),
     };
-    status_bundle_version(lock, &mut run);
+    status_bundle_version(lock, env.harness.as_ref(), &mut run);
     let checked = status_files(env, lock, &want, &mut run)
         .and_then(|()| status_entries(env, lock, &want, &mut run))
         .and_then(|()| status_blocks(env, lock, &want, &mut run));
@@ -866,7 +866,15 @@ pub(super) fn version_is_older(a: &str, b: &str) -> bool {
     }
 }
 
-fn status_bundle_version(lock: &Lock, run: &mut StatusRun) {
+/// What an agent is told to do about a binary older than the bundle.
+pub(super) fn update_phrase(harness: Option<&HarnessDecl>) -> String {
+    harness.and_then(|h| h.update_command.as_ref()).map_or_else(
+        || "update urzua".to_string(),
+        |c| format!("update urzua: run `{c}`"),
+    )
+}
+
+fn status_bundle_version(lock: &Lock, harness: Option<&HarnessDecl>, run: &mut StatusRun) {
     if lock.bundle_version == VERSION {
         return;
     }
@@ -876,7 +884,7 @@ fn status_bundle_version(lock: &Lock, run: &mut StatusRun) {
         if older {
             format!("the installed bundle is {} and this binary is {VERSION}: run `urzua harness update`", lock.bundle_version)
         } else {
-            format!("the installed bundle is {} and this binary is only {VERSION}: update urzua", lock.bundle_version)
+            format!("the installed bundle is {} and this binary is only {VERSION}: {}", lock.bundle_version, update_phrase(harness))
         },
     );
     run.mark("lock", LOCK_PATH, None, "out-of-date");

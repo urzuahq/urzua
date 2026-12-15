@@ -809,13 +809,18 @@ fn judge_simple(run: &mut Run, request: serde_json::Value, cwd: Option<&str>) {
     let (kind, message) = (vtext(&verdict, "verdict"), vtext(&verdict, "message"));
     if event == "session-start" {
         if kind != "allow" && !message.is_empty() {
+            let context = if truthy(verdict.get("agent")) {
+                format!("{message}\n{}", vtext(&verdict, "agent"))
+            } else {
+                message.to_string()
+            };
             run.print(&obj(vec![
                 ("systemMessage", s(message)),
                 (
                     "hookSpecificOutput",
                     obj(vec![
                         ("hookEventName", s("SessionStart")),
-                        ("additionalContext", s(message)),
+                        ("additionalContext", s(&context)),
                     ]),
                 ),
             ]));

@@ -303,6 +303,61 @@ fn read_level_parts(
     Ok(level)
 }
 
+/// How the session-start check reports an installed bundle newer than the
+/// running binary (`session-start.output.version`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VersionNotice {
+    /// Not reported.
+    Off,
+    /// Told to the agent alone: not counted, not shown to the person.
+    Info,
+    /// A readiness problem, counted and shown.
+    #[default]
+    Warning,
+}
+
+impl VersionNotice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VersionNotice::Off => "off",
+            VersionNotice::Info => "info",
+            VersionNotice::Warning => "warning",
+        }
+    }
+}
+
+/// A character `update_command` may not hold: it is printed inside a code span
+/// on one line of the agent's context.
+fn forbidden_in_command(c: char) -> bool {
+    c.is_control() || c == '`' || c == '\u{2028}' || c == '\u{2029}'
+}
+
+fn read_session_output(val: &yaml_serde::Value) -> Result<Option<VersionNotice>, String> {
+    const AT: &str = "harness.guardrails.session-start.output";
+    let map = val
+        .as_mapping()
+        .ok_or_else(|| format!("{AT} must be a mapping (version: off, info or warning)"))?;
+    let mut level = None;
+    for (k, v) in map {
+        match k.as_str() {
+            Some("version") => {
+                level = Some(match v.as_str() {
+                    Some("off") => VersionNotice::Off,
+                    Some("info") => VersionNotice::Info,
+                    Some("warning") => VersionNotice::Warning,
+                    _ => return Err(format!("{AT}.version must be off, info or warning")),
+                })
+            }
+            _ => {
+                return Err(format!(
+                    "{AT} has a key it does not take (it reads version)"
+                ))
+            }
+        }
+    }
+    Ok(level)
+}
+
 /// The `post-command.output` mapping as declared: a level and any part set on
 /// its own, which wins over the level.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -398,6 +453,8 @@ pub struct Guardrail {
     pub output: Option<OutputDecl>,
     /// `post-command` only; `None` is the `short` level.
     pub post_output: Option<PostOutputDecl>,
+    /// `session-start` only, `output.version`; `None` is `warning`.
+    pub version_notice: Option<VersionNotice>,
     /// `post-command` only: the ref whose tree a gated change is compared
     /// with; `None` is [`DEFAULT_BASE`].
     pub base: Option<String>,
@@ -437,6 +494,9 @@ pub struct HarnessDecl {
     /// write outside the session's repository without judging it. Off by default
     /// (decided by the maintainer on 2026-11-16, MILE-278).
     pub report_outside_writes: bool,
+    /// `update_command`: what the repository tells an agent to run when its
+    /// binary is older than the installed bundle.
+    pub update_command: Option<String>,
     /// `limits`: only the declared keys; the rest are built-in.
     pub limits: Limits,
     /// Keys and guardrails this build does not know, and values a guardrail
@@ -469,6 +529,7 @@ const HARNESS_KEYS: &[&str] = &[
     "outside_writes",
     "allow_paths",
     "report_outside_writes",
+    "update_command",
     "limits",
 ];
 
@@ -477,6 +538,8 @@ impl GuardrailInfo {
     fn keys(&self) -> &'static [&'static str] {
         if self.name == "editor-hook" {
             &["enabled", "on_unjudged", "pending_pair", "output"]
+        } else if self.name == "session-start" {
+            &["enabled", "output"]
         } else if self.name == "acceptance" {
             &["enabled", "on_unjudged", "in_session"]
         } else if self.name == "post-command" {
@@ -519,6 +582,7 @@ impl HarnessDecl {
             pending_pair: None,
             output: None,
             post_output: None,
+            version_notice: None,
             base: None,
             base_match: None,
             in_session: None,
@@ -555,6 +619,9 @@ impl HarnessDecl {
                 }
                 "output" if name == "editor-hook" => {
                     guardrail.output = Some(read_output(val).map_err(D::Error::custom)?)
+                }
+                "output" if name == "session-start" => {
+                    guardrail.version_notice = read_session_output(val).map_err(D::Error::custom)?
                 }
                 "output" if name == "post-command" => {
                     guardrail.post_output =
@@ -657,6 +724,14 @@ impl HarnessDecl {
             .and_then(|g| g.refuse_at_edit.as_deref())
     }
 
+    /// The effective `session-start.output.version`.
+    pub fn version_notice(&self) -> VersionNotice {
+        self.guardrails
+            .get("session-start")
+            .and_then(|g| g.version_notice)
+            .unwrap_or_default()
+    }
+
     /// The effective `post-command.base`.
     pub fn post_command_base(&self) -> &str {
         self.guardrails
@@ -746,12 +821,22 @@ impl<'de> Deserialize<'de> for HarnessDecl {
                         D::Error::custom("harness.report_outside_writes must be true or false")
                     })?
                 }
+                "update_command" => match v.as_str().map(str::trim) {
+                    Some(c) if !c.is_empty() && !c.chars().any(forbidden_in_command) => {
+                        decl.update_command = Some(c.to_string())
+                    }
+                    _ => {
+                        return Err(D::Error::custom(
+                            "harness.update_command must be one line of printable text with no backtick",
+                        ))
+                    }
+                },
                 "limits" => decl.limits = Limits::read(v).map_err(D::Error::custom)?,
                 other => decl.note_unknown_key(
                     "harness".to_string(),
                     other,
                     HARNESS_KEYS,
-                    "which this build does not know (it reads adapters, instructions_file, guardrails, outside_writes, allow_paths, report_outside_writes, limits)",
+                    "which this build does not know (it reads adapters, instructions_file, guardrails, outside_writes, allow_paths, report_outside_writes, update_command, limits)",
                 ),
             }
         }
@@ -867,6 +952,9 @@ impl Serialize for HarnessDecl {
         if self.report_outside_writes {
             map.serialize_entry("report_outside_writes", &true)?;
         }
+        if let Some(c) = &self.update_command {
+            map.serialize_entry("update_command", c)?;
+        }
         if !self.limits.is_empty() {
             map.serialize_entry("limits", &self.limits)?;
         }
@@ -879,6 +967,11 @@ impl Serialize for HarnessDecl {
                     body.insert("enabled".into(), g.enabled.into());
                     if let Some(on) = g.on_unjudged {
                         body.insert("on_unjudged".into(), on.as_str().into());
+                    }
+                    if let Some(level) = g.version_notice {
+                        let mut output = yaml_serde::Mapping::new();
+                        output.insert("version".into(), level.as_str().into());
+                        body.insert("output".into(), yaml_serde::Value::Mapping(output));
                     }
                     (name.as_str(), yaml_serde::Value::Mapping(body))
                 })
@@ -1147,7 +1240,7 @@ mod unknown_key_tests {
         let typo = find("enabeld");
         assert_eq!(typo.subject, "harness.guardrails.session-start");
         assert_eq!(typo.nearest.as_deref(), Some("enabled"));
-        assert_eq!(typo.valid, ["enabled"]);
+        assert_eq!(typo.valid, ["enabled", "output"]);
         assert_eq!(find("colour").nearest, None);
         assert_eq!(h.unknown_keys.len(), h.problems.len());
     }
@@ -1215,5 +1308,60 @@ mod report_outside_writes_tests {
         assert!(h.report_outside_writes);
         assert!(h.problems.is_empty(), "{:?}", h.problems);
         assert!(yaml_serde::from_str::<HarnessDecl>("report_outside_writes: loud\n").is_err());
+    }
+}
+
+#[cfg(test)]
+mod version_notice_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_notice_level_and_the_update_command() {
+        let h: HarnessDecl = yaml_serde::from_str("outside_writes: allow\n").unwrap();
+        assert_eq!(h.version_notice(), VersionNotice::Warning);
+        assert_eq!(h.update_command, None);
+        for (word, level) in [
+            ("off", VersionNotice::Off),
+            ("info", VersionNotice::Info),
+            ("warning", VersionNotice::Warning),
+        ] {
+            let h: HarnessDecl = yaml_serde::from_str(&format!(
+                "update_command: make urzua-install\nguardrails:\n  session-start: {{enabled: true, output: {{version: {word}}}}}\n"
+            ))
+            .unwrap();
+            assert_eq!(h.version_notice(), level);
+            assert_eq!(h.update_command.as_deref(), Some("make urzua-install"));
+            assert!(h.problems.is_empty() && h.unknown_keys.is_empty());
+        }
+        let bad = "guardrails:\n  session-start: {enabled: true, output: {version: loud}}\n";
+        assert!(yaml_serde::from_str::<HarnessDecl>(bad).is_err());
+        let bad = "guardrails:\n  session-start: {enabled: true, output: {colour: info}}\n";
+        assert!(yaml_serde::from_str::<HarnessDecl>(bad).is_err());
+    }
+
+    #[test]
+    fn the_notice_level_and_the_update_command_survive_a_round_trip() {
+        let h: HarnessDecl = yaml_serde::from_str(
+            "update_command: make urzua-install\nguardrails:\n  session-start: {enabled: true, output: {version: info}}\n",
+        )
+        .unwrap();
+        let again: HarnessDecl = yaml_serde::from_str(&yaml_serde::to_string(&h).unwrap()).unwrap();
+        assert_eq!(again.update_command.as_deref(), Some("make urzua-install"));
+        assert_eq!(again.version_notice(), VersionNotice::Info);
+    }
+
+    #[test]
+    fn a_multi_line_update_command_is_a_load_error() {
+        let bad = "update_command: \"make a\\nmake b\"\n";
+        assert!(yaml_serde::from_str::<HarnessDecl>(bad).is_err());
+    }
+
+    #[test]
+    fn an_update_command_with_a_control_line_separator_or_backtick_is_a_load_error() {
+        for bad in ["a\\rb", "a\\u001bb", "a\\u2028b", "a\\u2029b", "a`b"] {
+            let yaml = format!("update_command: \"{bad}\"\n");
+            assert!(yaml_serde::from_str::<HarnessDecl>(&yaml).is_err(), "{bad}");
+        }
+        assert!(yaml_serde::from_str::<HarnessDecl>("update_command: ''\n").is_err());
     }
 }
