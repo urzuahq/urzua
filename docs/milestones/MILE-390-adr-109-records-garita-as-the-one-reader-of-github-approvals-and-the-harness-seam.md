@@ -20,8 +20,8 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 
 ## Done means
 
-- ADR-109 states garita as the one approvals reader, the needs-group finding, the seam and the later move, with a revision row quoting the maintainer. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf1ceba8367db4e4a4a7b6bbc7f261038e55eb15946c7887dcc442
-- `urzua check docs/adr/` reports no new finding on ADR-109, and its `Status` is unchanged. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf1ceba8367db4e4a4a7b6bbc7f261038e55eb15946c7887dcc442
+- ADR-109 states garita as the one approvals reader, the needs-group finding, the seam and the later move, with a revision row quoting the maintainer. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:a060c40ee6177f949a8b5a64721161218fe892d8e20bbca70d71f2e4fe8d731a
+- `urzua check docs/adr/` reports no new finding on ADR-109, and its `Status` is unchanged. — evidence: code:docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:a060c40ee6177f949a8b5a64721161218fe892d8e20bbca70d71f2e4fe8d731a
 
 > **Revision log**
 >
@@ -31,3 +31,4 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 > | 2026-12-02 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (2 of 2 items resolved) computes to Implemented` -- stated `Planned` disagreed with the computed value `Done`. | **structural** |
 > | 2026-12-02 | Delivered in pull request 708: ADR-109 records decisions 784 and 785 (a). | **structural** |
 > | 2026-12-02 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 1 file-level, 0 scoped. Evidence: docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md@sha256:b3db999181bf Reason: first pin of ADR-109 as delivered in this pull request; the two Done-means items describe this exact text **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `docs/adr/ADR-109-urzua-owns-decisions-and-records-and-whether-a-change-honours-them-garita-owns-which-paths-need-a-person-one-harness-enforces-both.md` b3db999181bf -> a060c40ee617. Reason: ADR-109 moves to Accepted (decision 3885): its Status, Accepted-on and one revision row changed; the decision text is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
