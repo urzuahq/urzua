@@ -17,8 +17,20 @@ fn schema_dir() -> PathBuf {
     contract_dir().join("schemas")
 }
 
+/// The judge query's schemas (RFC-7), vendored from the tag in `judge/VERSION`
+/// beside the 1.1 set; the schemas they refer to are unchanged since 1.1.
+fn judge_schema_dir() -> PathBuf {
+    contract_dir().join("judge")
+}
+
 fn load(name: &str) -> Value {
-    let text = std::fs::read_to_string(schema_dir().join(name)).unwrap();
+    let path = schema_dir().join(name);
+    let path = if path.exists() {
+        path
+    } else {
+        judge_schema_dir().join(name)
+    };
+    let text = std::fs::read_to_string(path).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -1351,4 +1363,126 @@ fn as_of_with_apply_is_refused_before_or_after_the_subcommand() {
         assert_eq!(report["status"], "not-run", "{argv:?}");
         assert_eq!(report["error_kinds"][0], "usage", "{argv:?}");
     }
+}
+
+/// The judge query's schemas are vendored whole, checksummed, and use only the
+/// contract's keywords.
+#[test]
+fn the_vendored_judge_schemas_match_their_checksums_and_keywords() {
+    let sums = std::fs::read_to_string(judge_schema_dir().join("SHA256SUMS")).unwrap();
+    let mut listed = Vec::new();
+    let mut found = std::collections::BTreeSet::new();
+    for line in sums.lines().filter(|l| !l.trim().is_empty()) {
+        let (hash, name) = line.split_once("  ").expect("sha256sum line");
+        let actual = urzua_io::sha256_hex_of_file(&judge_schema_dir().join(name)).unwrap();
+        assert_eq!(actual, hash, "{name} differs from its checksum");
+        let root = load(name);
+        keywords_of(&root, &root, &mut found);
+        listed.push(name.to_string());
+    }
+    assert_eq!(
+        listed,
+        ["judge-report", "needs-finding", "query", "verdict"].map(|n| format!("{n}.schema.json"))
+    );
+    assert!(
+        found
+            .iter()
+            .all(|k| CONTRACT_KEYWORDS.contains(&k.as_str())),
+        "{found:?}"
+    );
+}
+
+fn gated_corpus() -> common::TempDir {
+    let dir = common::TempDir::new("urzua-contract-judge");
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::create_dir_all(dir.join(".urzua")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        "schema_version: 2\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    statuses:\n      values: [Proposed, Accepted]\nharness:\n  adapters: [claude-code]\n  guardrails:\n    editor-hook: {enabled: true}\n    acceptance: {enabled: true}\nauthority:\n  deciders:\n    maintainers: {logins: [alice]}\n  gates:\n    - {type: adr, to: [Accepted], by: maintainers}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/adr/ADR-1-a.md"),
+        "---\nStatus: Proposed\n---\n# ADR-1: A\n\nprose\n",
+    )
+    .unwrap();
+    common::git(&dir, &["init", "-q"]);
+    common::git(&dir, &["config", "user.email", "t@example.com"]);
+    common::git(&dir, &["config", "user.name", "t"]);
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-qm", "fixture"]);
+    dir
+}
+
+fn judge_with(dir: &Path, query: &Value) -> (Value, i32) {
+    use std::io::Write;
+    let mut child = common::urzua()
+        .arg("judge")
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = query.to_string();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        serde_json::from_slice(&out.stdout).unwrap(),
+        out.status.code().unwrap(),
+    )
+}
+
+/// MILE-431: `urzua judge`'s query, its report (allow, refuse and not-run) and
+/// its needs-finding validate against the contract's judge schemas.
+#[test]
+fn judge_reports_validate_against_the_judge_report_schema() {
+    let dir = gated_corpus();
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let head = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    let query = |status: &str| {
+        // "---\nStatus: <status>\n---\n# ADR-1: A\n\nprose\n" in base64.
+        let content = match status {
+            "Proposed" => "LS0tClN0YXR1czogUHJvcG9zZWQKLS0tCiMgQURSLTE6IEEKCnByb3NlLCBlZGl0ZWQK",
+            _ => "LS0tClN0YXR1czogQWNjZXB0ZWQKLS0tCiMgQURSLTE6IEEKCnByb3NlCg==",
+        };
+        serde_json::json!({
+            "schema": 1, "query": "judge", "base": head, "person": "alice",
+            "paths": [{"path": "docs/adr/ADR-1-a.md", "content": content}],
+        })
+    };
+    for (status, kind, code) in [("Proposed", "allow", 0), ("Accepted", "refuse", 1)] {
+        let q = query(status);
+        validate("query.schema.json", &q).unwrap_or_else(|e| panic!("query: {e}"));
+        let (report, got) = judge_with(&dir, &q);
+        assert_eq!(
+            (report["verdict"]["kind"].as_str(), got),
+            (Some(kind), code),
+            "{report}"
+        );
+        validate("judge-report.schema.json", &report)
+            .unwrap_or_else(|e| panic!("{kind} report fails the judge schema: {e}\n{report}"));
+        if kind == "refuse" {
+            let needs = report["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["rule"] == "status.decider-group-needed")
+                .unwrap_or_else(|| panic!("{report}"));
+            validate("needs-finding.schema.json", needs)
+                .unwrap_or_else(|e| panic!("needs-finding: {e}\n{needs}"));
+        }
+    }
+    let (report, code) = judge_with(&dir, &serde_json::json!({"schema": 1, "query": "policy"}));
+    assert_eq!(code, 2, "{report}");
+    validate("judge-report.schema.json", &report)
+        .unwrap_or_else(|e| panic!("not-run report fails the judge schema: {e}"));
 }

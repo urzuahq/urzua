@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/urzuahq/agent-cli-kit/main/schemas/verdict.schema.json",
+  "title": "Verdict",
+  "description": "What a harness does with a proposed write: allow, ask or refuse, bound to each path and the sha256 of the bytes judged (RFC-7 §1).",
+  "type": "object",
+  "required": [
+    "schema",
+    "kind",
+    "bound",
+    "base",
+    "person",
+    "whom",
+    "why",
+    "reasons"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "kind": {
+      "$ref": "#/$defs/kind"
+    },
+    "bound": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/bound"
+      }
+    },
+    "base": {
+      "$ref": "#/$defs/commit"
+    },
+    "person": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "whom": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/whom"
+      }
+    },
+    "why": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/cause"
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/cause"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "allow"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "whom": {
+            "const": []
+          },
+          "why": {
+            "const": []
+          },
+          "reasons": {
+            "const": []
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "ask"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "reasons": {
+            "const": []
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "refuse"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "whom": {
+            "const": []
+          },
+          "why": {
+            "const": []
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "kind": {
+      "enum": [
+        "allow",
+        "ask",
+        "refuse"
+      ]
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bound": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "whom": {
+      "type": "object",
+      "required": [
+        "group",
+        "source"
+      ],
+      "properties": {
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "cause": {
+      "type": "object",
+      "required": [
+        "rule",
+        "path",
+        "message"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

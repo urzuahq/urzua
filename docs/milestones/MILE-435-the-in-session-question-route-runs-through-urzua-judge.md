@@ -32,3 +32,4 @@ The maintainer, decision 3885: "Yes, I'm okay with that ... Let's pull the harne
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-15 | Initial record, `Status: Planned`. **Why:** filed from the harness extraction plan of 2026-12-15 (phase 0b), approved in decision 3885 (quoted above); depends on the judge command (`MILE-431`); planned work, not built. | **structural** |
+> | 2026-12-15 | Revision row only; `Status`, scope and Done means unchanged. **Why:** a gap left open by `MILE-431` (review of #869, finding 4) for this route to close: on `ask`, `urzua judge`'s `bound` hashes the bytes the query sent, while the editor hook's `ask` approves the file with its receipt row added (`harness_verdict.content`), so a harness that writes the approved content writes bytes `bound` does not cover. `urzua judge` builds no receipt; this route decides which bytes an answer binds. | **structural** |
