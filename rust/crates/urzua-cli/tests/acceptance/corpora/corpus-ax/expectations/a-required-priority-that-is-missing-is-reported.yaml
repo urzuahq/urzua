@@ -1,0 +1,16 @@
+id: a-required-priority-that-is-missing-is-reported
+corpus: corpus-ax
+# MILE-3 is Planned, a status the type requires a priority at, and states none; the others
+# state one or are Done.
+invocation: [check, docs/]
+expect_exit: 0
+expect_rules_ran:
+  - schedule.priority-missing
+expect_findings:
+  - rule: schedule.priority-missing
+    file: docs/milestones/MILE-3-unprioritised.md
+    message_contains: "Priority is missing"
+expect_no_findings:
+  - {rule: schedule.priority-missing, file: docs/milestones/MILE-1-first.md}
+  - {rule: schedule.priority-missing, file: docs/milestones/MILE-4-delivered.md}
+  - {rule: schedule.priority-missing, file: docs/milestones/MILE-5-fine.md}

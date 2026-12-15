@@ -1,0 +1,13 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; milestone declares schedule.require_priority and schedule.max_in; not a record.
+  - path: docs/milestones/MILE-1-first.md
+    irregularity: the first of two Planned milestones holding the capped priority P0.
+  - path: docs/milestones/MILE-2-second.md
+    irregularity: the second Planned milestone holding P0, over the cap of 1.
+  - path: docs/milestones/MILE-3-unprioritised.md
+    irregularity: a Planned milestone with no Priority.
+  - path: docs/milestones/MILE-4-delivered.md
+    irregularity: none -- a Done milestone holding P0, which the cap does not count.
+  - path: docs/milestones/MILE-5-fine.md
+    irregularity: none -- a Planned milestone holding an uncapped priority.
