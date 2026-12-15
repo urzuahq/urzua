@@ -116,7 +116,7 @@ not know is a load error, with the nearest valid name suggested.
 | `session-start` | At the start of a session: that the harness can do its job. | not applicable |
 | `post-command` | After a shell command: runs `check` on the records git shows as changed, and reports. It never blocks. | not applicable |
 | `acceptance` | An agent's move of a record to a status your `authority` table reserves for a person. | `deny` |
-| `protected-paths` | An agent's write to a path your `authority` table protects (the harness's own files, CI workflows, `.urzua/config.yaml`, anything you list); with `refuse_at_edit`, only the paths it names are refused and the rest are reported after the edit. | `deny` |
+| `protected-paths` | An agent's write to a path your `authority` table protects (the harness's own files, CI workflows, `.urzua/config.yaml`, anything you list); with `refuse_at_edit`, only the paths it names are refused and the rest are reported after the edit. | `allow`, with a message; `deny` is opt-in |
 
 ### A change that needs two records to agree
 

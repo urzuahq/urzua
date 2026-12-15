@@ -854,6 +854,19 @@ impl RawGates {
 mod tests {
     use super::*;
 
+    #[test]
+    fn raw_gates_reads_an_unset_on_unjudged_as_each_guardrails_default_and_an_unknown_value_as_deny(
+    ) {
+        let raw = |g: &str| raw_gates(&format!("harness:\n  guardrails:\n{g}")).unwrap();
+        let r = raw("    protected-paths: {enabled: true}\n    acceptance: {enabled: true}\n");
+        assert!(!r.protected);
+        assert!(r.acceptance);
+        let r = raw("    protected-paths: {enabled: true, on_unjudged: Allow}\n");
+        assert!(r.protected);
+        let r = raw("    protected-paths: {enabled: true, on_unjudged: deny}\n");
+        assert!(r.protected);
+    }
+
     const RAW: &str = "override_log: .urzua/log.md\nrecord_types:\n  adr:\n    dir: docs/adr\n    extra_dirs: [docs/old/adr]\nharness:\n  guardrails:\n    acceptance: {enabled: true}\n    protected-paths: {enabled: true, on_unjudged: deny}\nauthority:\n  gates:\n    - {type: adr, to: [Accepted], by: m}\n    - {paths: [.hooks], by: m}\n";
 
     #[test]

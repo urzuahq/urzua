@@ -2215,6 +2215,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn raw_policy_reads_an_unset_on_unjudged_as_the_default_and_an_unknown_value_as_deny() {
+        let dir = Scratch::new("raw-policy");
+        let cfg = dir.0.join("config.yaml");
+        let policy = |g: &str| {
+            std::fs::write(&cfg, format!("harness:\n  guardrails:\n{g}")).unwrap();
+            raw_policy(Some(&cfg), &dir.0, "protected-paths")
+        };
+        assert_eq!(
+            policy("    protected-paths: {enabled: true}\n"),
+            (true, OnUnjudged::Allow)
+        );
+        assert_eq!(
+            policy("    protected-paths: {enabled: true, on_unjudged: Allow}\n"),
+            (true, OnUnjudged::Deny)
+        );
+        assert_eq!(
+            policy("    protected-paths: {enabled: true, on_unjudged: deny}\n"),
+            (true, OnUnjudged::Deny)
+        );
+    }
+
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
