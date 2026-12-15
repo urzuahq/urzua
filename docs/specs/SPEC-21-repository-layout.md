@@ -1,9 +1,9 @@
 ---
-Version: '0.12'
+Version: '0.13'
 Date: 2026-09-19
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:Makefile@sha256:09b29e5ba3d7a8f16e386b3f346f21fc19a688bba55cd5c62955de6111e7092b
+Realized-by: code:Makefile@sha256:21e92ed9536036360ab827f78b094d472187924270c183459fe99b8ca6391bde
 Author: beauwilliams
 Stable-Id: 01M2VNAMK7V28A67T84JZ5NZPP
 Subject: 'What each top-level directory holds, and the rules the root obeys -- the living counterpart to ADR-4''s decision to organize by language.'
@@ -31,7 +31,7 @@ inventory attached to it, which is what this spec now holds.
 |---|---|
 | `rust/` | Cargo workspace: the `urzua` CLI and its crates (`urzua-cli`, `urzua-core`, `urzua-io`, `urzua-id`, `urzua-agdr`, `urzua-mcp`). |
 | `docs/` | Governance records -- ADRs, RFCs, specs, bugs, milestones, waivers. Language-agnostic by nature; the record format is the contract every language directory implements against. |
-| `scripts/` | Repository tooling belonging to no language directory. Currently `generate-dashboard.py` (`ADR-37`), `generate-rule-table.py`, and the install script `install.sh` with its tests `install-test.sh` (`MILE-217`). |
+| `scripts/` | Repository tooling belonging to no language directory. Currently `generate-dashboard.py` (`ADR-37`), `generate-rule-table.py`, the install script `install.sh` with its tests `install-test.sh`, and the Homebrew formula renderer `homebrew-formula.sh` with its tests `homebrew-formula-test.sh` (`MILE-217`). |
 | `ts/` | TypeScript/Node: agent-harness integrations, editor plugins, dashboard. **Reserved; holds a README only.** |
 | `platform/` | Deployment targets and infrastructure, per environment. **Reserved; holds a README only.** |
 | `.urzua/` | This repository's own `config.yaml` and record templates -- the tool's configuration of itself. |
@@ -110,6 +110,9 @@ the speculative reservation this spec exists to stop accumulating.
 > | 2026-12-02 | Bumped to `0.11`. The layout table lists `.orch/`, the orchestration page's settings. **Why:** pull request 706 adds `.orch/config.yml`, at the org orchestrator's request of 2026-12-02 relaying the maintainer's decision that the page's Merge and Accept buttons work only for repositories that turn them on there. | **structural** |
 > | 2026-12-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 3dfcdd16fc11 -> 8f97f1082b39. Reason: Makefile adds the bench-stdin-path target, which runs scripts/bench-stdin-path.py (MILE-398), and lists it in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-08 | Bumped to `0.12`. The `.orch/` row names the Apply button and the review gates (`gates`) as well as Merge and Accept. **Why:** pull request 756 adds `gates.coderabbit` to `.orch/config.yml` (the maintainer's Apply, task 1642 on the org status page, at the org orchestrator's request relaying kit decision 0006), and the row had not named `page.apply`. | **structural** |
+> | 2026-12-14 | Bumped to `0.13`. The `scripts/` row names `homebrew-formula.sh` and `homebrew-formula-test.sh`. **Why:** `MILE-217`'s Homebrew formula is rendered by a script in `scripts/`, so the layout table has to say it lives there. | **substantive** |
+> | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7b3ad660ab0c. Reason: Makefile adds the homebrew-formula-test target, which runs scripts/homebrew-formula-test.sh, and lists it in .PHONY and in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7998f2ca5e99. Reason: added the test-changed and test-changed-script-test targets, put the latter in make ci, and extended the hooks-install help text; no existing target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 7998f2ca5e99 -> ed5b5ab0b623. Reason: Makefile: the test-changed target passes TEST_CHANGED_ARGS to the script and its help text names it; the ci target's prerequisites gained test-changed-script-test; no existing target's recipe changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` ed5b5ab0b623 -> 09b29e5ba3d7. Reason: Makefile: only the hooks-install help text changed since the last pin (pre-push runs test-changed once the hook change is applied). Correction to the previous row's reason: the change before it was only the test-changed recipe, which now passes TEST_CHANGED_ARGS, and its help text; the ci prerequisite change belongs to the earlier row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-15 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `Makefile` (Realized-by) 09b29e5ba3d7 and 7b3ad660ab0c -> 21e92ed95360; the new hash is the merged file's, which is the pinned file as merged by hand in the working tree, because git could not merge the two re-pinned commits of it automatically. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |

@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:0a3b3814accd3c3097c99dc9c5719415d56a3351b0948aa54cbec2cb9897d56f, code:.github/workflows/checks.yml@sha256:b6c9c0deaaad72f67fcdcf763765d81aef384e69bd316c8b9a6dd3bd2b99605b, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:a8aad8eb9938756dbc6f2ee40e8dd4d0010163d64a205fc30b63dc0fceb0fa6c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
+Realized-by: code:.github/workflows/ci.yml@sha256:0e38f4632eef4fb77f3271af22ffe8783bd084cd634429f9376b79c4aee1861f, code:.github/workflows/checks.yml@sha256:b6c9c0deaaad72f67fcdcf763765d81aef384e69bd316c8b9a6dd3bd2b99605b, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:a8aad8eb9938756dbc6f2ee40e8dd4d0010163d64a205fc30b63dc0fceb0fa6c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.32'
+Version: '0.33'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -135,6 +135,8 @@ workflow file.
   fails, and so does a non-`major` fragment that opens a line with `Breaking:`.
 - **`gate-action`**: the gate action's own tests (`.github/actions/urzua-gate/test.sh`): recorded-fixture
   rendering, update-in-place commenting, the history precondition and the installer's refusals.
+- **`install-script`** and **`homebrew-formula`**: `scripts/install-test.sh` and
+  `make homebrew-formula-test`, the install script's and the Homebrew formula renderer's tests.
 - **`gate-released`** (`gate (pinned release)`): the pinned release, installed through the same unit an
   adopter uses (checksum and attestation verified), run over this repository's corpus as of that release
   tag. Its version, sha256 and ref are bumped together by hand when a release is cut.
@@ -173,8 +175,8 @@ run, replaces the waiting run. Only whether that leaves a failed or missing requ
   pinned to `publish-release.yml`) or a sha256 the caller supplied, and only after the binary reports
   exactly the requested version. Its documentation names it by release tag, so the script a user runs is the
   one that release ships. Its tests, `scripts/install-test.sh` (`make install-script-test`, part of `make ci`),
-  run under bash and dash against a stubbed `curl`, `wget`, `gh` and `uname`, with no network. **No CI job runs
-  them yet:** that needs a job in `ci.yml`, a protected path, and its name in the `ci` job's `needs`.
+  run under bash and dash against a stubbed `curl`, `wget`, `gh` and `uname`, with no network. `ci.yml`'s and
+  `full.yml`'s `install-script` jobs run them.
 
 **`make ci`** runs the checks of this section that can run on a laptop (the tests through the same
 `ci-tests.sh`, unsharded; without nextest installed it falls back to plain `cargo test` and says so, and
@@ -288,6 +290,41 @@ The changeset gate once failed on the release PR because a re-run replayed the *
 taken before knope's own labelling step (`BUG-34`). The gate now reads the PR's current labels at run time
 rather than from the payload, which makes staleness unrepresentable — including on a re-run, which
 replays the original payload.
+
+## `homebrew-tap.yml` — the Homebrew formula (`MILE-217`)
+
+Writes `Formula/urzua.rb` in `urzuahq/homebrew-tap` for one release. It runs on `workflow_run` after
+each completed `publish release` run, and by hand (`workflow_dispatch` with a `tag`) to backfill a
+release. `publish-release.yml` does not call it, so a failure here cannot touch a release, and
+`workflow_run` always runs `main`'s copy of the file, which is what lets the `homebrew-tap` environment
+be limited to `main` and so gate a dispatch from any other branch. Three jobs, so the App token never shares a runner with repository code:
+
+- **`resolve`**: mirrors `publish-release.yml`'s own condition. A `workflow_run` is considered only when
+  the run succeeded, came from a `pull_request` event on the `release` branch of this repository; every
+  other run (a closed feature pull request, whose `publish release` run is skipped) skips the whole
+  workflow. The tag is `v` plus `rust/Cargo.toml`'s version at the run's head commit, read through the
+  API rather than checked out. A successful run always creates its release, so a release that cannot be
+  read is an error, not a no-op; a draft or prerelease is refused, and so is a release whose tagged tree
+  is not the head commit's tree. A dispatched tag
+  must be exactly `vX.Y.Z` and name a release.
+- **`render`** (`contents: read`, `attestations: read`): for `aarch64-apple-darwin` and
+  `x86_64-unknown-linux-gnu` it requires the sha256 digest the release publishes for the archive,
+  downloads it and verifies its build provenance with `scripts/install.sh`'s `gh attestation verify`
+  flags plus `--source-ref refs/heads/main` and `--source-digest` set to the tagged commit. `scripts/homebrew-formula.sh` then checks each archive against its digest and
+  renders the formula; a missing archive or digest, a malformed digest or a mismatch refuses the
+  render (`scripts/homebrew-formula-test.sh`, `make homebrew-formula-test`). The formula serves Apple
+  Silicon macOS and x86_64 Linux and refuses other CPUs through `depends_on arch:`.
+- **`publish`** (no `GITHUB_TOKEN` permissions, `environment: homebrew-tap`): mints a token for the
+  tap App limited to `homebrew-tap` and `contents: write`, and writes the formula through the contents
+  API on the tap's default branch. A formula identical to the rendering is left alone; one for the same
+  version with different content is overwritten; one naming a newer version, or no version at all, is
+  refused.
+
+**One-time setup** ([release App setup](../reference/release-app-setup.md#homebrew-tap)): create the
+`homebrew-tap` environment, limit its deployment branches to `main`, and move
+`HOMEBREW_TAP_APP_CLIENT_ID` and `HOMEBREW_TAP_APP_PRIVATE_KEY` from the repository into it. Until
+then the first run creates the environment unprotected and the job reads the repository-level secrets,
+so the workflow runs, but a dispatch from any branch can reach the token.
 
 ## `knope.toml` / `.changeset/*.md` — the fragment format (`ADR-29`)
 
@@ -411,3 +448,5 @@ replays the original payload.
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` 9c840c120c72 -> fd033360713f. Reason: test.sh: added run-step cases that run run-check.sh with a fake urzua and assert --actors-expected reaches check --base on every pull-request run (actors on/off, API failure, unrunnable helper) and not on a merge-queue run (MILE-419); existing cases unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` fd033360713f -> a8aad8eb9938. Reason: run-check.sh and test.sh: one comment each drops its '(MILE-375)' citation (published path; adopters cannot resolve our record ids); no code or test case changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-13 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/prepare-release.yml` f1c1a61778b5 -> feeb1717a47e. Reason: prepare-release.yml: the check-the-release-commit step admits M docs/reference/adopt.md and holds it to the release tag (unchanged with urzuahq/urzua@v<semver> tokens normalised, every token v<version>) (BUG-279); its error message names the adopt page; nothing else in the workflow changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-14 | Bumped to `0.33`. Documents `homebrew-tap.yml`, which writes the Homebrew formula to `urzuahq/homebrew-tap` on `workflow_run` after each successful `publish release` run of a merged release pull request, or by hand for a tag; the archives' digests and build provenance (pinned to `main` and the tagged commit) are checked before rendering, and the token job runs in the `homebrew-tap` environment, with its one-time setup; `ci.yml` and `full.yml` gain a `homebrew-formula` job running the renderer's tests, and the install-script paragraph no longer says no CI job runs `install-test.sh` (the `install-script` job does). **Why:** `MILE-217`'s last item asks for a Homebrew formula. `workflow_run` runs `main`'s copy of the workflow, which lets an environment limited to `main` gate a dispatch from any other branch. The workflow ships as a patch for the maintainer to apply, since `.github/workflows` is a protected path, and this spec describes it as that patch writes it. | **substantive** |
+> | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 0a3b3814accd -> 0e38f4632eef. Reason: ci.yml gains a homebrew-formula job (checkout, then make homebrew-formula-test) and lists it in the ci job's needs; no other job changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
