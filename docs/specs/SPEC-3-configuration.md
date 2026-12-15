@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.212'
+Version: '0.213'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1582,6 +1582,12 @@ authority:
   `info`: `true` on every `--base` run, `expected` (`MILE-375`) only on a run marked `--actors-expected`,
   which a pull-request run's caller passes and a merge-queue run, a local run and the pre-commit hook do
   not. Any other value is a load error. Enabling the rule with no `authority` is a load error.
+- **Which group a move needs.** `status.decider-group-needed` (`SPEC-2`, `ADR-109`, `MILE-391`), on by
+  default at `info`, reports every status move a status gate names with the gate's group and its logins
+  in `detail`, read from a committed table: the merge base's under `--base`, the commit `--at` names under
+  `--stdin-path`, and `HEAD`'s under `--stdin-path` with no `--at`, never the change's own. It never judges
+  who approved and never blocks; `diff.decider-required` is unchanged beside it. Its JSON shape is in
+  `docs/reference/check.md`.
 - **The actors file** is JSON the caller supplies and `check` never fetches: `{"schema": 1, "pr_author":
   LOGIN, "approvers": [LOGIN, ...]}`. The gate action writes it from the GitHub API, listing only the
   approvals given on the head commit, so an approval before a later push is not counted. A file that is
@@ -3623,3 +3629,4 @@ proves this configuration produces the three findings.
 > | 2026-12-14 | Bumped to `0.210`. `post-command.output`: `git status` compares a submodule's pointer and does not look inside it, so a moved pointer is still reported. **Why:** `MILE-427`, an independent review of #854. | **structural** |
 > | 2026-12-14 | Bumped to `0.211`. Adds `harness.update_command` (one line, no control character, U+2028/2029 or backtick) and `harness.guardrails.session-start.output.version` (`off`, `info` or `warning`; default `warning`, today's behaviour): `info` tells the agent alone, uncounted; `off` drops the line. **Why:** `MILE-428`: the maintainer asked to "turn it off or change its level" (relayed by the central session, ref 3736 correction), and to show a repo-set update command. | **substantive** |
 > | 2026-12-15 | Bumped to `0.212`. Adds `schedule.require_priority` and `schedule.max_in` and their rules `schedule.priority-missing` and `schedule.priority-cap`, both `warn` and on only where a type declares the key, with load errors for an undeclared status, a value not in `priority_order`, a non-positive cap and either key without `priority`. **Why:** the request, relayed by the org orchestrator on 2026-12-15 as "Roadmap hygiene, from the user (we are losing track)", for an opt-in way to hold a repository to stating priorities, none of this repository's Planned milestones carrying one; and the maintainer's decision 3813: "Yeah, I think we should have permissive by default, and they can opt in for more strictness." | **substantive** |
+> | 2026-12-15 | Bumped to `0.213`. `authority`: `status.decider-group-needed` names the decider group and logins a gated status move needs, read from a committed table. **Why:** `MILE-391`, implementing `ADR-109`'s needs-group finding for garita's adapter. | **substantive** |

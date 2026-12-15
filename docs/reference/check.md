@@ -171,6 +171,64 @@ change that did not touch it.
 | `detail` | Present on a finding whose rule computed values worth reading apart from `message`. `status.delivery-agreement` and `claim.status-agreement` carry `record`, `stated_status`, `computed_status` (or `claimed_status`) and, where the finding offers one, `repair_command`. |
 | `suggested_action` | Present when the fix is mechanical enough to name: a `kind` (`edit-field`, `edit-config`, `edit-section`, `run-command`, ...), an `op` (`set`, `add`, ...) and a `target` saying which file, field, section or config key. A program can act on it without reading `message`. |
 
+### A gated status move: `status.decider-group-needed`
+
+`status.decider-group-needed` (`ADR-109`, `MILE-391`) reports every status move an `authority`
+status gate names, and who must decide it. It never judges who approved: that is the reader of the
+host's approvals. Its severity is `info`, so it never sets `blocking`; `diff.decider-required` is
+unchanged beside it. It runs on a `--base` run and a `--stdin-path` run, and is `not-applicable`
+on a plain sweep, which has no committed copy to move from.
+
+The group's logins are read from a committed `authority` table, never from the change being
+judged: under `--base` from the base revision, under `--stdin-path` from the commit `--at` names,
+and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, even when the work
+tree's configuration differs. A gate the head declares and that revision does not is not reported;
+where that revision declares no `authority` or could not be read, the rule is `not-applicable`.
+
+The same revision decides what a record is: its type (by the directories that revision's
+configuration gives each type) and its status field come from that configuration too, so a change
+that renames a type or its status field cannot move a record out of a gate. Where that
+configuration does not load, the head's types and status field are used and a warning notice says
+so. The rule's own level comes from the change's configuration, and the type, field and gates do
+not: a configuration that sets `status.decider-group-needed: off` silences the rule. The rule is
+listed in a report only where the configuration declares `authority`: under `decider_table: head`,
+deleting `authority` in the change hides this rule, as it does `diff.decider-required`; under
+`decider_table: base`, the committed table still applies.
+
+```json
+{
+  "rule": "status.decider-group-needed",
+  "severity": "info",
+  "file": "docs/adr/ADR-0007-use-queue.md",
+  "line": null,
+  "message": "docs/adr/ADR-0007-use-queue.md: Status moved from 'Proposed' to 'Accepted' (gate: type adr to Accepted, Rejected); it needs a login in the decider group 'maintainers' (alice, bob)",
+  "detail": {
+    "record": "ADR-7",
+    "field": "Status",
+    "from": "Proposed",
+    "to": "Accepted",
+    "gate": "type adr to Accepted, Rejected",
+    "group": "maintainers",
+    "logins": ["alice", "bob"],
+    "authority_rev": "3f1c0d2e9b7a4c5d6e8f0a1b2c3d4e5f60718293"
+  }
+}
+```
+
+| `detail` key | Meaning |
+|---|---|
+| `record` | The record's id, or its path when it has no id (`file` is its path). |
+| `field` | The status field the type declares. |
+| `from` | Its committed value; omitted for a record that is new (or whose committed copy could not be read). |
+| `to` | Its value in the change. |
+| `gate` | The gate, as `diff.decider-required` names it. |
+| `group` | The gate's `by`: the decider group's id. |
+| `logins` | That group's logins, in the order the table lists them. |
+| `authority_rev` | The full commit id the table was read from. |
+
+One gated move a record makes under two gates is two findings. A consumer reads `detail` and
+never parses `message`.
+
 ## Reading a report in a script
 
 ```sh

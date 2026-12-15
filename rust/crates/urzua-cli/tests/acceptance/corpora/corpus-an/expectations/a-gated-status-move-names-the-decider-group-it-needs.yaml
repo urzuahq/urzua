@@ -1,0 +1,13 @@
+id: a-gated-status-move-names-the-decider-group-it-needs
+corpus: corpus-an
+# ADR-1 moves from Proposed to Accepted, which the maintainers gate names. The
+# rule reports who must decide it, read from the base revision's table.
+commits:
+  - write:
+      docs/adr/ADR-1-queue.md: "# ADR-1: Queue\n\nStatus: Accepted\n\nprose\n"
+invocation: [check, --base, base]
+expect_exit: 0
+expect_findings:
+  - {rule: status.decider-group-needed, severity: info, file: docs/adr/ADR-1-queue.md, message_contains: "needs a login in the decider group 'maintainers' (Alice)"}
+expect_rules_ran:
+  - status.decider-group-needed

@@ -111,6 +111,14 @@ impl Finding {
         self
     }
 
+    /// One computed list, carried in `detail` as its own field.
+    pub fn with_detail_list(mut self, key: &str, values: Vec<String>) -> Self {
+        self.detail
+            .get_or_insert_with(Default::default)
+            .insert(key.to_string(), DetailValue::List(values));
+        self
+    }
+
     /// The finding sits on this line of its file.
     pub fn at(mut self, line: usize) -> Self {
         self.line = Some(line);

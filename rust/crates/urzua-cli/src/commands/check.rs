@@ -118,6 +118,10 @@ struct Context<'a> {
     actors_expected: bool,
     /// The base revision's `authority` table (`authority.decider_table`).
     base_authority: urzua_core::authority::BaseAuthority,
+    /// The full commit id `base_authority` was read from.
+    base_authority_rev: Option<String>,
+    base_record_types:
+        Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
     /// The checkout's config with the base revision's stricter decider-gate
     /// settings applied (the rule's level and options, an `authority` the head
     /// dropped); `None` when the head's own config is what runs.
@@ -409,6 +413,8 @@ impl<'a> Context<'a> {
             session_receipts: self.session_receipts.as_ref(),
             actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
+            base_authority_rev: self.base_authority_rev.as_deref(),
+            base_record_types: self.base_record_types.as_ref(),
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
             tree: &self.tree,
@@ -2171,6 +2177,9 @@ struct DiffInputs {
     committed_headers: Option<rules::CommittedHeaders>,
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
+    base_authority_rev: Option<String>,
+    base_record_types:
+        Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
     gate_config: Option<Config>,
     fail_on: urzua_core::config::FailOn,
 }
@@ -2305,12 +2314,18 @@ fn load_added_row_days(
 }
 
 /// The types an authority status or creation gate names (the head's and the
-/// base revision's), read only when `diff.decider-required` will use them.
+/// base revision's), read only when `diff.decider-required` or
+/// `status.decider-group-needed` will use them.
 fn gated_type_names<'a>(
     rule_config: &'a Config,
     base_authority: &'a urzua_core::authority::BaseAuthority,
 ) -> std::collections::BTreeSet<&'a str> {
-    if enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED).is_none() {
+    if enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED).is_none()
+        && rule_config
+            .rules
+            .get(rules::RULE_STATUS_DECIDER_GROUP_NEEDED)
+            .is_some_and(|s| s.level == RuleLevel::Off)
+    {
         return Default::default();
     }
     let mut types = rule_config
@@ -2348,7 +2363,15 @@ fn load_deleted_records(
         urzua_core::authority::DeciderTable::Base | urzua_core::authority::DeciderTable::Both
             if !gated_types.is_empty() =>
         {
-            load_base_record_types(session, c, notices)
+            load_base_record_types(
+                session,
+                c,
+                notices,
+                (
+                    rules::RULE_DIFF_DECIDER_REQUIRED,
+                    "a deleted record is matched to its type by the head's declarations only",
+                ),
+            )
         }
         _ => None,
     };
@@ -2401,6 +2424,10 @@ fn read_diff_inputs(
     let changed_paths = changes.map(|c| c.changed.iter().cloned().collect());
     let base_gate = load_base_gate(session, changes, notices);
     let base_authority = base_gate.authority.clone();
+    let base_authority_rev = changes
+        .filter(|_| base_authority.declared().is_some())
+        .and_then(|c| urzua_io::resolve_commit(repo_root, &c.merge_base).ok());
+    let base_record_types = committed_record_types(session, changes, &base_authority_rev, notices);
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);
     let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
@@ -2445,6 +2472,8 @@ fn read_diff_inputs(
         committed_headers,
         deleted_records,
         base_authority,
+        base_authority_rev,
+        base_record_types,
         gate_config,
         fail_on,
     })
@@ -2584,6 +2613,7 @@ fn load_base_record_types(
     session: &Session,
     changes: &urzua_io::GitChanges,
     notices: &mut Vec<Notice>,
+    (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
     let rel = crate::discovery::relative_to_root(&session.repo_root, &session.config_path).ok()?;
     let text = urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, &rel)
@@ -2593,13 +2623,36 @@ fn load_base_record_types(
         Err(e) => {
             notices.push(Notice {
                 severity: NoticeSeverity::Warning,
-                subject: rules::RULE_DIFF_DECIDER_REQUIRED.to_string(),
-                message: format!("the base revision's config does not load ({e}), so a deleted record is matched to its type by the head's declarations only"),
+                subject: subject.to_string(),
+                message: format!(
+                    "the base revision's config does not load ({e}), so {consequence}"
+                ),
                 detail: None,
             });
             None
         }
     }
+}
+
+/// The record types of the config the committed `authority` table came from,
+/// so `status.decider-group-needed` reads a record's type and status field
+/// from the same revision as the gates.
+fn committed_record_types(
+    session: &Session,
+    changes: Option<&urzua_io::GitChanges>,
+    rev: &Option<String>,
+    notices: &mut Vec<Notice>,
+) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
+    let c = changes.filter(|_| rev.is_some())?;
+    load_base_record_types(
+        session,
+        c,
+        notices,
+        (
+            rules::RULE_STATUS_DECIDER_GROUP_NEEDED,
+            "a record's type and status field are read from the head's declarations",
+        ),
+    )
 }
 
 /// The notices the decider gate owes a run: the missing-actors one and the
@@ -2795,13 +2848,7 @@ fn load_context<'a>(
     } else {
         (Default::default(), HashMap::new())
     };
-    notices.extend(crate::discovery::missing_record_notices(
-        &discovered.unstaged_deletions,
-    ));
-    notices.extend(crate::discovery::drift_notices(
-        drift.shallow,
-        &drift.git_problems,
-    ));
+    discovery_notices(discovered, &drift, &mut notices);
 
     let claim_wanted = selection_wants(selection, &[rules::RULE_EMBODIMENT_CLAIM_EXPIRED])
         && enabled_setting(config, rules::RULE_EMBODIMENT_CLAIM_EXPIRED).is_some();
@@ -2857,6 +2904,8 @@ fn load_context<'a>(
             session_receipts: diff.receipts,
             actors_expected: false,
             base_authority: diff.base_authority,
+            base_authority_rev: diff.base_authority_rev,
+            base_record_types: diff.base_record_types,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,
             repo_root: repo_root.clone(),
@@ -2871,6 +2920,20 @@ fn load_context<'a>(
         },
         notices,
     ))
+}
+
+fn discovery_notices(
+    discovered: &urzua_io::DiscoveredFiles,
+    drift: &crate::discovery::DriftedRecords,
+    notices: &mut Vec<Notice>,
+) {
+    notices.extend(crate::discovery::missing_record_notices(
+        &discovered.unstaged_deletions,
+    ));
+    notices.extend(crate::discovery::drift_notices(
+        drift.shallow,
+        &drift.git_problems,
+    ));
 }
 
 /// The discovered paths that are not staged for deletion.
