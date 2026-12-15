@@ -35,9 +35,12 @@ use crate::emit_verdict;
 use crate::session::Workspace;
 
 mod ask;
+mod judge;
 mod outside;
 pub(super) mod question;
 pub(super) mod unjudged;
+
+pub use judge::run_judge;
 
 /// Who is acting. An absent actor is treated as an agent: the safer reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

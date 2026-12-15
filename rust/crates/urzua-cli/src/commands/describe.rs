@@ -98,6 +98,16 @@ const COMMANDS: &[Entry] = &[
         ..base("import", true)
     },
     base("init", false),
+    Entry {
+        profile: "gate",
+        kind: Some("records"),
+        metrics: &["paths", "records"],
+        stdin: Some((
+            "json",
+            "One judge query (RFC-7): schema, query \"judge\", base (a full commit id, or null for the work tree), person, paths [{path, content (base64)}], and urzua's own actor and ask.",
+        )),
+        ..base("judge", true)
+    },
     base("harness install", false),
     base("harness status", true),
     base("harness update", false),
