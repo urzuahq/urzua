@@ -700,3 +700,13 @@ pub fn judges_decision_types(config: &Config) -> Vec<JudgedType> {
         false => Vec::new(),
     }))
 }
+
+/// Every headed type, where a change reaches it: the rule reads the status
+/// field of each changed record, declared or defaulted. A configuration that
+/// declares no `authority` does not run the rule, so it judges nothing there.
+pub fn judges_status_field_under_base(config: &Config) -> Vec<JudgedType> {
+    if config.authority.is_none() {
+        return Vec::new();
+    }
+    under_base(judges_headed_types(config))
+}

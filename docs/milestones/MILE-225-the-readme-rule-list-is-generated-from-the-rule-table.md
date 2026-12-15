@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7FVTJ4BVJY5D0AEX22774F7
 Status: Done
-Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:7b3ad660ab0c84d5eb603cd3f79845f97dda573b8cce8511f329dba7fcf5b203, code:README.md@sha256:3b6a9333a73f3b3a189dd855471fad0b823c1513a297d9fc8327a5b5bbcde039
+Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:7b3ad660ab0c84d5eb603cd3f79845f97dda573b8cce8511f329dba7fcf5b203, code:README.md@sha256:f01dca5758eecd9f9897b75c9aa3ea63d63cdb0efa6586ecc708335fbaa03126
 Phase: '1'
 Track: user-docs
 Blocked-on: null
@@ -19,7 +19,7 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 ## Done means
 
 - The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:7b3ad660ab0c84d5eb603cd3f79845f97dda573b8cce8511f329dba7fcf5b203
-- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:3b6a9333a73f3b3a189dd855471fad0b823c1513a297d9fc8327a5b5bbcde039, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
+- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:f01dca5758eecd9f9897b75c9aa3ea63d63cdb0efa6586ecc708335fbaa03126, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
 
 > **Revision log**
 >
@@ -37,3 +37,4 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` b5e152f999bf -> 9bad594243c7. Reason: README.md: the gate example's version v0.4.7 -> v0.4.23 and nothing else; the rule list is untouched **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 8f97f1082b39 -> 7b3ad660ab0c. Reason: Makefile adds the homebrew-formula-test target, which runs scripts/homebrew-formula-test.sh, and lists it in .PHONY and in make ci; no other target changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` 9bad594243c7 -> 3b6a9333a73f. Reason: check_integration.rs: the all-rules header-none fixture type gains a Priority field and schedule.priority, require_priority and max_in so the two new schedule rules are examined; table.rs: adds the schedule.priority-missing and schedule.priority-cap rule definitions, default-on entries and Declaration variants; check.rs: declaration_read_by names the two new declarations; catalog.rs: adds the two rule id constants; schedule.rs: Schedule gains require_priority and max_in with load validation; SPEC-3: documents the two keys and bumps Version to 0.212; README.md: rule count 89 to 91 and the schedule family row; SPEC-2: regenerated rule table; no existing behaviour changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` 3b6a9333a73f -> f01dca5758ee. Reason: merge of origin/main: the pinned files hold main's schedule.priority-missing and schedule.priority-cap additions (catalog.rs ids, table.rs definitions and Declaration variants, check.rs declaration_read_by, schedule.rs, report.rs) beside this branch's status.decider-group-needed; SPEC-3 and README carry both rows and rule count 92; no existing behaviour changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
