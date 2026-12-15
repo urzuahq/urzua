@@ -3,7 +3,7 @@ Stable-Id: 01M7N42HDWJD8S05QXNCX3NAE3
 Status: Planned
 Phase: '1'
 Track: integrations
-Blocked-on:
+Blocked-on: Held on MILE-395; moot once the kit installs its own files
 Priority: P3
 ---
 # 343 — A change to the harness bundle carries this repository's regenerated installed files without a hand-applied patch
@@ -28,3 +28,4 @@ The files `urzua harness install` writes into this repository (`.claude/`, the p
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-18 | Initial record, `Status: Planned`. **Why:** one pull request on 2026-11-17 needed ten hand-applied patches to protected files, and the red test they left hid five other failures. | **structural** |
+> | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is moot once the kit installs its own files, to be closed then. | **structural** |

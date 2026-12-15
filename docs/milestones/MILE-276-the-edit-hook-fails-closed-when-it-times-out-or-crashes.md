@@ -3,7 +3,7 @@ Stable-Id: 01M7GY7PG2WDWVMDZN5Q84CABH
 Status: Planned
 Phase: '1'
 Track: accountability-identity
-Blocked-on: null
+Blocked-on: Held on MILE-395; superseded by ADR-114 item 1 (a hook that cannot run urzua reports and lets the edit through), so the fail-closed setting is not built in urzua
 Priority: P3
 ---
 # 276 — The edit hook fails closed when it times out or crashes
@@ -27,3 +27,4 @@ The harness research of 2026-11-16 compared the hook, approval, sandbox and audi
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-16 | Initial record, `Status: Planned`. **Why:** Filed from the harness research of 2026-11-16, which the maintainer asked for that day. | **structural** |
+> | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is superseded by `ADR-114` item 1, which made an unjudged edit report and pass; to be closed with `superseded-by-decision` once the maintainer confirms. | **structural** |

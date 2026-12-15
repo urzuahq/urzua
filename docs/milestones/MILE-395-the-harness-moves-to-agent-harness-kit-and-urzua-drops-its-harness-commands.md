@@ -3,9 +3,9 @@ Stable-Id: 01M8STS44NNEE0YVZ6EQJH6FNG
 Status: Planned
 Phase: '2'
 Track: harness
-Blocked-on: garita's judge query is not wired into the harness yet
+Blocked-on: MILE-434, the deprecation release that must precede removal
 Implements: ADR-109
-Depends-on: MILE-392
+Depends-on: MILE-392, MILE-434
 Priority: P3
 ---
 # 395 — The harness moves to agent-harness-kit and urzua drops its harness commands
@@ -31,3 +31,4 @@ The maintainer, in the org orchestrator's thread on 2026-12-01, relayed verbatim
 > |---|---|---|
 > | 2026-12-01 | Initial record, `Status: Planned`. **Why:** the maintainer approved the org plan (quoted above, relayed verbatim by the org orchestrator on 2026-12-01); filed at the orchestrator's request as planned work, not built. | **structural** |
 > | 2026-12-07 | `Phase` 1 -> 2 (release plan cut list). **Why:** the maintainer adopted urzua's release plan and its cut list on the org status page on 2026-12-07, decision 1156: "a: Adopt the plan and the cut list"; blocked externally, and a cross-repo migration rather than the adopter's linter. | **structural** |
+> | 2026-12-15 | `Blocked-on` and `Depends-on` corrected; `Status` unchanged. **Why:** the old line said garita's judge query was not wired into the harness yet, but garita 0.4.0 already ships it; removal now waits on the move (`MILE-432`), parity (`MILE-433`) and the deprecation release (`MILE-434`), at least 7 days and 2 releases after it. The extraction plan was approved in decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things." | **structural** |

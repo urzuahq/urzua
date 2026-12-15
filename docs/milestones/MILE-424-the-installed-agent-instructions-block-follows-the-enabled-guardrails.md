@@ -4,7 +4,7 @@ Status: Planned
 Phase: '1'
 Track: harness
 Implements: ADR-89
-Blocked-on:
+Blocked-on: Held on MILE-395; fix in urzua only if it corrects a defect in shipped behaviour, otherwise it waits for the kit
 Priority: P3
 ---
 # 424 — The installed agent-instructions block follows the enabled guardrails
@@ -37,3 +37,4 @@ written into every repository, is the hardcoded assumption the config-driven the
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-11 | Filed as Planned. **Why:** found while removing this repository's ADR and RFC type gates at the maintainer's instruction of 2026-12-11 ("Yeah can we just remove the agents can't move an ADR or RFC"): the installed block contradicts the amended `AGENTS.md`. | **substantive** |
+> | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is built in urzua only if it corrects a defect in shipped behaviour (the maintainer's answer 5 of the plan), otherwise built in the kit. | **structural** |

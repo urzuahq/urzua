@@ -3,7 +3,7 @@ Stable-Id: 01M82JQFE3N10A9C8PJA58AWVD
 Status: Planned
 Phase: '1'
 Track: harness
-Blocked-on:
+Blocked-on: Held on MILE-395; refile in agent-harness-kit and drop here
 Priority: P3
 ---
 # 356 — harness status reports a bundle hook entry the lock does not list
@@ -28,3 +28,4 @@ An independent review of #622 (the `MILE-354` branch) showed that `MILE-354`'s p
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-22 | Done-means item added: an entry the lock does not list but settings wire with an edited body gets no finding, in `harness status` or in the session-start check. **Why:** the independent review of #622 found it, and the review of #625 reproduced it in the session-start check. | **substantive** |
+> | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is refiled in the kit once it exists, then dropped here. | **structural** |

@@ -4,7 +4,7 @@ Status: Planned
 Phase: '2'
 Track: harness
 Implements: RFC-56
-Blocked-on: —
+Blocked-on: Held on MILE-395; refile in agent-harness-kit and drop here
 Priority: P3
 ---
 # 411 — harness status counts how often each guard fired
@@ -32,3 +32,4 @@ file a milestone".
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Filed `Planned`. **Why:** decision 2129 (org status page, 2026-12-09), the maintainer's answer to `RFC-56`'s open question: "a: yes, file a milestone". | **structural** |
+> | 2026-12-15 | `Blocked-on` set to hold this on `MILE-395`; `Status` unchanged. **Why:** the harness is moving to agent-harness-kit and new harness features in urzua are frozen except fixes (decision 3885: "Yes, I'm okay with that ... Let's pull the harness kit out. Let's do it. I authorize that. All right, everything sounds good. I'm good with these things."); this item is refiled in the kit once it exists, then dropped here. | **structural** |
