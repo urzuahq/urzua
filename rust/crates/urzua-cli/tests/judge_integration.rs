@@ -473,3 +473,162 @@ fn judge_and_harness_run_edit_agree_on_this_repository() {
     assert_parity(&root, ".urzua/config.yaml", &config);
     assert_eq!(assert_parity(&root, workflow, &checks), "block");
 }
+
+/// `urzua harness run edit` with the adapter's `ask`, run by `cmd`.
+fn harness_run_edit_as(
+    mut cmd: Command,
+    dir: &Path,
+    path: &str,
+    content: &str,
+    ask: Option<&Value>,
+) -> Value {
+    use std::io::Write;
+    let mut request = json!({
+        "event": "edit", "tool": "Write", "paths": [dir.join(path)],
+        "content": content, "actor": "agent", "cwd": dir,
+    });
+    if let Some(a) = ask {
+        request["ask"] = a.clone();
+    }
+    let mut child = cmd
+        .args(["harness", "run", "edit"])
+        .env_remove("URZUA_HOOK_OVERRIDE")
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    v.as_object_mut().unwrap().remove("schema_version");
+    v
+}
+
+/// The SPEC-24 verdict `harness run edit` gives, and the judge report for the
+/// same edit with `base`, `person` and `ask`; both run with `gh` answering
+/// `login`.
+fn both(
+    dir: &Path,
+    (base, person, ask): (Value, Value, Option<Value>),
+    path: &str,
+    content: &str,
+    login: &str,
+) -> (Value, Value) {
+    let gh = common::gh_login_dir(login);
+    let expected = harness_run_edit_as(common::urzua_as(&gh), dir, path, content, ask.as_ref());
+    let mut q = query(base, person, path, content);
+    if let Some(a) = ask {
+        q["ask"] = a;
+    }
+    let (report, code) = run_judge_with(common::urzua_as(&gh), dir, &q.to_string());
+    assert_readable(&report, code, &q);
+    (expected, report)
+}
+
+/// Review of #869, finding 1: a link in the work tree is the file it reaches,
+/// whatever `base` names. A symlink and a hard link to the protected
+/// configuration, and a symlink to a record moved into a gated status, are
+/// refused with a commit `base` exactly as with `null`, and as the editor hook
+/// blocks them.
+#[test]
+fn a_link_in_the_work_tree_is_judged_as_the_file_it_reaches_at_any_base() {
+    let dir = repo("links", "");
+    let sha = head(&dir);
+    std::os::unix::fs::symlink(".urzua/config.yaml", dir.join("link.yml")).unwrap();
+    std::fs::hard_link(dir.join(".urzua/config.yaml"), dir.join("hard.yml")).unwrap();
+    std::os::unix::fs::symlink(ADR, dir.join("n2.md")).unwrap();
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    for (path, content) in [
+        ("link.yml", config.clone()),
+        ("hard.yml", config),
+        ("n2.md", accepted()),
+    ] {
+        for base in [Value::Null, json!(sha)] {
+            let (expected, report) = both(
+                &dir,
+                (base.clone(), Value::Null, None),
+                path,
+                &content,
+                "nobody",
+            );
+            assert_eq!(expected["verdict"], "block", "{path}: {expected}");
+            assert_eq!(
+                report["verdict"]["kind"], "refuse",
+                "{path} at {base}: {report}"
+            );
+        }
+    }
+}
+
+/// Review of #869, finding 2: `urzua judge` judges an agent's edit; a caller
+/// cannot switch the agent gates off by saying it is a person.
+#[test]
+fn an_actor_other_than_agent_is_not_run() {
+    let dir = repo("actor", "");
+    for actor in [json!("human"), json!("person"), json!(null)] {
+        let mut q = query(Value::Null, Value::Null, ADR, &accepted());
+        q["actor"] = actor;
+        let (report, code) = judge(&dir, &q);
+        assert_not_run(&report, code, "usage");
+    }
+    let mut agent = query(Value::Null, Value::Null, ADR, &accepted());
+    agent["actor"] = json!("agent");
+    let (report, _) = judge(&dir, &agent);
+    assert_eq!(report["verdict"]["kind"], "refuse", "{report}");
+}
+
+/// Review of #869, finding 3: parity with `harness run edit` with a person,
+/// with `ask.available` true and false under `in_session: ask`, and with a
+/// commit base on a clean tree.
+#[test]
+fn judge_and_harness_run_edit_agree_with_a_person_an_ask_and_a_sha_base() {
+    let dir = repo("parity-ask", ", in_session: ask");
+    let sha = head(&dir);
+    let invalid = PROPOSED.replace("Status: Proposed", "Status: Proposed\nAccepted-on: someday");
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    let yes = json!({"available": true, "why_not": ""});
+    let no = json!({"available": false, "why_not": "the host shows no prompt here"});
+    let mut seen = Vec::new();
+    for base in [Value::Null, json!(sha)] {
+        for ask in [None, Some(yes.clone()), Some(no.clone())] {
+            for (path, content) in [
+                (ADR, body_edit()),
+                (ADR, accepted()),
+                (ADR, invalid.clone()),
+                (".urzua/config.yaml", config.clone()),
+            ] {
+                let (expected, report) = both(
+                    &dir,
+                    (base.clone(), json!("Alice"), ask.clone()),
+                    path,
+                    &content,
+                    "Alice",
+                );
+                assert_eq!(
+                    report["harness_verdict"], expected,
+                    "{path} at {base} with ask {ask:?}"
+                );
+                seen.push(expected["verdict"].as_str().unwrap().to_string());
+            }
+        }
+    }
+    assert!(seen.iter().any(|v| v == "ask"), "{seen:?}");
+    assert!(seen.iter().any(|v| v == "block"), "{seen:?}");
+    assert!(seen.iter().any(|v| v == "allow"), "{seen:?}");
+}
+
+/// Review of #869, finding 5: base64 with non-canonical padding bits is refused.
+#[test]
+fn non_canonical_base64_is_not_run() {
+    let dir = repo("b64", "");
+    let mut q = query(Value::Null, Value::Null, ADR, "M");
+    q["paths"][0]["content"] = json!("TR==");
+    let (report, code) = judge(&dir, &q);
+    assert_not_run(&report, code, "usage");
+}

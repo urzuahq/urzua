@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:5d441dceb2feeeb02c4a12bd47106685a3c849e313aab5edb898fc3255e84d33, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:84c8df244c9a03b9362bff23ecfd370e7e69c86bad82aaf17f0e76cbed738e38, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:68ddc79cacd64cdd0f6ff7f611f86e3c9ab9ef404971d2b0707fd2b03e61fdfd, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:996e715909b553bfce713b2c47117ffe5aa0362aacdeb33909f683db393f43d4, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:5f291502455b9cec4442c2992bf28cf4c984b1b4118d68d2031ffedd510d5fc0, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:90c7028c3b150ea5b98ffc8102b50901e403ce25d449c7e2e83dc612f206d420, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:b41918e7bff5ad1434de85e8e92d66ea94afea6d7ea8a67a0f39b6e21e561831, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:823f46bd30d23132132e74ed6fd316b9675b24befd772024cd1ba3fbc481396b, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.72'
+Version: '0.73'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -188,10 +188,13 @@ line at the end of `message`, which the hook relays to both as before. So the li
 
 `urzua judge` (`MILE-431`, `ADR-109`) gives the edit verdict above to a caller that speaks the agent CLI
 contract's RFC-7 instead of this request. It reads one judge query on stdin (`schema`, `query: "judge"`,
-`base`, `person`, `paths [{path, content}]` with the content in base64, and of this request only `actor`
-and `ask`, as urzua's own keys) and judges each path through the same code as `harness run edit`, as an
+`base`, `person`, `paths [{path, content}]` with the content in base64, and of this request only `actor`,
+absent or `agent` and nothing else, and `ask`, as urzua's own keys) and judges each path through the same code as `harness run edit`, as an
 edit request naming that one path with its content. A commit `base` is judged in a checkout of that
-commit, as `check --stdin-path --at` is; a null `base` is judged against the work tree, as here. It
+commit, as `check --stdin-path --at` is, except that the file the write reaches is found in the work
+tree (the path as written, as its symlinks resolve, and each protected or gated file it is hard-linked
+to), each of those paths judged in the checkout and the strictest verdict standing; a null `base` is
+judged against the work tree, as here. It
 prints RFC-7's judge report: `status`, `blocking`, `findings` (those of `check --stdin-path`, the
 `status.decider-group-needed` finding carrying `needs`), `examined`, a `verdict` of `allow`, `ask` or
 `refuse`, and the verdict of this spec under `harness_verdict` for the path that decided the call.
@@ -463,3 +466,4 @@ with this amendment records the correction.
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 7f8e70d193f9 -> cf4664244585, `rust/crates/urzua-cli/src/harness/hook/claude_code.rs` 300ebc84ad17 -> 5f291502455b. Reason: Read each pinned file's diff. claude_code.rs: the session-start non-allow branch appends the verdict's agent text to additionalContext and leaves systemMessage as the message; run.rs: only the Extra::Agent doc comment changed; urzua-core harness.rs: the unreachable session-start-with-on_unjudged keys branch is removed; SPEC-3 and SPEC-24: one collapsed revision row each and the version, 0.211 and 0.71. The pinned claims still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Bumped to `0.72`. Adds the judge query: `urzua judge` reads RFC-7's judge query and prints its judge report, each path's verdict given by the same code as `harness run edit` and nested as `harness_verdict`; a commit `base` is judged as `check --stdin-path --at` is, a null one against the work tree; an override or the question route is refused as `not-run`. **Why:** `MILE-431`, phase 1 of `ADR-109`'s extraction, the maintainer's decision 3885 quoted there. | **substantive** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` cf4664244585 -> 5d441dceb2fe, `rust/crates/urzua-cli/src/harness/mod.rs` 11ce03f714d6 -> 996e715909b5. Reason: Read each pinned file's diff. main.rs: adds the Judge command variant (doc comment), its dispatch to harness::run_judge and its name in command_name; harness/run.rs: adds mod judge and pub use judge::run_judge; harness/mod.rs: re-exports run_judge; commands/describe.rs: adds the judge entry (gate, safe, json stdin). No existing behaviour changed; the pinned claims still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-15 | Bumped to `0.73`. The judge query: with a commit `base` the file a write reaches is found in the work tree (symlinks and hard links) and each such path judged at `base`; `actor` is absent or `agent` only. **Why:** review of #869 (findings 1 and 2), `MILE-431`. | **substantive** |

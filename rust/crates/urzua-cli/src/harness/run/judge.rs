@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 use urzua_core::report::{CouldNotRun, FailureKind, Notice, NoticeSeverity, Report};
 use urzua_core::rules::RULE_STATUS_DECIDER_GROUP_NEEDED;
 
+use super::super::gate;
 use super::{judge_edit, Request, Verdict};
 use crate::commands::check::{execute, CheckArgs};
 
@@ -131,22 +132,99 @@ fn judge(config: Option<PathBuf>) -> Result<JudgeReport, Refusal> {
     let judging_root = checkout
         .as_ref()
         .map_or_else(|| repo_root.clone(), |c| c.path().to_path_buf());
-    crate::session::Workspace::open(&[judging_root.clone()], config.clone())
+    let ws = crate::session::Workspace::open(&[judging_root.clone()], config.clone())
         .map_err(|e| (FailureKind::Config, format!("urzua judge: {}", e.message)))?;
     let here = std::env::current_dir().ok();
-    let report = judge_paths(config, &query, &repo_root, &judging_root);
+    let roots = Roots {
+        work_tree: &repo_root,
+        judging: &judging_root,
+        policy: &ws.config,
+    };
+    let report = judge_paths(config, &query, &roots);
     if let Some(here) = here {
         let _ = std::env::set_current_dir(here);
     }
     report
 }
 
+/// Where a call is judged: the work tree the write lands in, the tree whose
+/// configuration and records judge it (a checkout of a commit `base`, else
+/// the work tree), and that tree's configuration.
+struct Roots<'a> {
+    work_tree: &'a Path,
+    judging: &'a Path,
+    policy: &'a urzua_core::config::Config,
+}
+
+/// The editor hook's verdict on writing `text` to `rel`. With a commit `base`
+/// the file the write reaches is found in the work tree, as the hook finds it
+/// (the path as written, as its symlinks resolve, and each protected or gated
+/// file it is hard-linked to), and each of those paths is judged in the
+/// checkout of `base`; the strictest verdict stands.
+fn verdict_for(
+    config: Option<PathBuf>,
+    query: &Query,
+    roots: &Roots<'_>,
+    rel: &str,
+    text: &str,
+) -> Result<Verdict, Refusal> {
+    let judge_at = |alias: &Path| -> Result<Verdict, Refusal> {
+        let _ = std::env::set_current_dir(roots.judging);
+        let mut v = judge_edit(
+            config.clone(),
+            request(query, &roots.judging.join(alias), text)?,
+        );
+        if let Some(p) = v.path.as_deref() {
+            if let Ok(inside) = Path::new(p).strip_prefix(roots.judging) {
+                v.path = Some(roots.work_tree.join(inside).to_string_lossy().to_string());
+            }
+        }
+        Ok(v)
+    };
+    if roots.judging == roots.work_tree {
+        return judge_at(Path::new(rel));
+    }
+    let abs = roots.work_tree.join(rel);
+    let mut aliases = vec![PathBuf::from(rel)];
+    let mut entries = gate::protected_entries(roots.policy);
+    entries.extend(gate::engine_owned(roots.policy.override_log.as_deref()));
+    let found = super::resolved_rel(roots.work_tree, &abs)
+        .into_iter()
+        .chain(gate::hardlink_aliases(
+            roots.work_tree,
+            &abs,
+            &entries,
+            &gate::gated_record_dirs(roots.policy),
+        ));
+    for alias in found {
+        if !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+    }
+    let strictness = |v: &Verdict| match v.verdict {
+        "block" => 2,
+        "allow" | "allow-with-warnings" | "not-governed" | "allow-unjudged" => 0,
+        _ => 1,
+    };
+    let mut decided: Option<Verdict> = None;
+    for alias in &aliases {
+        let v = judge_at(alias)?;
+        if decided
+            .as_ref()
+            .is_none_or(|d| strictness(&v) > strictness(d))
+        {
+            decided = Some(v);
+        }
+    }
+    Ok(decided.expect("the path as written is always judged"))
+}
+
 fn judge_paths(
     config: Option<PathBuf>,
     query: &Query,
-    repo_root: &Path,
-    judging_root: &Path,
+    roots: &Roots<'_>,
 ) -> Result<JudgeReport, Refusal> {
+    let repo_root = roots.work_tree;
     let mut findings = Vec::new();
     let mut notices = Vec::new();
     let mut records = 0;
@@ -154,11 +232,7 @@ fn judge_paths(
     for (rel, bytes) in &query.paths {
         let text = String::from_utf8(bytes.clone())
             .map_err(|_| usage(format!("the content of '{rel}' is not UTF-8")))?;
-        let _ = std::env::set_current_dir(judging_root);
-        let verdict = judge_edit(
-            config.clone(),
-            request(query, &judging_root.join(rel), &text)?,
-        );
+        let verdict = verdict_for(config.clone(), query, roots, rel, &text)?;
         let _ = std::env::set_current_dir(repo_root);
         let mine = proposed_findings(config.clone(), query, repo_root, rel, text, &mut notices);
         if mine.is_some() {
@@ -454,8 +528,8 @@ fn parse(input: &str) -> Result<Query, Refusal> {
     }
     let actor = match map.get("actor") {
         None => None,
-        Some(Value::String(a)) if a == "agent" || a == "human" => Some(a.clone()),
-        Some(_) => return Err(usage("actor is 'agent' or 'human'")),
+        Some(Value::String(a)) if a == "agent" => Some(a.clone()),
+        Some(_) => return Err(usage("actor is 'agent' or absent: urzua judge judges an agent's proposed edit, and a person edits outside the harness")),
     };
     let ask = map.get("ask").cloned();
     if let Some(a) = &ask {
@@ -554,6 +628,10 @@ fn base64(text: &str) -> Option<Vec<u8>> {
             n = (n << 6) | digit(c)?;
         }
         n <<= 6 * pad as u32;
+        // Non-canonical padding: bits the padding drops must be zero.
+        if n & ((1u32 << (8 * pad as u32)) - 1) != 0 {
+            return None;
+        }
         let got = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
         out.extend_from_slice(&got[..3 - pad]);
     }
@@ -570,7 +648,7 @@ mod tests {
         assert_eq!(base64("TQ==").unwrap(), b"M");
         assert_eq!(base64("TWE=").unwrap(), b"Ma");
         assert_eq!(base64("TWFu").unwrap(), b"Man");
-        for bad in ["TQ", "T===", "TQ==TWFu", "@@@@", "TW Fu"] {
+        for bad in ["TQ", "T===", "TQ==TWFu", "@@@@", "TW Fu", "TR==", "TWF="] {
             assert!(base64(bad).is_none(), "{bad}");
         }
     }
