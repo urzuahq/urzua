@@ -26,8 +26,16 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn config(logins: &str) -> String {
+    config_with(
+        "adr",
+        logins,
+        "    - {type: adr, to: [Accepted, Rejected], by: maintainers}\n",
+    )
+}
+
+fn config_with(type_key: &str, logins: &str, gates: &str) -> String {
     format!(
-        "schema_version: 2\nrules: {{header.required-fields: error}}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    statuses:\n      values: [Proposed, Accepted, Rejected]\nauthority:\n  deciders:\n    maintainers: {{logins: [{logins}]}}\n  gates:\n    - {{type: adr, to: [Accepted, Rejected], by: maintainers}}\n"
+        "schema_version: 2\nrules: {{header.required-fields: error}}\nrecord_types:\n  {type_key}:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    statuses:\n      values: [Proposed, Accepted, Rejected]\nauthority:\n  deciders:\n    maintainers: {{logins: [{logins}]}}\n    editors: {{logins: [eve]}}\n  gates:\n{gates}"
     )
 }
 
@@ -160,4 +168,104 @@ fn a_sweep_is_not_applicable() {
         .find(|e| e["rule"] == RULE)
         .cloned();
     assert_eq!(entry.unwrap()["status"], "not-applicable", "{v}");
+}
+
+#[test]
+fn a_change_that_renames_the_type_and_rewrites_the_gates_is_still_judged_by_the_committed_ones() {
+    let (dir, base) = fixture("rename-type", "Alice");
+    std::fs::write(
+        dir.join(CONFIG),
+        config_with(
+            "decision",
+            "Alice",
+            "    - {type: decision, to: [Rejected], by: maintainers}\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    let f = findings(&out);
+    assert_eq!(f.len(), 1, "{out:?}");
+    assert_eq!(f[0]["detail"]["group"], "maintainers", "{}", f[0]);
+    assert_eq!(f[0]["detail"]["authority_rev"], base, "{}", f[0]);
+}
+
+#[test]
+fn two_gates_on_one_move_give_two_findings() {
+    let dir = common::TempDir::new("urzua-decider-group-two");
+    for d in ["docs/adr", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    git(&dir, &["config", "user.name", "t"]);
+    std::fs::write(dir.join(PATH_1), PROPOSED).unwrap();
+    std::fs::write(
+        dir.join(CONFIG),
+        config_with(
+            "adr",
+            "Alice",
+            "    - {type: adr, to: [Accepted], by: maintainers}\n    - {type: adr, to: [Accepted], by: editors}\n",
+        ),
+    )
+    .unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    let mut groups: Vec<String> = findings(&out)
+        .iter()
+        .map(|f| f["detail"]["group"].as_str().unwrap().to_string())
+        .collect();
+    groups.sort();
+    assert_eq!(groups, ["editors", "maintainers"], "{out:?}");
+}
+
+#[test]
+fn a_lowercase_status_matches_the_gate() {
+    let (dir, _) = fixture("lowercase", "Alice");
+    let out = run(
+        &dir,
+        &["check", "--stdin-path", PATH_1],
+        Some("---\nStatus: accepted\n---\n# ADR-1: T\n\nprose\n"),
+    );
+    let f = findings(&out);
+    assert_eq!(f.len(), 1, "{out:?}");
+    assert_eq!(f[0]["detail"]["to"], "accepted");
+}
+
+#[test]
+fn a_renamed_record_is_read_as_new_and_still_reported() {
+    let (dir, _) = fixture("rename", "Alice");
+    git(&dir, &["mv", PATH_1, "docs/adr/ADR-1-renamed.md"]);
+    std::fs::write(dir.join("docs/adr/ADR-1-renamed.md"), ACCEPTED).unwrap();
+    git(&dir, &["add", "-A"]);
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    let f = findings(&out);
+    assert_eq!(f.len(), 1, "{out:?}");
+    assert!(f[0]["detail"].get("from").is_none(), "{}", f[0]);
+}
+
+#[test]
+fn an_unreadable_committed_copy_gives_no_from() {
+    let dir = common::TempDir::new("urzua-decider-group-unreadable");
+    for d in ["docs/adr", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    git(&dir, &["config", "user.name", "t"]);
+    std::fs::write(
+        dir.join(PATH_1),
+        "---\nTitle: x\n---\n# ADR-1: T\n\nprose\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(CONFIG), config("Alice")).unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "base"]);
+    std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
+    let out = run(&dir, &["check", "--base", "HEAD"], None);
+    let f = findings(&out);
+    assert_eq!(f.len(), 1, "{out:?}");
+    assert!(f[0]["detail"].get("from").is_none(), "{}", f[0]);
 }

@@ -335,6 +335,10 @@ fn declares_folder_records(config: &crate::config::Config) -> bool {
     config.declares_folder_records()
 }
 
+fn declares_authority(config: &crate::config::Config) -> bool {
+    config.authority.is_some()
+}
+
 fn declares_schedule_target(config: &crate::config::Config) -> bool {
     config
         .record_types
@@ -466,7 +470,7 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         id: RULE_STATUS_DECIDER_GROUP_NEEDED,
         level: crate::config::RuleLevel::Info,
         under_selection: false,
-        applies: None,
+        applies: Some(declares_authority),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -2326,7 +2330,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
         requires_authority: false,
         reads_declaration: None,
         header_none: HeaderNone::Exempt("population is changed paths, and only on a run with a committed revision"),
-        judged_types: judges_no_type,
+        judged_types: judges_status_field_under_base,
         options: &[],
         population: PopulationUnit::ChangedPath,
         actions: &[
@@ -2343,6 +2347,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
                 CommittedAuthority {
                     table: c.base_authority,
                     rev: c.base_authority_rev,
+                    record_types: c.base_record_types,
                 },
             )
         },

@@ -179,6 +179,9 @@ pub struct RuleCtx<'a> {
     /// The full commit id `base_authority` was read from; `None` on a run with
     /// no committed revision.
     pub base_authority_rev: Option<&'a str>,
+    /// The `record_types` of the config at that commit, when it loads.
+    pub base_record_types:
+        Option<&'a std::collections::BTreeMap<String, crate::config::RecordTypeConfig>>,
     pub refs_snapshot: &'a Result<crate::refs_snapshot::RefsSnapshot, String>,
     /// Every discovered path, staged deletions included.
     pub tracked_paths: &'a [PathBuf],

@@ -185,6 +185,14 @@ and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, e
 tree's configuration differs. A gate the head declares and that revision does not is not reported;
 where that revision declares no `authority` or could not be read, the rule is `not-applicable`.
 
+The same revision decides what a record is: its type (by the directories that revision's
+configuration gives each type) and its status field come from that configuration too, so a change
+that renames a type or its status field cannot move a record out of a gate. Where that
+configuration does not load, the head's types and status field are used and a warning notice says
+so. The rule's own level comes from the change's configuration, and the type, field and gates do
+not: a configuration that sets `status.decider-group-needed: off` silences the rule. The rule is
+listed in a report only where the configuration declares `authority`.
+
 ```json
 {
   "rule": "status.decider-group-needed",
@@ -207,7 +215,7 @@ where that revision declares no `authority` or could not be read, the rule is `n
 
 | `detail` key | Meaning |
 |---|---|
-| `record` | The record's id (`file` is its path). |
+| `record` | The record's id, or its path when it has no id (`file` is its path). |
 | `field` | The status field the type declares. |
 | `from` | Its committed value; omitted for a record that is new (or whose committed copy could not be read). |
 | `to` | Its value in the change. |

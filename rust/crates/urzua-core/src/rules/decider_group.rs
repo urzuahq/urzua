@@ -15,6 +15,11 @@ use crate::report::{census_paths, Outcome};
 pub struct CommittedAuthority<'a> {
     pub table: &'a BaseAuthority,
     pub rev: Option<&'a str>,
+    /// The `record_types` of the config at `rev`. A record's type and status
+    /// field are read from it, so the change's own config cannot rename a type
+    /// out of its gate; `None` when it did not load, and the head's are used.
+    pub record_types:
+        Option<&'a std::collections::BTreeMap<String, crate::config::RecordTypeConfig>>,
 }
 
 pub fn decider_group_needed(
@@ -39,7 +44,19 @@ pub fn decider_group_needed(
         let Some(record) = records.iter().find(|r| &r.path == *path) else {
             continue;
         };
-        let field = relation_field_name(config, &record.record_type, RelationRole::Status);
+        let (record_type, field) = match authority.record_types {
+            Some(types) => {
+                let Some((name, rt)) = types.iter().find(|(_, rt)| rt.governs_path(&record.path))
+                else {
+                    continue;
+                };
+                (name.as_str(), rt.relation_field(RelationRole::Status))
+            }
+            None => (
+                record.record_type.as_str(),
+                relation_field_name(config, &record.record_type, RelationRole::Status),
+            ),
+        };
         let Some(to) = crate::authority::gate_status(&record.header, field) else {
             continue;
         };
@@ -51,7 +68,7 @@ pub fn decider_group_needed(
             Some(CommittedStatus::Status(old)) => Some(old.as_str()),
             _ => None,
         };
-        for gate in table.status_gates(&record.record_type, to) {
+        for gate in table.status_gates(record_type, to) {
             let logins = table
                 .deciders
                 .get(&gate.by)
@@ -98,7 +115,7 @@ pub fn decider_group_needed(
         }
     });
     (
-        RuleExecution::ran(RULE_ID, population, Vec::new()).with_examined_paths(examined),
+        RuleExecution::ran(RULE_ID, population, examined.clone()).with_examined_paths(examined),
         findings,
     )
 }
