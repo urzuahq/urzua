@@ -204,6 +204,11 @@ fn validate_priority_rules(rt: &RecordTypeConfig, schedule: &Schedule) -> Result
         if schedule.priority.is_none() {
             return Err("`max_in` needs `priority`, the field it counts".into());
         }
+        if !rt.status_decl().is_some_and(|d| has_terminal(&d)) {
+            return Err(
+                "`max_in` needs `statuses` declaring a `success` or `failure` status, so a record that is done can be told from one that is not".into(),
+            );
+        }
         let Some(order) = &schedule.priority_order else {
             return Err(
                 "`max_in` needs `priority_order`, which lists the values it may cap".into(),

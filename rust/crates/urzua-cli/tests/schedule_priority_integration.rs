@@ -162,15 +162,13 @@ fn absent_keys_examine_nothing() {
         "{text}"
     );
     for rule in [MISSING, CAP] {
-        let ran = v["rules_executed"]
+        let entry = v["rules_executed"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["rule"] == rule);
-        assert!(
-            ran.is_none_or(|r| r["status"] != "ran" || r["population"]["examined"] == 0),
-            "{rule}: {text}"
-        );
+            .find(|r| r["rule"] == rule)
+            .unwrap_or_else(|| panic!("{rule} is not reported: {text}"));
+        assert_eq!(entry["status"], "not-enabled", "{rule}: {text}");
     }
 }
 
@@ -283,10 +281,24 @@ fn a_bad_declaration_is_refused_at_load_naming_the_key() {
             "{priority: Priority, require_priority: []}",
             "`require_priority` is empty",
         ),
+        (
+            "{priority: Priority, priority_order: [P0], max_in: {}}",
+            "`max_in` is empty",
+        ),
     ] {
         let dir = repo("refused", &config("", schedule), &[], &[]);
         let (code, text, _) = run(&dir);
         assert_eq!(code, Some(2), "{schedule}: {text}");
         assert!(text.contains(wants), "{schedule}: {text}");
     }
+
+    let unfinished = config(
+        "",
+        "{priority: Priority, priority_order: [P0], max_in: {P0: 1}}",
+    )
+    .replace("      success: [Done]\n      failure: [WontDo]\n", "");
+    let dir = repo("unfinished", &unfinished, &[], &[]);
+    let (code, text, _) = run(&dir);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("`max_in` needs `statuses`"), "{text}");
 }
