@@ -1105,6 +1105,16 @@ mod tests {
     }
 
     #[test]
+    fn protected_paths_on_unjudged_allow_overrides_its_deny_default() {
+        let h = parse(
+            "guardrails:\n  acceptance: {enabled: true}\n  protected-paths: {enabled: true, on_unjudged: allow}\n",
+        )
+        .unwrap();
+        assert_eq!(h.on_unjudged("protected-paths"), OnUnjudged::Allow);
+        assert_eq!(h.on_unjudged("acceptance"), OnUnjudged::Deny);
+    }
+
+    #[test]
     fn an_unknown_key_is_kept_as_a_problem_never_dropped() {
         let h = parse(
             "colour: blue\nguardrails:\n  session-start: {enabled: true, on_unjudged: deny}\n",

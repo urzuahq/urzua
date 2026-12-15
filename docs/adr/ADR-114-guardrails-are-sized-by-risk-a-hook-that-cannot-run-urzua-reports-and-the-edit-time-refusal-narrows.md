@@ -81,6 +81,20 @@ Specifically:
    declaration in item 1, and does not claim an earlier version. Until RFC-9 is accepted, urzua claims
    no new contract version.
 
+## Amendment (2026-12-15): `protected-paths` keeps `on_unjudged: deny` by default; a repository may set `allow`
+
+Item 2 says `protected-paths` changes to `on_unjudged: allow`, and the Context reads that as the default
+becoming report-and-allow for edits. The engine's default never changed: `protected-paths` defaults to
+`on_unjudged: deny` in the engine, in the hook's fallback for an edit the engine gave no verdict on, and in
+`SPEC-3`. Only this repository's own `.urzua/config.yaml` sets `on_unjudged: allow` (`BUG-289`).
+
+The maintainer chose to keep that default (decision 3778, answer a; the user in chat, 2026-12-15: "Fine, let's default a deny, and then you can override that in the config."). So item 2 is read as:
+`protected-paths` defaults to `on_unjudged: deny`, so an agent's edit urzua could not judge is refused; a
+repository may set `on_unjudged: allow` in its configuration to let that edit through with a report, as
+this repository does. `acceptance` is unchanged at `on_unjudged: deny`. Items 1, 3, 4 and 5 are unchanged:
+a hook that cannot run urzua at all still reports and lets the action happen (item 1), because nothing can
+read `on_unjudged` without the binary.
+
 ## Reversibility
 
 Moderate. Each item is a default or a path list, so walking one back is a new amendment and a small code
@@ -116,3 +130,4 @@ case that would show it was wrong.
 > |---|---|---|
 > | 2026-12-09 | Filed `Proposed`. **Why:** decision 2188 (org status page, 2026-12-09), the maintainer's answer: "a: close #754; draft an ADR deciding RFC-56 (amends ADR-107, ADR-89)". Acceptance is the maintainer's. | **structural** |
 > | 2026-12-09 | Cites the contract's RFC-9 (Draft, contract 1.3): item 1 declares `cannot_run: report` in `describe`, item 5 targets contract 1.3, and `MILE-369`/`MILE-370` move to 1.3. Still `Proposed`. **Why:** central's relay of 2026-12-09: "RFC-9 Draft is up ... Go ahead: edit ADR-114 to cite it, re-scope MILE-369/370, and file the Accept card with RFC-9 linked." | **substantive** |
+> | 2026-12-15 | Added the amendment of 2026-12-15: `protected-paths` keeps `on_unjudged: deny` by default, and a repository may set `allow`. Decision text unchanged. **Why:** `BUG-289` found item 2's default never reached the engine; decision 3778, answer a ("Fine, let's default a deny, and then you can override that in the config."), keeps the default deny. | **substantive** |
