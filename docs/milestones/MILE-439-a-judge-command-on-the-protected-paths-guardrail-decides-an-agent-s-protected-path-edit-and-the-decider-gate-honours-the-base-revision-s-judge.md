@@ -51,3 +51,4 @@ leaving it to the judge's policy. The judge's policy is decision-agent-kit's; ur
 > | 2026-12-16 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (7 of 7 items resolved), lowest evidence tier Verified` -- stated `Planned` disagreed with the computed value `Done`. | **structural** |
 > | 2026-12-16 | `Status: Done`, delivered by pull request 891 (https://github.com/urzuahq/urzua/pull/891), which builds the judge, its CI half and the configuration guard; the maintainer reviewing that pull request is the decision. | **structural** |
 > | 2026-12-16 | The unit test of the diff in `protected_judge.rs` changes exactly the lines it names: its fixture also rewrote line 15 when it meant line 5. The diff code is unchanged. | **structural** |
+> | 2026-12-16 | `git_runner_integration.rs` allow-lists the judge's `Command::new(program)`: the configured argv, run with no shell, is not `git`. | **structural** |
