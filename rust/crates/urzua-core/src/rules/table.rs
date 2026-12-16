@@ -2294,6 +2294,14 @@ pub const RULE_TABLE: &[RuleDef] = &[
             VariantAction::new("done-with-unresolved-items-evidence", ActionDecl::SECTION_SET)
                 .floored(FindingSeverity::Error)
                 .unwaivable(),
+            // `MILE-422`: a delivered record whose every item a decision
+            // superseded is repaired to the declared superseded status, and
+            // that status on a record whose items do not say so is a false
+            // claim, held to the same floor as `done-with-unresolved-items`.
+            VariantAction::new("delivery-superseded", ActionDecl::RUN_COMMAND),
+            VariantAction::new("superseded-without-supersession", ActionDecl::Exempt("no single correct value exists: the repair is waiving each item with the superseded category, which says a decision superseded the work, or reopening a record that was not"))
+                .floored(FindingSeverity::Error)
+                .unwaivable(),
         ],
         phase: Phase::Main,
         companion: None,
