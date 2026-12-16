@@ -67,6 +67,21 @@ What this changes, read against the Decision above:
   seam (`MILE-392`) and the evidence a judge needs to call a change version-only. The policy itself is the
   kit's.
 
+## Amendment (2026-12-16): decision 4282 builds the judge call in urzua's harness now
+
+This narrows the amendment above. Decision 4282 (2026-12-16, the maintainer, relayed by central): "judged
+protected-path edits NOW, not kit 0.2. Freeze lifted for this. Build in urzua's harness." So the judge call
+does not wait for agent-harness-kit:
+- urzua's harness takes an optional `harness.guardrails.protected-paths.judge` command. Where the guardrail
+  would refuse an agent's edit to a protected path, `.urzua/config.yaml` included, urzua runs that command
+  on the edit (payload `urzua.judge/1`, which carries what `harness update` of the running released version
+  writes to that path). It lets the edit through on `allow`, with a report line, and refuses it on
+  `escalate` or `refuse`. Without a judge, nothing changes.
+- The policy is the configured command's, written in decision-agent-kit, not urzua's. The harness's own
+  files and the git directory are never judged and stay refused by urzua.
+- The freeze of decision 3885 is lifted for this feature only. The move to agent-harness-kit (`MILE-395`)
+  is unchanged, and the call moves with the rest of the harness.
+
 ## Reversibility
 
 Moderate. Until garita's policy query exists and GitHub's rulesets enforce the same paths, the path gates stay in urzua and nothing is removed. If garita's side never lands, option A remains open, with the work done for status moves unchanged.
@@ -99,3 +114,4 @@ Moderate. Until garita's policy query exists and GitHub's rulesets enforce the s
 > | 2026-12-02 | garita is the one reader of GitHub's computed approvals, urzua emits which decider group a move needs and stops judging approvers once that reader lands, and the harness seam is the JSON command lines with a later move to agent-harness-kit (Decision and Consequences). This replaces the second row's wording that garita verifies no approvals. **Why:** the org orchestrator's decision log, relayed on 2026-12-01: decision 784 amends the answer to 643 so that garita is the one reader of GitHub's computed approvals for content-based needs and urzua emits 'needs group X' and stops judging approvers; decision 785 (a) keeps the harness in urzua with an explicit seam and moves it to agent-harness-kit once garita's judge query is wired. The maintainer approved that plan in the orchestrator's thread, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." `Status` unchanged; acceptance is the maintainer's. | **substantive** |
 > | 2026-12-15 | `Status: Accepted`. **Why:** decision 3885, the maintainer in chat on 2026-12-15: "Let's pull the harness kit out. Let's do it. I authorize that." The decision also freezes new harness features in urzua (fixes only) and starts the move to agent-harness-kit (`MILE-395`). | **structural** |
 > | 2026-12-16 | Amendment added: the harness judges each protected-path edit (allow a version-only update, escalate the rest) in agent-harness-kit instead of refusing it outright; `.urzua/config.yaml` stays protected until the kit keeps its guarantee. The Decision text is unchanged. **Why:** maintainer direction, 2026-12-16 (chat, relayed by central), quoted in the amendment. | **substantive** |
+> | 2026-12-16 | A second amendment of 2026-12-16 records decision 4282: the judge call is built in urzua's harness now, as an optional configured command (`protected-paths.judge`, payload `urzua.judge/1`), with the freeze lifted for that feature only. The Decision text is unchanged. **Why:** decision 4282, the maintainer, relayed by central on 2026-12-16: "judged protected-path edits NOW, not kit 0.2. Freeze lifted for this. Build in urzua's harness." | **substantive** |
