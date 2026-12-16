@@ -610,3 +610,233 @@ fn a_milestone_drafted_here_starts_at_the_templates_first_priority() {
     let (_, text) = new_staged(dir.path(), "milestone");
     assert!(header(&text).contains("\nPriority: P2\n"), "{text}");
 }
+
+fn options_repo(label: &str, config: &str, template: &str) -> common::TempDir {
+    let dir = repo(label);
+    write(dir.path(), ".urzua/config.yaml", config);
+    write(dir.path(), ".urzua/templates/task.md", template);
+    std::fs::create_dir_all(dir.join("docs/tasks")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    dir
+}
+
+fn header_of_new(dir: &Path) -> String {
+    let (_, text) = new_staged(dir, "task");
+    format!("\n{}\n", header(&text))
+}
+
+const MISMATCH_CONFIG: &str = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Priority]
+    statuses:
+      values: [Todo, Done]
+rules:
+  header.scaffold-mismatch: warn
+";
+
+const PRIORITY_TEMPLATE: &str = "---
+Status: Todo | Done
+Priority: P2 | P0 | P1
+---
+# NNNN — Title
+
+## What
+
+x
+";
+
+/// An option default is a starting value: changing it is not a departure from
+/// the scaffold `check --base` compares a new record against.
+#[test]
+fn changing_an_option_default_is_no_scaffold_mismatch() {
+    let dir = options_repo("mismatch", MISMATCH_CONFIG, PRIORITY_TEMPLATE);
+    common::git(&dir, &["branch", "base"]);
+    let (report, text) = new_staged(dir.path(), "task");
+    assert!(header(&text).contains("Priority: P2"), "{text}");
+    let path = report["path"].as_str().unwrap();
+    write(
+        dir.path(),
+        path,
+        &text.replace("Priority: P2", "Priority: P1"),
+    );
+    common::git(&dir, &["add", "--", path]);
+    let report = run(dir.path(), &["check", "--base", "base"]);
+    let mismatches: Vec<&serde_json::Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "header.scaffold-mismatch")
+        .collect();
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+}
+
+/// A decided field (the status, a relation role's field, a field a status rule
+/// requires) never takes a template option, whatever the configuration declares.
+#[test]
+fn a_decided_field_never_takes_a_template_option() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Deciders, Embodiment, Priority]
+    statuses:
+      values: [Draft, Accepted]
+      require:
+        - {when: [Accepted], fields: [Deciders]}
+";
+    let template = "---
+Status: Accepted | Draft
+Deciders: tester | other
+Embodiment: Verified | Specified
+Priority: P2 | P1
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("decided", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nStatus: Draft\n"), "{head}");
+    assert!(head.contains("\nDeciders:\n"), "{head}");
+    assert!(head.contains("\nEmbodiment:\n"), "{head}");
+    assert!(head.contains("\nPriority: P2\n"), "{head}");
+
+    let no_statuses = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+";
+    let dir = options_repo("no-statuses", no_statuses, template);
+    assert!(
+        header_of_new(dir.path()).contains("\nStatus:\n"),
+        "a required status with no statuses block stays empty"
+    );
+    let known_only = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    known_fields: [Status]
+";
+    let dir = options_repo("known-only", known_only, template);
+    assert!(
+        header_of_new(dir.path()).contains("\nStatus:\n"),
+        "a status field only the template lists stays empty"
+    );
+}
+
+/// A declared vocabulary decides: a first option outside it is not taken.
+#[test]
+fn a_first_option_outside_the_declared_vocabulary_is_not_taken() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Size]
+    field_values:
+      Kind: [fix, feature]
+      Size: [s, m]
+    statuses:
+      values: [Todo, Done]
+";
+    let template = "---
+Status: Todo | Done
+Kind: chore | fix
+Size: s | m
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("vocab", config, template);
+    let (report, text) = new_staged(dir.path(), "task");
+    let head = format!("\n{}\n", header(&text));
+    assert!(head.contains("\nKind:\n"), "{head}");
+    assert!(head.contains("\nSize: s\n"), "{head}");
+    let fields: Vec<&str> = report["to_fill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["Kind"], "{report}");
+}
+
+/// Template text is not an option: a blank, a placeholder word, an angle
+/// bracketed or backticked token, or a `NNNN` reference anywhere in the line
+/// leaves the field empty. `N/A` and a bare `RFC-N` are values the engine has
+/// no notion of as placeholders.
+#[test]
+fn a_line_with_template_text_in_it_is_not_a_list_of_options() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [A, B, C, D, E, F, G, H]
+    statuses:
+      values: [Todo, Done]
+";
+    let template = "---
+Status: Todo | Done
+A: -- | x
+B: TBD | x
+C: <value> | other
+D: `a` | `b`
+E: RFC-NNNN | ADR-NNNN
+F: x | TBD
+G: N/A | x
+H: RFC-N | ADR-N
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("placeholders", config, template);
+    let head = header_of_new(dir.path());
+    for f in ["A", "B", "C", "D", "E", "F"] {
+        assert!(head.contains(&format!("\n{f}:\n")), "{f}: {head}");
+    }
+    assert!(head.contains("\nG: N/A\n"), "{head}");
+    assert!(head.contains("\nH: RFC-N\n"), "{head}");
+}
+
+/// `explain --types` names the fields `new` starts at an option.
+#[test]
+fn explain_types_reports_the_option_defaults() {
+    let dir = options_repo("explain", MISMATCH_CONFIG, PRIORITY_TEMPLATE);
+    let report = run(dir.path(), &["explain", "--types", "--full"]);
+    let task = report["types"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == "task"))
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(
+        task["template"]["option_defaults"],
+        serde_json::json!([{"field": "Priority", "value": "P2"}]),
+        "{task}"
+    );
+}

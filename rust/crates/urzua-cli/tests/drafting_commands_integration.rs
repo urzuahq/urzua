@@ -745,3 +745,15 @@ fn a_fresh_milestone_scaffold_reports_only_its_two_placeholder_items() {
         );
     }
 }
+
+#[test]
+fn an_option_default_may_be_changed_before_finish() {
+    let (dir, record, s) = scaffold("milestone.md", "Throwaway priority record");
+    let path = dir.join(&record);
+    fill(&path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\nPriority: P2\n"), "{text}");
+    std::fs::write(&path, text.replacen("Priority: P2", "Priority: P1", 1)).unwrap();
+    let out = run_step_with_bin(&dir, &s[1], "", &record, &pinned_bin(&dir));
+    assert!(out.status.success(), "{}", record_report(&out));
+}

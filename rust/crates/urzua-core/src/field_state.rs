@@ -169,6 +169,24 @@ pub fn vocabularies_of(
     out
 }
 
+/// Whether `token`, one option of a template line, is template text rather than
+/// a value: blank, a built-in or declared placeholder word, `pending`, a
+/// `RFC-NNNN` style reference, or wrapped in `<>` or backticks. `n/a` is a
+/// value here, as in [`classify`].
+pub fn is_template_placeholder(token: &str, declared: Option<&[String]>) -> bool {
+    let t = token.trim();
+    let lower = t.to_lowercase();
+    let wrapped = |open: char, close: char| {
+        t.chars().count() >= 2 && t.starts_with(open) && t.ends_with(close)
+    };
+    is_blank_value(t)
+        || wrapped('<', '>')
+        || wrapped('`', '`')
+        || is_placeholder_word(&lower, declared)
+        || is_placeholder_reference(&lower)
+        || whole_value_default_state(t).is_some()
+}
+
 /// The compiled-in vocabulary read against the WHOLE trimmed value, case
 /// insensitively: `TBD`, `TODO`, `name` and the other placeholder tokens are a
 /// Placeholder, and `pending` alone is Pending. A sentence that merely contains
@@ -361,5 +379,19 @@ mod tests {
             classify_against_template(Some("tbd"), None, None),
             FieldState::Present
         );
+    }
+
+    #[test]
+    fn template_text_is_a_placeholder_and_a_value_is_not() {
+        for t in [
+            "--", "TBD", "tbd", "name", "<value>", "`a`", "RFC-NNNN", "pending", "",
+        ] {
+            assert!(super::is_template_placeholder(t, None), "{t:?}");
+        }
+        for t in ["P2", "N/A", "RFC-N", "feature"] {
+            assert!(!super::is_template_placeholder(t, None), "{t:?}");
+        }
+        let declared = vec!["unset".to_string()];
+        assert!(super::is_template_placeholder("Unset", Some(&declared)));
     }
 }
