@@ -374,12 +374,20 @@ mod tests {
     #[test]
     fn a_diff_keeps_three_lines_of_context_and_joins_close_hunks() {
         let old: String = (1..=20).map(|n| format!("{n}\n")).collect();
-        let new = old.replace("5\n", "five\n").replace("18\n", "eighteen\n");
+        let with = |changes: &[(usize, &str)]| -> String {
+            (1..=20)
+                .map(|n| match changes.iter().find(|(at, _)| *at == n) {
+                    Some((_, line)) => format!("{line}\n"),
+                    None => format!("{n}\n"),
+                })
+                .collect()
+        };
+        let new = with(&[(5, "five"), (18, "eighteen")]);
         assert_eq!(
             unified_diff("f", Some(&old), Some(&new)),
             "--- a/f\n+++ b/f\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8\n@@ -15,6 +15,6 @@\n 15\n 16\n 17\n-18\n+eighteen\n 19\n 20\n"
         );
-        let near = old.replace("5\n", "five\n").replace("11\n", "eleven\n");
+        let near = with(&[(5, "five"), (11, "eleven")]);
         assert!(unified_diff("f", Some(&old), Some(&near)).contains("@@ -2,13 +2,13 @@\n"));
     }
 
