@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.47'
+Version: '0.48'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -388,3 +388,4 @@ steps and in seconds, for each record type.
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 7742fe2c286f -> 91b9e8756b79. Reason: Read the diff of each pinned file. new_record.rs: first_option refuses a whole value wrapped in angle brackets or backticks; is_decided_field now reads the status the record starts at, so a require rule that includes it no longer decides the field; the unit tests are unchanged. field_state.rs: is_template_placeholder reads the type's vocabularies through vocabularies_of, so declared pending words count. SPEC-12 and SPEC-13 document these rules and option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 91b9e8756b79 -> c3897c3a95cb. Reason: Read the diff of the pinned file. new_record.rs: at_entry in is_decided_field now treats a status rule with an empty when as applying at every status, the starting one included, for require and forbid alike; nothing else changed. SPEC-12 is unchanged in meaning. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Bumped to `0.47`. States that a `statuses.require` or `statuses.forbid` rule with no `when` applies at every status, so a field it names is not given an option default; the code already did this. **Why:** the spec named only a `forbid` rule whose `when` names the starting status. | **substantive** |
+> | 2026-12-16 | Bumped to `0.48`. Corrected the 0.47 row above, which said a `statuses.require` rule with no `when` withholds the option default: only a `statuses.forbid` rule with no `when` does; a `statuses.require` rule with no `when` covers the starting status, so its field keeps the default, as the clause added in 0.47 already says. **Why:** caught by review before merge; the code (`at_entry` in `is_decided_field`) and the test `a_field_required_by_a_when_field_rule_alone_keeps_its_default` keep the default. | **structural** |
