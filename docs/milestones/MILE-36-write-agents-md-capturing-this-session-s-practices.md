@@ -5,7 +5,7 @@ Phase: '0'
 Track: roadmap-tracking
 Implements: —
 Blocked-on: —
-Realized-by: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
+Realized-by: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
 ---
 # 36 — Write AGENTS.md capturing this session's practices
 
@@ -23,12 +23,12 @@ something worth writing rather than letting it keep living nowhere.
 
 ## Done means
 
-- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
-- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
-- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
-- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
-- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
-- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:343e598557e01d4e4bfc97938b30b691e4f83e15984f5545387be423c6c0ab54
+- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
+- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
+- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
+- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
+- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
+- Each of these is a section an agent reads at session start. — evidence: code:AGENTS.md@sha256:5e07c425e5d7709541552ee32182012edaf9d86bb184b7e6e1ec49f6918f15c8
 
 > **Revision log**
 >
@@ -60,3 +60,4 @@ something worth writing rather than letting it keep living nowhere.
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 90e6dcb96860 -> 6afbde0bd5ee. Reason: AGENTS.md: 'A record's Status: who sets it' and 'Who accepts a record, and the accepted risk' say an agent may move an ADR or RFC to a decided status when the maintainer has asked for it (ADR-89 and ADR-102 amendments of 2026-12-11), authority is described as gating the protected paths only, and the accepted-risk list drops a Bash command writing a status; every other section and the harness block are unchanged, so each milestone's claim about this file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 6afbde0bd5ee -> f93d46e4427c. Reason: AGENTS.md: the sentence saying the type gates and the acceptance guardrail still refuse or ask until the maintainer applies the configuration change is replaced by the current truth (no adr or rfc type gate, acceptance off, authority gates only the protected paths), since #840 applies that change; no other line changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` f93d46e4427c -> 343e598557e0. Reason: AGENTS.md gained one accepted-risk bullet (BUG-289): under the protected-paths default on_unjudged allow, an agent's edit-tool write to the configuration, an authority path or a harness file is not refused while .urzua/config.yaml fails to load; nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 343e598557e0 -> 5e07c425e5d7. Reason: AGENTS.md gained one section, 'The agent harness is frozen while it moves out' (ADR-109), and nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
