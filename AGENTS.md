@@ -316,6 +316,9 @@ never touch a guardrail rests on this file and on the person reading the diff:
   refusal, and only `urzua harness status` reports it modified;
 - a waiver record is not gated, so an edit-tool waiver can silence the CI gate for a gated move made by a
   Bash command.
+- with `protected-paths` at the default `on_unjudged: allow`, an agent's edit-tool write to the
+  configuration, an authority path or a file the harness keeps is not refused while `.urzua/config.yaml`
+  fails to load; set `on_unjudged: deny` to keep that refusal.
 
 Do none of these.
 

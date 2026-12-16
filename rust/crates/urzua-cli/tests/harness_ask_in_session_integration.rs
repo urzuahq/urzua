@@ -847,7 +847,15 @@ fn an_unplaceable_edit_inside_a_git_directory_is_refused_on_every_shape() {
     assert!(out.status.success(), "{out:?}");
     let v = hook(&wt, "edit", &edit(&wt, &bare.join("config")), "Alice");
     assert_eq!(decision(&v).0, "deny", "bare: {v}");
-    let sup = repo("super2", &config(ASK));
+    // A git directory inside the working tree is not refused before judging,
+    // so only an opted-in deny refuses the unjudged edit there.
+    let sup = repo(
+        "super2",
+        &config(ASK).replace(
+            "protected-paths: {enabled: true}",
+            "protected-paths: {enabled: true, on_unjudged: deny}",
+        ),
+    );
     let sub = repo("sub2", &config(ASK));
     let out = Command::new("git")
         .arg("-C")
