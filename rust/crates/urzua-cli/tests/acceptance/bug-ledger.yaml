@@ -142,3 +142,5 @@
   reason: "a symlink-hop unit test whose temp directory sat under a symlinked prefix on macOS; the defect is in the test's own fixture path, which no urzua command over a corpus runs, so the fixed test is the evidence"
 - bug: BUG-289
   reason: "the hook-time harness verdict for an edit urzua could not judge under protected-paths with no on_unjudged; no check, new, init, fix or doctor run over a corpus exercises it, so the unit and integration tests in Realized-by are the evidence"
+- bug: BUG-294
+  reason: "this repository's own milestone template lacking a Priority line that its own priority rules require; template content the acceptance corpus runs never scaffold from, so drafting_commands_integration, which drafts a milestone through this repository's own command and template, is the evidence"
