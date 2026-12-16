@@ -170,6 +170,7 @@ fn fill(record: &Path) {
                     "Deciders" => Some("tester"),
                     "Phase" => Some("'0'"),
                     "Track" => Some("governance-process"),
+                    "Priority" => Some("P2"),
                     "Implements" => Some("ADR-70"),
                     "Derives-from" => Some("RFC-7"),
                     "Embodiment" | "Supersedes / Superseded-by" | "Blocked-on" => None,
