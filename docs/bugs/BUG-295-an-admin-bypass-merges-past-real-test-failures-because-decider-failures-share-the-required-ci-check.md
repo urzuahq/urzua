@@ -1,0 +1,48 @@
+---
+Stable-Id: 01M9ZY7PQNCQEGCETKFE23BW7C
+Status: Open
+Found-in: "Merges of #876 (head a4eedda) and #882 (head 88dfb51) to main on 2026-12-16, both with ci red"
+Realized-by:
+Implements:
+---
+# 295 — an admin bypass merges past real test failures because decider failures share the required ci check
+
+## What was wrong
+
+`main`'s `release` ruleset requires one check, `ci`, the aggregate job of `.github/workflows/ci.yml`.
+Two kinds of failure turn it red: a failed build or test, and `diff.decider-required` (an agent-authored
+pull request that changes a protected path, waiting for the maintainer's approval on its head). The
+rule fails `ci` twice over, through the `authority-base` job (`authority gate (base branch build)`) and
+through the records gate in `checks.yml`, whose `check --base` runs every rule.
+
+A decider failure is expected on every such pull request until a person approves it, so those pull
+requests are merged through the ruleset's organization-admin bypass. The bypass does not know why `ci`
+is red. #876 merged on 2026-12-16 with its head `a4eedda` red on `rust / test (ubuntu-latest, 1/3)`,
+`2/3` and `3/3`, the records gate, `changeset required` and the authority gate; #882 merged the same day
+with its head `88dfb51` red on `rust / test (ubuntu-latest, 1/3)` and `changeset required`. Main went
+red after #876 (`BUG-294`).
+
+## Why nothing caught it
+
+One required check carried two verdicts: "the code is broken", which nobody may override, and "a
+person has not approved yet", which the person overrides by approving. With only `ci` required, the
+second could be cleared only by the bypass, and the bypass clears the first with it. Nothing reported
+which verdict a red `ci` carried.
+
+## References
+
+- The fix moves `diff.decider-required` to its own required check, `decider gate` (the
+  `decider` workflow), judged as before by the base branch's build (`BUG-265`), re-run
+  when a review is submitted or dismissed. `ci` drops `authority-base`, and the records gate skips the
+  rule (`skip-rules` on the gate action). The ruleset then requires `ci` and `decider gate` and loses
+  its bypass; the ruleset is the maintainer's to change.
+- `.github/scripts/decider-gate.test.sh` runs `actors.sh` and `base-authority-gate.sh` with a real build
+  over this repository: an agent's protected-path change fails with no approval, passes with the
+  decider's approval of the head, and fails again after a later push.
+- `SPEC-20` describes the check.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-16 | Filed `Open`. The workflow half of the fix is a patch the maintainer applies (`.github/workflows` is refused to agents); `Realized-by` is set once it lands. | structural |

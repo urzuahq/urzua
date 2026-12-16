@@ -102,6 +102,7 @@ posted on every run.
 | `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
 | `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`: a gate triggered from `issue_comment` or `workflow_run` must pass `pr-number` explicitly or the run is unmarked. |
+| `skip-rules` | none | Comma-separated rule ids the `check --base` run leaves out, for a rule another required check judges. The run is narrowed with `--rules` to every rule the whole-tree run enabled except these, so the report's `rules_selected` names what ran; an id that is no rule of the run fails the gate as not run. urzua's own CI skips `diff.decider-required`, which its `decider gate` check judges with the base branch's build. |
 | `annotate` | `true` | Emit inline annotations. |
 | `comment` | `true` | Post the summary as a pull request comment. Acts only when `pr-number` is set. |
 | `pr-number` | the event's pull request | The pull request to comment on. |
