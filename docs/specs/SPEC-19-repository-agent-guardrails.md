@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.50'
+Version: '0.51'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -271,7 +271,7 @@ author is the maintainer. That is **authorship, not who decided**: agents here r
 maintainer's token, so it cannot tell an agent from the maintainer.
 
 The edit-time refusal of protected paths is narrowed (`ADR-114` item 3): `protected-paths` names
-`refuse_at_edit`, so an agent's edit is refused only at `.github/workflows` and `.github/actions`, and
+`refuse_at_edit`, so an agent's edit is refused only at the protected paths under `.github/workflows` and `.github/actions` (since decision 4104, the three release workflows), and
 the files the harness keeps (the override log, the harness lock and cache, and the git directory). An edit to any other protected path goes through,
 and the post-command check, `check` and `diff.decider-required` report it; it is still the maintainer's
 to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
@@ -418,3 +418,4 @@ Do none of these.
 > | 2026-12-16 | Bumped to `0.48`. The merge rule in `docs/reference/agent-rules.md` and in `AGENTS.md` drops "protected configuration included": an agent squash-merges its own PR on green checks and a second agent's clean review of that head, and a PR that touches a protected path is still merged by the maintainer. The two clauses contradicted each other; the org orchestrator settled it on 2026-12-16: "decision 2607 settles it, the always-you list wins. Drop 'protected configuration included' in agent-rules.md". The `AGENTS.md` line changes in the same maintainer-applied patch as the rest of pull request 877's rewrite. **Why:** one rule, not two that disagree. | **substantive** |
 > | 2026-12-16 | Bumped to `0.49`. Where the rewrite landed: the `0.46` row's "maintainer-applied patch on this branch" and the `0.48` row's "pull request 877's rewrite" name the branch of pull request 877, but the 57-line `AGENTS.md` lands in pull request 881. Part 1 (the new homes) merged in pull request 877, and the `agent-rules.md` half of the 2607 change in pull request 879; the maintainer's Apply (b143b44) arrived after pull request 879 merged, so pull request 881 carries it. **Why:** a reader following the rows should find the PR that changed the file; review of pull request 881. | **structural** |
 > | 2026-12-16 | Bumped to `0.50`. The protected paths `authority` gates name the three release workflows instead of all of `.github/workflows` and `.github/actions`, following decision 4104 (the user, 2026-12-16: "PRs touching workflows or AGENTS.md/agent-rules no longer need the user. Merge them yourself once every required check is green on the head and an independent agent review of that exact head is clean; name reviewer and head in the PR. Still the user's: records moving to Accepted, releases, rulesets, branch protection, secrets."), applied by the user to `.urzua/config.yaml`, `.garita/config.yaml` and `.github/CODEOWNERS` from the status page (task 4204). The edit-time refusal (`refuse_at_edit`) is unchanged. **Why:** the list in this spec named paths the configuration no longer gates. | **substantive** |
+> | 2026-12-16 | Bumped to `0.51`. Corrects the `0.50` row: `refuse_at_edit` is unchanged, but it refuses only paths that are protected, so since decision 4104 an agent's edit is refused at the three release workflows and no longer at the other CI workflows or the gate action; the section on the edit-time refusal says so. **Why:** the repository-config test `this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit` failed in CI on this PR, showing the edit-time refusal narrowed with the list. | **substantive** |
