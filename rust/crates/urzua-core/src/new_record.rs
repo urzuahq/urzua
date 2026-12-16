@@ -509,7 +509,8 @@ fn first_option(value: &str, declared: Option<&crate::status_model::StatusDecl>)
 /// Whether `field` of this type is computed or decided by something other than
 /// the author's starting choice: a relation role's field (the status, the
 /// embodiment state and locator, the supersession), or a field a status rule
-/// sets by an act of deciding. A `require` rule decides a field when its `when`
+/// sets by an act of deciding. A rule with no `when` applies at every status,
+/// the starting one included. A `require` rule decides a field when its `when`
 /// leaves out the status the record starts at, so the field is filled later; a
 /// `forbid` rule decides it when its `when` names that status, since the field
 /// must then start empty.
@@ -524,7 +525,7 @@ fn is_decided_field(t: &crate::config::RecordTypeConfig, field: &str, entry: Opt
         return false;
     };
     let at_entry = |rule: &crate::status_model::StatusFieldRule| {
-        entry.is_some_and(|e| rule.when.iter().any(|w| w == e))
+        rule.when.is_empty() || entry.is_some_and(|e| rule.when.iter().any(|w| w == e))
     };
     let names =
         |rule: &&crate::status_model::StatusFieldRule| rule.fields.iter().any(|f| f == field);

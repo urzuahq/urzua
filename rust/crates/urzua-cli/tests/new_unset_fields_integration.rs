@@ -913,3 +913,65 @@ x
     assert!(head.contains("\nPriority: P2\n"), "{head}");
     assert!(head.contains("\nDeciders:\n"), "{head}");
 }
+
+fn rule_repo(label: &str, rules: &str) -> common::TempDir {
+    let config = format!(
+        "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Reviewer, Owner]
+    field_values:
+      Kind: [chore, feature]
+    statuses:
+      values: [Todo, Done]
+{rules}"
+    );
+    let template = "---
+Status: Todo | Done
+Kind: chore | feature
+Reviewer: alice | bob
+Owner: carol | dave
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    options_repo(label, &config, template)
+}
+
+/// A `forbid` rule with an empty `when` applies at every status, the starting
+/// one included, so the field it names must start empty.
+#[test]
+fn a_field_forbidden_at_every_status_starts_empty() {
+    let dir = rule_repo(
+        "forbid-any",
+        "      forbid:
+        - {when_field: {Kind: [chore]}, fields: [Reviewer]}
+",
+    );
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nKind: chore\n"), "{head}");
+    assert!(head.contains("\nReviewer:\n"), "{head}");
+    assert!(head.contains("\nOwner: carol\n"), "{head}");
+}
+
+/// A `require` rule with only a `when_field` applies at every status too, so it
+/// does not make its field one decided later.
+#[test]
+fn a_field_required_by_a_when_field_rule_alone_keeps_its_default() {
+    let dir = rule_repo(
+        "require-any",
+        "      require:
+        - {when_field: {Kind: [chore]}, fields: [Owner]}
+",
+    );
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nOwner: carol\n"), "{head}");
+    assert!(head.contains("\nReviewer: alice\n"), "{head}");
+}
