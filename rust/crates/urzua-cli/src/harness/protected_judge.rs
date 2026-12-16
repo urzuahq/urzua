@@ -1,4 +1,4 @@
-//! The judge of the protected-paths guardrail (`MILE-438`, the maintainer's
+//! The judge of the protected-paths guardrail (`MILE-439`, the maintainer's
 //! decisions 4282 and 4297): a command the repository configures, asked about
 //! an edit to a protected path the guardrail would otherwise refuse, at edit
 //! time and in the decider gate of CI.

@@ -69,12 +69,12 @@ pub struct DeciderEvidence<'a> {
     /// (`--actors-expected`, `MILE-375`).
     pub actors_expected: bool,
     /// The base revision's judge's answer for each changed protected path it
-    /// was asked about (`MILE-438`); `None` where no judge ran.
+    /// was asked about (`MILE-439`); `None` where no judge ran.
     pub judged: Option<&'a PathJudgements>,
 }
 
 /// The base revision's protected-paths judge's answer for one changed path
-/// (`MILE-438`): `allowed` only on its `allow` verdict, and the line the rule
+/// (`MILE-439`): `allowed` only on its `allow` verdict, and the line the rule
 /// reports either way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathJudgement {

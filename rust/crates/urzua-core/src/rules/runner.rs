@@ -180,7 +180,7 @@ pub struct RuleCtx<'a> {
     /// no committed revision.
     pub base_authority_rev: Option<&'a str>,
     /// The base revision's protected-paths judge's answers for the changed
-    /// protected paths (`MILE-438`); `None` where none ran.
+    /// protected paths (`MILE-439`); `None` where none ran.
     pub path_judgements: Option<&'a crate::rules::PathJudgements>,
     /// The `record_types` of the config at that commit, when it loads.
     pub base_record_types:

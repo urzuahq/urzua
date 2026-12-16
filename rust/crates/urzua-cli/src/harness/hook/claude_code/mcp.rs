@@ -459,7 +459,7 @@ fn gates(
 }
 
 /// The protected-paths judge's report lines a gates answer carries, for the
-/// agent (`MILE-438`).
+/// agent (`MILE-439`).
 fn judge_report(verdict: &serde_json::Value, results: &mut Vec<Result1>) {
     if let Some(agent) = verdict.get("agent").and_then(|a| a.as_str()) {
         if !agent.is_empty() {

@@ -1,4 +1,4 @@
-//! The judge of the protected-paths guardrail (`MILE-438`, the maintainer's
+//! The judge of the protected-paths guardrail (`MILE-439`, the maintainer's
 //! decision 4282): an edit to a protected path the guardrail would refuse is put
 //! to a configured command first, whose verdict allows it with a report line,
 //! refuses it, or escalates it to a decider; a command that cannot answer goes
@@ -6,7 +6,7 @@
 //! judge nothing changes. Real git repositories and the real binary; the judges
 //! are `sh` scripts.
 //!
-//! Verifies: MILE-438
+//! Verifies: MILE-439
 
 mod common;
 

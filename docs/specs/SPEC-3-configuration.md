@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.215'
+Version: '0.216'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1251,6 +1251,13 @@ harness:
   check, and `diff.decider-required` still asks a decider before it merges. The files the harness keeps
   (`.urzua/cache`, `.urzua/harness.lock`, the override log, the git directory) are refused whatever it says.
   Undeclared, every protected path is refused, the behaviour before the key (`ADR-101`).
+- **`protected-paths.judge`** is a mapping: `command`, a non-empty list of non-blank strings (the argv, run
+  with no shell in the repository root); `timeout_s`, a positive whole number of seconds, default 10;
+  `on_error`, `escalate` (default) or `refuse`. `allow` and any other value are load errors, and another key
+  is reported as unknown (`MILE-439`, the maintainer's decisions 4282 and 4297). Declared on an enabled
+  `protected-paths`, an agent's edit the guardrail would refuse is put to the command first, and in CI
+  `diff.decider-required` puts each changed protected path to the judge of the merge base's configuration;
+  the payload, the verdicts and what is never judged are in `SPEC-24`, "The protected-paths judge".
 - **`acceptance.in_session`** is `refuse` or `ask` (anything else is a load error; `ADR-102`, amendments of
   2026-11-17). `refuse`, and the key undeclared, refuse an agent's move to a gated status as before. `ask` puts an
   agent's edit that moves one existing record into a status exactly one gate reserves, at the path as written, to the
@@ -3637,3 +3644,4 @@ proves this configuration produces the three findings.
 > | 2026-12-15 | Bumped to `0.213`. `authority`: `status.decider-group-needed` names the decider group and logins a gated status move needs, read from a committed table. **Why:** `MILE-391`, implementing `ADR-109`'s needs-group finding for garita's adapter. | **substantive** |
 > | 2026-12-15 | Bumped to `0.214`. `protected-paths` defaults to `on_unjudged: allow`: an agent's edit it cannot judge goes through with a report, and a repository opts in to refusal with `on_unjudged: deny`; `acceptance` stays at `deny`. **Why:** `BUG-289`, the engine brought in line with `ADR-114` item 2; decision 3813, superseding decision 3778 (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness."). | **substantive** |
 > | 2026-12-15 | Bumped to `0.215`. Names the case `protected-paths`' allow default opens: while the configuration fails to load, an agent's edit-tool write to the configuration, an `authority` path or a file the harness keeps is reported, not refused, unless the guardrail sets `on_unjudged: deny`. **Why:** review of #862; `BUG-289`, decision 3813. | **substantive** |
+> | 2026-12-16 | Bumped to `0.216`. Adds `harness.guardrails.protected-paths.judge` (`command`, `timeout_s`, `on_error`: `escalate` or `refuse`, never `allow`). **Why:** the maintainer's decision 4282 (2026-12-16, relayed by central): "judged protected-path edits NOW ... Freeze lifted for this. Build in urzua's harness.", and decision 4297 (2026-12-16): "yes, the CI decider gate accepts protected-path edits the judge allowed. Escalated or unjudged edits still need a decider."; `ADR-109`, amendment of 2026-12-16 "decision 4282 builds the judge call in urzua's harness now"; built by `MILE-439`. | **substantive** |

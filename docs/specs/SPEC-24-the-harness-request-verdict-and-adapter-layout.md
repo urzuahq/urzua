@@ -2,9 +2,9 @@
 Stable-Id: 01M6Q32HB672E7RB57RFQ9QEB3
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:569d84c50b5d8b7a3f4cb11b2927dc0056d1b28d8e9715228821e54c404980d9, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:84c8df244c9a03b9362bff23ecfd370e7e69c86bad82aaf17f0e76cbed738e38, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:cdb10637b3ff86232ad290a1a279e09b3e86ceb270d09cc5180b168065f9d09d, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:996e715909b553bfce713b2c47117ffe5aa0362aacdeb33909f683db393f43d4, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:3e89915e3f67666f2326040a368a8c2f290d4060d778fa9e5f14d26027c9ba64, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:90c7028c3b150ea5b98ffc8102b50901e403ce25d449c7e2e83dc612f206d420, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:4767ecd02244c797de2e6942d816f56ca41515909421994548e660979fb508fe, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:823f46bd30d23132132e74ed6fd316b9675b24befd772024cd1ba3fbc481396b, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
+Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:37a4497c76b24ad265c3954e068926e7eb463d8c96088ebd293dc2058b7bf6cc, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:84c8df244c9a03b9362bff23ecfd370e7e69c86bad82aaf17f0e76cbed738e38, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:085cc7812da9ab8aac803ee25f072d3ced80e72958d4a8bbd1e307c39364f9d4, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:c52f122f2d0b6b175587e7c7522fcba752a0ab1d9b0b288d6617f4a42d62a9df, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:3e89915e3f67666f2326040a368a8c2f290d4060d778fa9e5f14d26027c9ba64, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:90c7028c3b150ea5b98ffc8102b50901e403ce25d449c7e2e83dc612f206d420, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:4767ecd02244c797de2e6942d816f56ca41515909421994548e660979fb508fe, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:823f46bd30d23132132e74ed6fd316b9675b24befd772024cd1ba3fbc481396b, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.75'
+Version: '0.76'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -203,6 +203,42 @@ a `person` in every decider group the needs-finding names, and `refuse` otherwis
 Exit 0 for `allow`, 1 for `ask` or `refuse`, 2 for `not-run`. It is read-only: `override` (in the query or
 as `URZUA_HOOK_OVERRIDE`) and `ask.question` (the question route, which stores a challenge) are refused
 as `not-run`, so it writes no override-log row and no challenge. `docs/reference/judge.md` has every key.
+
+## The protected-paths judge (`MILE-439`)
+
+`harness.guardrails.protected-paths.judge` (`command`, an argv; `timeout_s`, default 10; `on_error`,
+`escalate` by default or `refuse`, never `allow`) is asked about an agent's edit the guardrail would
+refuse, before the refusal: the maintainer's decisions 4282 and 4297 (2026-12-16), `ADR-109`, amendment
+"decision 4282 builds the judge call in urzua's harness now". Without the key every verdict is the one
+above, byte for byte.
+
+- **Payload.** One `urzua.judge/1` object on the command's stdin: `path` (repository-relative, `/`),
+  `tool` (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`; `mcp` for a file-writing MCP tool and for a
+  request that names no tool, such as `urzua judge`'s; `ci` in CI), `actor` (`agent`; `ci` in CI),
+  `repo` (`root`, `head`, `remote`, the last two `null` where git has none), `gate` (`entry`, the path
+  entry that matched, and `by`), `before` (`null` for a new file), `after` (`null` for a deletion), `diff`
+  (unified, `a/` and `b/`, three lines of context, `/dev/null` for an absent side), `urzua_version`,
+  `released_versions` (the binary's `CHANGELOG.md` release headings, newest first, compiled in) and
+  `harness_update` (`version`, `writes_path`, `content` and `after_matches`: what `harness update` at this
+  version would leave at the path, computed by the code `update --dry-run` runs, and whether `after` is
+  exactly that). The command runs with no shell, in the repository root.
+- **Answer.** `{"verdict": "allow" | "escalate" | "refuse", "reason"}` on stdout, exit 0. `allow` lets the
+  edit on to the other gates and the editor hook, and the verdict carries `protected-paths: <path>
+  allowed by the judge: <reason>` for the agent (`agent` on an `allow`; prefixed to `message` on another
+  verdict that lets the edit through; `agent` on a `gates_only` answer, which the MCP route relays).
+  `escalate` is a `block` saying `<reason>; a decider must approve this`, and where the same edit is a
+  gated move under `acceptance.in_session: ask` it takes the ask route. `refuse` is a `block` with the
+  reason. A nonzero exit, a timeout (the command is killed), more than 64 KiB on stdout, output that is
+  not a verdict or an unknown verdict go to `on_error`.
+- **Never judged.** The files the harness keeps and a write inside a git directory are refused before the
+  judge could be asked. An edit of the configuration file whose `harness` or `authority` block, compared
+  as parsed YAML, differs from the file's before the edit (a side that does not parse counts as a
+  difference) is refused as without a judge, so an agent cannot use a judge to turn off or weaken the
+  acceptance gate, the protected paths or the judge itself; an edit to any other key goes to the judge.
+- **CI.** `diff.decider-required` asks the judge the merge base's configuration declares, never the
+  head's, about each changed path a path gate covers, with `tool` and `actor` `ci` and the merge base's
+  copy as `before`. Only `allow` drops that path gate's decider requirement; every answer is an `info`
+  note. The configuration-file rule above applies there too.
 
 ## Adapter layout
 
@@ -473,3 +509,5 @@ with this amendment records the correction.
 > | 2026-12-15 | Bumped to `0.75`. The adapter's fallback and `run::unjudged` refuse for `protected-paths` only under `on_unjudged: deny` (or a value that is neither `allow` nor `deny`, or an unreadable configuration); `acceptance` still refuses unless `allow`. **Why:** `BUG-289`, decision 3813, superseding decision 3778 (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness."). | **substantive** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` cf0f8000c1a9 -> 2ed92d50866c, `rust/crates/urzua-cli/src/harness/gate.rs` 22b7f94274e7 -> cdb10637b3ff. Reason: #862 review: run.rs and gate.rs each gain a unit test of the raw on_unjudged reading (unset is the guardrail default, an unknown value such as Allow is deny), no production code changed; SPEC-3 names the case a configuration that fails to load opens under the allow default; SPEC-24 states the adapter refuses for protected-paths only under on_unjudged: deny; agent-harness.md's guardrail table gives protected-paths' default as allow **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 5d441dceb2fe -> 569d84c50b5d, `rust/crates/urzua-cli/src/harness/gate.rs` 68ddc79cacd6 -> cdb10637b3ff, `rust/crates/urzua-cli/src/harness/hook/claude_code.rs` 5f291502455b -> 3e89915e3f67, `rust/crates/urzua-cli/tests/harness_hardening_integration.rs` b41918e7bff5 -> 4767ecd02244. Reason: run.rs, gate.rs, claude_code.rs and harness_hardening_integration.rs carry this branch's protected-paths on_unjudged allow default (BUG-289) merged beside main's judge module wiring in run.rs; no other change **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.76`. Adds "The protected-paths judge": `harness.guardrails.protected-paths.judge` is asked about an agent's protected-path edit before it is refused, with the `urzua.judge/1` payload; `allow` lets it through with a report line, `escalate` and `refuse` refuse it, an error goes to `on_error`; the files the harness keeps, the git directory and an edit that changes the configuration's `harness` or `authority` block are never judged, which keeps the guarantee that an agent cannot turn off or weaken the acceptance gate; in CI `diff.decider-required` asks the merge base's judge and drops the decider for a path only on `allow`. **Why:** the maintainer's decision 4282 (2026-12-16, relayed by central): "judged protected-path edits NOW ... Freeze lifted for this. Build in urzua's harness.", and decision 4297 (2026-12-16, relayed by central): "yes, the CI decider gate accepts protected-path edits the judge allowed. Escalated or unjudged edits still need a decider."; `ADR-109`, amendment of 2026-12-16 "decision 4282 builds the judge call in urzua's harness now"; built by `MILE-439`. | **substantive** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 569d84c50b5d -> 37a4497c76b2, `rust/crates/urzua-cli/src/harness/gate.rs` cdb10637b3ff -> 085cc7812da9, `rust/crates/urzua-cli/src/harness/mod.rs` 996e715909b5 -> c52f122f2d0b. Reason: MILE-439, the protected-paths judge (decisions 4282 and 4297): harness/gate.rs runs the judge where the protected-paths refusal would apply and splits the acceptance check into judge_acceptance, behaviour unchanged without a judge; harness/run.rs passes the tool, content and config path to the gate and adds the judge's allow line to the verdict; harness/mod.rs adds protected_judge, update_writes and plan_update (update split, behaviour unchanged); urzua-core harness.rs reads protected-paths.judge and moves base_match reading into a helper; rules/decider.rs, runner.rs and table.rs let a base-revision judge's allow drop a protected path's decider requirement and document it; commands/check.rs asks the base revision's judge; SPEC-3 and docs/reference/agent-harness.md document the judge key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

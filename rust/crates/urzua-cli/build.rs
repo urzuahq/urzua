@@ -7,7 +7,7 @@
 //! the same relative paths).
 //!
 //! Also compiles in the release headings of the repository's `CHANGELOG.md`,
-//! newest first, for the protected-paths judge's payload (`MILE-438`): read
+//! newest first, for the protected-paths judge's payload (`MILE-439`): read
 //! offline, empty where the file is not beside the crate (a packaged crate).
 
 use std::fmt::Write as _;

@@ -1009,7 +1009,7 @@ struct UpdateRun<'a> {
 fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
     let mut run = match plan_update(env, old, force, dry_run) {
         Ok(run) => run,
-        Err(report) => return report,
+        Err(report) => return *report,
     };
     run.report.item(
         "lock",
@@ -1074,11 +1074,11 @@ fn plan_update<'a>(
     old: &'a Lock,
     force: bool,
     dry_run: bool,
-) -> Result<UpdateRun<'a>, HarnessReport> {
+) -> Result<UpdateRun<'a>, Box<HarnessReport>> {
     let report = HarnessReport::new("update", dry_run, old.adapters.clone());
     let want = match desired(env, &old.adapters) {
         Ok(w) => w,
-        Err(m) => return Err(report.refuse(m)),
+        Err(m) => return Err(Box::new(report.refuse(m))),
     };
     let mut run = UpdateRun {
         env,
@@ -1101,7 +1101,7 @@ fn plan_update<'a>(
         .and_then(|()| run.retired_entries())
         .and_then(|()| run.block());
     if let Err(m) = planned {
-        return Err(run.report.refuse(m));
+        return Err(Box::new(run.report.refuse(m)));
     }
     Ok(run)
 }

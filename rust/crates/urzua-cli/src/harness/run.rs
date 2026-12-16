@@ -59,7 +59,7 @@ struct OverrideRequest {
 struct Request {
     // The adapter also sends `event`; the engine takes the event from its
     // command line, so serde ignores it (SPEC-24).
-    /// The edit tool, which the protected-paths judge is told (`MILE-438`).
+    /// The edit tool, which the protected-paths judge is told (`MILE-439`).
     #[serde(default)]
     tool: Option<String>,
     #[serde(default)]
@@ -181,7 +181,7 @@ enum Extra {
 struct GatesAnswer {
     record: bool,
     records: Vec<bool>,
-    /// The protected-paths judge's report lines, for the agent (`MILE-438`).
+    /// The protected-paths judge's report lines, for the agent (`MILE-439`).
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
 }
@@ -930,7 +930,7 @@ fn gate_denial(
     denial
 }
 
-/// `verdict` with the protected-paths judge's report lines (`MILE-438`): for
+/// `verdict` with the protected-paths judge's report lines (`MILE-439`): for
 /// the agent on an allow, in the message on any other verdict that lets the
 /// edit through. A refusal says nothing of them.
 fn with_judge_notes(mut verdict: Verdict, notes: &[String]) -> Verdict {

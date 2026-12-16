@@ -470,7 +470,7 @@ pub struct Guardrail {
     /// after it (`ADR-114` item 3). `None` refuses every protected path.
     pub refuse_at_edit: Option<Vec<String>>,
     /// `protected-paths` only: the command asked about an edit the guardrail
-    /// would refuse (`MILE-438`); `None` refuses without asking.
+    /// would refuse (`MILE-439`); `None` refuses without asking.
     pub judge: Option<JudgeDecl>,
 }
 
@@ -483,7 +483,7 @@ pub enum JudgeOnError {
     Refuse,
 }
 
-/// `harness.guardrails.protected-paths.judge` (`MILE-438`).
+/// `harness.guardrails.protected-paths.judge` (`MILE-439`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgeDecl {
     /// The argv run with no shell, in the repository root.
@@ -677,17 +677,7 @@ impl HarnessDecl {
                     }
                 },
                 "base_match" if name == "post-command" => {
-                    use crate::report::FindingSeverity as S;
-                    guardrail.base_match = Some(match val.as_str() {
-                        Some("info") => S::Info,
-                        Some("warning") => S::Warning,
-                        Some("error") => S::Error,
-                        _ => {
-                            return Err(D::Error::custom(
-                                "harness.guardrails.post-command.base_match must be info, warning or error",
-                            ))
-                        }
-                    })
+                    guardrail.base_match = Some(read_base_match(val).map_err(D::Error::custom)?)
                 }
                 other => self.note_unknown_key(
                     format!("harness.guardrails.{name}"),
@@ -944,6 +934,19 @@ fn read_in_session(guardrail: &mut Guardrail, val: &yaml_serde::Value) -> Result
         _ => return Err("harness.guardrails.acceptance.in_session must be refuse or ask".into()),
     });
     Ok(())
+}
+
+/// `post-command.base_match`: `info`, `warning` or `error`.
+fn read_base_match(val: &yaml_serde::Value) -> Result<crate::report::FindingSeverity, String> {
+    use crate::report::FindingSeverity as S;
+    match val.as_str() {
+        Some("info") => Ok(S::Info),
+        Some("warning") => Ok(S::Warning),
+        Some("error") => Ok(S::Error),
+        _ => {
+            Err("harness.guardrails.post-command.base_match must be info, warning or error".into())
+        }
+    }
 }
 
 /// `protected-paths.refuse_at_edit`: a list of non-blank path entries.

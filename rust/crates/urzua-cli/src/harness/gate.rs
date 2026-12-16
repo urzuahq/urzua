@@ -424,7 +424,7 @@ fn refused_at_edit(harness: &urzua_core::harness::HarnessDecl, rel: &Path) -> bo
 }
 
 /// What the protected-paths judge is told about an edit beyond its path
-/// (`MILE-438`).
+/// (`MILE-439`).
 #[derive(Clone, Copy, Default)]
 pub(super) struct Call<'a> {
     /// The edit tool, as the request names it.

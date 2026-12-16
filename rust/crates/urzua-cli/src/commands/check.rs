@@ -120,7 +120,7 @@ struct Context<'a> {
     base_authority: urzua_core::authority::BaseAuthority,
     /// The full commit id `base_authority` was read from.
     base_authority_rev: Option<String>,
-    /// The base revision's protected-paths judge's answers (`MILE-438`).
+    /// The base revision's protected-paths judge's answers (`MILE-439`).
     path_judgements: Option<rules::PathJudgements>,
     base_record_types:
         Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
@@ -2486,7 +2486,7 @@ fn read_diff_inputs(
 }
 
 /// The base revision's protected-paths judge's answer for each changed path a
-/// path gate covers (`MILE-438`, the maintainer's decision 4297): the judge the
+/// path gate covers (`MILE-439`, the maintainer's decision 4297): the judge the
 /// merge base's configuration declares, never the head's, so a pull request
 /// cannot bring its own. It is told the base copy as `before` and the checkout's
 /// as `after`, with `tool` and `actor` `ci`. Only an `allow` lifts the decider
