@@ -392,6 +392,18 @@ fn judged_tables<'a>(
     }
 }
 
+/// The authority tables `diff.decider-required` judges a diff against, as it
+/// selects them from the head's table and the base revision's.
+pub fn tables_in_force<'a>(
+    head: &'a AuthorityDecl,
+    base: &'a BaseAuthority,
+) -> Vec<&'a AuthorityDecl> {
+    judged_tables(head.effective_table(base), head, base)
+        .into_iter()
+        .map(|j| j.table)
+        .collect()
+}
+
 fn finding_for(
     g: &Gated<'_>,
     judged: &Judged<'_>,

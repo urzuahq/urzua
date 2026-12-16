@@ -1039,15 +1039,17 @@ fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
     report
 }
 
-/// What `urzua harness update` at this build would do to `rel` in the
-/// repository at `root`, the bundle rendered as `update --dry-run` renders it:
-/// whether it would write or remove the file, changing it, and the text it
-/// would leave there (`None` for a removal or no change). Nothing is written.
+/// What `urzua harness update` at this build would do to `rel` in the tree at
+/// `root`, the state before the change, the bundle rendered as
+/// `update --dry-run` renders it: whether it would change `before` (the
+/// file's text before the change), and the text it would leave there (`None`
+/// for a removal or where it does not write `rel`). Nothing is written.
 /// `(false, None)` where no harness is installed or the update would refuse.
 pub(super) fn update_writes(
     root: &Path,
     config: &urzua_core::config::Config,
     rel: &str,
+    before: Option<&str>,
 ) -> (bool, Option<String>) {
     let env = Env {
         root: root.to_path_buf(),
@@ -1060,11 +1062,10 @@ pub(super) fn update_writes(
     let Ok(run) = plan_update(&env, &old, false, true) else {
         return (false, None);
     };
-    let now = read(root, rel).ok().flatten();
     match run.planned(rel) {
-        Some(Some(text)) if now.as_deref() != Some(text.as_str()) => (true, Some(text)),
-        Some(None) if now.is_some() => (true, None),
-        _ => (false, None),
+        Some(Some(text)) => (before != Some(text.as_str()), Some(text)),
+        Some(None) => (before.is_some(), None),
+        None => (false, None),
     }
 }
 

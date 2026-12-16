@@ -873,14 +873,14 @@ fn judge_in_roots(config: Option<PathBuf>, mut request: Request, cwd: &Path) -> 
         let _ = std::env::set_current_dir(root);
         let mut one = request.clone();
         one.off_is_quiet = i == 0 && holds(root, cwd, &request);
-        let verdict = judge_edit_in(config.clone(), one);
+        let verdict = judge_edit_here(config.clone(), one);
         if verdict.verdict == "block" {
             return verdict;
         }
         verdicts.push((holds(root, cwd, &request), verdict));
     }
     let at = verdicts.iter().position(|(held, _)| *held).unwrap_or(0);
-    verdicts.swap_remove(at).1
+    with_judge_notes(verdicts.swap_remove(at).1, &request.judge_notes.borrow())
 }
 
 /// The protected-path or acceptance gate's denial of an agent's write of

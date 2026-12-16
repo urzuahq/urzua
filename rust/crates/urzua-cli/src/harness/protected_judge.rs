@@ -5,7 +5,10 @@
 //!
 //! The command gets one `urzua.judge/1` JSON object on stdin and answers
 //! `{"verdict": "allow"|"escalate"|"refuse", "reason": "..."}` on stdout with
-//! exit 0. It runs with no shell, in the repository root. Anything else (a
+//! exit 0. It runs with no shell, in a checkout of a committed revision (the
+//! merge base in CI, `HEAD` at edit time), so its script and any policy file it
+//! reads from its directory are the committed ones, never what the change
+//! writes. Anything else (a
 //! nonzero exit, a timeout, more than [`MAX_STDOUT`] bytes, output that is not
 //! a verdict) is an error, which `on_error` turns into an escalation or a
 //! refusal, never an allow. On a timeout the command itself is killed; a
@@ -69,27 +72,76 @@ pub(crate) fn tool_name(tool: Option<&str>) -> &'static str {
     }
 }
 
-/// Asks the judge about `subject`: the payload built, the command run and its
-/// answer read, an error going to `on_error`.
-pub(crate) fn ask(root: &Path, config: &Config, decl: &JudgeDecl, subject: &Subject<'_>) -> Answer {
-    let payload = payload(root, config, subject);
-    match run(decl, root, payload.to_string().as_bytes()) {
-        Ok(answer) => answer,
-        Err(why) => {
-            let why = format!("the judge could not answer: {why}");
-            match decl.on_error {
-                JudgeOnError::Escalate => Answer::Escalate(why),
-                JudgeOnError::Refuse => Answer::Refuse(why),
-            }
-        }
+/// Where a judgement runs.
+pub(crate) struct Place<'a> {
+    /// The repository the change is in: the payload's `repo`.
+    pub root: &'a Path,
+    /// The committed checkout the command runs in.
+    pub judge_dir: &'a Path,
+    /// The tree and configuration `harness_update` is planned from: the state
+    /// before the change.
+    pub plan_root: &'a Path,
+    pub plan_config: &'a Config,
+}
+
+/// `why` through `on_error`.
+pub(crate) fn failed(decl: &JudgeDecl, why: String) -> Answer {
+    let why = format!("the judge could not answer: {why}");
+    match decl.on_error {
+        JudgeOnError::Escalate => Answer::Escalate(why),
+        JudgeOnError::Refuse => Answer::Refuse(why),
     }
 }
 
+/// A checkout of `rev` for the judge to run in.
+pub(crate) fn committed_dir(root: &Path, rev: &str) -> Result<urzua_io::CommitCheckout, String> {
+    let commit = urzua_io::resolve_commit(root, rev).map_err(|e| {
+        format!("the revision its command is read from could not be resolved ({e})")
+    })?;
+    urzua_io::CommitCheckout::add(root, &commit)
+}
+
+/// Text read for the judge: `None` for a missing file, `Err` for one that is
+/// not valid UTF-8 or is reached through a symbolic link, since the judge
+/// would see other bytes than the path holds.
+pub(crate) fn read_text(root: &Path, rel: &Path) -> Result<Option<String>, String> {
+    let mut at = root.to_path_buf();
+    for part in rel.components() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!(
+                    "{} is reached through a symbolic link",
+                    rel.display()
+                ))
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("{} could not be read ({e})", rel.display())),
+        }
+    }
+    let bytes =
+        std::fs::read(&at).map_err(|e| format!("{} could not be read ({e})", rel.display()))?;
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| format!("{} is not valid UTF-8", rel.display()))
+}
+
+/// Asks the judge about `subject`: the payload built, the command run and its
+/// answer read, an error going to `on_error`.
+pub(crate) fn ask(place: &Place<'_>, decl: &JudgeDecl, subject: &Subject<'_>) -> Answer {
+    let payload = payload(place, subject);
+    run(decl, place.judge_dir, payload.to_string().as_bytes())
+        .unwrap_or_else(|why| failed(decl, why))
+}
+
 /// The `urzua.judge/1` object for `subject`.
-pub(crate) fn payload(root: &Path, config: &Config, s: &Subject<'_>) -> serde_json::Value {
+pub(crate) fn payload(place: &Place<'_>, s: &Subject<'_>) -> serde_json::Value {
+    let root = place.root;
     let path = s.rel.to_string_lossy().replace('\\', "/");
     let version = env!("CARGO_PKG_VERSION");
-    let (writes_path, content) = super::update_writes(root, config, &path);
+    let (writes_path, content) =
+        super::update_writes(place.plan_root, place.plan_config, &path, s.before);
     let after_matches = content.is_some() && content.as_deref() == s.after;
     serde_json::json!({
         "schema": "urzua.judge/1",
@@ -129,12 +181,15 @@ fn git_line(root: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// Runs the command on `input` and reads its verdict. `Err` says why it gave none.
-fn run(decl: &JudgeDecl, root: &Path, input: &[u8]) -> Result<Answer, String> {
+fn run(decl: &JudgeDecl, dir: &Path, input: &[u8]) -> Result<Answer, String> {
     let shown = decl.command.join(" ");
     let (program, args) = decl.command.split_first().ok_or("the command is empty")?;
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(decl.timeout_s))
+        .ok_or_else(|| format!("its timeout of {}s cannot be represented", decl.timeout_s))?;
     let mut child = Command::new(program)
         .args(args)
-        .current_dir(root)
+        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -157,7 +212,6 @@ fn run(decl: &JudgeDecl, root: &Path, input: &[u8]) -> Result<Answer, String> {
             .read_to_end(&mut buf);
         let _ = tx.send(read.map(|_| buf));
     });
-    let deadline = Instant::now() + Duration::from_secs(decl.timeout_s);
     let mut out: Option<Vec<u8>> = None;
     let mut status = None;
     let stop = |child: &mut std::process::Child| {

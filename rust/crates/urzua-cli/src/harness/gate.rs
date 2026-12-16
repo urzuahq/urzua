@@ -503,8 +503,10 @@ pub(super) fn judge(
                     "protected-paths: {} allowed by the judge: {reason}",
                     rel.display()
                 )),
+                // Never put to the person in the session: a status gate's group
+                // answers for the status, not for the path's own group.
                 Some(Answer::Escalate(reason)) => {
-                    let mut denial = Denial {
+                    return Some(Denial {
                         gated_move: None,
                         guardrail: "protected-paths",
                         reason: format!(
@@ -512,18 +514,7 @@ pub(super) fn judge(
                             rel.display(),
                             gate_summary(gate)
                         ),
-                    };
-                    // Where the same edit is a gated move a person may answer
-                    // in the session, it takes that route.
-                    if harness.in_session() == urzua_core::harness::InSession::Ask {
-                        if let Some(acc) = judge_acceptance(repo_root, config, rel, content) {
-                            if acc.gated_move.is_some() {
-                                denial.reason = format!("{}; {}", denial.reason, acc.reason);
-                                denial.gated_move = acc.gated_move;
-                            }
-                        }
-                    }
-                    return Some(denial);
+                    })
                 }
                 Some(Answer::Refuse(reason)) => {
                     return Some(Denial {
@@ -557,19 +548,9 @@ fn judge_protected(
     (rel, gate, entry): (&Path, &Gate, &str),
     call: Call<'_>,
 ) -> Option<Answer> {
-    let before = match std::fs::read(repo_root.join(rel)) {
-        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            let why = format!(
-                "the judge could not be asked: {} could not be read ({e})",
-                rel.display()
-            );
-            return Some(match decl.on_error {
-                urzua_core::harness::JudgeOnError::Escalate => Answer::Escalate(why),
-                urzua_core::harness::JudgeOnError::Refuse => Answer::Refuse(why),
-            });
-        }
+    let before = match protected_judge::read_text(repo_root, rel) {
+        Ok(text) => text,
+        Err(why) => return Some(protected_judge::failed(decl, why)),
     };
     let is_config = call
         .config_rel
@@ -577,9 +558,18 @@ fn judge_protected(
     if is_config && protected_judge::config_blocks_differ(before.as_deref(), call.after) {
         return None;
     }
+    let checkout = match protected_judge::committed_dir(repo_root, "HEAD") {
+        Ok(c) => c,
+        Err(why) => return Some(protected_judge::failed(decl, why)),
+    };
+    let place = protected_judge::Place {
+        root: repo_root,
+        judge_dir: checkout.path(),
+        plan_root: repo_root,
+        plan_config: config,
+    };
     Some(protected_judge::ask(
-        repo_root,
-        config,
+        &place,
         decl,
         &protected_judge::Subject {
             rel,

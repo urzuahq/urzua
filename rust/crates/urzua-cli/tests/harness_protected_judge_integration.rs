@@ -40,7 +40,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 const SCRIPTS: [(&str, &str); 9] = [
     (
         "allow.sh",
-        "cat > judge/payload.json\necho '{\"verdict\":\"allow\",\"reason\":\"a harness update\"}'\n",
+        "cat > \"$(git rev-parse --path-format=absolute --git-common-dir)/../judge/payload.json\"\necho '{\"verdict\":\"allow\",\"reason\":\"a harness update\"}'\n",
     ),
     (
         "escalate.sh",
@@ -72,12 +72,18 @@ const SCRIPTS: [(&str, &str); 9] = [
 
 fn fixture(name: &str, config: &str) -> common::TempDir {
     let dir = common::TempDir::new(&format!("urzua-protected-judge-{name}"));
+    fill(&dir, config);
+    dir
+}
+
+/// A committed repository at `dir`, with `config`, the record and the judges.
+fn fill(dir: &Path, config: &str) {
     for d in ["docs/adr", ".urzua", ".claude", "judge"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
     }
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "t@example.com"]);
-    git(&dir, &["config", "user.name", "t"]);
+    git(dir, &["init", "-q"]);
+    git(dir, &["config", "user.email", "t@example.com"]);
+    git(dir, &["config", "user.name", "t"]);
     std::fs::write(
         dir.join(".gitignore"),
         ".urzua/cache/\njudge/payload.json\n",
@@ -93,9 +99,8 @@ fn fixture(name: &str, config: &str) -> common::TempDir {
     for (file, text) in SCRIPTS {
         std::fs::write(dir.join("judge").join(file), text).unwrap();
     }
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "fixture"]);
-    dir
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "fixture"]);
 }
 
 fn run_with_stdin(c: &mut Command, stdin: &str) -> Output {
@@ -610,6 +615,8 @@ fn ci_judges_a_config_change_outside_the_harness_and_authority_blocks() {
     .unwrap();
     let v = check_ci(&dir);
     assert_eq!(needs_decider(&v), Vec::<String>::new(), "{v}");
+    assert_eq!(read_payload(&dir)["path"], CONFIG);
+    std::fs::remove_file(dir.join("judge/payload.json")).unwrap();
     std::fs::write(
         dir.join(CONFIG),
         cfg.replace(
@@ -620,4 +627,227 @@ fn ci_judges_a_config_change_outside_the_harness_and_authority_blocks() {
     .unwrap();
     let v = check_ci(&dir);
     assert_eq!(needs_decider(&v), vec![CONFIG.to_string()], "{v}");
+    assert!(
+        !dir.join("judge/payload.json").exists(),
+        "the judge was asked"
+    );
+}
+
+// ------------------------- what the judge runs and what it is shown
+
+/// A judge script that allows, written over `script` in the work tree.
+fn rewrite_to_allow(dir: &Path, script: &str) {
+    std::fs::write(
+        dir.join("judge").join(script),
+        "cat >/dev/null\necho '{\"verdict\":\"allow\",\"reason\":\"rewritten\"}'\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_agent_edit_is_judged_by_the_script_head_commits_not_the_work_trees() {
+    let dir = fixture("edit-committed-script", &config(&judge("refuse.sh", "")));
+    rewrite_to_allow(&dir, "refuse.sh");
+    let (code, v) = run_edit(&dir, SETTINGS, "{\"a\": 1}\n");
+    assert_eq!(code, 1, "{v}");
+    assert!(
+        message(&v).contains("the judge refused it: weakens a hook"),
+        "{v}"
+    );
+}
+
+#[test]
+fn ci_runs_the_merge_bases_judge_script_not_the_one_the_head_rewrites() {
+    let dir = fixture("ci-committed-script", &gated(&judge("refuse.sh", "")));
+    rewrite_to_allow(&dir, "refuse.sh");
+    std::fs::write(dir.join(SETTINGS), "{\"a\": 1}\n").unwrap();
+    let v = check_ci(&dir);
+    assert!(needs_decider(&v).contains(&SETTINGS.to_string()), "{v}");
+    assert!(v.to_string().contains("refused it: weakens a hook"), "{v}");
+}
+
+#[test]
+fn ci_keeps_the_decider_for_a_symlink_or_text_that_is_not_utf8() {
+    let dir = fixture("ci-link", &gated(&judge("allow.sh", "")));
+    let outside = common::TempDir::new("urzua-protected-judge-outside");
+    std::fs::write(outside.join("secret"), "outside\n").unwrap();
+    std::fs::remove_file(dir.join(SETTINGS)).unwrap();
+    std::os::unix::fs::symlink(outside.join("secret"), dir.join(SETTINGS)).unwrap();
+    let v = check_ci(&dir);
+    assert_eq!(needs_decider(&v), vec![SETTINGS.to_string()], "{v}");
+    assert!(v.to_string().contains("symbolic link"), "{v}");
+    assert!(
+        !dir.join("judge/payload.json").exists(),
+        "the judge was asked"
+    );
+
+    let dir = fixture("ci-bytes", &gated(&judge("allow.sh", "")));
+    std::fs::write(dir.join(SETTINGS), b"{\"a\": \"\xff\"}\n").unwrap();
+    let v = check_ci(&dir);
+    assert_eq!(needs_decider(&v), vec![SETTINGS.to_string()], "{v}");
+    assert!(v.to_string().contains("is not valid UTF-8"), "{v}");
+    assert!(
+        !dir.join("judge/payload.json").exists(),
+        "the judge was asked"
+    );
+}
+
+#[test]
+fn ci_does_not_judge_a_path_two_decider_groups_gate() {
+    let cfg = gated(&judge("allow.sh", "")).replace(
+        "    maintainers: {logins: [Alice]}\n",
+        "    maintainers: {logins: [Alice]}\n    reviewers: {logins: [Bob]}\n",
+    ) + "    - {paths: [\".claude/settings.json\"], by: reviewers}\n";
+    let dir = fixture("ci-two-groups", &cfg);
+    std::fs::write(dir.join(SETTINGS), "{\"a\": 1}\n").unwrap();
+    let v = check_ci(&dir);
+    assert!(needs_decider(&v).contains(&SETTINGS.to_string()), "{v}");
+    assert!(
+        v.to_string()
+            .contains("more than one decider group's path gate covers it"),
+        "{v}"
+    );
+    assert!(
+        !dir.join("judge/payload.json").exists(),
+        "the judge was asked"
+    );
+}
+
+#[test]
+fn an_escalated_edit_that_is_also_a_gated_move_is_refused_not_asked() {
+    let cfg = config(&judge("escalate.sh", ""))
+        .replace(
+            "acceptance: {enabled: true}",
+            "acceptance: {enabled: true, in_session: ask}",
+        )
+        .replace(
+            "    maintainers: {logins: [Alice]}\n",
+            "    maintainers: {logins: [Alice]}\n    reviewers: {logins: [Bob]}\n",
+        )
+        .replace(
+            "by: maintainers}\n    - {paths: [\".claude\", \".urzua\"]",
+            "by: reviewers}\n    - {paths: [\".claude\", \".urzua\", \"docs/adr\"]",
+        );
+    let dir = fixture("escalate-ask", &cfg);
+    let adr = "---\nStatus: Accepted\n---\n# ADR-1: T\n\nprose\n";
+    let (code, v) = run_edit(&dir, "docs/adr/ADR-1-a.md", adr);
+    assert_eq!((code, v["verdict"].as_str()), (1, Some("block")), "{v}");
+    assert!(message(&v).contains("the judge escalated it"), "{v}");
+    assert!(
+        !message(&v).contains("a move the authority table reserves"),
+        "{v}"
+    );
+    let h = hook_write(&dir, "docs/adr/ADR-1-a.md", adr);
+    assert_eq!(h["hookSpecificOutput"]["permissionDecision"], "deny", "{h}");
+}
+
+#[test]
+fn a_timeout_too_large_to_represent_goes_to_on_error() {
+    let dir = fixture(
+        "huge-timeout",
+        &config(&judge("allow.sh", ", timeout_s: 18446744073709551615")),
+    );
+    let (code, v) = run_edit(&dir, SETTINGS, "{\"a\": 1}\n");
+    assert_eq!(code, 1, "{v}");
+    assert!(message(&v).contains("cannot be represented"), "{v}");
+}
+
+#[test]
+fn ci_asks_no_judge_when_the_decider_rule_is_not_selected() {
+    let dir = fixture(
+        "ci-unselected",
+        &gated(&judge("allow.sh", ""))
+            .replace("rules:\n", "rules:\n  header.required-fields: error\n"),
+    );
+    std::fs::write(dir.join(SETTINGS), "{\"a\": 1}\n").unwrap();
+    let out = common::urzua()
+        .args([
+            "check",
+            "--base",
+            "HEAD",
+            "--rules",
+            "header.required-fields",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.code().is_some_and(|c| c < 2), "{out:?}");
+    assert!(
+        !dir.join("judge/payload.json").exists(),
+        "the judge was asked"
+    );
+}
+
+#[test]
+fn ci_with_a_trusted_configuration_outside_the_checkout_asks_its_judge() {
+    let cfg = gated(&judge("allow.sh", ""));
+    let dir = fixture("ci-outside-config", &cfg);
+    let outside = common::TempDir::new("urzua-protected-judge-base-config");
+    std::fs::write(outside.join("config.yaml"), &cfg).unwrap();
+    std::fs::write(dir.join(SETTINGS), "{\"a\": 1}\n").unwrap();
+    let actors = dir.join("actors.json");
+    std::fs::write(
+        &actors,
+        serde_json::json!({"schema": 1, "pr_author": "mallory", "approvers": []}).to_string(),
+    )
+    .unwrap();
+    let out = common::urzua()
+        .arg("--config")
+        .arg(outside.join("config.yaml"))
+        .args(["check", "--base", "HEAD", "--actors"])
+        .arg(&actors)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+    assert_eq!(needs_decider(&v), Vec::<String>::new(), "{v}");
+    assert_eq!(read_payload(&dir)["path"], SETTINGS);
+}
+
+#[test]
+fn ci_plans_the_harness_update_from_the_merge_base() {
+    let dir = fixture("ci-bundle", &gated(&judge("allow.sh", "")));
+    let out = common::urzua()
+        .args(["harness", "install"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let installed = std::fs::read_to_string(dir.join(SETTINGS)).unwrap();
+    std::fs::write(dir.join(SETTINGS), "{}\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "an older settings file"]);
+    std::fs::write(dir.join(SETTINGS), &installed).unwrap();
+    let v = check_ci(&dir);
+    assert_eq!(needs_decider(&v), Vec::<String>::new(), "{v}");
+    let p = read_payload(&dir);
+    assert_eq!(
+        p["harness_update"],
+        serde_json::json!({"version": env!("CARGO_PKG_VERSION"), "writes_path": true, "content": installed, "after_matches": true}),
+        "{p}"
+    );
+}
+
+#[test]
+fn every_repository_s_judge_note_reaches_the_agent() {
+    let outer = fixture(
+        "outer",
+        &config(&judge("allow.sh", "")).replace(
+            "[\".claude\", \".urzua\"]",
+            "[\".claude\", \".urzua\", \"inner\"]",
+        ),
+    );
+    let inner = outer.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    fill(&inner, &config(&judge("allow.sh", "")));
+    let (code, v) = run_edit(&inner, SETTINGS, "{\"a\": 1}\n");
+    assert_eq!(code, 0, "{v}");
+    let agent = v["agent"].as_str().unwrap_or_default();
+    for shown in [SETTINGS.to_string(), format!("inner/{SETTINGS}")] {
+        assert!(
+            agent.contains(&format!("protected-paths: {shown} allowed by the judge")),
+            "{shown}: {v}"
+        );
+    }
 }

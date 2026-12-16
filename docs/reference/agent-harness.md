@@ -236,7 +236,7 @@ harness:
     protected-paths:
       enabled: true
       judge:
-        command: [decision-agent-kit, judge]   # argv, run with no shell, in the repository root
+        command: [decision-agent-kit, judge]   # argv, run with no shell, in a checkout of HEAD
         timeout_s: 10                           # default 10
         on_error: escalate                      # escalate (default) | refuse; allow is a configuration error
 ```
@@ -275,18 +275,24 @@ The command answers on stdout, exit 0: `{"verdict": "allow" | "escalate" | "refu
 | Verdict | The edit |
 |---|---|
 | `allow` | goes through, with `protected-paths: <path> allowed by the judge: <reason>` in the agent's hook context; the other gates still apply |
-| `escalate` | is refused with `<reason>; a decider must approve this` (where the same edit is a gated move under `in_session: ask`, the person is asked) |
+| `escalate` | is refused with `<reason>; a decider must approve this`, never put to the person under `in_session: ask` |
 | `refuse` | is refused with the reason |
-| a nonzero exit, a timeout (the command is killed), more than 64 KiB of stdout, output that is not a verdict | goes to `on_error`: escalated or refused, never allowed |
+| a nonzero exit, a timeout (the command is killed), more than 64 KiB of stdout, output that is not a verdict, a file before the edit reached through a symbolic link or not valid UTF-8 | goes to `on_error`: escalated or refused, never allowed |
 
 Never judged, and refused as before: the files the harness keeps (`.urzua/cache`, `.urzua/harness.lock`, the
 override log, the git directory and any `.git` pointer file), and an edit of the configuration file that changes
 its `harness` or `authority` block, compared as parsed YAML. A judge cannot be used to turn off or weaken a
 guardrail or a gate, the judge itself included; an edit to another key of the configuration is judged.
 
+The command runs in a temporary checkout of the committed revision: `HEAD` at edit time, the merge base in CI. A
+script or policy file it names by a relative path is the committed one, so an edit to it in the work tree, or in
+the pull request, does not change the judge until it is committed and merged.
+
 In CI, `diff.decider-required` asks the judge the **base revision's** configuration declares about each changed
-protected path (`tool` and `actor` `ci`, the merge base's copy as `before`), never one the pull request adds or
-changes. Only `allow` drops the decider requirement for that path; every answer is reported as an `info` note.
+protected path (`tool` and `actor` `ci`, the merge base's copy as `before`, `harness_update` planned from the merge
+base), never one the pull request adds or changes. Only `allow` drops the decider requirement for that path; every
+answer is reported as an `info` note. A path that path gates of two decider groups cover, and a copy reached through
+a symbolic link or not valid UTF-8, are not put to the judge and still need a decider.
 
 ### Asking the person about a gated edit
 
