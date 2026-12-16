@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M9ZRSPCFWKG4Y8G7EN5M22YB
 Status: Open
-Found-in: pull request 879, waiving MILE-36's Done item "Each of these is a section an agent reads at session start" after AGENTS.md was cut to 57 lines
+Found-in: pull request 881, waiving MILE-36's Done item "Each of these is a section an agent reads at session start" after AGENTS.md was cut to 57 lines
 Realized-by:
 Implements:
 ---
@@ -33,10 +33,11 @@ no pin. No test waives a pinned item whose locator the record keeps pinned elsew
 ## References
 
 - `rust/crates/urzua-core/src/rules/pin_attestation.rs`, `unattested` and `removed_ok`.
-- `WAIVER-0063` waives the one finding this produced on pull request 879.
+- `WAIVER-0063` waives the one finding this produced on pull request 881.
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-16 | Initial record, `Status: Open`. **Why:** found while waiving a MILE-36 item on pull request 879. | **structural** |
+> | 2026-12-16 | Corrected the pull request number in the text above from 879 to 881: pull request 879 merged only the `agent-rules.md` half, and the 57-line `AGENTS.md` landed in pull request 881. The revision rows keep what they said. **Why:** review of pull request 881. | **structural** |
