@@ -5,7 +5,7 @@ Phase: '0'
 Track: schema-governance
 Implements: ADR-34, SPEC-6
 Blocked-on: —
-Realized-by: code:.urzua/config.yaml#record_types::milestone@sha256:8ad671da5a98f49d6c3e9f683ed5b528b9ebe037db8ed3fb0e608f2848029e0d, spec:docs/specs/SPEC-6-the-milestone-record-type.md, code:.urzua/templates/milestone.md@sha256:fe9ae335c8181a4dc156a03f8add8cfbdc3fcea6282f5537633fb3fa1236984e
+Realized-by: code:.urzua/config.yaml#record_types::milestone@sha256:8ad671da5a98f49d6c3e9f683ed5b528b9ebe037db8ed3fb0e608f2848029e0d, spec:docs/specs/SPEC-6-the-milestone-record-type.md, code:.urzua/templates/milestone.md@sha256:8d33622cc5d3f9c43564d40903445f8658ffc46164ba05cd26b3f5bf67a36e6f
 ---
 # 71 — Add a terminal status for deferred or abandoned milestones
 
@@ -29,7 +29,7 @@ crashes or emits wrong output today, the enum is just incomplete for a real case
 
 - `WontDo` is a value of the milestone `Status` enum, declared as a failure status in urzua's own `.urzua/config.yaml`. — evidence: code:.urzua/config.yaml#record_types::milestone@sha256:8ad671da5a98f49d6c3e9f683ed5b528b9ebe037db8ed3fb0e608f2848029e0d
 - `WontDo` is documented in `SPEC-6`. — evidence: spec:docs/specs/SPEC-6-the-milestone-record-type.md
-- `WontDo` is listed in the milestone template. — evidence: code:.urzua/templates/milestone.md@sha256:fe9ae335c8181a4dc156a03f8add8cfbdc3fcea6282f5537633fb3fa1236984e
+- `WontDo` is listed in the milestone template. — evidence: code:.urzua/templates/milestone.md@sha256:8d33622cc5d3f9c43564d40903445f8658ffc46164ba05cd26b3f5bf67a36e6f
 - A deliberately abandoned milestone has an honest terminal state distinct from `Blocked`, which is derived and never a `Status` value. — evidence: code:.urzua/config.yaml#record_types::milestone@sha256:8ad671da5a98f49d6c3e9f683ed5b528b9ebe037db8ed3fb0e608f2848029e0d, spec:docs/specs/SPEC-6-the-milestone-record-type.md
 
 > **Revision log**
@@ -64,3 +64,4 @@ crashes or emits wrong output today, the enum is just incomplete for a real case
 > | 2026-12-08 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/templates/milestone.md` 878708705fa0 -> fe9ae335c818. Reason: milestone.md gains one header line, Implements after Track, for BUG-260; no existing line changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types::milestone` (lines 306-429) c11b3cc71ca8 -> c15d2ed43c16. Reason: .urzua/config.yaml: the milestone type gains Target, Estimate and Priority in known_fields and a schedule block naming them with priority_order P0-P3 (MILE-410); no other key, type or rule changes **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types::milestone` (lines 315-442) c15d2ed43c16 -> 8ad671da5a98. Reason: .urzua/config.yaml's milestone schedule gained require_priority [Planned, InProgress] and max_in {P0: 3} (MILE-430's rules switched on); nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/templates/milestone.md` fe9ae335c818 -> 8d33622cc5d3. Reason: The milestone template gains one header line, a Priority hint after Track, because the milestone priority rules make Priority required while Planned or InProgress; the Blocked-on header line and the Status line with WontDo are unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
