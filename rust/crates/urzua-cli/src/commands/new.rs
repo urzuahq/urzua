@@ -128,7 +128,7 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
         Err(failure) => return fail(failure),
     };
 
-    let (content, to_fill) = render_record(&NewRecordInputs {
+    let (content, to_fill, option_defaults) = render_record(&NewRecordInputs {
         repo_root,
         record_type,
         type_config,
@@ -160,6 +160,7 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
         pull_refs: pull,
         skipped,
         to_fill,
+        option_defaults,
         status_from: urzua_core::new_record::status_from(type_config),
         notices,
     })
@@ -254,8 +255,8 @@ fn run_named(
             &today,
         )
     };
-    let (content, to_fill) =
-        urzua_core::new_record::scaffold_record_reporting(&spec, template.as_deref());
+    let (content, to_fill, option_defaults) =
+        urzua_core::new_record::scaffold_record_detailed(&spec, template.as_deref());
     let (write_dir, file_path) = record_file_path(type_config, dir, &filename);
     if let Err(why) = write_new_record(
         config.authority.as_ref(),
@@ -277,6 +278,7 @@ fn run_named(
         pull_refs: disabled_pull_report(),
         skipped: Vec::new(),
         to_fill,
+        option_defaults,
         status_from: urzua_core::new_record::status_from(type_config),
         notices,
     })
@@ -870,9 +872,15 @@ pub(crate) fn read_template(repo_root: &Path, record_type: &str) -> Option<Strin
 
 /// Reads the type's checked-in template, if any, and hands it to the shared
 /// scaffold in core.
-fn render_record(inputs: &NewRecordInputs) -> (String, Vec<urzua_core::new_record::FieldToFill>) {
+fn render_record(
+    inputs: &NewRecordInputs,
+) -> (
+    String,
+    Vec<urzua_core::new_record::FieldToFill>,
+    Vec<urzua_core::new_record::OptionDefault>,
+) {
     let template = read_template(inputs.repo_root, inputs.record_type);
-    urzua_core::new_record::scaffold_record_reporting(
+    urzua_core::new_record::scaffold_record_detailed(
         &urzua_core::new_record::ScaffoldSpec::plain(
             inputs.type_config,
             inputs.compiled,

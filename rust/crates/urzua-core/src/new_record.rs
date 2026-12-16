@@ -342,6 +342,7 @@ pub fn render_synthetic_yaml(
             supplied: &[],
             omitted: &[],
             unset: &UnsetFields::default(),
+            option_defaults: true,
         },
     )
     .0
@@ -442,6 +443,22 @@ impl UnsetFields<'_> {
         None
     }
 
+    /// The first option of the template's line for `field` when that line is a
+    /// list of options (see [`first_option`]).
+    fn first_option(&self, field: &str) -> Option<String> {
+        let t = self.type_config?;
+        let entry = scaffold_status(t);
+        if is_decided_field(t, field, entry.as_deref()) {
+            return None;
+        }
+        let declared = t.status_decl();
+        let option = first_option(self.template_values?.get(field)?, declared.as_ref())?;
+        match t.field_vocabulary(field) {
+            Some(allowed) if !allowed.contains(&option) => None,
+            _ => Some(option),
+        }
+    }
+
     fn allowed(&self, field: &str) -> Option<Vec<String>> {
         self.type_config
             .and_then(|t| t.field_vocabulary(field))
@@ -470,6 +487,52 @@ impl UnsetFields<'_> {
     }
 }
 
+/// The first option of a template value that lists options: two or more
+/// `|`-separated parts, each a single token (no whitespace) that is not
+/// template text (see [`crate::field_state::is_template_placeholder`]). A part
+/// with a space, such as `Not started`, a placeholder part, or a whole value
+/// wrapped in `<>` or backticks (`<a | b>`) makes the line prose or a pattern,
+/// and the field stays empty.
+fn first_option(value: &str, declared: Option<&crate::status_model::StatusDecl>) -> Option<String> {
+    if crate::field_state::is_template_placeholder(value, declared) {
+        return None;
+    }
+    let parts: Vec<&str> = value.split('|').map(str::trim).collect();
+    let all_options = parts.iter().all(|p| {
+        !p.is_empty()
+            && !p.contains(char::is_whitespace)
+            && !crate::field_state::is_template_placeholder(p, declared)
+    });
+    (parts.len() >= 2 && all_options).then(|| parts[0].to_string())
+}
+
+/// Whether `field` of this type is computed or decided by something other than
+/// the author's starting choice: a relation role's field (the status, the
+/// embodiment state and locator, the supersession), or a field a status rule
+/// sets by an act of deciding. A rule with no `when` applies at every status,
+/// the starting one included. A `require` rule decides a field when its `when`
+/// leaves out the status the record starts at, so the field is filled later; a
+/// `forbid` rule decides it when its `when` names that status, since the field
+/// must then start empty.
+fn is_decided_field(t: &crate::config::RecordTypeConfig, field: &str, entry: Option<&str>) -> bool {
+    if crate::config::RelationRole::ALL
+        .iter()
+        .any(|r| t.relation_field(*r) == field)
+    {
+        return true;
+    }
+    let Some(decl) = t.status_decl() else {
+        return false;
+    };
+    let at_entry = |rule: &crate::status_model::StatusFieldRule| {
+        rule.when.is_empty() || entry.is_some_and(|e| rule.when.iter().any(|w| w == e))
+    };
+    let names =
+        |rule: &&crate::status_model::StatusFieldRule| rule.fields.iter().any(|f| f == field);
+    decl.require.iter().filter(names).any(|r| !at_entry(r))
+        || decl.forbid.iter().filter(names).any(at_entry)
+}
+
 /// What [`render_yaml_with`] writes: the type's required and template fields,
 /// each `(field, value)` in `supplied` over its value (or added after the
 /// others when the header has none), each `omitted` field left out of the
@@ -481,9 +544,22 @@ struct HeaderPlan<'a> {
     supplied: &'a [(&'a str, &'a str)],
     omitted: &'a [&'a str],
     unset: &'a UnsetFields<'a>,
+    option_defaults: bool,
 }
 
-fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec<FieldToFill>) {
+/// A header field `new` started at the first option of the template's line for
+/// it. The value is a starting point the author may change, not one `new`
+/// decided: the scaffold comparisons leave it out.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct OptionDefault {
+    pub field: String,
+    pub value: String,
+}
+
+fn render_yaml_with(
+    params: &NewRecordParams,
+    plan: &HeaderPlan,
+) -> (String, Vec<FieldToFill>, Vec<OptionDefault>) {
     use yaml_serde::Value;
 
     let mut mapping = yaml_serde::Mapping::new();
@@ -492,6 +568,7 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
         Value::String(params.stable_id.to_string()),
     );
     let mut to_fill: Vec<FieldToFill> = Vec::new();
+    let mut defaulted: Vec<OptionDefault> = Vec::new();
     let required = |field: &str| plan.required_fields.iter().any(|f| f == field);
     let fields = plan
         .required_fields
@@ -506,6 +583,19 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
         }
         if let Some(value) = known_value(params, field, required(field)) {
             mapping.insert(key, value);
+            continue;
+        }
+        let option = plan
+            .option_defaults
+            .then(|| plan.unset.first_option(field))
+            .flatten()
+            .filter(|_| field != params.status_field);
+        if let Some(option) = option {
+            defaulted.push(OptionDefault {
+                field: field.clone(),
+                value: option.clone(),
+            });
+            mapping.insert(key, Value::String(option));
             continue;
         }
         mapping.insert(key, Value::Null);
@@ -531,6 +621,10 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
         !plan.omitted.contains(&f.field.as_str())
             && !plan.supplied.iter().any(|(k, _)| *k == f.field)
     });
+    defaulted.retain(|d| {
+        !plan.omitted.contains(&d.field.as_str())
+            && !plan.supplied.iter().any(|(k, _)| *k == d.field)
+    });
 
     let yaml_body = yaml_serde::to_string(&Value::Mapping(mapping)).unwrap_or_default();
     let mut out = String::from("---\n");
@@ -547,7 +641,7 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
     } else {
         out.push_str(&format!("# {} — {}\n", params.h1_number(), params.title));
     }
-    (out, to_fill)
+    (out, to_fill, defaulted)
 }
 
 /// `yaml` with each `Field: null` line of a field to fill written `Field:`:
@@ -633,6 +727,10 @@ pub struct ScaffoldSpec<'a> {
     /// The narrative of a first revision-log row, written under the log's own
     /// layout when the type declares a log. `None` writes none.
     pub log_row: Option<&'a str>,
+    /// Whether a template line listing options starts its field at the first
+    /// option. `new` does; the comparison scaffold of `header.scaffold-mismatch`
+    /// does not, so an option default is left to the author like an empty field.
+    pub option_defaults: bool,
 }
 
 impl<'a> ScaffoldSpec<'a> {
@@ -666,6 +764,7 @@ impl<'a> ScaffoldSpec<'a> {
             omit_fields: &[],
             extra_body: None,
             log_row: None,
+            option_defaults: true,
         }
     }
 }
@@ -694,6 +793,16 @@ pub fn scaffold_record_reporting(
     spec: &ScaffoldSpec,
     template: Option<&str>,
 ) -> (String, Vec<FieldToFill>) {
+    let (text, to_fill, _) = scaffold_record_detailed(spec, template);
+    (text, to_fill)
+}
+
+/// [`scaffold_record_reporting`] and the fields it started at the first option
+/// of the template's line for them.
+pub fn scaffold_record_detailed(
+    spec: &ScaffoldSpec,
+    template: Option<&str>,
+) -> (String, Vec<FieldToFill>, Vec<OptionDefault>) {
     let type_config = spec.type_config;
     // The entry state of the type's own vocabulary, not a choice: moving a
     // record on from it stays a human decision.
@@ -729,7 +838,7 @@ pub fn scaffold_record_reporting(
         template_values: template_values.as_ref(),
         type_config: Some(type_config),
     };
-    let (mut out, to_fill) = render_yaml_with(
+    let (mut out, to_fill, defaulted) = render_yaml_with(
         &params,
         &HeaderPlan {
             required_fields: &type_config.required_fields,
@@ -737,6 +846,7 @@ pub fn scaffold_record_reporting(
             supplied: &supplied,
             omitted: spec.omit_fields,
             unset: &unset,
+            option_defaults: spec.option_defaults,
         },
     );
     if let Some(body) = template.and_then(template_body) {
@@ -757,7 +867,7 @@ pub fn scaffold_record_reporting(
             out.push('\n');
         }
     }
-    (out, to_fill)
+    (out, to_fill, defaulted)
 }
 
 /// The header fields `Waiver` reads by name beyond `Rule` and `Scope`.
@@ -1454,6 +1564,7 @@ mod tests {
             omit_fields: &[],
             extra_body: None,
             log_row: None,
+            option_defaults: true,
         };
         let out = scaffold_record(&spec, Some(template));
         // Header: generated id, filled author, blank decisions, the declared
@@ -1623,7 +1734,7 @@ mod tests {
             pointer_fields: Some(vec!["Parent".to_string()]),
             ..Default::default()
         };
-        let template = "---\nKind: feature | bug | chore\nOwner: —\nParent: the record this belongs to\n---\n# 0 -- T\n\n## What\n";
+        let template = "---\nKind: feature / bug / chore\nOwner: —\nParent: the record this belongs to\n---\n# 0 -- T\n\n## What\n";
         let spec = ScaffoldSpec::plain(
             &type_config,
             None,
@@ -1647,7 +1758,7 @@ mod tests {
                 FieldToFill {
                     field: "Kind".to_string(),
                     required: true,
-                    hint: hint("feature | bug | chore"),
+                    hint: hint("feature / bug / chore"),
                     allowed: None,
                     if_empty: None,
                 },
@@ -1696,7 +1807,7 @@ mod tests {
         let yaml = "schema_version: 2\nrecord_types:\n  t:\n    dir: docs/t\n    header_shape: yaml-frontmatter\n    required_fields: [Stable-Id, Owner]\n    known_fields: [Date, Author, Status]\n    statuses:\n      values: [Open, Done]\n";
         let config = crate::config::parse(yaml).unwrap();
         let t = &config.record_types["t"];
-        let template = "---\nOwner: a person\nDate: YYYY-MM-DD\nAuthor: name\nStatus: Open | Done\n---\n# 0 -- T\n";
+        let template = "---\nOwner: a person\nDate: YYYY-MM-DD\nAuthor: name\nStatus: open or done\n---\n# 0 -- T\n";
         let spec = ScaffoldSpec::plain(
             t,
             None,
@@ -1723,7 +1834,7 @@ mod tests {
             required_fields: vec!["Owner".to_string(), "Lead".to_string(), "Kind".to_string()],
             ..Default::default()
         };
-        let template = "---\nOwner: TBD\nLead: --\nKind: feature | bug\n---\n# 0 -- T\n";
+        let template = "---\nOwner: TBD\nLead: --\nKind: feature / bug\n---\n# 0 -- T\n";
         let spec = ScaffoldSpec::plain(
             &type_config,
             None,
@@ -1739,6 +1850,6 @@ mod tests {
         let hint = |f: &str| to_fill.iter().find(|e| e.field == f).unwrap().hint.clone();
         assert_eq!(hint("Owner"), None);
         assert_eq!(hint("Lead"), None);
-        assert_eq!(hint("Kind").as_deref(), Some("feature | bug"));
+        assert_eq!(hint("Kind").as_deref(), Some("feature / bug"));
     }
 }
