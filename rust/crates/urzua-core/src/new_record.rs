@@ -447,11 +447,12 @@ impl UnsetFields<'_> {
     /// list of options (see [`first_option`]).
     fn first_option(&self, field: &str) -> Option<String> {
         let t = self.type_config?;
-        if is_decided_field(t, field) {
+        let entry = scaffold_status(t);
+        if is_decided_field(t, field, entry.as_deref()) {
             return None;
         }
-        let declared = t.status_decl().and_then(|d| d.placeholders);
-        let option = first_option(self.template_values?.get(field)?, declared.as_deref())?;
+        let declared = t.status_decl();
+        let option = first_option(self.template_values?.get(field)?, declared.as_ref())?;
         match t.field_vocabulary(field) {
             Some(allowed) if !allowed.contains(&option) => None,
             _ => Some(option),
@@ -489,9 +490,13 @@ impl UnsetFields<'_> {
 /// The first option of a template value that lists options: two or more
 /// `|`-separated parts, each a single token (no whitespace) that is not
 /// template text (see [`crate::field_state::is_template_placeholder`]). A part
-/// with a space, such as `Not started`, or a placeholder part makes the line
-/// prose or a pattern, and the field stays empty.
-fn first_option(value: &str, declared: Option<&[String]>) -> Option<String> {
+/// with a space, such as `Not started`, a placeholder part, or a whole value
+/// wrapped in `<>` or backticks (`<a | b>`) makes the line prose or a pattern,
+/// and the field stays empty.
+fn first_option(value: &str, declared: Option<&crate::status_model::StatusDecl>) -> Option<String> {
+    if crate::field_state::is_template_placeholder(value, declared) {
+        return None;
+    }
     let parts: Vec<&str> = value.split('|').map(str::trim).collect();
     let all_options = parts.iter().all(|p| {
         !p.is_empty()
@@ -503,18 +508,28 @@ fn first_option(value: &str, declared: Option<&[String]>) -> Option<String> {
 
 /// Whether `field` of this type is computed or decided by something other than
 /// the author's starting choice: a relation role's field (the status, the
-/// embodiment state and locator, the supersession) or a field a status rule
-/// requires or forbids, which an act of deciding sets.
-fn is_decided_field(t: &crate::config::RecordTypeConfig, field: &str) -> bool {
-    crate::config::RelationRole::ALL
+/// embodiment state and locator, the supersession), or a field a status rule
+/// sets by an act of deciding. A `require` rule decides a field when its `when`
+/// leaves out the status the record starts at, so the field is filled later; a
+/// `forbid` rule decides it when its `when` names that status, since the field
+/// must then start empty.
+fn is_decided_field(t: &crate::config::RecordTypeConfig, field: &str, entry: Option<&str>) -> bool {
+    if crate::config::RelationRole::ALL
         .iter()
         .any(|r| t.relation_field(*r) == field)
-        || t.status_decl().is_some_and(|d| {
-            d.require
-                .iter()
-                .chain(&d.forbid)
-                .any(|rule| rule.fields.iter().any(|f| f == field))
-        })
+    {
+        return true;
+    }
+    let Some(decl) = t.status_decl() else {
+        return false;
+    };
+    let at_entry = |rule: &crate::status_model::StatusFieldRule| {
+        entry.is_some_and(|e| rule.when.iter().any(|w| w == e))
+    };
+    let names =
+        |rule: &&crate::status_model::StatusFieldRule| rule.fields.iter().any(|f| f == field);
+    decl.require.iter().filter(names).any(|r| !at_entry(r))
+        || decl.forbid.iter().filter(names).any(|r| at_entry(r))
 }
 
 /// What [`render_yaml_with`] writes: the type's required and template fields,

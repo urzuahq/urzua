@@ -54,17 +54,20 @@ written empty like any other, except as the next paragraph says.
 A template header line whose value lists options is the exception: `new` writes the first option, in
 any field, so a repository decides a field's starting value in its own template and the engine names
 no field. A value lists options when it has two or more `|`-separated parts and every part is a single
-token (no whitespace) that is not template text: not blank, not a placeholder word (the built-in ones,
-or the type's own `statuses.placeholders`), not `pending`, not a `NNNN` reference such as `RFC-NNNN`,
-and not wrapped in `<>` or backticks. `P2 | P0 | P1 | P3` yields `P2`; `Not started | Specified`,
+token (no whitespace) that is not template text: not blank, not read as a placeholder or pending marker by the type's vocabularies (its
+`statuses.placeholders` and `statuses.pending`, else the built-in words, `pending` and a `NNNN`
+reference such as `RFC-NNNN`), and not wrapped in `<>` or backticks, a whole value included
+(`<a | b>`). `P2 | P0 | P1 | P3` yields `P2`; `Not started | Specified`,
 `<value> | other`, `` `a` | `b` `` and prose with a `|` in it yield nothing, and the field stays empty
 and in `to_fill`. `N/A` and `RFC-N` are values, as `classify` reads them. A field the type declares a
 vocabulary for (`field_values`) takes the first option only when the vocabulary lists it. A field
 `new` does not decide never takes an option: the status field (which keeps its configured start,
 `statuses.initial`, else the first of `statuses.values`, and stays empty when the type does not require
 it), the fields of the type's other relation roles (the embodiment state and locator, the
-supersession), and any field a `statuses.require` or `statuses.forbid` rule names, which an act of
-deciding sets (an ADR's `Deciders`). The option is a starting value, not one `new` decided: the report
+supersession), and any field a status rule sets by an act of deciding: a `statuses.require` rule whose
+`when` leaves out the status the record starts at (an ADR's `Deciders`, required only at `Accepted`),
+or a `statuses.forbid` rule whose `when` names it. A field required at the starting status keeps its
+default. The option is a starting value, not one `new` decided: the report
 lists it in `option_defaults`, `explain --types` lists it under the type's `template`, and neither
 `header.scaffold-mismatch` nor `harness record finish` holds the author to it. Decided by the
 maintainer, option c of the template-defaults choice (decision ref 4049); the exclusions and the

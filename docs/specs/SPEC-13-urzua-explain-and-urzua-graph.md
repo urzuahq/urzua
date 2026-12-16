@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5DB4YPSWZ6MQV85PQ7
-Version: '0.36'
+Version: '0.37'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -134,7 +134,7 @@ reads which declaration. `--types --full` does not carry it.
 
 Per type in detail: `name`, `at`, `create_command` or `cannot_create`, `prefix`, `dirs`, `template`
 (the conventional path, marked as a default, with `readable_when_run`: whether `urzua new`'s own
-read of that file, `new::read_template`, returned text when the command ran), `header_fields` (each with `required`, `values` from `field_values`, `pointer`, `narrative`, `roles`
+read of that file, `new::read_template`, returned text when the command ran, and `option_defaults`, the `{field, value}` pairs `urzua new` starts at the first option of the template's line for the field, present only when there are some), `header_fields` (each with `required`, `values` from `field_values`, `pointer`, `narrative`, `roles`
 from `relation_fields`), `states`, `conditions`, `checklist`, `gates`, `aliases`. `create_command` (shell-quoted) is
 printed when `urzua new`'s own check of the configuration accepts the type (`header_shape`, and an
 identity pattern that compiles); the command can still be refused for the given title, because the
@@ -372,3 +372,4 @@ Both are stdout-JSON-always (ADR-23) and never write. `graph` reads `pointer_fie
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/graph.rs` ff19445b417a -> 6faf3bea70e5, `rust/crates/urzua-cli/tests/explain_types_integration.rs` bbace90826c3 -> 343bf25d17f7. Reason: Read each pinned file's diff against origin/main: the merged files are main's current content plus MILE-234's own change only (config.rs waive/migrate/new authoring keys, waive.rs, migrate_filenames.rs, new_refs.rs and their tests, and SPEC-3, SPEC-12, SPEC-25 prose); main's changes in the same files were merged unchanged and the claims still hold **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` 579c5a053dd5 -> 4ab3b45287da. Reason: record_types_own_config_integration.rs: the milestone fixture that must pass this repository's own config now states Priority: P2, since that config requires a priority at Planned; no assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/explain_types.rs` efed4eb3ad34 -> 902df4427ea8. Reason: Read the diff of each pinned file. new_record.rs: option defaults skip the status field and fields a relation role or a status require or forbid rule names, take the first option only when the declared vocabulary lists it, and treat a placeholder part as no list; scaffold_record_detailed and ScaffoldSpec.option_defaults let header.scaffold-mismatch compare without them. new.rs and report.rs: the new report lists option_defaults. record.rs: harness record new empties the option-default fields in the scaffold snapshot so finish lets the author change them. field_state.rs: is_template_placeholder added, nothing else changed. explain_types.rs: the type template lists option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-17 | Bumped to `0.37`. `--types --full` and `--type` report `option_defaults` under a type's `template`: the fields `urzua new` starts at the first option of the template's line for them, as `{field, value}`, omitted when none. **Why:** `SPEC-12` 0.46, decision ref 4049: an option default is a starting value the author may change, so the configuration view names it. | **substantive** |

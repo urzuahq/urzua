@@ -795,7 +795,7 @@ record_types:
     prefix: TASK
     header_shape: yaml-frontmatter
     required_fields: [Status]
-    known_fields: [A, B, C, D, E, F, G, H]
+    known_fields: [A, B, C, D, E, F, G, H, K]
     statuses:
       values: [Todo, Done]
 ";
@@ -809,6 +809,7 @@ E: RFC-NNNN | ADR-NNNN
 F: x | TBD
 G: N/A | x
 H: RFC-N | ADR-N
+K: <a | b>
 ---
 # NNNN — Title
 
@@ -818,7 +819,7 @@ x
 ";
     let dir = options_repo("placeholders", config, template);
     let head = header_of_new(dir.path());
-    for f in ["A", "B", "C", "D", "E", "F"] {
+    for f in ["A", "B", "C", "D", "E", "F", "K"] {
         assert!(head.contains(&format!("\n{f}:\n")), "{f}: {head}");
     }
     assert!(head.contains("\nG: N/A\n"), "{head}");
@@ -839,4 +840,76 @@ fn explain_types_reports_the_option_defaults() {
         serde_json::json!([{"field": "Priority", "value": "P2"}]),
         "{task}"
     );
+}
+
+/// The type's own pending words are template text too: an option the type
+/// declares pending is no starting value.
+#[test]
+fn a_declared_pending_word_is_not_an_option() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [F, G]
+    statuses:
+      values: [Todo, Done]
+      pending: [awaiting]
+";
+    let template = "---
+Status: Todo | Done
+F: awaiting | done
+G: done | awaiting
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("pending", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nF:\n"), "{head}");
+    assert!(head.contains("\nG:\n"), "{head}");
+}
+
+/// A status rule that requires a field at the status the record starts at does
+/// not make it decided; one that requires it only at a later status does.
+#[test]
+fn a_field_required_at_the_starting_status_keeps_its_default() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Priority, Deciders]
+    statuses:
+      values: [Todo, Done, Accepted]
+      initial: [Todo]
+      transitions:
+        Todo: [Done]
+        Done: [Accepted]
+      require:
+        - {when: [Todo, Done], fields: [Priority]}
+        - {when: [Accepted], fields: [Deciders]}
+";
+    let template = "---
+Status: Todo | Done
+Priority: P2 | P1
+Deciders: tester | other
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("require-entry", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nPriority: P2\n"), "{head}");
+    assert!(head.contains("\nDeciders:\n"), "{head}");
 }
