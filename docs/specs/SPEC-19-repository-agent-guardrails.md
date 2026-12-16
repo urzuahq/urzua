@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.45'
+Version: '0.47'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -41,38 +41,49 @@ already stated via `Implements: MILE-36`.
 ## The `AGENTS.md` mechanism: what belongs in it
 
 Its own opening line draws the boundary already: `CONTRIBUTING.md` is the human-facing equivalent;
-`AGENTS.md` states what that file doesn't need to. Concretely, as of this spec's `Version: 0.3`,
-nine sections, grouped by what kind of guardrail they are:
+`AGENTS.md` states what that file doesn't need to. As of this spec's `Version: 0.46`, `AGENTS.md` holds
+only what an agent needs every session, in at most 60 lines (a limit the user set), each rule short and
+pointing at where its full text lives. Nothing was dropped to fit: every rule's full text moved, word
+for word, to one of three homes:
+
+- **`docs/reference/agent-rules.md`** — the full text of every rule `AGENTS.md` states in short form:
+  what urzua is and refuses to be, the record-type workflow, the git workflow, the review loop, use the
+  tool on itself, verify before trusting, never silently rewrite an Accepted decision, a record's Status
+  and who sets it, findings, levels and the editor hook (re-pinning included), don't build speculative
+  capability, the harness freeze, don't patch around a finding, and before calling anything done. It
+  binds exactly as `AGENTS.md` does.
+- **This spec, "Who accepts a record in this repository, and the accepted risk"** — the `authority`
+  table as this repository configures it, the narrowed edit-time refusal and the accepted-risk list.
+- **`docs/reference/mcp.md`, "Reading records over MCP in this repository"** — the optional MCP
+  paragraph.
+
+`AGENTS.md` itself keeps seven short sections, grouped by what kind of guardrail they are:
 
 - **What urzua is, and what it refuses to be** — the tool's own founding constraints, restated from
   `SPEC-1` so an agent has the project's actual engineering goals in view, not just process rules:
   config-driven over hardcoded, no silent no-op, three distinct field states, structural presence is
   not content-scope correctness, replacement (not coexistence) as the real success bar.
-- **Git workflow** — never commit directly to `main`; branch and PR for every change.
-- **Use the tool on itself** — track multi-step work as a `milestone`/`bug` via `urzua new`, not
-  scratch notes; verify a cross-reference actually resolves via `urzua graph` before treating linked
-  work as done; `urzua new`'s assigned number is provisional, not reserved (`MILE-89`); check
-  declared config before hand-writing a header or field.
-- **Verify before trusting** — run the actual command against real input rather than reading code
-  and assuming it behaves as documented; a new rule needs an observed-failing planted-violation test
-  before it needs anything else.
-- **Never silently rewrite an Accepted decision** — a correction after `Accepted` gets a dated
-  Amendment or a new narrowing/superseding record, never a silent edit to Decision/Consequences.
-- **A record's Status: who sets it** — filing a record isn't deciding it; an ADR's or RFC's `Status`
-  is the maintainer's decision, which an agent writes only when the maintainer has asked for that move
-  (the maintainer, 2026-12-11). The PR that fully delivers a milestone sets its `Realized-by` and `Done`
-  itself (`MILE-183`). A bug fixed in the PR that files it is filed `Fixed` there, with the test that
-  proves the fix in `Realized-by`, and the maintainer's merge of that PR is the decision (`ADR-84`,
-  `MILE-117`); a bug filed without a fix stays `Open`. Covers any other field asserting a decision was reached on someone's behalf,
-  not just the literal `Status` key.
-- **Don't build speculative capability** — ship the smallest thing a real, evidenced case needs; the
-  same discipline applies to *discovering* an existing shim whose justification no longer holds, not
-  just to refraining from writing new ones.
-- **Don't patch around a finding on your own new work** — a live finding (on code you wrote, code
-  you're touching, or code you merely noticed) is signal to fix or file, never to quiet by widening a
-  config list or ignore-list.
-- **Before calling anything done** — `make ci` passes locally; a changeset exists for anything a
-  person installing `urzua` would care about, per `ADR-29`.
+- **The record-type workflow** — the seven types and the spec that defines each, what each is for,
+  and the "use the tool on itself" rules: track multi-step work as a `milestone`/`bug` via `urzua new`,
+  not scratch notes; offer the drafting commands; `urzua new`'s assigned number is provisional, not
+  reserved (`MILE-89`); check declared config before hand-writing a header or field.
+- **Git workflow and the review loop** — never commit directly to `main`; branch from an up-to-date
+  `origin/main` and PR every change; never force-push; the five review steps and who may merge.
+- **Verify before trusting, and before calling anything done** — run the actual command against real
+  input; a new rule needs an observed-failing planted-violation test; don't build speculative
+  capability; don't patch around a finding; `make ci` passes locally and a changeset exists for
+  anything a person installing `urzua` would care about, per `ADR-29`.
+- **Status, acceptance and Accepted decisions** — never silently rewrite an Accepted decision (a dated
+  Amendment or a new narrowing/superseding record); filing a record isn't deciding it, and an ADR's or
+  RFC's `Status` is the maintainer's decision, which an agent writes only when the maintainer has asked
+  for that move (the maintainer, 2026-12-11); the PR that fully delivers a milestone sets its
+  `Realized-by` and `Done` itself (`MILE-183`); a bug fixed in the PR that files it is filed `Fixed`
+  there (`ADR-84`, `MILE-117`); who accepts and the accepted risk, by pointer to this spec; findings,
+  the editor hook and re-pinning, by pointer to the rules page.
+- **The agent harness is frozen while it moves out** — `ADR-109`: no new harness feature until
+  `MILE-395`.
+- **The `urzua harness` block** — written between its markers by `urzua harness install` and kept
+  byte for byte.
 
 ## How it's maintained
 
@@ -241,7 +252,79 @@ and this section claims only what each place does.
   protected path; (10) a waiver record is not gated; a commit is seen only on the checked-out branch. The required status check, branch
   protection and `CODEOWNERS` are the host's: `urzua doctor` says so and does not verify them. A distinct
   agent identity with `CODEOWNERS` on the protected paths is a future option and is not configured.
-  `AGENTS.md` and the bundle's instructions block carry the same statement.
+  The section "Who accepts a record in this repository, and the accepted risk" below and the bundle's
+  instructions block carry the same statement.
+
+## Who accepts a record in this repository, and the accepted risk
+
+Moved from `AGENTS.md` word for word (only "this file" now reads `AGENTS.md`); it binds an agent in
+this repository exactly as `AGENTS.md` does.
+
+`authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
+decider for the protected paths, the maintainer's always-them list of decision 2607 (`.github/workflows`,
+`.github/actions`, `knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, any `.env`,
+`.env.*`, `*.pem` or `*.key` file, and `.gitignore`), the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
+edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that writes one (a
+file hard-linked to a protected one included, on Unix), and no override lifts it;
+a person edits outside the agent harness. In CI `diff.decider-required` checks that the pull request's
+author is the maintainer. That is **authorship, not who decided**: agents here run under the
+maintainer's token, so it cannot tell an agent from the maintainer.
+
+The edit-time refusal of protected paths is narrowed (`ADR-114` item 3): `protected-paths` names
+`refuse_at_edit`, so an agent's edit is refused only at `.github/workflows` and `.github/actions`, and
+the files the harness keeps (the override log, the harness lock and cache, and the git directory). An edit to any other protected path goes through,
+and the post-command check, `check` and `diff.decider-required` report it; it is still the maintainer's
+to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
+report (`ADR-114` item 1); CI's gate still fails closed.
+
+An ADR or RFC moving to a decided status is not gated (the maintainer, 2026-12-11: "Yeah can we just
+remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11): an agent
+may make that move when the maintainer has asked for it, and the `acceptance` guardrail is off. The
+protected paths, a release, the repository's host settings and any action that cannot be undone stay the
+maintainer's. This repository's `.urzua/config.yaml` declares no type gate for `adr` or `rfc`, and its
+`acceptance` guardrail is off; its `authority` gates only the protected paths.
+
+**Accepted risk (the maintainer, 2026-11-05: "We just need to clearly document this for now and accept
+the risk"; narrowed 2026-11-06, `ADR-89`).** These routes still get past the guardrail, so the rule that you
+never touch a guardrail rests on `AGENTS.md` and on the person reading the diff:
+
+- a Bash command that writes a protected path (`sed -i`, `python -c`, `cp`, `tee`, a heredoc).
+  The post-command check reports it and cannot stop it. It reports a gated status move, a changed protected
+  path (a gitignored one such as `.claude/settings.local.json` included, found by content hash from the
+  baseline `session-start` records), a record hidden with `git update-index --assume-unchanged` and a commit
+  the same command made on the checked-out branch (a commit on another branch or in a sibling worktree, and a
+  push of another ref, are not seen). It reports a change once: the same
+  change made again, or one that is still there at the next check, is silent. That is deliberate. An MCP tool
+  that runs a shell command is not a Bash call: it is neither judged nor reported;
+- skipping the commit hook with `git commit --no-verify`;
+- a pull request that changes its own workflow, since the gate runs from the head commit's workflow;
+- an agent acting under the maintainer's token: CI proves authorship, not who decided. A distinct agent
+  identity with `CODEOWNERS` and branch protection is a future option, not configured;
+- what the editor hook cannot read: a hard link is resolved on Unix only (elsewhere a write is judged by its
+  own name), names are not Unicode-normalised, an MCP tool whose input has no string a path can be read from
+  is not an edit it can see, an MCP tool that applies a patch or runs a shell command is an unparsed route, a change made before `session-start` took the protected baseline is not
+  reported, the agent's user-level settings (outside the repository) are neither protected nor read, the
+  project's `.claude/settings.local.json` is protected as a path under `.claude` but neither read nor wired by
+  the install (a hook entry or `disableAllHooks` set only there is not seen by `status`), and a link swapped
+  between the judgement and the write is not seen;
+- a Bash command that writes what the edit tools cannot: `.urzua/cache`, `.urzua/harness.lock`, the override
+  log, `.git/hooks`, `.git/config` and `.git/urzua`. Nothing reports it;
+- an edit-tool write to a protected path `refuse_at_edit` does not name: it is reported after the edit, not
+  refused;
+- without `urzua` on `PATH` (or with a release too old for `urzua harness hook`, or one that dies without an
+  answer), the editor hook lets every edit through and a git hook lets the commit or push through, each with
+  the `not-run` report, so only CI judges that change;
+- a repository the session did not start in can add restrictions, never remove them: an edit is judged by
+  the session's repository and by every governed repository that holds the file, and a deny from any wins;
+- the agent-instructions block in `AGENTS.md` is not a protected path: an edit tool can remove it with no
+  refusal, and only `urzua harness status` reports it modified;
+- a waiver record is not gated, so an edit-tool waiver can silence the CI gate for a gated move made by a
+  Bash command.
+- with `protected-paths` at the default `on_unjudged: allow`, an agent's edit-tool write to the
+  configuration, an authority path or a file the harness keeps is not refused while `.urzua/config.yaml`
+  fails to load; set `on_unjudged: deny` to keep that refusal.
+
+Do none of these.
 
 ## What's deliberately not built
 
@@ -330,3 +413,5 @@ and this section claims only what each place does.
 > | 2026-12-11 | Bumped to `0.43`. `AGENTS.md`'s "Who accepts a record, and the accepted risk" states the configuration as it is: `.urzua/config.yaml` declares no `adr` or `rfc` type gate and the `acceptance` guardrail is off, and `authority` gates only the protected paths, which stay the maintainer's; it no longer says the gates still refuse or ask until the change is applied. **Why:** the maintainer applied the configuration change in #840 (e98903a). | **structural** |
 > | 2026-12-15 | Bumped to `0.44`. `AGENTS.md`'s accepted-risk list names that, with `protected-paths` at the default `on_unjudged: allow`, an agent's edit-tool write to the configuration, an authority path or a file the harness keeps is not refused while `.urzua/config.yaml` fails to load, and that `on_unjudged: deny` keeps that refusal. **Why:** `BUG-289`, decision 3813, superseding decision 3778 (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness."); review of #862. | **substantive** |
 > | 2026-12-16 | Bumped to `0.45`. `AGENTS.md` gains "The agent harness is frozen while it moves out": no new harness feature until `MILE-395`, only fixes to shipped behaviour, and other harness work recorded against the kit's milestones. **Why:** `ADR-109`, accepted under decision 3885 (the maintainer in chat, 2026-12-15: "Let's pull the harness kit out. Let's do it. I authorize that."); the extraction plan's phase 0a, accepted by the org orchestrator on 2026-12-15, adds this line. | **substantive** |
+> | 2026-12-16 | Bumped to `0.46`. `AGENTS.md` goes down to at most 60 lines (the user's limit) and keeps seven short sections, each pointing at its full text: "The `AGENTS.md` mechanism" describes the new shape and the three homes. The full text of every rule moves word for word to `docs/reference/agent-rules.md`; "Who accepts a record, and the accepted risk" moves to this spec's new section "Who accepts a record in this repository, and the accepted risk" (only "this file" reads `AGENTS.md`); the MCP paragraph moves to `docs/reference/mcp.md`. The `urzua harness` block is unchanged. **Why:** the maintainer's rule, relayed by the org orchestrator on 2026-12-16: "User rule: AGENTS.md stays under 60 lines.", with no rule lost; the `AGENTS.md` change itself is a maintainer-applied patch on this branch. | **substantive** |
+> | 2026-12-16 | Bumped to `0.47`. The `0.46` row's **Why** quotes the rule it rests on, as the org orchestrator relayed it on 2026-12-16: "User rule: AGENTS.md stays under 60 lines." **Why:** a row that cites a maintainer decision quotes it; review of #877. | **structural** |
