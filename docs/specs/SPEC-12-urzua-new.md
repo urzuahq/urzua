@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.46'
+Version: '0.47'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -66,7 +66,7 @@ vocabulary for (`field_values`) takes the first option only when the vocabulary 
 it), the fields of the type's other relation roles (the embodiment state and locator, the
 supersession), and any field a status rule sets by an act of deciding: a `statuses.require` rule whose
 `when` leaves out the status the record starts at (an ADR's `Deciders`, required only at `Accepted`),
-or a `statuses.forbid` rule whose `when` names it. A field required at the starting status keeps its
+or a `statuses.forbid` rule whose `when` names it (a rule with no `when` applies at every status, the starting one included). A field required at the starting status keeps its
 default. The option is a starting value, not one `new` decided: the report
 lists it in `option_defaults`, `explain --types` lists it under the type's `template`, and neither
 `header.scaffold-mismatch` nor `harness record finish` holds the author to it. Decided by the
@@ -387,3 +387,4 @@ steps and in seconds, for each record type.
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 4acedeb54de0 -> e67d59986c78, `rust/crates/urzua-core/src/new_record.rs` 375c5a69e458 -> 7742fe2c286f. Reason: Read the diff of each pinned file. new_record.rs: option defaults skip the status field and fields a relation role or a status require or forbid rule names, take the first option only when the declared vocabulary lists it, and treat a placeholder part as no list; scaffold_record_detailed and ScaffoldSpec.option_defaults let header.scaffold-mismatch compare without them. new.rs and report.rs: the new report lists option_defaults. record.rs: harness record new empties the option-default fields in the scaffold snapshot so finish lets the author change them. field_state.rs: is_template_placeholder added, nothing else changed. explain_types.rs: the type template lists option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 7742fe2c286f -> 91b9e8756b79. Reason: Read the diff of each pinned file. new_record.rs: first_option refuses a whole value wrapped in angle brackets or backticks; is_decided_field now reads the status the record starts at, so a require rule that includes it no longer decides the field; the unit tests are unchanged. field_state.rs: is_template_placeholder reads the type's vocabularies through vocabularies_of, so declared pending words count. SPEC-12 and SPEC-13 document these rules and option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 91b9e8756b79 -> c3897c3a95cb. Reason: Read the diff of the pinned file. new_record.rs: at_entry in is_decided_field now treats a status rule with an empty when as applying at every status, the starting one included, for require and forbid alike; nothing else changed. SPEC-12 is unchanged in meaning. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.47`. States that a `statuses.require` or `statuses.forbid` rule with no `when` applies at every status, so a field it names is not given an option default; the code already did this. **Why:** the spec named only a `forbid` rule whose `when` names the starting status. | **substantive** |
