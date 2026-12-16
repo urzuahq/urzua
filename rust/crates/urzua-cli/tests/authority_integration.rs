@@ -20,7 +20,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 const TYPES: &str = "schema_version: 2\noverride_log: .urzua/override-log.md\nrules:\n  diff.decider-required: error\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    statuses:\n      values: [Proposed, Accepted, Rejected]\n";
-const HARNESS: &str = "harness:\n  guardrails:\n    acceptance: {enabled: true}\n    protected-paths: {enabled: true}\n";
+const HARNESS: &str = "harness:\n  guardrails:\n    acceptance: {enabled: true}\n    protected-paths: {enabled: true, on_unjudged: deny}\n";
 const AUTHORITY: &str = "authority:\n  deciders:\n    maintainers: {logins: [Alice]}\n  gates:\n    - {type: adr, to: [Accepted, Rejected], by: maintainers}\n    - {paths: [\".claude\", \".urzua/config.yaml\"], by: maintainers}\n";
 const PROPOSED: &str = "---\nStatus: Proposed\n---\n# ADR-1: T\n\nprose\n";
 const ACCEPTED: &str = "---\nStatus: Accepted\n---\n# ADR-1: T\n\nprose\n";
@@ -495,7 +495,7 @@ fn a_broken_configuration_still_denies_an_agent_the_protected_paths_and_names_th
     assert_eq!(code, 0, "{v}");
     // With on_unjudged: allow the repair is open to the agent.
     let relaxed = broken.replace(
-        "protected-paths: {enabled: true}",
+        "protected-paths: {enabled: true, on_unjudged: deny}",
         "protected-paths: {enabled: true, on_unjudged: allow}",
     );
     let dir = fixture("broken-allow", &relaxed);

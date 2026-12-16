@@ -222,10 +222,12 @@ fn raw_policy(config_path: Option<&Path>, root_hint: &Path, guardrail: &str) -> 
     let default = urzua_core::harness::guardrail_info(guardrail)
         .map(|i| i.default_on_unjudged)
         .unwrap_or(OnUnjudged::Allow);
-    let on = match g.get("on_unjudged").and_then(|o| o.as_str()) {
-        Some("deny") => OnUnjudged::Deny,
-        Some("allow") => OnUnjudged::Allow,
-        _ => default,
+    // A value that is neither `allow` nor `deny` is not read as the default:
+    // it denies, as the text fallback does.
+    let on = match g.get("on_unjudged") {
+        None | Some(yaml_serde::Value::Null) => default,
+        Some(o) if o.as_str() == Some("allow") => OnUnjudged::Allow,
+        Some(_) => OnUnjudged::Deny,
     };
     (enabled, on)
 }
@@ -2214,6 +2216,28 @@ mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             Scratch(dir.canonicalize().unwrap())
         }
+    }
+
+    #[test]
+    fn raw_policy_reads_an_unset_on_unjudged_as_the_default_and_an_unknown_value_as_deny() {
+        let dir = Scratch::new("raw-policy");
+        let cfg = dir.0.join("config.yaml");
+        let policy = |g: &str| {
+            std::fs::write(&cfg, format!("harness:\n  guardrails:\n{g}")).unwrap();
+            raw_policy(Some(&cfg), &dir.0, "protected-paths")
+        };
+        assert_eq!(
+            policy("    protected-paths: {enabled: true}\n"),
+            (true, OnUnjudged::Allow)
+        );
+        assert_eq!(
+            policy("    protected-paths: {enabled: true, on_unjudged: Allow}\n"),
+            (true, OnUnjudged::Deny)
+        );
+        assert_eq!(
+            policy("    protected-paths: {enabled: true, on_unjudged: deny}\n"),
+            (true, OnUnjudged::Deny)
+        );
     }
 
     impl Drop for Scratch {

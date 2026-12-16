@@ -61,8 +61,8 @@ without `urzua harness hook`, the hook command says so and names the fix. When t
 gives no verdict, the binary decides from the inputs the engine reads: if no `.urzua/config.yaml` governs any
 targeted path (none at or above it, links resolved) nor the session's directory, nothing is governed and the hook
 says nothing; if one is found and is not read with certainty as letting an unjudged edit through, the edit is
-refused. Read with certainty as open means: neither `acceptance` nor `protected-paths` enabled without
-`on_unjudged: allow`, and `editor-hook` not enabled with `on_unjudged: deny`.
+refused. Read with certainty as open means: `acceptance` not enabled without `on_unjudged: allow`, and
+neither `protected-paths` nor `editor-hook` enabled with an `on_unjudged` other than `allow`.
 
 When the binary cannot run at all (not on `PATH`, unable to start, a release without `urzua harness hook`, or
 dying without an answer), the hook command reads no path from the payload and decides from the session alone: from
@@ -116,7 +116,7 @@ not know is a load error, with the nearest valid name suggested.
 | `session-start` | At the start of a session: that the harness can do its job. | not applicable |
 | `post-command` | After a shell command: runs `check` on the records git shows as changed, and reports. It never blocks. | not applicable |
 | `acceptance` | An agent's move of a record to a status your `authority` table reserves for a person. | `deny` |
-| `protected-paths` | An agent's write to a path your `authority` table protects (the harness's own files, CI workflows, `.urzua/config.yaml`, anything you list); with `refuse_at_edit`, only the paths it names are refused and the rest are reported after the edit. | `deny` |
+| `protected-paths` | An agent's write to a path your `authority` table protects (the harness's own files, CI workflows, `.urzua/config.yaml`, anything you list); with `refuse_at_edit`, only the paths it names are refused and the rest are reported after the edit. | `allow`, with a message; `deny` is opt-in |
 
 ### A change that needs two records to agree
 
@@ -176,9 +176,10 @@ person as well. Any part can be set on its own and wins over the level: `pass_li
 pair still needs, and `urzua check` always reports every rule.
 
 `on_unjudged` (`allow` or `deny`) is what happens when the guardrail cannot run: the hook is missing,
-the config does not load. `acceptance` and `protected-paths` default to `deny` because an unjudged
-gate is not a gate; the agent's edit is refused, and a person's is not, since a person edits outside
-the agent. `acceptance` and `protected-paths` need an `authority` table in the config (a load error
+the config does not load. `acceptance` defaults to `deny` because an unjudged status gate is not a
+gate; the agent's edit is refused, and a person's is not, since a person edits outside the agent.
+`protected-paths` defaults to `allow`: the edit goes through with a report, and CI's gate, which fails
+closed, judges the change; set `on_unjudged: deny` on it to refuse the agent's edit instead. `acceptance` and `protected-paths` need an `authority` table in the config (a load error
 otherwise), which names the decider groups and the gates:
 
 ```yaml
