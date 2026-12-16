@@ -39,6 +39,12 @@ record_types:
         unevidenced_tiers: [Untouched]
         not_done: [Planned]
         set_status: Done
+  waiver:
+    dir: \"docs/waiver\"
+    prefix: \"WAIVER\"
+    required_fields: [\"Rule\", \"Scope\"]
+    known_fields: [\"Expires\"]
+    header_shape: \"yaml-frontmatter\"
 ";
 
 fn git(dir: &Path, args: &[&str]) {
@@ -157,4 +163,35 @@ fn a_clean_corpus_reports_how_many_records_it_examined() {
         .find(|r| r["rule"] == "status.delivery-agreement")
         .unwrap_or_else(|| panic!("rule absent: {report}"));
     assert_eq!(delivery["population"]["examined"], 2, "{report}");
+}
+
+#[test]
+fn a_drifted_record_makes_the_report_status_findings_present_and_a_clean_corpus_ok() {
+    let drifted = check(&repo(
+        "status-error",
+        &[(5, "Planned", "code:src/a.rs")],
+        &[],
+    ));
+    assert_eq!(drifted["status"], "findings-present", "{drifted}");
+    let clean = check(&repo("status-ok", &[(6, "Done", "code:src/a.rs")], &[]));
+    assert_eq!(clean["status"], "ok", "{clean}");
+}
+
+#[test]
+fn a_waived_drifted_record_stays_in_the_report_marked_waived_and_does_not_fail_it() {
+    let dir = repo("waived", &[(7, "Planned", "code:src/a.rs")], &[]);
+    std::fs::create_dir_all(dir.join("docs/waiver")).unwrap();
+    std::fs::write(
+        dir.join("docs/waiver/WAIVER-1-x.md"),
+        "---\nRule: status.delivery-agreement\nScope: docs/milestones/MILE-7-x.md\nExpires: 2999-01-01\n---\n# 1 — X\n",
+    )
+    .unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "waiver"]);
+    let report = check(&dir);
+    let found = findings(&report, "status.delivery-agreement");
+    assert_eq!(found.len(), 1, "{report}");
+    assert!(found[0]["waived"].is_string(), "{report}");
+    assert_eq!(found[0]["detail"]["record"], "MILE-7", "{report}");
+    assert_eq!(report["status"], "ok", "{report}");
 }

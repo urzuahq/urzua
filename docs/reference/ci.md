@@ -192,7 +192,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
       - name: install urzua
         run: |
-          tag=v0.4.20
+          tag=v0.4.29
           curl -fsSL --proto '=https' --tlsv1.2 -o urzua-install.sh "https://raw.githubusercontent.com/urzuahq/urzua/$tag/scripts/install.sh"
           sh urzua-install.sh --version "$tag"
       - name: report status drift
@@ -200,12 +200,12 @@ jobs:
         run: |
           urzua check --rules status.delivery-agreement,claim.status-agreement > drift.json || true
           jq '{status, examined: [.rules_executed[] | {rule, examined: .population.examined}],
-               drifted: [.findings[] | {rule, record: .detail.record, stated: .detail.stated_status,
+               drifted: [.findings[] | select(.waived | not) | {rule, record: .detail.record, stated: .detail.stated_status,
                  computed: (.detail.computed_status // .detail.claimed_status), repair: .detail.repair_command}]}' drift.json
           jq -e '.status == "ok"' drift.json > /dev/null
 ```
 
-The job fails when any record drifted, and its log is the report. Set `tag` to the release you use: finding `detail` first ships in the release after `v0.4.20`, so with `v0.4.20` or older the `record`, `stated`, `computed` and `repair` columns print `null`; [install.md](install.md) describes the installer.
+The job fails when any record drifted, and its log is the report. A finding a waiver covers stays in `findings` with a `waived` key and does not fail the job, so the `drifted` list leaves it out. Set `tag` to the release you use: finding `detail` first ships in `v0.4.21`, so with an older release the `record`, `stated`, `computed` and `repair` columns print `null`; [install.md](install.md) describes the installer.
 
 ## Other things worth a step
 
