@@ -351,6 +351,10 @@ record_types:
       estimate: "Estimate"
       priority: "Priority"
       priority_order: ["P0", "P1", "P2", "P3"]
+      # Every open milestone states its priority, and at most three are P0
+      # (MILE-430; the triage of decision 3885).
+      require_priority: ["Planned", "InProgress"]
+      max_in: {"P0": 3}
     statuses:
       values: ["Planned", "InProgress", "Done", "WontDo"]
       success: ["Done"]
