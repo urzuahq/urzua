@@ -57,8 +57,11 @@ struct OverrideRequest {
 
 #[derive(Deserialize, Default, Clone)]
 struct Request {
-    // The adapter also sends `event` and `tool`; the engine takes the event
-    // from its command line, so serde ignores them (SPEC-24).
+    // The adapter also sends `event`; the engine takes the event from its
+    // command line, so serde ignores it (SPEC-24).
+    /// The edit tool, which the protected-paths judge is told (`MILE-438`).
+    #[serde(default)]
+    tool: Option<String>,
     #[serde(default)]
     paths: Vec<String>,
     content: Option<String>,
@@ -101,6 +104,14 @@ struct Request {
     /// linked worktree, an outer repository) the unjudged edit stays loud.
     #[serde(skip)]
     off_is_quiet: bool,
+    /// The configuration file, repository-relative, once a repository is
+    /// opened to judge the request.
+    #[serde(skip)]
+    config_rel: Option<PathBuf>,
+    /// The report lines of the protected-paths judge's allows, shared by every
+    /// copy of the request, added to the verdict it ends with.
+    #[serde(skip)]
+    judge_notes: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
 }
 
 impl Request {
@@ -170,6 +181,9 @@ enum Extra {
 struct GatesAnswer {
     record: bool,
     records: Vec<bool>,
+    /// The protected-paths judge's report lines, for the agent (`MILE-438`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
 }
 
 impl Verdict {
@@ -876,7 +890,7 @@ fn gate_denial(
     repo_root: &Path,
     loaded: &Config,
     path: &str,
-    content: &str,
+    (content, after): (&str, bool),
     request: &Request,
 ) -> Option<Verdict> {
     let lexical = crate::discovery::relative_to_root(repo_root, Path::new(path)).ok();
@@ -890,18 +904,78 @@ fn gate_denial(
         &entries,
         &gate::gated_record_dirs(loaded),
     );
-    lexical
+    let default_config = PathBuf::from(".urzua/config.yaml");
+    let call = gate::Call {
+        tool: request.tool.as_deref(),
+        after: after.then_some(content),
+        config_rel: Some(request.config_rel.as_deref().unwrap_or(&default_config)),
+    };
+    let mut notes = Vec::new();
+    let denial = lexical
         .iter()
         .chain(resolved.iter().filter(|r| Some(*r) != lexical.as_ref()))
         .chain(linked.iter())
         .find_map(|rel| {
-            gate::judge(repo_root, loaded, rel, content)
+            gate::judge(repo_root, loaded, rel, content, call, &mut notes)
                 .map(|denial| denied(&denial, &rel.to_string_lossy(), request))
-        })
+        });
+    if denial.is_none() {
+        let mut kept = request.judge_notes.borrow_mut();
+        for note in notes {
+            if !kept.contains(&note) {
+                kept.push(note);
+            }
+        }
+    }
+    denial
 }
 
-/// Judges the edit in the repository the process is in.
-fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
+/// `verdict` with the protected-paths judge's report lines (`MILE-438`): for
+/// the agent on an allow, in the message on any other verdict that lets the
+/// edit through. A refusal says nothing of them.
+fn with_judge_notes(mut verdict: Verdict, notes: &[String]) -> Verdict {
+    if notes.is_empty() || verdict.verdict == "block" {
+        return verdict;
+    }
+    let text = notes.join("\n");
+    let join = |a: &str| {
+        if a.is_empty() {
+            text.clone()
+        } else {
+            format!("{text}\n{a}")
+        }
+    };
+    match verdict.extra.as_deref_mut() {
+        Some(Extra::Relay { agent, person }) => {
+            *agent = join(agent);
+            if let Some(p) = person {
+                *p = join(p);
+            }
+        }
+        Some(Extra::Gates(g)) => g.agent = Some(text),
+        Some(_) => verdict.message = join(&verdict.message),
+        None if matches!(verdict.verdict, "allow" | "not-governed") => {
+            verdict.verdict = "allow";
+            verdict.extra = Some(Box::new(Extra::Relay {
+                agent: text,
+                person: None,
+            }));
+        }
+        None => verdict.message = join(&verdict.message),
+    }
+    verdict
+}
+
+/// Judges the edit in the repository the process is in, with the report lines
+/// of any protected path the judge allowed.
+fn judge_edit_in(config: Option<PathBuf>, request: Request) -> Verdict {
+    let notes = request.judge_notes.clone();
+    let verdict = judge_edit_here(config, request);
+    let notes = notes.borrow();
+    with_judge_notes(verdict, &notes)
+}
+
+fn judge_edit_here(config: Option<PathBuf>, mut request: Request) -> Verdict {
     let actor = request.actor();
     if request.adapter_error.is_none()
         && !request.contents.is_empty()
@@ -925,6 +999,7 @@ fn judge_edit_in(config: Option<PathBuf>, mut request: Request) -> Verdict {
         config_path,
         config: loaded,
     } = ws;
+    request.config_rel = crate::discovery::relative_to_root(&repo_root, &config_path).ok();
     // The acceptance and protected-path gates come first and do not depend on the
     // editor hook being on: an agent's move to a gated status, or write to a gated
     // path, is refused outright (`ADR-89` section 4).
@@ -1110,10 +1185,23 @@ fn agent_gate_denial(repo_root: &Path, loaded: &Config, request: &Request) -> Op
     request.paths.iter().enumerate().find_map(|(i, path)| {
         // A path without content is still judged by its path (a protected
         // path blocks); the acceptance gate, which reads content, finds no status.
-        let content = request.content_at(i).unwrap_or("");
-        gate_denial(repo_root, loaded, path, content, request).or_else(|| {
-            gate::git_dir_denial(loaded, Path::new(path)).map(|d| denied(&d, path, request))
-        })
+        let after = request.content_at(i);
+        let content = after.unwrap_or("");
+        let git_dir =
+            || gate::git_dir_denial(loaded, Path::new(path)).map(|d| denied(&d, path, request));
+        let gates = || gate_denial(repo_root, loaded, path, (content, after.is_some()), request);
+        // With a judge configured, a write inside a git directory is refused
+        // before the judge could be asked about it.
+        let judged = loaded
+            .harness
+            .as_ref()
+            .and_then(|h| h.protected_judge())
+            .is_some();
+        if judged {
+            git_dir().or_else(gates)
+        } else {
+            gates().or_else(git_dir)
+        }
     })
 }
 
@@ -1149,6 +1237,7 @@ fn gates_only_verdict(repo_root: &Path, loaded: &Config, request: &Request) -> V
     verdict.extra = Some(Box::new(Extra::Gates(GatesAnswer {
         record: records.iter().any(|r| *r) || (records.is_empty() && !editor_on),
         records,
+        agent: None,
     })));
     verdict
 }

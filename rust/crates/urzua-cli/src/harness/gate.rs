@@ -30,6 +30,8 @@ use urzua_core::authority::{same_status, Gate};
 use urzua_core::config::{Config, RelationRole};
 use urzua_core::rules;
 
+use super::protected_judge::{self, Answer};
+
 /// Why an agent's edit is refused, and by which guardrail.
 pub(super) struct Denial {
     pub guardrail: &'static str,
@@ -421,18 +423,60 @@ fn refused_at_edit(harness: &urzua_core::harness::HarnessDecl, rel: &Path) -> bo
         .any(|e| rules::path_matches_entry(Path::new(&folded), &fold_path(e)))
 }
 
+/// What the protected-paths judge is told about an edit beyond its path
+/// (`MILE-438`).
+#[derive(Clone, Copy, Default)]
+pub(super) struct Call<'a> {
+    /// The edit tool, as the request names it.
+    pub tool: Option<&'a str>,
+    /// The proposed content; `None` where the request carries none.
+    pub after: Option<&'a str>,
+    /// The configuration file, repository-relative.
+    pub config_rel: Option<&'a Path>,
+}
+
+/// The path gate that covers `rel` and the entry of it that matched.
+fn protected_entry<'a>(
+    authority: &'a urzua_core::authority::AuthorityDecl,
+    rel: &Path,
+) -> Option<(&'a Gate, &'a str)> {
+    let gate = protected_gate(authority, rel)?;
+    let folded = fold_path(&rel.to_string_lossy());
+    let entry = gate
+        .paths
+        .iter()
+        .find(|e| rules::path_matches_entry(Path::new(&folded), &fold_path(e)))?;
+    Some((gate, entry.as_str()))
+}
+
+fn owned_denial(config: &Config, rel: &Path) -> Option<Denial> {
+    let entry = owned_entry(config, rel)?;
+    Some(Denial {
+        gated_move: None,
+        guardrail: "protected-paths",
+        reason: format!(
+            "{} is kept by urzua itself ({entry}: the post-command baselines, the harness lock, the override log, the git directory and any .git pointer file); an agent's edit through the edit tools is refused, because a change there would disarm a report or a review. urzua writes it; a person edits it outside the agent harness",
+            rel.display()
+        ),
+    })
+}
+
 /// Judges one edit against the loaded `authority` table. `None` means the gates
-/// have nothing to say; the ordinary editor-hook judgement still follows.
+/// have nothing to say; the ordinary editor-hook judgement still follows. An
+/// edit to a protected path the protected-paths judge allowed adds its report
+/// line to `notes` and goes on to the other gates.
 pub(super) fn judge(
     repo_root: &Path,
     config: &Config,
     rel: &Path,
     content: &str,
+    call: Call<'_>,
+    notes: &mut Vec<String>,
 ) -> Option<Denial> {
     let (harness, authority) = (config.harness.as_ref()?, config.authority.as_ref()?);
     if harness.enabled("protected-paths") && refused_at_edit(harness, rel) {
-        if let Some(gate) = protected_gate(authority, rel) {
-            return Some(Denial {
+        if let Some((gate, entry)) = protected_entry(authority, rel) {
+            let refusal = Denial {
                 gated_move: None,
                 guardrail: "protected-paths",
                 reason: format!(
@@ -440,21 +484,124 @@ pub(super) fn judge(
                     rel.display(),
                     gate_summary(gate)
                 ),
-            });
+            };
+            let Some(decl) = harness.protected_judge() else {
+                return Some(refusal);
+            };
+            // urzua's own files are never put to the judge.
+            if let Some(owned) = owned_denial(config, rel) {
+                return Some(owned);
+            }
+            match judge_protected(repo_root, config, decl, (rel, gate, entry), call) {
+                None => {
+                    return Some(Denial {
+                        reason: format!("{}; the judge is not asked about an edit that changes the configuration's harness or authority block", refusal.reason),
+                        ..refusal
+                    })
+                }
+                Some(Answer::Allow(reason)) => notes.push(format!(
+                    "protected-paths: {} allowed by the judge: {reason}",
+                    rel.display()
+                )),
+                Some(Answer::Escalate(reason)) => {
+                    let mut denial = Denial {
+                        gated_move: None,
+                        guardrail: "protected-paths",
+                        reason: format!(
+                            "{} is a protected path ({}), and the judge escalated it: {reason}; a decider must approve this",
+                            rel.display(),
+                            gate_summary(gate)
+                        ),
+                    };
+                    // Where the same edit is a gated move a person may answer
+                    // in the session, it takes that route.
+                    if harness.in_session() == urzua_core::harness::InSession::Ask {
+                        if let Some(acc) = judge_acceptance(repo_root, config, rel, content) {
+                            if acc.gated_move.is_some() {
+                                denial.reason = format!("{}; {}", denial.reason, acc.reason);
+                                denial.gated_move = acc.gated_move;
+                            }
+                        }
+                    }
+                    return Some(denial);
+                }
+                Some(Answer::Refuse(reason)) => {
+                    return Some(Denial {
+                        gated_move: None,
+                        guardrail: "protected-paths",
+                        reason: format!(
+                            "{} is a protected path ({}), and the judge refused it: {reason}",
+                            rel.display(),
+                            gate_summary(gate)
+                        ),
+                    })
+                }
+            }
         }
     }
     if harness.enabled("protected-paths") {
-        if let Some(entry) = owned_entry(config, rel) {
-            return Some(Denial {
-                gated_move: None,
-                guardrail: "protected-paths",
-                reason: format!(
-                    "{} is kept by urzua itself ({entry}: the post-command baselines, the harness lock, the override log, the git directory and any .git pointer file); an agent's edit through the edit tools is refused, because a change there would disarm a report or a review. urzua writes it; a person edits it outside the agent harness",
-                    rel.display()
-                ),
-            });
+        if let Some(owned) = owned_denial(config, rel) {
+            return Some(owned);
         }
     }
+    judge_acceptance(repo_root, config, rel, content)
+}
+
+/// The judge's answer for an agent's edit of a protected `rel`; `None` for an
+/// edit of the configuration file that changes its `harness` or `authority`
+/// block, which is not put to the judge.
+fn judge_protected(
+    repo_root: &Path,
+    config: &Config,
+    decl: &urzua_core::harness::JudgeDecl,
+    (rel, gate, entry): (&Path, &Gate, &str),
+    call: Call<'_>,
+) -> Option<Answer> {
+    let before = match std::fs::read(repo_root.join(rel)) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            let why = format!(
+                "the judge could not be asked: {} could not be read ({e})",
+                rel.display()
+            );
+            return Some(match decl.on_error {
+                urzua_core::harness::JudgeOnError::Escalate => Answer::Escalate(why),
+                urzua_core::harness::JudgeOnError::Refuse => Answer::Refuse(why),
+            });
+        }
+    };
+    let is_config = call
+        .config_rel
+        .is_some_and(|c| fold_path(&c.to_string_lossy()) == fold_path(&rel.to_string_lossy()));
+    if is_config && protected_judge::config_blocks_differ(before.as_deref(), call.after) {
+        return None;
+    }
+    Some(protected_judge::ask(
+        repo_root,
+        config,
+        decl,
+        &protected_judge::Subject {
+            rel,
+            tool: protected_judge::tool_name(call.tool),
+            actor: "agent",
+            entry,
+            by: &gate.by,
+            before: before.as_deref(),
+            after: call.after,
+        },
+    ))
+}
+
+/// The acceptance gate's judgement of one edit: a move into, or out of, a
+/// gated status.
+fn judge_acceptance(
+    repo_root: &Path,
+    config: &Config,
+    rel: &Path,
+    content: &str,
+) -> Option<Denial> {
+    let (harness, authority) = (config.harness.as_ref()?, config.authority.as_ref()?);
     if harness.enabled("acceptance") && authority.has_status_gate() {
         let folded = fold_to_declared_dir(config, rel);
         let rel = folded.as_path();

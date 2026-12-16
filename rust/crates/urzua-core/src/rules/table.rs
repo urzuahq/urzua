@@ -2965,6 +2965,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
                     actors: c.actors,
                     receipts: c.session_receipts,
                     actors_expected: c.actors_expected,
+                    judged: c.path_judgements,
                 },
                 c.base_authority,
                 &opts,

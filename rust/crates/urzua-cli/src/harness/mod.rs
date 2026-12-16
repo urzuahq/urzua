@@ -25,6 +25,7 @@ mod lock;
 mod parent_state;
 mod post_command;
 mod presence;
+pub(crate) mod protected_judge;
 pub(crate) mod receipt;
 mod record;
 mod run;
@@ -404,12 +405,17 @@ fn load_settings(root: &Path, rel: &str) -> Result<Settings, String> {
 }
 
 fn save_settings(root: &Path, rel: &str, s: &Settings) -> Result<(), String> {
+    write(root, rel, &settings_text(s))
+}
+
+/// A settings file as it is written back.
+fn settings_text(s: &Settings) -> String {
     let ends_with_newline = s.text.as_deref().is_none_or(|t| t.ends_with('\n'));
     let mut out = s.doc.pretty();
     if ends_with_newline {
         out.push('\n');
     }
-    write(root, rel, &out)
+    out
 }
 
 fn open(config: Option<PathBuf>) -> Result<Env, Failure> {
@@ -1001,35 +1007,10 @@ struct UpdateRun<'a> {
 }
 
 fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
-    let report = HarnessReport::new("update", dry_run, old.adapters.clone());
-    let want = match desired(env, &old.adapters) {
-        Ok(w) => w,
-        Err(m) => return report.refuse(m),
+    let mut run = match plan_update(env, old, force, dry_run) {
+        Ok(run) => run,
+        Err(report) => return report,
     };
-    let mut run = UpdateRun {
-        env,
-        old,
-        want,
-        force,
-        dry_run,
-        report,
-        lock: Lock::new(old.adapters.clone()),
-        kept: false,
-        file_writes: Vec::new(),
-        deletes: Vec::new(),
-        shared: BTreeMap::new(),
-        block_writes: Vec::new(),
-    };
-    let planned = run
-        .wanted_files()
-        .and_then(|()| run.retired_files())
-        .and_then(|()| run.wanted_entries())
-        .and_then(|()| run.retired_entries())
-        .and_then(|()| run.block());
-    if let Err(m) = planned {
-        return run.report.refuse(m);
-    }
-
     run.report.item(
         "lock",
         LOCK_PATH,
@@ -1056,6 +1037,73 @@ fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
         report = report.drift();
     }
     report
+}
+
+/// What `urzua harness update` at this build would do to `rel` in the
+/// repository at `root`, the bundle rendered as `update --dry-run` renders it:
+/// whether it would write or remove the file, changing it, and the text it
+/// would leave there (`None` for a removal or no change). Nothing is written.
+/// `(false, None)` where no harness is installed or the update would refuse.
+pub(super) fn update_writes(
+    root: &Path,
+    config: &urzua_core::config::Config,
+    rel: &str,
+) -> (bool, Option<String>) {
+    let env = Env {
+        root: root.to_path_buf(),
+        harness: config.harness.clone(),
+        types: declared_types(config),
+    };
+    let Ok(Some(old)) = load_lock(&env) else {
+        return (false, None);
+    };
+    let Ok(run) = plan_update(&env, &old, false, true) else {
+        return (false, None);
+    };
+    let now = read(root, rel).ok().flatten();
+    match run.planned(rel) {
+        Some(Some(text)) if now.as_deref() != Some(text.as_str()) => (true, Some(text)),
+        Some(None) if now.is_some() => (true, None),
+        _ => (false, None),
+    }
+}
+
+/// The writes an update would make, or the refusal.
+fn plan_update<'a>(
+    env: &'a Env,
+    old: &'a Lock,
+    force: bool,
+    dry_run: bool,
+) -> Result<UpdateRun<'a>, HarnessReport> {
+    let report = HarnessReport::new("update", dry_run, old.adapters.clone());
+    let want = match desired(env, &old.adapters) {
+        Ok(w) => w,
+        Err(m) => return Err(report.refuse(m)),
+    };
+    let mut run = UpdateRun {
+        env,
+        old,
+        want,
+        force,
+        dry_run,
+        report,
+        lock: Lock::new(old.adapters.clone()),
+        kept: false,
+        file_writes: Vec::new(),
+        deletes: Vec::new(),
+        shared: BTreeMap::new(),
+        block_writes: Vec::new(),
+    };
+    let planned = run
+        .wanted_files()
+        .and_then(|()| run.retired_files())
+        .and_then(|()| run.wanted_entries())
+        .and_then(|()| run.retired_entries())
+        .and_then(|()| run.block());
+    if let Err(m) = planned {
+        return Err(run.report.refuse(m));
+    }
+    Ok(run)
 }
 
 impl UpdateRun<'_> {
@@ -1235,6 +1283,28 @@ impl UpdateRun<'_> {
         }
         self.report.item("block", file, None, state);
         Ok(())
+    }
+
+    /// The text `apply` would leave at `rel`: `Some(None)` for a removal,
+    /// `None` where it does not write `rel`. The last write `apply` makes wins.
+    fn planned(&self, rel: &str) -> Option<Option<String>> {
+        if rel == LOCK_PATH {
+            return Some(Some(self.lock.to_text()));
+        }
+        if let Some((_, text)) = self.block_writes.iter().rev().find(|(f, _)| f == rel) {
+            return Some(Some(text.clone()));
+        }
+        if let Some(s) = self.shared.get(rel) {
+            return Some(Some(settings_text(s)));
+        }
+        if self.deletes.iter().any(|p| p == rel) {
+            return Some(None);
+        }
+        self.file_writes
+            .iter()
+            .rev()
+            .find(|(p, _)| p == rel)
+            .map(|(_, text)| Some(text.clone()))
     }
 
     fn apply(&self) -> Result<(), String> {

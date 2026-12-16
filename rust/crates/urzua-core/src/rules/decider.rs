@@ -68,7 +68,22 @@ pub struct DeciderEvidence<'a> {
     /// The caller marked this a run that should have an actors file
     /// (`--actors-expected`, `MILE-375`).
     pub actors_expected: bool,
+    /// The base revision's judge's answer for each changed protected path it
+    /// was asked about (`MILE-438`); `None` where no judge ran.
+    pub judged: Option<&'a PathJudgements>,
 }
+
+/// The base revision's protected-paths judge's answer for one changed path
+/// (`MILE-438`): `allowed` only on its `allow` verdict, and the line the rule
+/// reports either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathJudgement {
+    pub allowed: bool,
+    pub line: String,
+}
+
+/// The judge's answers, by changed path.
+pub type PathJudgements = std::collections::BTreeMap<PathBuf, PathJudgement>;
 
 /// One gated change found in the diff.
 struct Gated<'a> {
@@ -463,6 +478,7 @@ pub fn decider_required(
         actors,
         receipts,
         actors_expected,
+        judged: path_judgements,
     } = evidence;
     let required = opts.require_evidence.required(actors_expected);
     let unmarked_expected =
@@ -485,6 +501,14 @@ pub fn decider_required(
         ));
         for g in &gated {
             gated_paths.insert(g.path);
+            // A protected path the base revision's judge allowed needs no
+            // decider; a status, deletion or creation gate on it still does.
+            let allowed = path_judgements
+                .and_then(|j| j.get(g.path))
+                .is_some_and(|j| j.allowed);
+            if allowed && g.variant == "gated-path-without-decider" {
+                continue;
+            }
             let receipt = receipts.is_some_and(|r| r.contains(g.path));
             findings.extend(finding_for(
                 g,
@@ -495,6 +519,14 @@ pub fn decider_required(
                 receipt,
             ));
         }
+    }
+    if let Some(judgements) = path_judgements {
+        notes.extend(
+            paths
+                .iter()
+                .filter_map(|p| judgements.get(*p))
+                .map(|j| j.line.clone()),
+        );
     }
     let (population, examined) = census_paths(paths, |path| {
         if gated_paths.contains(path.as_path()) {
@@ -562,6 +594,7 @@ mod tests {
                 actors: who,
                 receipts: None,
                 actors_expected: false,
+                judged: None,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts {
@@ -723,6 +756,7 @@ mod tests {
                 actors: None,
                 receipts: None,
                 actors_expected,
+                judged: None,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts { require_evidence },
@@ -779,6 +813,7 @@ mod tests {
                 actors: Some(who),
                 receipts: None,
                 actors_expected: false,
+                judged: None,
             },
             &BaseAuthority::Absent,
             &DeciderRequiredOpts::default(),
@@ -832,6 +867,7 @@ mod tests {
                     actors: Some(&actors(who)),
                     receipts: None,
                     actors_expected: false,
+                    judged: None,
                 },
                 &BaseAuthority::Absent,
                 &DeciderRequiredOpts::default(),
