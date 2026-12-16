@@ -3,7 +3,7 @@ name: full
 # Every check, including the macOS tests, on demand and nightly (RFC-1 R2,
 # R13). Its aggregate job is `full`, never `ci`, so it never satisfies the
 # required check. The jobs that need a pull request or a base branch
-# (`changeset`, `authority-base`) have nothing to judge here and are left out.
+# (`changeset`, and decider.yml's `decider gate`) have nothing to judge here and are left out.
 on:
   workflow_dispatch:
   schedule:

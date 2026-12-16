@@ -81,6 +81,16 @@ inputs:
       have approved. Undeclared reads the pull request's own table.
     required: false
     default: "false"
+  skip-rules:
+    description: >-
+      Comma-separated rule ids the `check --base` run leaves out, for a rule a
+      separate required check judges (urzua's own CI judges
+      `diff.decider-required` with the base branch's build in its `decider`
+      workflow). The run is narrowed with `--rules` to every rule the
+      whole-tree run enabled except these, and the report's `rules_selected`
+      says so. An id that is not a rule of the run fails the gate as not run.
+    required: false
+    default: ""
   annotate:
     description: Emit inline annotations for findings ("true" or "false").
     required: false
@@ -148,6 +158,7 @@ runs:
         WORKDIR: ${{ inputs.working-directory }}
         ACTORS: ${{ inputs.actors }}
         PR_NUMBER: ${{ inputs.pr-number }}
+        SKIP_RULES: ${{ inputs.skip-rules }}
         REPO: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: '"$GITHUB_ACTION_PATH/run-check.sh"'

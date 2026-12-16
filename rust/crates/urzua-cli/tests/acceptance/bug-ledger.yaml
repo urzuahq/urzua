@@ -138,3 +138,5 @@
   reason: "the hook-time harness verdict for an edit urzua could not judge under protected-paths with no on_unjudged; no check, new, init, fix or doctor run over a corpus exercises it, so the unit and integration tests in Realized-by are the evidence"
 - bug: BUG-294
   reason: "this repository's own milestone template lacking a Priority line that its own priority rules require; template content the acceptance corpus runs never scaffold from, so drafting_commands_integration, which drafts a milestone through this repository's own command and template, is the evidence"
+- bug: BUG-295
+  reason: "which required GitHub check a failed decider verdict turns red, and the repository ruleset around it; no check, new, init, fix or doctor run over a corpus exercises a CI check topology, so decider-gate.test.sh, which runs the gate over a real build, and the gate action's skip-rules cases are the evidence"
