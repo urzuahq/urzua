@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: write-path
 Blocked-on: null
+Priority: P3
 ---
 # 229 — urzua renumber: move a record to a new number and rewrite every reference
 

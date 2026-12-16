@@ -5,6 +5,7 @@ Phase: '1'
 Track: code-health
 Blocked-on: —
 Depends-on: MILE-407
+Priority: P3
 ---
 # 400 — The stdin-path benchmark step in CI becomes required after its informational week
 

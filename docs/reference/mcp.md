@@ -55,4 +55,10 @@ Ask for the decisions your corpus has turned down, then read why:
 - It listens on no port: stdin and stdout only. A request line is read up to 1 MiB.
 - It serves tools only: no resources, prompts or sampling.
 
+## Reading records over MCP in this repository
+
+Moved from this repository's `AGENTS.md`, where it was optional advice for an agent working here:
+
+`urzua mcp` is a read-only MCP server over stdio. An agent that registers it can list records, read one with its relations, ask which records govern a path, run `check` and read the graph without a shell. To see what was already rejected or superseded, call `urzua_list_records` with `{"type": "adr", "status": ["Rejected", "Superseded"]}`, then `urzua_show_record`. Register it in your own MCP configuration (`{ "mcpServers": { "urzua": { "command": "urzua", "args": ["mcp"] } } }`); `urzua harness install` does not write it. It has no tool that writes.
+
 The design is `ADR-99` and the contract is `SPEC-26`.

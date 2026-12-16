@@ -5,6 +5,7 @@ Phase: '2'
 Track: embodiment-model
 Implements: ADR-15
 Blocked-on: —
+Priority: P3
 ---
 # 17 — Build fix Tier 2/3
 

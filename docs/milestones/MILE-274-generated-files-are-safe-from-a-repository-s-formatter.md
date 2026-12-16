@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 274 — Generated files are safe from a repository's formatter
 

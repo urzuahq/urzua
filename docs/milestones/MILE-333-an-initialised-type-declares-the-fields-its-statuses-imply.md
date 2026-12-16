@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: discoverability
 Blocked-on: null
+Priority: P2
 ---
 # 333 — An initialised type declares the fields its statuses imply
 

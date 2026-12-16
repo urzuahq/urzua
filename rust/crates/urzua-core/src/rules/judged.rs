@@ -494,6 +494,22 @@ pub fn judges_schedule_target(config: &Config) -> Vec<JudgedType> {
     })
 }
 
+pub fn judges_schedule_require_priority(config: &Config) -> Vec<JudgedType> {
+    headed_with(config, |name, rt| {
+        match rt.schedule_require_priority().is_some() {
+            true => vec![at(name, "schedule.require_priority")],
+            false => Vec::new(),
+        }
+    })
+}
+
+pub fn judges_schedule_max_in(config: &Config) -> Vec<JudgedType> {
+    headed_with(config, |name, rt| match rt.schedule_max_in().is_some() {
+        true => vec![at(name, "schedule.max_in")],
+        false => Vec::new(),
+    })
+}
+
 /// A headed type that declares a field the rule's setting names.
 fn declaring_listed_field(
     config: &Config,
@@ -683,4 +699,14 @@ pub fn judges_decision_types(config: &Config) -> Vec<JudgedType> {
         )],
         false => Vec::new(),
     }))
+}
+
+/// Every headed type, where a change reaches it: the rule reads the status
+/// field of each changed record, declared or defaulted. A configuration that
+/// declares no `authority` does not run the rule, so it judges nothing there.
+pub fn judges_status_field_under_base(config: &Config) -> Vec<JudgedType> {
+    if config.authority.is_none() {
+        return Vec::new();
+    }
+    under_base(judges_headed_types(config))
 }

@@ -505,6 +505,12 @@ enum Command {
         target: HarnessTarget,
     },
 
+    /// Judge a proposed edit: one judge query (the agent CLI contract's
+    /// RFC-7) on stdin, one judge report on stdout with a verdict of allow, ask
+    /// or refuse, the editor hook's own (`MILE-431`). Read-only: an override
+    /// is refused. Exit 0 allow, 1 ask or refuse, 2 not run.
+    Judge,
+
     /// Wire the pre-commit and pre-push git hooks `doctor` asks for (`ADR-71`).
     ///
     /// Finds where the hooks live (`.git/hooks`, `core.hooksPath`, husky, the
@@ -1001,6 +1007,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         Command::Import { .. } => not_implemented("import"),
         init @ Command::Init { .. } => dispatch_init(config, init),
         Command::Harness { target } => dispatch_harness(config, target),
+        Command::Judge => harness::run_judge(config),
         Command::Hooks { target } => dispatch_hooks(config, target),
         Command::Describe => commands::describe::run(<Cli as clap::CommandFactory>::command()),
         Command::Doctor => commands::doctor::run(config),
@@ -1300,6 +1307,7 @@ fn command_name(command: &Command) -> &'static str {
         Command::Import { .. } => "import",
         Command::Init { .. } => "init",
         Command::Harness { .. } => "harness",
+        Command::Judge => "judge",
         Command::Hooks { .. } => "hooks",
         Command::Describe => "describe",
         Command::Doctor => "doctor",

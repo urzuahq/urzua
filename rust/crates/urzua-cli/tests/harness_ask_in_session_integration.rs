@@ -433,8 +433,15 @@ fn without_the_mode_the_check_says_exactly_what_it_said_before() {
     let (a, out_a) = check_base(&absent, &[]);
     let (b, out_b) = check_base(&refuse, &[]);
     assert_eq!((a, b), (0, 0), "{out_a}");
-    let findings =
-        |o: &str| serde_json::from_str::<serde_json::Value>(o).unwrap()["findings"].clone();
+    let findings = |o: &str| {
+        let mut f = serde_json::from_str::<serde_json::Value>(o).unwrap()["findings"].clone();
+        for finding in f.as_array_mut().unwrap() {
+            if let Some(d) = finding["detail"].as_object_mut() {
+                d.remove("authority_rev");
+            }
+        }
+        f
+    };
     assert_eq!(findings(&out_a), findings(&out_b));
     assert!(!out_a.contains("agent session"), "{out_a}");
 }
@@ -840,7 +847,15 @@ fn an_unplaceable_edit_inside_a_git_directory_is_refused_on_every_shape() {
     assert!(out.status.success(), "{out:?}");
     let v = hook(&wt, "edit", &edit(&wt, &bare.join("config")), "Alice");
     assert_eq!(decision(&v).0, "deny", "bare: {v}");
-    let sup = repo("super2", &config(ASK));
+    // A git directory inside the working tree is not refused before judging,
+    // so only an opted-in deny refuses the unjudged edit there.
+    let sup = repo(
+        "super2",
+        &config(ASK).replace(
+            "protected-paths: {enabled: true}",
+            "protected-paths: {enabled: true, on_unjudged: deny}",
+        ),
+    );
     let sub = repo("sub2", &config(ASK));
     let out = Command::new("git")
         .arg("-C")

@@ -5,6 +5,8 @@ Phase: '1'
 Track: engine-extensibility
 Blocked-on: —
 Implements: RFC-52, ADR-111
+Priority: P0
+Target: 2026-12-17
 ---
 # 405 — Configuration can declare evidence categories any record may cite
 

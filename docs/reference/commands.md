@@ -637,6 +637,19 @@ rewrites the snapshot file that `citation.issue-exists` checks citations against
 command whose job is to reach the network (`check` never does; [which commands do](#what-uses-the-network)).
 It reads `GITHUB_TOKEN` or `GH_TOKEN` when set and needs `curl`. When GitHub's first answer names the last page, the other pages are requested `issue_refs.workers` at a time (default 4, 1 to 16); the output is the same either way. A failed fetch writes nothing and exits 2. Commit the snapshot afterwards.
 
+## judge
+
+```text
+urzua judge < query.json
+```
+
+Judges a proposed write: one judge query on stdin (the agent CLI contract's RFC-7: `schema`, `query:
+"judge"`, `base` as a full commit id or null for the work tree, `person`, and `paths` with each file's
+proposed content in base64), one judge report on stdout with `findings`, `examined` and a `verdict` of
+`allow`, `ask` or `refuse`, which is the editor hook's own verdict for the same edit (nested as
+`harness_verdict`). Exit 0 for `allow`, 1 for `ask` or `refuse`, 2 for `not-run`. It writes nothing,
+and a query that asks for an override is refused. [`judge`](judge.md) has every key.
+
 ## harness
 
 ```text

@@ -1,0 +1,42 @@
+---
+Stable-Id: 01M9ZRSPCFWKG4Y8G7EN5M22YB
+Status: Open
+Found-in: pull request 879, waiving MILE-36's Done item "Each of these is a section an agent reads at session start" after AGENTS.md was cut to 57 lines
+Realized-by:
+Implements:
+---
+# 293 — fix --pin cannot remove one item's pin when the same file stays pinned elsewhere in the record
+
+## What was wrong
+
+An `ADR-96` item waiver replaces an item's evidence with `waived:`. When that evidence was a pinned
+locator the record also pins elsewhere (MILE-36 pins `code:AGENTS.md` on `Realized-by` and on six
+Done items), no tool can drop the waived item's pin with a row:
+
+- `urzua fix --pin --apply --remove 'AGENTS.md'` refuses with "is not one of several evidence
+  entries; remove a record's only locator by hand", because each item holds that locator as its
+  only entry;
+- removing it by hand, as the error says, makes `diff.pin-changed-unattested` (an error) report
+  "the pin on 'AGENTS.md' was removed ... un-pinning weakens the evidence", since the base has one
+  more pin of that hash than the head and no removal row covers it;
+- `--rebaseline` attests the pins that stay, not the one that goes.
+
+So waiving one pinned item of a record, the route `AGENTS.md` prescribes for a scope change, cannot
+pass `check` without a waiver record.
+
+## Why nothing caught it
+
+The pin-removal path and the item-waiver path were each tested alone: `--remove` against a locator
+that appears once or as one of several entries in a field, and item waivers on items that carried
+no pin. No test waives a pinned item whose locator the record keeps pinned elsewhere.
+
+## References
+
+- `rust/crates/urzua-core/src/rules/pin_attestation.rs`, `unattested` and `removed_ok`.
+- `WAIVER-0063` waives the one finding this produced on pull request 879.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-16 | Initial record, `Status: Open`. **Why:** found while waiving a MILE-36 item on pull request 879. | **structural** |

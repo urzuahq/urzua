@@ -4,6 +4,7 @@ Status: Planned
 Phase: '3'
 Track: engine-extensibility
 Blocked-on: null
+Priority: P3
 ---
 # 258 — Lifecycle hooks around commands
 

@@ -61,8 +61,10 @@ impl OutsideWrites {
 }
 
 /// One guardrail this build knows: its name, whether it takes `on_unjudged`,
-/// and what that defaults to. The acceptance and protected-path guardrails
-/// default to `deny` because an unjudged gate is not a gate.
+/// and what that defaults to. `acceptance` defaults to `deny` because an
+/// unjudged status gate is not a gate; `protected-paths` defaults to `allow`
+/// with a report, since CI's gate fails closed (`ADR-114` item 2), and a
+/// repository opts in to `deny`.
 pub struct GuardrailInfo {
     pub name: &'static str,
     pub takes_on_unjudged: bool,
@@ -94,7 +96,7 @@ pub const GUARDRAILS: &[GuardrailInfo] = &[
     GuardrailInfo {
         name: "protected-paths",
         takes_on_unjudged: true,
-        default_on_unjudged: OnUnjudged::Deny,
+        default_on_unjudged: OnUnjudged::Allow,
     },
 ];
 
@@ -1100,8 +1102,18 @@ mod tests {
         .unwrap();
         assert_eq!(h.on_unjudged("editor-hook"), OnUnjudged::Allow);
         assert_eq!(h.on_unjudged("acceptance"), OnUnjudged::Deny);
-        assert_eq!(h.on_unjudged("protected-paths"), OnUnjudged::Deny);
+        assert_eq!(h.on_unjudged("protected-paths"), OnUnjudged::Allow);
         assert_eq!(h.on_unjudged("session-start"), OnUnjudged::Allow);
+    }
+
+    #[test]
+    fn protected_paths_on_unjudged_deny_overrides_its_allow_default() {
+        let h = parse(
+            "guardrails:\n  acceptance: {enabled: true}\n  protected-paths: {enabled: true, on_unjudged: deny}\n",
+        )
+        .unwrap();
+        assert_eq!(h.on_unjudged("protected-paths"), OnUnjudged::Deny);
+        assert_eq!(h.on_unjudged("acceptance"), OnUnjudged::Deny);
     }
 
     #[test]

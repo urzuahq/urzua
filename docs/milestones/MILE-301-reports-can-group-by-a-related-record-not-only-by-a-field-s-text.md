@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: roadmap-tracking
 Blocked-on: null
+Priority: P3
 ---
 # 301 — Reports can group by a related record, not only by a field's text
 

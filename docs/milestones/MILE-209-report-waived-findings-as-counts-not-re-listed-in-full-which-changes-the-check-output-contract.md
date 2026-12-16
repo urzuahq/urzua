@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: scale-and-analytics
 Blocked-on: null
+Priority: P2
 ---
 # 209 — Report waived findings as counts, not re-listed in full, which changes the check output contract
 

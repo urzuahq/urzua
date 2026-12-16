@@ -99,7 +99,10 @@ fn a_milestone_must_state_its_done_means_unless_it_is_wontdo() {
     let path = "docs/milestones/MILE-1-a-milestone.md";
     let bare = repo("mile-bare", &[(path, &milestone("Planned", "", false))]);
     assert!(check_rules(&bare, "MILE-1-").contains(&"section.required".to_string()));
-    let full = repo("mile-full", &[(path, &milestone("Planned", "", true))]);
+    let full = repo(
+        "mile-full",
+        &[(path, &milestone("Planned", "Priority: P2\n", true))],
+    );
     assert!(check_rules(&full, "MILE-1-").is_empty());
     let wont = repo("mile-wont", &[(path, &milestone("WontDo", "", false))]);
     assert!(check_rules(&wont, "MILE-1-").is_empty());

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: code-health
 Blocked-on: —
+Priority: P3
 ---
 # 403 — Open-PR numbering lists recursive record directories in one batched git call
 

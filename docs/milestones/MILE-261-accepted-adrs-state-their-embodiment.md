@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: embodiment-model
 Blocked-on: null
+Priority: P2
 ---
 # 261 — Accepted ADRs state their embodiment
 

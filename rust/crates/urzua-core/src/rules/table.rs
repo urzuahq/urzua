@@ -128,6 +128,10 @@ pub enum Declaration {
     FieldFormats,
     /// `schedule.target`, read by `schedule.past-target`.
     ScheduleTarget,
+    /// `schedule.require_priority`, read by `schedule.priority-missing`.
+    ScheduleRequirePriority,
+    /// `schedule.max_in`, read by `schedule.priority-cap`.
+    ScheduleMaxIn,
     /// `statuses.require`, read by `status.required-field-missing`.
     StatusRequire,
     /// `statuses.forbid`, read by `status.forbidden-field-present`.
@@ -169,6 +173,8 @@ impl Declaration {
             Declaration::FieldValues => "field_values",
             Declaration::FieldFormats => "field_formats",
             Declaration::ScheduleTarget => "schedule.target",
+            Declaration::ScheduleRequirePriority => "schedule.require_priority",
+            Declaration::ScheduleMaxIn => "schedule.max_in",
             Declaration::StatusRequire => "statuses.require",
             Declaration::StatusForbid => "statuses.forbid",
             Declaration::StatusTransitions => "statuses.transitions",
@@ -335,11 +341,29 @@ fn declares_folder_records(config: &crate::config::Config) -> bool {
     config.declares_folder_records()
 }
 
+fn declares_authority(config: &crate::config::Config) -> bool {
+    config.authority.is_some()
+}
+
 fn declares_schedule_target(config: &crate::config::Config) -> bool {
     config
         .record_types
         .values()
         .any(|t| t.schedule_target().is_some())
+}
+
+fn declares_schedule_require_priority(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_require_priority().is_some())
+}
+
+fn declares_schedule_max_in(config: &crate::config::Config) -> bool {
+    config
+        .record_types
+        .values()
+        .any(|t| t.schedule_max_in().is_some())
 }
 
 fn declares_status_require(config: &crate::config::Config) -> bool {
@@ -380,6 +404,20 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         level: crate::config::RuleLevel::Info,
         under_selection: false,
         applies: Some(declares_schedule_target),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PRIORITY_MISSING,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_schedule_require_priority),
+        counts_when_applied: false,
+    },
+    DefaultOn {
+        id: RULE_SCHEDULE_PRIORITY_CAP,
+        level: crate::config::RuleLevel::Warn,
+        under_selection: false,
+        applies: Some(declares_schedule_max_in),
         counts_when_applied: false,
     },
     DefaultOn {
@@ -461,6 +499,13 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         under_selection: false,
         applies: Some(declares_folder_records),
         counts_when_applied: true,
+    },
+    DefaultOn {
+        id: RULE_STATUS_DECIDER_GROUP_NEEDED,
+        level: crate::config::RuleLevel::Info,
+        under_selection: false,
+        applies: Some(declares_authority),
+        counts_when_applied: false,
     },
     DefaultOn {
         id: RULE_DIFF_PIN_CHANGED_UNATTESTED,
@@ -2307,6 +2352,41 @@ pub const RULE_TABLE: &[RuleDef] = &[
         },
     },
     RuleDef {
+        id: RULE_STATUS_DECIDER_GROUP_NEEDED,
+        description: "A change moves a record's status to one an `authority` status gate names (`gates: [{type, to, by}]`), and the finding names the decider group that move needs (`ADR-109`, `MILE-391`). It never judges who approved; `diff.decider-required` is unchanged beside it. The group's logins are read from a committed `authority` table, never from the change: under `--base` the merge base's, under `--stdin-path` the commit `--at` names, or HEAD's with no `--at` (the work tree's configuration is not read for them). A gate only the change's own table declares is not reported. A move is read against the committed copy of the record: a new record, or one whose committed copy has no readable status, is reported with no `from`; a record that keeps its committed status is not. `detail` carries `record`, `field`, `from`, `to`, `gate`, `group`, `logins` and `authority_rev`, the full commit id the table was read from; one finding per gate a move matches. Severity `info`: it never blocks. On by default; `not-applicable` on a run with no committed revision (a sweep) and where that revision declares no `authority` or could not be read. The population counts changed paths; a changed record with a status is examined.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::ChangedSet,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: None,
+        header_none: HeaderNone::Exempt("population is changed paths, and only on a run with a committed revision"),
+        judged_types: judges_status_field_under_base,
+        options: &[],
+        population: PopulationUnit::ChangedPath,
+        actions: &[
+            VariantAction::new("gated-move-needs-group", ActionDecl::Exempt("the finding names who must decide the move; no edit supplies that person's approval")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            decider_group_needed(
+                c.changed_paths,
+                c.records,
+                c.config,
+                c.committed_statuses,
+                CommittedAuthority {
+                    table: c.base_authority,
+                    rev: c.base_authority_rev,
+                    record_types: c.base_record_types,
+                },
+            )
+        },
+    },
+    RuleDef {
         id: RULE_STATUS_CHILDREN_AGREEMENT,
         description: "A record's `Status` contradicts the records that are part of it, through a `pointer_fields` entry declared `part_of: true`. Reports, on the parent's file, a parent that is not started (a status outside its type's `statuses.progress`, which that type must declare) while a child is under way or finished, and a parent that is finished (`statuses.success`) while a child is neither finished nor dropped; the message names the parent, its status, the children by state and up to five of the children that make it disagree. A parent whose children are all finished and which is still under way is not reported: finishing it is a judgement its own checklist governs. A dropped parent is not reported, nor is a paused one (a status its type lists in `statuses.paused`), nor is one whose type declares no `statuses.progress` and is not finished, nor one whose header cannot be read, nor one whose `Status` its type does not declare, nor a child whose `part_of` field names several records. The states are the ones `urzua export` computes, so the finding is `state_disagrees_with_children`. On a not-started parent whose type declares exactly one progress status, no gate reserves the move and the type's transitions lead there, the suggested action sets the parent's `Status` to it; otherwise the finding says who may make the move or that the type names no single status to move to. Opt-in, off by default, no options. Enabled with no `part_of` field declared, or with a parent type that declares no `statuses.progress`, it says so in one notice. On a `--base` run a change to a child that is new, or whose `Status` or `part_of` value differs from the merge base's, brings its parent into the examined set, so the parent's finding is reported at the pull request that caused it.",
         scope: Scope::Records,
@@ -2381,6 +2461,58 @@ pub const RULE_TABLE: &[RuleDef] = &[
         companion: None,
         run: |c| {
             schedule_past_target(c.records, c.config, c.now_unix)
+        },
+    },
+    RuleDef {
+        id: RULE_SCHEDULE_PRIORITY_MISSING,
+        description: "A record whose status is one its type lists under `schedule.require_priority` and whose priority field, the one `schedule.priority` names, states no real value. Blank (absent or empty), placeholder and pending are three findings with their own wording (`priority-missing`, `priority-placeholder`, `priority-pending`), never one; a value that is present is not judged against `priority_order`. The statuses come from the type's own declaration, so the engine names none. A type declaring no `schedule.require_priority` is not examined; a record whose status is not listed is eligible and unexamined, and the population counts one slot per record of a declaring type, so a run over none is distinguishable from a clean one. On at `warn` wherever a type declares `schedule.require_priority`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::OneRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleRequirePriority),
+        header_none: HeaderNone::OutOfScope,
+        judged_types: judges_schedule_require_priority,
+        options: &[],
+        population: PopulationUnit::Field,
+        actions: &[
+            VariantAction::new("priority-missing", ActionDecl::FIELD_SET),
+            VariantAction::new("priority-placeholder", ActionDecl::FIELD_SET),
+            VariantAction::new("priority-pending", ActionDecl::FIELD_SET),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_priority_missing(c.records, c.config)
+        },
+    },
+    RuleDef {
+        id: RULE_SCHEDULE_PRIORITY_CAP,
+        description: "More records of one type that are not done than `schedule.max_in` allows for a priority value. The finding is one per type and value, names the count, the cap and the records, and sits on the first of them. A record is done when its status is one its type declares `success` or `failure`, so the engine names no status. The values are the type's own `priority_order` and each cap is a positive number, both checked when the configuration loads. A type declaring no `schedule.max_in` is not examined, and a record that is done, or holds a value `max_in` does not cap, is eligible and unexamined; the population counts the records of declaring types, so a run over none is distinguishable from a clean one. On at `warn` wherever a type declares `schedule.max_in`; a repository sets another level, or `off`, under `rules:`.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: false,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::ScheduleMaxIn),
+        header_none: HeaderNone::OutOfScope,
+        judged_types: judges_schedule_max_in,
+        options: &[],
+        population: PopulationUnit::Record,
+        actions: &[
+            VariantAction::new("priority-cap", ActionDecl::Exempt("the remedy is a decision, not an edit: finish the work, move a record to another priority or raise the cap")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| {
+            schedule_priority_cap(c.records, c.config)
         },
     },
     RuleDef {
@@ -3197,6 +3329,11 @@ mod tests {
                 (RULE_STATUS_WAIVED_ITEM_STALE, Declaration::DeliveryItems),
                 (RULE_STATUS_CHILDREN_AGREEMENT, Declaration::PartOf),
                 (RULE_SCHEDULE_PAST_TARGET, Declaration::ScheduleTarget),
+                (
+                    RULE_SCHEDULE_PRIORITY_MISSING,
+                    Declaration::ScheduleRequirePriority
+                ),
+                (RULE_SCHEDULE_PRIORITY_CAP, Declaration::ScheduleMaxIn),
                 (RULE_SECTION_REQUIRED, Declaration::SectionsRequired),
                 (RULE_SECTION_SHAPE, Declaration::SectionShape),
                 (RULE_SECTION_DUPLICATE, Declaration::UniqueHeadings),
@@ -3250,6 +3387,7 @@ mod tests {
                 RULE_HEADER_SCAFFOLD_MISMATCH,
                 RULE_IDENTITY_OPEN_PR_COLLISION,
                 RULE_STATUS_TRANSITION_ALLOWED,
+                RULE_STATUS_DECIDER_GROUP_NEEDED,
                 RULE_SECTION_DECIDED_BODY_CHANGED,
                 RULE_DIFF_PIN_CHANGED_UNATTESTED
             ]

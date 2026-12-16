@@ -2,6 +2,7 @@
 Stable-Id: 01M9V7YMS617EJ05C6X68XR0X6
 Status: Planned
 Phase: '1'
+Priority: P2
 Track: governance-process
 Implements: ADR-71
 Blocked-on:
@@ -20,9 +21,10 @@ A 0.6 s guard test (`fn_length_ratchet`) failed PR 854 on 2026-12-14 because the
 
 - `scripts/test-changed.sh --dry-run` over a records-only file list prints that no tests ran, and over a file in one crate prints each affected crate's unit-test call (`--lib --bins` where the crate has them), a changed integration file by name, and the guard (`make test-changed-script-test`).
 - `URZUA_PREPUSH_TESTS=skip make test-changed` prints that no tests ran and exits 0.
-- `.git-hooks/pre-push` calls `make test-changed`. This is a protected path; the maintainer applies it from the patch, so this item is not delivered by the pull request that adds the script.
+- `.git-hooks/pre-push` calls `make test-changed`. This is a protected path; the maintainer applied it (cc3ebe6f7, from status-page todo 3839).
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
+> | 2026-12-16 | The maintainer applied the hook change (cc3ebe6f7, status-page todo 3839), so `.git-hooks/pre-push` now calls `make test-changed`. Status stays Planned: each Done means item still needs its own evidence, and no Realized-by is set until it is delivered. | **structural** |

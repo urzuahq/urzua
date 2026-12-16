@@ -20,7 +20,12 @@ const ACCEPTED: &str = "---\nStatus: Accepted\n---\n# ADR-1: T\n\nprose\n";
 const PATH_1: &str = "docs/adr/ADR-1-a.md";
 
 fn harness(extra: &str) -> String {
-    format!("harness:\n  guardrails:\n    acceptance: {{enabled: true{extra}}}\n    protected-paths: {{enabled: true{extra}}}\n    post-command: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n    session-start: {{enabled: true}}\n")
+    let protected = if extra.is_empty() {
+        ", on_unjudged: deny"
+    } else {
+        extra
+    };
+    format!("harness:\n  guardrails:\n    acceptance: {{enabled: true{extra}}}\n    protected-paths: {{enabled: true{protected}}}\n    post-command: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n    session-start: {{enabled: true}}\n")
 }
 
 fn config(extra: &str) -> String {
@@ -164,7 +169,7 @@ fn a_deleted_protected_path_is_reported_and_an_unprotected_change_is_not() {
 #[test]
 fn with_the_protected_paths_guardrail_off_a_changed_protected_path_is_not_reported() {
     let cfg = config("").replace(
-        "    protected-paths: {enabled: true}\n",
+        "    protected-paths: {enabled: true, on_unjudged: deny}\n",
         "    protected-paths: {enabled: false}\n",
     );
     let dir = fixture("protected-off", &cfg);
@@ -308,6 +313,45 @@ fn an_unreadable_payload_is_decided_from_the_session_and_an_open_configuration_l
 }
 
 #[test]
+fn an_unreadable_payload_is_let_through_with_a_report_when_protected_paths_sets_no_on_unjudged() {
+    let only = format!("{TYPES}harness:\n  guardrails:\n    protected-paths: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n{AUTHORITY}");
+    let dir = fixture("unset-payload", &only);
+    let v = translate(&dir, "garbage[", &ENGINE);
+    assert_eq!(decision(&v), None, "{v}");
+    assert!(
+        v["systemMessage"].as_str().unwrap().contains("NOT judged"),
+        "{v}"
+    );
+}
+
+#[test]
+fn the_engine_lets_an_unplaceable_edit_through_with_a_report_when_protected_paths_sets_no_on_unjudged(
+) {
+    let request = serde_json::json!({
+        "event": "edit", "tool": "Write", "paths": ["notes.txt"], "content": "x\n",
+        "actor": "agent", "cwd": "/nonexistent-urzua-cwd",
+    })
+    .to_string();
+    let only = |extra: &str| {
+        format!("{TYPES}harness:\n  guardrails:\n    protected-paths: {{enabled: true{extra}}}\n    editor-hook: {{enabled: true}}\n{AUTHORITY}")
+    };
+    let dir = fixture("engine-unset", &only(""));
+    let (code, v) = run_edit_raw(&dir, &request);
+    assert_eq!(
+        (code, v["verdict"].as_str()),
+        (0, Some("allow-unjudged")),
+        "{v}"
+    );
+    assert!(
+        v["message"].as_str().unwrap().contains("cannot be entered"),
+        "{v}"
+    );
+    let dir = fixture("engine-deny", &only(", on_unjudged: deny"));
+    let (code, v) = run_edit_raw(&dir, &request);
+    assert_eq!((code, v["verdict"].as_str()), (1, Some("block")), "{v}");
+}
+
+#[test]
 fn a_failed_engine_is_refused_when_the_configuration_denies_and_allowed_when_it_allows() {
     let payload = |dir: &Path| {
         serde_json::json!({
@@ -331,7 +375,7 @@ fn a_failed_engine_is_refused_when_the_configuration_denies_and_allowed_when_it_
         );
     }
     // Block style, and a comment: the text fallback reads the same settings.
-    let block = format!("{TYPES}harness:\n  guardrails:\n    acceptance:\n      enabled: true\n      on_unjudged: allow\n    protected-paths:\n      enabled: true\n{AUTHORITY}");
+    let block = format!("{TYPES}harness:\n  guardrails:\n    acceptance:\n      enabled: true\n      on_unjudged: allow\n    protected-paths:\n      enabled: true\n      on_unjudged: deny\n{AUTHORITY}");
     let dir = fixture("block-engine", &block);
     let v = translate(&dir, &payload(&dir), &["false"]);
     assert_eq!(
@@ -1177,7 +1221,7 @@ fn an_unchanged_protected_set_is_quiet_and_off_without_the_guardrail() {
         assert!(v["protected_changes"].as_array().unwrap().is_empty());
     }
     let cfg = config("").replace(
-        "    protected-paths: {enabled: true}\n",
+        "    protected-paths: {enabled: true, on_unjudged: deny}\n",
         "    protected-paths: {enabled: false}\n",
     );
     let dir = ignored_fixture("ignored-off");

@@ -6,6 +6,8 @@ Track: integrations
 Implements: ADR-108
 Depends-on: MILE-365
 Blocked-on:
+Priority: P1
+Target: 2026-12-18
 ---
 # 371 — Code-enforced refusals between arguments move into clap's conflicts_with and requires, so describe reads every relation from the parser
 

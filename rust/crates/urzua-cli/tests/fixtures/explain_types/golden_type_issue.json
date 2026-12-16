@@ -244,6 +244,19 @@
                 "key_path": "record_types.issue"
               }
             ],
+            "id": "status.decider-group-needed",
+            "level": "info",
+            "level_at": null,
+            "level_source": "default",
+            "only_under_base": true
+          },
+          {
+            "declared_by": [
+              {
+                "at": "record_types.issue:3",
+                "key_path": "record_types.issue"
+              }
+            ],
             "id": "diff.pin-changed-unattested",
             "level": "error",
             "level_at": null,

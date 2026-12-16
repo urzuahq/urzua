@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: section-checks
 Blocked-on: null
+Priority: P2
 ---
 # 268 — Citations are read from markdown links and spaced ids
 

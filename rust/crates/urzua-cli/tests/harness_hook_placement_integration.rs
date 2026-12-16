@@ -54,7 +54,7 @@ fn world() -> World {
     repo(
         &gov,
         Some(&format!(
-            "{TYPES}harness:\n  guardrails:\n    protected-paths: {{enabled: true}}\n{GATE}"
+            "{TYPES}harness:\n  guardrails:\n    protected-paths: {{enabled: true, on_unjudged: deny}}\n{GATE}"
         )),
     );
     repo(&open, Some(&format!("{TYPES}harness:\n  guardrails:\n    protected-paths: {{enabled: true, on_unjudged: allow}}\n{GATE}")));

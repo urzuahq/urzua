@@ -4,6 +4,7 @@ Status: InProgress
 Phase: '2'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 280 — The harness ships as an agent plugin
 

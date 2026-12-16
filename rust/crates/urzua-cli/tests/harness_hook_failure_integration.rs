@@ -17,7 +17,8 @@ fn harness(guardrails: &str) -> String {
     format!("{TYPES}harness:\n  adapters: [claude-code]\n  guardrails:\n{guardrails}    editor-hook:\n      enabled: true\n{AUTHORITY}")
 }
 
-const DENYING: &str = "    protected-paths:\n      enabled: true\n";
+const DENYING: &str = "    protected-paths:\n      enabled: true\n      on_unjudged: deny\n";
+const UNSET: &str = "    protected-paths:\n      enabled: true\n";
 const ALLOWING: &str = "    protected-paths:\n      enabled: true\n      on_unjudged: allow\n";
 
 fn git(dir: &Path, args: &[&str]) {
@@ -298,6 +299,27 @@ fn an_answer_with_an_unknown_verdict_word_is_an_unjudged_edit_not_a_silent_allow
 }
 
 #[test]
+fn protected_paths_with_no_on_unjudged_lets_an_unknown_verdict_through_with_a_report() {
+    let cmd = edit_command();
+    let path = path_with(Some("build"));
+    let engine = serde_json::json!([
+        "sh",
+        "-c",
+        "cat >/dev/null; echo '{\"verdict\":\"maybe\",\"message\":\"\"}'"
+    ])
+    .to_string();
+    let dir = repo("unknown-unset", &harness(UNSET));
+    let v = run(
+        &cmd,
+        &dir,
+        &path,
+        &[("URZUA_HOOK_ENGINE_FOR_TESTS", &engine)],
+    );
+    assert!(!denied(&v), "{v:?}");
+    assert!(v.expect("not silent").to_string().contains("'maybe'"));
+}
+
+#[test]
 fn an_engine_that_does_not_answer_before_the_deadline_ends_in_a_refusal() {
     let cmd = edit_command();
     let path = path_with(Some("build"));
@@ -330,14 +352,14 @@ const GATE: &str = "authority:\n  deciders:\n    maintainers: {logins: [Alice]}\
 fn refusing_shapes() -> Vec<(&'static str, String)> {
     let h = |g: &str| format!("{TYPES}harness:\n  guardrails:\n{g}{GATE}");
     vec![
-        ("True", h("    protected-paths: {enabled: True}\n")),
-        ("TRUE", h("    protected-paths: {enabled: TRUE}\n")),
-        ("quoted-key", h("    \"protected-paths\": {enabled: true}\n")),
-        ("one-line-harness", format!("{TYPES}harness: {{guardrails: {{protected-paths: {{enabled: true}}}}}}\n{GATE}")),
-        ("anchor-alias", format!("{TYPES}x: &g {{enabled: true}}\nharness:\n  guardrails:\n    protected-paths: *g\n{GATE}")),
-        ("json", r#"{"schema_version": 2, "record_types": {"adr": {"dir": "docs/adr", "required_fields": ["Status"]}}, "harness": {"guardrails": {"protected-paths": {"enabled": true}}}, "authority": {"deciders": {"maintainers": {"logins": ["Alice"]}}, "gates": [{"paths": [".claude"], "by": "maintainers"}]}}"#.to_string()),
-        ("trailing-comment", h("    protected-paths:\n      enabled: true # on_unjudged: allow false\n")),
-        ("comment-line-in-block", h("    protected-paths:\n      # on_unjudged: allow\n      enabled: true\n")),
+        ("True", h("    protected-paths: {enabled: True, on_unjudged: deny}\n")),
+        ("TRUE", h("    protected-paths: {enabled: TRUE, on_unjudged: deny}\n")),
+        ("quoted-key", h("    \"protected-paths\": {enabled: true, on_unjudged: deny}\n")),
+        ("one-line-harness", format!("{TYPES}harness: {{guardrails: {{protected-paths: {{enabled: true, on_unjudged: deny}}}}}}\n{GATE}")),
+        ("anchor-alias", format!("{TYPES}x: &g {{enabled: true, on_unjudged: deny}}\nharness:\n  guardrails:\n    protected-paths: *g\n{GATE}")),
+        ("json", r#"{"schema_version": 2, "record_types": {"adr": {"dir": "docs/adr", "required_fields": ["Status"]}}, "harness": {"guardrails": {"protected-paths": {"enabled": true, "on_unjudged": "deny"}}}, "authority": {"deciders": {"maintainers": {"logins": ["Alice"]}}, "gates": [{"paths": [".claude"], "by": "maintainers"}]}}"#.to_string()),
+        ("trailing-comment", h("    protected-paths:\n      enabled: true # on_unjudged: allow false\n      on_unjudged: deny\n")),
+        ("comment-line-in-block", h("    protected-paths:\n      # on_unjudged: allow\n      enabled: true\n      on_unjudged: deny\n")),
         ("quoted-allow-with-hash", h("    protected-paths:\n      enabled: true\n      on_unjudged: 'allow #x'\n")),
     ]
 }

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 224 — The MCP server exposes the roadmap
 

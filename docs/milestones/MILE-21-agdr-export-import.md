@@ -6,6 +6,7 @@ Track: interop
 Implements: ADR-2
 Depends-on: COND-2
 Blocked-on: COND-2 -- real adopter demand for AgDR round-tripping; its Signal says exactly what counts as met.
+Priority: P3
 ---
 # 21 — AgDR export/import
 

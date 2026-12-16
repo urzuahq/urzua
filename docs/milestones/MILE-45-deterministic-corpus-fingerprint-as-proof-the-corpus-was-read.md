@@ -4,6 +4,7 @@ Stable-Id: 01M1YN846AP7AYBX4D0XGNSYR3
 Phase: '2'
 Track: schema-governance
 Blocked-on: —
+Priority: P3
 ---
 # 45 — Deterministic corpus fingerprint as proof the corpus was read
 

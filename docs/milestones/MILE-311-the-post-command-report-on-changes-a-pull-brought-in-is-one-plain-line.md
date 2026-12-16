@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 311 — The post-command report on changes a pull brought in is one plain line
 

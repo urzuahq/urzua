@@ -21,6 +21,7 @@ Read them in this order the first time:
 | [CI](ci.md) | The gate action and the stale-pin step |
 | [The agent harness](agent-harness.md) | Hooks that make an AI agent's edits go through urzua |
 | [The MCP server](mcp.md) | `urzua mcp`: a read-only server that lets an agent read records, findings and relations |
+| [Agent rules for this repository](agent-rules.md) | The full text of the rules this repository's `AGENTS.md` states in short form |
 
 Two things to know before you start:
 

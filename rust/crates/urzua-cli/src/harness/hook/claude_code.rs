@@ -9,8 +9,8 @@
 //!
 //! When it cannot build a request or the engine cannot be run, the call proceeds
 //! after a stated message, except where the configuration turns on the
-//! acceptance or protected-paths guardrail and leaves `on_unjudged: deny`: an
-//! edit that was not judged is refused. The engine decides that when it can be
+//! acceptance guardrail and leaves `on_unjudged: deny`, or sets it on the
+//! protected-paths guardrail: an edit that was not judged is refused. The engine decides that when it can be
 //! run; when it cannot, the configuration is read as text.
 //!
 //! The editor hook covers Write, Edit, MultiEdit and NotebookEdit, and any MCP

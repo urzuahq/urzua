@@ -5,6 +5,7 @@ Phase: '1'
 Track: embodiment-model
 Implements: —
 Blocked-on: —
+Priority: P2
 ---
 # 421 — diff.pin-changed-unattested accepts a pin moved twice in one pull request
 

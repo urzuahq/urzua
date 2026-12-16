@@ -6,6 +6,7 @@ Track: harness
 Blocked-on: garita's path-policy query, with its ask mode (garita RFC-12), is not built yet
 Implements: ADR-105, ADR-109
 Depends-on: MILE-396
+Priority: P3
 ---
 # 388 — The harness asks the decider in chat for an agent's exact edit of a path garita's policy marks ask, once
 

@@ -4,6 +4,7 @@ Status: Planned
 Phase: '1'
 Track: accountability-identity
 Blocked-on: null
+Priority: P2
 ---
 # 336 — A repository is told when nothing gates who may accept a record
 

@@ -5,6 +5,7 @@ Phase: '1'
 Track: embodiment-model
 Implements: ADR-74
 Blocked-on:
+Priority: P3
 ---
 # 357 — The remaining line-range pins name a symbol where a resolver can find one
 

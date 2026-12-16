@@ -1,6 +1,7 @@
 ---
 Stable-Id: 01M8RF61DEV9FPXXQ8685AYFFK
-Status: Proposed
+Status: Accepted
+Accepted-on: 2026-12-15
 Date: 2026-12-01
 Author: beauwilliams
 Deciders: beauwilliams
@@ -76,3 +77,4 @@ Moderate. Until garita's policy query exists and GitHub's rulesets enforce the s
 > | 2026-12-01 | Drafted, `Status: Proposed`. **Why:** the maintainer, relayed verbatim by the org orchestrator on 2026-12-01: "Yeah, I think the cleaner line is better and that means it should move to Garida [sic, garita] policy. So, yeah, I think we should do this." Acceptance is the maintainer's. | **substantive** |
 > | 2026-12-01 | Evidence aligned with two answers given before acceptance: no shared signed attestation, and garita verifies no approvals; the in-session answer gates the session and the GitHub approval is the CI proof. **Why:** the maintainer's answer "c: GitHub counts" to status page decision 643 (via: page), and the maintainer in the org orchestrator's thread on 2026-12-01, relayed verbatim: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." | **substantive** |
 > | 2026-12-02 | garita is the one reader of GitHub's computed approvals, urzua emits which decider group a move needs and stops judging approvers once that reader lands, and the harness seam is the JSON command lines with a later move to agent-harness-kit (Decision and Consequences). This replaces the second row's wording that garita verifies no approvals. **Why:** the org orchestrator's decision log, relayed on 2026-12-01: decision 784 amends the answer to 643 so that garita is the one reader of GitHub's computed approvals for content-based needs and urzua emits 'needs group X' and stops judging approvers; decision 785 (a) keeps the harness in urzua with an explicit seam and moves it to agent-harness-kit once garita's judge query is wired. The maintainer approved that plan in the orchestrator's thread, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." `Status` unchanged; acceptance is the maintainer's. | **substantive** |
+> | 2026-12-15 | `Status: Accepted`. **Why:** decision 3885, the maintainer in chat on 2026-12-15: "Let's pull the harness kit out. Let's do it. I authorize that." The decision also freezes new harness features in urzua (fixes only) and starts the move to agent-harness-kit (`MILE-395`). | **structural** |

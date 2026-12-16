@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: scale-and-analytics
 Blocked-on: null
+Priority: P3
 ---
 # 231 — A scale benchmark at 5,000 and 50,000 records
 

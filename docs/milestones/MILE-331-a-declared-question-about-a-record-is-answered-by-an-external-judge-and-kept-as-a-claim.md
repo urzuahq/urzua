@@ -4,6 +4,7 @@ Status: Planned
 Phase: '2'
 Track: integrations
 Blocked-on: null
+Priority: P3
 ---
 # 331 — A declared question about a record is answered by an external judge and kept as a claim
 

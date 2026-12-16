@@ -4,6 +4,21 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.29 (2026-12-16)
+
+### Fixes
+
+- The `protected-paths` guardrail lets an agent's edit that urzua could not judge through with a report by default, as `ADR-114` decided, instead of refusing it; CI's gate still judges the change and fails closed. A repository that wants the old refusal sets `on_unjudged: deny` under `harness.guardrails.protected-paths` in `.urzua/config.yaml`. `acceptance` still refuses an unjudged edit by default. An edit to a protected path that urzua does judge is refused as before. With the default, while `.urzua/config.yaml` fails to load, an agent's edit-tool write to the configuration, an `authority` path (CI workflows included) or a file the harness keeps is reported, not refused, as it already was for any repository that set `on_unjudged: allow`; set `on_unjudged: deny` to keep that refusal. In a configuration that fails to load, an `on_unjudged` value that is neither `allow` nor `deny` is read as `deny`, for `editor-hook` as well, instead of as the guardrail's default.
+
+## 0.4.28 (2026-12-15)
+
+### Features
+
+- `urzua check` reports `status.decider-group-needed`, at `info`, for every status move an `authority` status gate names: its `detail` carries the record, the status field, `from` and `to`, the gate, the decider group and that group's logins, and `authority_rev`, the commit the table was read from. The logins come from a committed table, never from the change: the merge base under `--base`, the commit `--at` names under `--stdin-path`, and `HEAD` under `--stdin-path` without `--at`. It never blocks and does not judge who approved; `diff.decider-required` is unchanged.
+- urzua installs with Homebrew on Apple Silicon macOS and x86_64 Linux: `brew install urzuahq/tap/urzua`. Each release writes the formula to the tap after checking every archive against the sha256 the release publishes and verifying its build provenance; on an Intel Mac or ARM Linux the formula refuses with an architecture requirement.
+- A record type's `schedule` takes two opt-in keys. `require_priority: [<status>, ...]` makes `schedule.priority-missing` report a record at one of those statuses whose priority is missing or blank, a placeholder, or pending, each worded apart. `max_in: {<priority value>: <n>, ...}` makes `schedule.priority-cap` report one finding when more than `n` records that are not done hold that priority value, naming the count, the cap and the records. Both report at `warn` once declared, and a repository sets another level under `rules:`; with neither key, nothing is examined. The load refuses a status the type does not declare, a value missing from `priority_order`, a cap below 1, or either key without `priority`.
+- `urzua judge` is a read-only command that answers whether a proposed write may happen. It reads one judge query on stdin (the agent CLI contract's RFC-7: `schema`, `query: "judge"`, `base` as a full commit id or `null` for the work tree, `person`, and `paths` with each file's proposed content in base64) and prints a judge report with `status`, `blocking`, `findings`, `examined` and a `verdict` of `allow`, `ask` or `refuse` bound to each path's sha256. The verdict comes from the same code as the editor hook, whose own verdict is nested as `harness_verdict`, and a gated status move lists `status.decider-group-needed` with `needs: {group, logins, resolved_at}`. Exit 0 for allow, 1 for ask or refuse, 2 when it could not run. A query that asks for an override is refused and nothing is written. `urzua describe` lists it as a safe `gate` command reading JSON on stdin; see `docs/reference/judge.md`.
+
 ## 0.4.27 (2026-12-15)
 
 ### Features

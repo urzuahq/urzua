@@ -6,6 +6,7 @@ Track: governance-process
 Kind: decision
 Implements: RFC-4
 Blocked-on: —
+Priority: P3
 ---
 # 11 — Decide RFC-4: layering, cycle prevention, and allowed-parent-types
 
