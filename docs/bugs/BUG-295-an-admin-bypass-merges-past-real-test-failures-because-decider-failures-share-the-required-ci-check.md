@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M9ZY7PQNCQEGCETKFE23BW7C
-Status: Open
+Status: Fixed
 Found-in: "Merges of #876 (head a4eedda) and #882 (head 88dfb51) to main on 2026-12-16, both with ci red"
-Realized-by:
+Realized-by: code:.github/workflows/decider.yml@sha256:c928a5592755afa876023b5f6c5936db5b2b9c5fd79c27b6c3450d2a154f29e5, test:.github/scripts/decider-gate.test.sh@sha256:2c0cce0e2dadf08583e345c73d918bb78c48441f8b3434b4a0149e8af5c77526, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c
 Implements:
 ---
 # 295 — an admin bypass merges past real test failures because decider failures share the required ci check
@@ -46,3 +46,5 @@ which verdict a red `ci` carried.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-16 | Filed `Open`. The workflow half of the fix is a patch the maintainer applies (`.github/workflows` is refused to agents); `Realized-by` is set once it lands. | structural |
+> | 2026-12-16 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: code:.github/workflows/decider.yml@sha256:c928a5592755, test:.github/scripts/decider-gate.test.sh@sha256:2c0cce0e2dad, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b Reason: the decider gate workflow and the tests that prove the fix: decider-gate.test.sh over a real build, and the action's skip-rules cases **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-16 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `Realized-by, evidence tier Verified` -- stated `Open` disagreed with the computed value `Fixed`. | **structural** |
