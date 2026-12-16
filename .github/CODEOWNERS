@@ -1,9 +1,10 @@
 # Only the paths a person merges have an owner: the maintainer's always-them list of
-# decision 2607. Every other path merges once its checks pass and a second agent has
+# decision 2607, narrowed by decision 4104 to the release workflows. Every other path merges once its checks pass and a second agent has
 # reviewed the exact head with nothing blocking. This list matches `protected` in
 # .garita/config.yaml and the path gate in .urzua/config.yaml.
-/.github/workflows/             @beauwilliams
-/.github/actions/               @beauwilliams
+/.github/workflows/prepare-release.yml   @beauwilliams
+/.github/workflows/publish-release.yml   @beauwilliams
+/.github/workflows/homebrew-tap.yml      @beauwilliams
 /knope.toml                     @beauwilliams
 /rust/release.toml              @beauwilliams
 /.claude-plugin/                @beauwilliams
