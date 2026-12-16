@@ -4,6 +4,12 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.4.29 (2026-12-16)
+
+### Fixes
+
+- The `protected-paths` guardrail lets an agent's edit that urzua could not judge through with a report by default, as `ADR-114` decided, instead of refusing it; CI's gate still judges the change and fails closed. A repository that wants the old refusal sets `on_unjudged: deny` under `harness.guardrails.protected-paths` in `.urzua/config.yaml`. `acceptance` still refuses an unjudged edit by default. An edit to a protected path that urzua does judge is refused as before. With the default, while `.urzua/config.yaml` fails to load, an agent's edit-tool write to the configuration, an `authority` path (CI workflows included) or a file the harness keeps is reported, not refused, as it already was for any repository that set `on_unjudged: allow`; set `on_unjudged: deny` to keep that refusal. In a configuration that fails to load, an `on_unjudged` value that is neither `allow` nor `deny` is read as `deny`, for `editor-hook` as well, instead of as the guardrail's default.
+
 ## 0.4.28 (2026-12-15)
 
 ### Features
