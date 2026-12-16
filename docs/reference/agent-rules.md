@@ -134,7 +134,7 @@ much as to a change's own author. The loop:
    anything done" already exempts (CI config, internal refactors, docs-only changes) — then `gh pr
    comment <n> --body "@coderabbitai review"` after pushing, `gh api repos/{owner}/{repo}/commits/<sha>/check-runs` (REST; `gh pr checks` uses GraphQL, which can be blocked) polled until
    resolved. **Never force-push.** An agent may
-   squash-merge its own PR, protected configuration included, once every required check is green on
+   squash-merge its own PR once every required check is green on
    the current head and a second agent has reviewed that exact head with nothing blocking; the PR
    names the reviewer and the head (the maintainer's decision 2607). A PR that touches a protected
    path (garita's `protected` class, the owned paths in `.github/CODEOWNERS`), moves a record's

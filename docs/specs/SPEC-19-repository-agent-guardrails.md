@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.47'
+Version: '0.48'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -415,3 +415,4 @@ Do none of these.
 > | 2026-12-16 | Bumped to `0.45`. `AGENTS.md` gains "The agent harness is frozen while it moves out": no new harness feature until `MILE-395`, only fixes to shipped behaviour, and other harness work recorded against the kit's milestones. **Why:** `ADR-109`, accepted under decision 3885 (the maintainer in chat, 2026-12-15: "Let's pull the harness kit out. Let's do it. I authorize that."); the extraction plan's phase 0a, accepted by the org orchestrator on 2026-12-15, adds this line. | **substantive** |
 > | 2026-12-16 | Bumped to `0.46`. `AGENTS.md` goes down to at most 60 lines (the user's limit) and keeps seven short sections, each pointing at its full text: "The `AGENTS.md` mechanism" describes the new shape and the three homes. The full text of every rule moves word for word to `docs/reference/agent-rules.md`; "Who accepts a record, and the accepted risk" moves to this spec's new section "Who accepts a record in this repository, and the accepted risk" (only "this file" reads `AGENTS.md`); the MCP paragraph moves to `docs/reference/mcp.md`. The `urzua harness` block is unchanged. **Why:** the maintainer's rule, relayed by the org orchestrator on 2026-12-16: "User rule: AGENTS.md stays under 60 lines.", with no rule lost; the `AGENTS.md` change itself is a maintainer-applied patch on this branch. | **substantive** |
 > | 2026-12-16 | Bumped to `0.47`. The `0.46` row's **Why** quotes the rule it rests on, as the org orchestrator relayed it on 2026-12-16: "User rule: AGENTS.md stays under 60 lines." **Why:** a row that cites a maintainer decision quotes it; review of #877. | **structural** |
+> | 2026-12-16 | Bumped to `0.48`. The merge rule in `docs/reference/agent-rules.md` and in `AGENTS.md` drops "protected configuration included": an agent squash-merges its own PR on green checks and a second agent's clean review of that head, and a PR that touches a protected path is still merged by the maintainer. The two clauses contradicted each other; the org orchestrator settled it on 2026-12-16: "decision 2607 settles it, the always-you list wins. Drop 'protected configuration included' in agent-rules.md". The `AGENTS.md` line changes in the same maintainer-applied patch as the rest of pull request 877's rewrite. **Why:** one rule, not two that disagree. | **substantive** |
