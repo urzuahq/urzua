@@ -529,7 +529,7 @@ fn is_decided_field(t: &crate::config::RecordTypeConfig, field: &str, entry: Opt
     let names =
         |rule: &&crate::status_model::StatusFieldRule| rule.fields.iter().any(|f| f == field);
     decl.require.iter().filter(names).any(|r| !at_entry(r))
-        || decl.forbid.iter().filter(names).any(|r| at_entry(r))
+        || decl.forbid.iter().filter(names).any(at_entry)
 }
 
 /// What [`render_yaml_with`] writes: the type's required and template fields,
