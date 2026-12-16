@@ -26,5 +26,5 @@ risk:
     - "**/*.key"
     - ".gitignore"
   match:
-    - { paths: ["docs/**", ".changeset/**", "*.md"], class: records }
+    - { paths: ["docs/**", ".changeset/**", "*.md", ".urzua/templates/**"], class: records }
     - { paths: ["rust/**", "scripts/**", "ts/**", "platform/**", "Makefile"], class: engine }
