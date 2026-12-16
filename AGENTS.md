@@ -369,6 +369,13 @@ exists, a "for a mixed corpus" rationale where the corpus already converged — 
 worth its own bug record, the same as any other defect. Don't leave it un-flagged just because you
 didn't write it, and don't silently delete it either without a decision on the record.
 
+## The agent harness is frozen while it moves out
+
+`ADR-109` moves the agent harness (`urzua harness`, its hooks, the bundle and the editor plugins) to
+urzuahq/agent-harness-kit, which reaches urzua only through `urzua judge` (`MILE-431`). Until the move
+is done (`MILE-395`), build no new harness feature here. Fix only a defect in shipped behaviour, and
+record anything else as kit work: `MILE-432` to `MILE-437`, or a held milestone that waits on `MILE-395`.
+
 ## Don't patch around a finding on your own new work
 
 A live finding is signal, not a bug in the checker — whether it's on code you just wrote, code
