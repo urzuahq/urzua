@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.45'
+Version: '0.46'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -47,9 +47,18 @@ other field is a decision a human makes and is written as the next section says.
 colon: the same YAML null as `Kind: null`, read the same by every rule), required or optional, whenever
 the type's header carries the field; the set and order of fields `new` writes is unchanged, so an
 author fills an optional field without adding a line. `new` never writes `—` on the author's behalf
-(it asserts "deliberately no value") and never copies a template's text into a header field. The date,
+(it asserts "deliberately no value") and never copies a template's prose into a header field. The date,
 author and status are filled only in a field the type requires; a field only the template lists is
-written empty like any other.
+written empty like any other, except as the next paragraph says.
+
+A template header line whose value lists options is the exception: `new` writes the first option, in
+any field, so a repository decides a field's starting value in its own template and the engine names
+no field. A value lists options when it has two or more `|`-separated parts and every part is a single
+token (no whitespace); `P2 | P0 | P1 | P3` yields `P2`, while `Not started | Specified` and prose
+with a `|` in it yield nothing, and the field stays empty and in `to_fill`. A first option that is a
+dash or a built-in placeholder word is no value. The type's own starting status (`statuses.initial`,
+else the first of `statuses.values`) is resolved first and wins over a template line for the status
+field. Decided by the maintainer, option c of the template-defaults choice (decision ref 4049).
 
 Accepted by the maintainer on 2026-11-17, in his words: "leave it empty and tell the agent what to
 fill ... that means it doesn't get filled with data that shouldn't be in there. The agent should
@@ -360,3 +369,4 @@ steps and in seconds, for each record type.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 8cd906c23e2a -> 050d28e49d39, `rust/crates/urzua-core/src/new_record.rs` 7f1278fc462c -> 2a04e62b33ab. Reason: Read the diff of each pinned file. new.rs: run dispatches to run_numbered (the former body, unchanged apart from borrowing) or run_named for a type declaring identity {from: name}, which takes --name or a title-derived name, assigns no number and refuses a taken name; --name on a numbered type is refused; display_number is reported as before; new_record.rs: NewRecordParams gains h1_name_id, false in every existing case and set only for a name-id type, whose H1 is the title alone; tests set the field; numbered rendering is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 050d28e49d39 -> 4069a8ce22f2. Reason: new.rs: writes <dir>/<name>/<entry> for a folder type and numbers past folder names, including on other refs **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 4069a8ce22f2 -> 4acedeb54de0. Reason: MILE-234 read the diff of each pinned file: new.rs: passes new.stale_lock_seconds to acquire_lock, nothing else changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.46`. A template header line listing single-token `|`-separated options drafts its first option in any field; the status field still starts at the type's declared initial status. Pins re-baselined for this change. **Why:** decision ref 4049, the maintainer's choice of option c: `urzua new` takes the first listed value for any field whose template line lists options, so a repository's own default (a milestone's `Priority: P2`) lives in its template and a fresh draft passes `schedule.require_priority`. | **substantive** |

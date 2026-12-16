@@ -442,6 +442,14 @@ impl UnsetFields<'_> {
         None
     }
 
+    /// The first option of the template's line for `field` when that line is a
+    /// list of options (see [`first_option`]).
+    fn first_option(&self, field: &str) -> Option<String> {
+        self.template_values
+            .and_then(|t| t.get(field))
+            .and_then(|v| first_option(v))
+    }
+
     fn allowed(&self, field: &str) -> Option<Vec<String>> {
         self.type_config
             .and_then(|t| t.field_vocabulary(field))
@@ -468,6 +476,23 @@ impl UnsetFields<'_> {
             })
             .map(str::to_string)
     }
+}
+
+/// The first option of a template value that lists options: two or more
+/// `|`-separated parts, each a single token (no whitespace). A part with a
+/// space, such as `Not started`, makes the line prose, which stays empty; so
+/// does a first option that is a dash or a built-in placeholder word.
+fn first_option(value: &str) -> Option<String> {
+    let parts: Vec<&str> = value.split('|').map(str::trim).collect();
+    let single_tokens = parts
+        .iter()
+        .all(|p| !p.is_empty() && !p.contains(char::is_whitespace));
+    let first = parts.first().copied()?;
+    (parts.len() >= 2
+        && single_tokens
+        && !crate::field_state::is_blank_value(first)
+        && crate::field_state::whole_value_default_state(first).is_none())
+    .then(|| first.to_string())
 }
 
 /// What [`render_yaml_with`] writes: the type's required and template fields,
@@ -506,6 +531,10 @@ fn render_yaml_with(params: &NewRecordParams, plan: &HeaderPlan) -> (String, Vec
         }
         if let Some(value) = known_value(params, field, required(field)) {
             mapping.insert(key, value);
+            continue;
+        }
+        if let Some(option) = plan.unset.first_option(field) {
+            mapping.insert(key, Value::String(option));
             continue;
         }
         mapping.insert(key, Value::Null);
@@ -1623,7 +1652,7 @@ mod tests {
             pointer_fields: Some(vec!["Parent".to_string()]),
             ..Default::default()
         };
-        let template = "---\nKind: feature | bug | chore\nOwner: —\nParent: the record this belongs to\n---\n# 0 -- T\n\n## What\n";
+        let template = "---\nKind: feature / bug / chore\nOwner: —\nParent: the record this belongs to\n---\n# 0 -- T\n\n## What\n";
         let spec = ScaffoldSpec::plain(
             &type_config,
             None,
@@ -1647,7 +1676,7 @@ mod tests {
                 FieldToFill {
                     field: "Kind".to_string(),
                     required: true,
-                    hint: hint("feature | bug | chore"),
+                    hint: hint("feature / bug / chore"),
                     allowed: None,
                     if_empty: None,
                 },
@@ -1696,7 +1725,7 @@ mod tests {
         let yaml = "schema_version: 2\nrecord_types:\n  t:\n    dir: docs/t\n    header_shape: yaml-frontmatter\n    required_fields: [Stable-Id, Owner]\n    known_fields: [Date, Author, Status]\n    statuses:\n      values: [Open, Done]\n";
         let config = crate::config::parse(yaml).unwrap();
         let t = &config.record_types["t"];
-        let template = "---\nOwner: a person\nDate: YYYY-MM-DD\nAuthor: name\nStatus: Open | Done\n---\n# 0 -- T\n";
+        let template = "---\nOwner: a person\nDate: YYYY-MM-DD\nAuthor: name\nStatus: open or done\n---\n# 0 -- T\n";
         let spec = ScaffoldSpec::plain(
             t,
             None,
@@ -1723,7 +1752,7 @@ mod tests {
             required_fields: vec!["Owner".to_string(), "Lead".to_string(), "Kind".to_string()],
             ..Default::default()
         };
-        let template = "---\nOwner: TBD\nLead: --\nKind: feature | bug\n---\n# 0 -- T\n";
+        let template = "---\nOwner: TBD\nLead: --\nKind: feature / bug\n---\n# 0 -- T\n";
         let spec = ScaffoldSpec::plain(
             &type_config,
             None,
@@ -1739,6 +1768,6 @@ mod tests {
         let hint = |f: &str| to_fill.iter().find(|e| e.field == f).unwrap().hint.clone();
         assert_eq!(hint("Owner"), None);
         assert_eq!(hint("Lead"), None);
-        assert_eq!(hint("Kind").as_deref(), Some("feature | bug"));
+        assert_eq!(hint("Kind").as_deref(), Some("feature / bug"));
     }
 }

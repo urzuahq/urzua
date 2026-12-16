@@ -198,7 +198,7 @@ Parent: the task this one belongs to
 Up: the task this one rolls up into
 Down:
 Decided: YYYY-MM-DD
-Labels: ui | api
+Labels: ui, api
 Notes: anything a reader needs
 ---
 # NNNN — Title
@@ -226,14 +226,14 @@ fn empty_optional_fields_of_every_kind_trip_no_rule_and_empty_required_ones_are_
     let dir = custom_repo("custom");
     let (report, text) = new_staged(dir.path(), "task");
     assert_header_invents_nothing(&text, &report);
-    assert!(!text.contains("feature"), "{text}");
+    assert!(header(&text).contains("\nKind: feature\n"), "{text}");
     let fields: Vec<String> = to_fill_entries(&report)
         .iter()
         .map(|e| e["field"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(
         fields,
-        ["Kind", "Owner", "Parent", "Up", "Down", "Decided", "Labels", "Notes"],
+        ["Owner", "Parent", "Up", "Down", "Decided", "Labels", "Notes"],
         "{report}"
     );
     let labels = to_fill_entries(&report)
@@ -254,7 +254,7 @@ fn empty_optional_fields_of_every_kind_trip_no_rule_and_empty_required_ones_are_
         .filter(|f| f["rule"] == "field.quality")
         .map(|f| f["message"].as_str().unwrap())
         .collect();
-    assert_eq!(blank.len(), 2, "{findings:?}");
+    assert_eq!(blank.len(), 1, "{findings:?}");
 }
 
 /// An empty optional pointer written by hand, as `Field:` or as an existing
@@ -541,4 +541,72 @@ fn the_next_action_separates_required_from_optional_fields() {
         reason.contains("Category (read only for a waiver without Expires"),
         "{reason}"
     );
+}
+
+const OPTIONS_CONFIG: &str = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Phase, Level]
+    statuses:
+      values: [Todo, Done]
+";
+
+const OPTIONS_TEMPLATE: &str = "---
+Status: Done | Todo
+Kind: feature | fix
+Phase: the phase number this belongs to
+Level: high or low | P1 | P2
+---
+# NNNN — Title
+
+## What
+
+x
+";
+
+/// A template line listing single-token options drafts its first option in any
+/// field, a prose line stays empty, and the status keeps the type's initial.
+#[test]
+fn a_template_line_listing_options_drafts_its_first_option_in_any_field() {
+    let dir = repo("options");
+    write(dir.path(), ".urzua/config.yaml", OPTIONS_CONFIG);
+    write(dir.path(), ".urzua/templates/task.md", OPTIONS_TEMPLATE);
+    std::fs::create_dir_all(dir.join("docs/tasks")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    let (report, text) = new_staged(dir.path(), "task");
+    let head = &format!("\n{}\n", header(&text));
+    assert!(head.contains("\nKind: feature\n"), "{text}");
+    assert!(head.contains("\nStatus: Todo\n"), "{text}");
+    assert!(head.contains("\nPhase:\n"), "{text}");
+    assert!(head.contains("\nLevel:\n"), "{text}");
+    let fields: Vec<String> = to_fill_entries(&report)
+        .iter()
+        .map(|e| e["field"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(fields, ["Phase", "Level"], "{report}");
+}
+
+/// A milestone drafted in this repository starts at the template's first
+/// priority, so `schedule.require_priority` has nothing to report on it.
+#[test]
+fn a_milestone_drafted_here_starts_at_the_templates_first_priority() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = repo("own-milestone");
+    for rel in [".urzua/config.yaml", ".urzua/templates/milestone.md"] {
+        write(
+            dir.path(),
+            rel,
+            &std::fs::read_to_string(root.join(rel)).unwrap(),
+        );
+    }
+    std::fs::create_dir_all(dir.join("docs/milestones")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    let (_, text) = new_staged(dir.path(), "milestone");
+    assert!(header(&text).contains("\nPriority: P2\n"), "{text}");
 }
