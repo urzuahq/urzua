@@ -32,6 +32,9 @@ const ALLOWED_NON_LITERAL: &[(&str, &str)] = &[
     ("urzua-cli/src/harness/hook/mod.rs", "&argv[0]"),
     // `urzua harness record` runs this binary, or the build `URZUA_BIN` names.
     ("urzua-cli/src/harness/record.rs", "exe"),
+    // The protected-paths judge: the argv `harness.guardrails.protected-paths.judge`
+    // configures, run with no shell (`MILE-439`).
+    ("urzua-cli/src/harness/protected_judge.rs", "program"),
 ];
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {

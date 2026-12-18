@@ -120,6 +120,8 @@ struct Context<'a> {
     base_authority: urzua_core::authority::BaseAuthority,
     /// The full commit id `base_authority` was read from.
     base_authority_rev: Option<String>,
+    /// The base revision's protected-paths judge's answers (`MILE-439`).
+    path_judgements: Option<rules::PathJudgements>,
     base_record_types:
         Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
     /// The checkout's config with the base revision's stricter decider-gate
@@ -414,6 +416,7 @@ impl<'a> Context<'a> {
             actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
             base_authority_rev: self.base_authority_rev.as_deref(),
+            path_judgements: self.path_judgements.as_ref(),
             base_record_types: self.base_record_types.as_ref(),
             refs_snapshot: &self.refs_snapshot,
             tracked_paths: &s.discovered.paths,
@@ -2178,6 +2181,7 @@ struct DiffInputs {
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
     base_authority_rev: Option<String>,
+    path_judgements: Option<rules::PathJudgements>,
     base_record_types:
         Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
     gate_config: Option<Config>,
@@ -2391,6 +2395,7 @@ fn load_deleted_records(
 fn read_diff_inputs(
     session: &Session,
     scope: &ReportScope,
+    selection: Option<&[String]>,
     notices: &mut Vec<Notice>,
 ) -> Result<DiffInputs, String> {
     let (repo_root, config) = (&session.repo_root, &session.config);
@@ -2433,6 +2438,12 @@ fn read_diff_inputs(
     let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
     let rule_config = gate_config.as_ref().unwrap_or(&session.config);
     let gated_types = gated_type_names(rule_config, &base_authority);
+    let path_judgements = load_path_judgements(
+        session,
+        judged_diff(scope, selection),
+        rule_config,
+        &base_authority,
+    );
     // One warning per unreadable deleted base copy, whichever reader reaches it
     // first; the deletion judging goes first so the decider rule owns it.
     let mut warned = HashSet::new();
@@ -2471,12 +2482,198 @@ fn read_diff_inputs(
         committed_statuses,
         committed_headers,
         deleted_records,
+        path_judgements,
         base_authority,
         base_authority_rev,
         base_record_types,
         gate_config,
         fail_on,
     })
+}
+
+/// The base revision's protected-paths judge's answer for each changed path a
+/// path gate covers (`MILE-439`, the maintainer's decision 4297): the judge the
+/// merge base's configuration declares, never the head's, so a pull request
+/// cannot bring its own. It is told the base copy as `before` and the checkout's
+/// as `after`, with `tool` and `actor` `ci`, and runs in a checkout of the merge
+/// base, so its script is the base's. Only an `allow` lifts the decider
+/// requirement; the rule reports every answer. Not put to the judge: a change to
+/// the configuration file's `harness` or `authority` block, a path whose path
+/// gates name different decider groups, and a copy reached through a symbolic
+/// link or not valid UTF-8. `None` with no `--base`, with the rule off or not
+/// selected, or with no judge at the base.
+fn load_path_judgements(
+    session: &Session,
+    changes: Option<&urzua_io::GitChanges>,
+    rule_config: &Config,
+    base_authority: &urzua_core::authority::BaseAuthority,
+) -> Option<rules::PathJudgements> {
+    let changes = changes?;
+    enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED)?;
+    let head_table = rule_config.authority.as_ref()?;
+    let (config_rel, base) = base_judge_config(session, changes)?;
+    let decl = base.harness.as_ref()?.protected_judge()?.clone();
+    let tables = rules::tables_in_force(head_table, base_authority);
+    let mut changed: Vec<&PathBuf> = changes.changed.iter().collect();
+    changed.sort();
+    changed.dedup();
+    let mut out = rules::PathJudgements::new();
+    let mut checkout: Option<Result<urzua_io::CommitCheckout, String>> = None;
+    for rel in changed {
+        let gates: Vec<(&urzua_core::authority::Gate, &str)> = tables
+            .iter()
+            .flat_map(|t| t.gates.iter().filter(|g| g.is_path_gate()))
+            .filter_map(|g| {
+                g.paths
+                    .iter()
+                    .find(|e| urzua_core::rules::path_matches_entry(rel, e))
+                    .map(|e| (g, e.as_str()))
+            })
+            .collect();
+        if gates.is_empty() {
+            continue;
+        }
+        let ctx = PathJudging {
+            root: &session.repo_root,
+            changes,
+            config_rel: &config_rel,
+            base: &base,
+            decl: &decl,
+        };
+        out.insert(
+            rel.clone(),
+            judge_changed_path(&ctx, rel, &gates, &mut checkout),
+        );
+    }
+    Some(out)
+}
+
+/// The changes a run puts to the protected-paths judge: a real `--base` diff,
+/// when the selection runs the decider rule.
+fn judged_diff<'a>(
+    scope: &'a ReportScope,
+    selection: Option<&[String]>,
+) -> Option<&'a urzua_io::GitChanges> {
+    scope
+        .changed
+        .as_ref()
+        .filter(|_| selection_wants(selection, &[rules::RULE_DIFF_DECIDER_REQUIRED]))
+}
+
+/// The configuration file's repository path and the base revision's
+/// configuration. A configuration outside the repository is a trusted copy of
+/// the base revision's (the base authority job passes one): it is the base's,
+/// and the file it was copied from is the default configuration path.
+fn base_judge_config(
+    session: &Session,
+    changes: &urzua_io::GitChanges,
+) -> Option<(PathBuf, Config)> {
+    let root = &session.repo_root;
+    match crate::discovery::relative_to_root(root, &session.config_path) {
+        Ok(rel) => {
+            let text =
+                urzua_io::read_at_commit_if_present(root, &changes.merge_base, &rel).ok()??;
+            Some((rel, urzua_core::config::parse(&text).ok()?))
+        }
+        Err(_) => Some((
+            crate::discovery::relative_to_root(root, &crate::discovery::default_config_path(root))
+                .ok()?,
+            session.config.clone(),
+        )),
+    }
+}
+
+struct PathJudging<'a> {
+    root: &'a Path,
+    changes: &'a urzua_io::GitChanges,
+    config_rel: &'a Path,
+    base: &'a Config,
+    decl: &'a urzua_core::harness::JudgeDecl,
+}
+
+/// The base revision's judge's answer for one changed path the path gates
+/// `gates` cover, run in `checkout` (made on first use).
+fn judge_changed_path(
+    ctx: &PathJudging<'_>,
+    rel: &PathBuf,
+    gates: &[(&urzua_core::authority::Gate, &str)],
+    checkout: &mut Option<Result<urzua_io::CommitCheckout, String>>,
+) -> rules::PathJudgement {
+    use crate::harness::protected_judge;
+    let (root, shown) = (ctx.root, rel.display());
+    let (gate, entry) = gates[0];
+    let still = |line: String| rules::PathJudgement {
+        allowed: false,
+        line: format!("{shown}: {line}; a decider is still required"),
+    };
+    let not_asked = |why: String| {
+        still(format!(
+            "the base revision's protected-paths judge was not asked, because {why}"
+        ))
+    };
+    if gates.iter().any(|(g, _)| g.by != gate.by) {
+        return not_asked("more than one decider group's path gate covers it".into());
+    }
+    let before = match urzua_io::read_at_commit_if_present(root, &ctx.changes.merge_base, rel) {
+        Ok(text) => text,
+        Err(e) => return not_asked(format!("the merge base's copy could not be read ({e})")),
+    };
+    let after = match protected_judge::read_text(root, rel) {
+        Ok(text) => text,
+        Err(why) => return not_asked(format!("the checkout's copy cannot be judged: {why}")),
+    };
+    if rel == ctx.config_rel
+        && protected_judge::config_blocks_differ(before.as_deref(), after.as_deref())
+    {
+        return still("the base revision's protected-paths judge is not asked about a change to the configuration's harness or authority block".into());
+    }
+    let dir = checkout
+        .get_or_insert_with(|| protected_judge::committed_dir(root, &ctx.changes.merge_base));
+    let dir = match dir {
+        Ok(dir) => dir,
+        Err(why) => return still(answer_line(&protected_judge::failed(ctx.decl, why.clone()))),
+    };
+    if let Err(why) = protected_judge::read_text(dir.path(), rel) {
+        return not_asked(format!("the merge base's copy cannot be judged: {why}"));
+    }
+    let place = protected_judge::Place {
+        root,
+        judge_dir: dir.path(),
+        plan_root: dir.path(),
+        plan_config: ctx.base,
+    };
+    let subject = protected_judge::Subject {
+        rel,
+        tool: "ci",
+        actor: "ci",
+        entry,
+        by: &gate.by,
+        before: before.as_deref(),
+        after: after.as_deref(),
+    };
+    match protected_judge::ask(&place, ctx.decl, &subject) {
+        protected_judge::Answer::Allow(reason) => rules::PathJudgement {
+            allowed: true,
+            line: format!("{shown}: allowed by the base revision's protected-paths judge: {reason}; no decider is required for the path"),
+        },
+        other => still(answer_line(&other)),
+    }
+}
+
+/// How a judgement that keeps the decider reads.
+fn answer_line(answer: &crate::harness::protected_judge::Answer) -> String {
+    use crate::harness::protected_judge::Answer;
+    match answer {
+        Answer::Allow(reason) => {
+            format!("the base revision's protected-paths judge allowed it: {reason}")
+        }
+        Answer::Escalate(reason) => {
+            format!("the base revision's protected-paths judge escalated it: {reason}")
+        }
+        Answer::Refuse(reason) => {
+            format!("the base revision's protected-paths judge refused it: {reason}")
+        }
+    }
 }
 
 /// Applies `authority.waivable` (`ADR-89` amendment of 2026-11-09, gate
@@ -2861,7 +3058,7 @@ fn load_context<'a>(
     let (record_index, collisions) = index_with_disclosures(session, &mut notices);
     let back_pointed = cited_records(sources.back_pointer_sources.as_ref(), config, &record_index);
     let refs_snapshot = load_refs_with_notice(config, repo_root, selection, &mut notices);
-    let diff = read_diff_inputs(session, scope, &mut notices)?;
+    let diff = read_diff_inputs(session, scope, selection, &mut notices)?;
 
     Ok((
         Context {
@@ -2905,6 +3102,7 @@ fn load_context<'a>(
             actors_expected: false,
             base_authority: diff.base_authority,
             base_authority_rev: diff.base_authority_rev,
+            path_judgements: diff.path_judgements,
             base_record_types: diff.base_record_types,
             gate_config: diff.gate_config,
             fail_on: diff.fail_on,

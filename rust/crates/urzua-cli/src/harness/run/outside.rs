@@ -150,8 +150,15 @@ fn shared_denial(
     let in_worktree = target.to_string_lossy().to_string();
     // A request without content is still judged by its path (a protected path);
     // the acceptance gate, which reads the content, then finds no status.
-    let content = request.content_at(index).unwrap_or("");
-    let mut verdict = gate_denial(toplevel, config, &in_worktree, content, request)?;
+    let after = request.content_at(index);
+    let content = after.unwrap_or("");
+    let mut verdict = gate_denial(
+        toplevel,
+        config,
+        &in_worktree,
+        (content, after.is_some()),
+        request,
+    )?;
     verdict.message = format!(
         "{} (the file is {} in a linked worktree of this repository at {}, judged by this repository's configuration)",
         verdict.message,

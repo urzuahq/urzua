@@ -420,6 +420,7 @@ fn gates(
         results.push(run.unjudged_result(&message, cwd, paths, true, true));
         return Ok(records);
     }
+    judge_report(&verdict, results);
     if let Some(flags) = verdict.get("records").and_then(|f| f.as_array()) {
         if flags.len() == items.len() {
             for (item, flag) in items.iter().zip(flags) {
@@ -444,6 +445,7 @@ fn gates(
         if kind == "block" {
             return Err(message.to_string());
         }
+        judge_report(&verdict, results);
         match verdict.get("record") {
             None if ALLOWED_NOTES.contains(&kind) => {
                 results.push((Kind::Note, message.to_string()))
@@ -454,6 +456,16 @@ fn gates(
         }
     }
     Ok(records)
+}
+
+/// The protected-paths judge's report lines a gates answer carries, for the
+/// agent (`MILE-439`).
+fn judge_report(verdict: &serde_json::Value, results: &mut Vec<Result1>) {
+    if let Some(agent) = verdict.get("agent").and_then(|a| a.as_str()) {
+        if !agent.is_empty() {
+            results.push((Kind::Context, agent.to_string()));
+        }
+    }
 }
 
 /// The parts of the call that are not judged as whole-file writes.

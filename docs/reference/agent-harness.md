@@ -226,6 +226,74 @@ What is refused and what is only reported:
 `refuse_at_edit` takes path entries matched as `authority.gates` `paths` are (case folded); a path it names that no
 gate protects is not refused by it.
 
+### A judge for protected-path edits
+
+`protected-paths` can put an edit it would refuse to a command you configure, which decides it (`MILE-439`):
+
+```yaml
+harness:
+  guardrails:
+    protected-paths:
+      enabled: true
+      judge:
+        command: [decision-agent-kit, judge]   # argv, run with no shell, in a checkout of HEAD
+        timeout_s: 10                           # default 10
+        on_error: escalate                      # escalate (default) | refuse; allow is a configuration error
+```
+
+Without `judge`, nothing changes. With it, an agent's edit-tool write to a protected path that would be refused
+is first written to the command's stdin as one JSON object:
+
+```json
+{
+  "schema": "urzua.judge/1",
+  "path": ".claude/settings.json",
+  "tool": "Write",
+  "actor": "agent",
+  "repo": {"root": "/abs/repo", "head": "<sha>", "remote": "<origin url>"},
+  "gate": {"entry": ".claude", "by": ["maintainers"]},
+  "before": "<file text>",
+  "after": "<file text>",
+  "diff": "--- a/.claude/settings.json\n+++ b/.claude/settings.json\n@@ ...",
+  "urzua_version": "0.4.30",
+  "released_versions": ["0.4.30", "0.4.29"],
+  "harness_update": {"version": "0.4.30", "writes_path": true, "content": "<text>", "after_matches": true}
+}
+```
+
+- `tool` is `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `mcp` (a file-writing MCP tool) or `ci`; `actor` is
+  `agent` or `ci`. `head` and `remote` are `null` where git has none.
+- `before` is `null` for a new file and `after` `null` for a deletion. `diff` is a unified diff with `a/` and `b/`
+  prefixes and three lines of context, `/dev/null` for a side that does not exist.
+- `released_versions` lists this build's `CHANGELOG.md` release headings, newest first, compiled in.
+- `harness_update` says what `urzua harness update` at this version would do to the path, rendered as
+  `update --dry-run` renders it: whether it would write the file, the text it would leave (`null` when it writes
+  nothing there or removes it), and whether `after` is exactly that text.
+
+The command answers on stdout, exit 0: `{"verdict": "allow" | "escalate" | "refuse", "reason": "<one line>"}`.
+
+| Verdict | The edit |
+|---|---|
+| `allow` | goes through, with `protected-paths: <path> allowed by the judge: <reason>` in the agent's hook context; the other gates still apply |
+| `escalate` | is refused with `<reason>; a decider must approve this`, never put to the person under `in_session: ask` |
+| `refuse` | is refused with the reason |
+| a nonzero exit, a timeout (the command is killed), more than 64 KiB of stdout, output that is not a verdict, a file before the edit reached through a symbolic link or not valid UTF-8 | goes to `on_error`: escalated or refused, never allowed |
+
+Never judged, and refused as before: the files the harness keeps (`.urzua/cache`, `.urzua/harness.lock`, the
+override log, the git directory and any `.git` pointer file), and an edit of the configuration file that changes
+its `harness` or `authority` block, compared as parsed YAML. A judge cannot be used to turn off or weaken a
+guardrail or a gate, the judge itself included; an edit to another key of the configuration is judged.
+
+The command runs in a temporary checkout of the committed revision: `HEAD` at edit time, the merge base in CI. A
+script or policy file it names by a relative path is the committed one, so an edit to it in the work tree, or in
+the pull request, does not change the judge until it is committed and merged.
+
+In CI, `diff.decider-required` asks the judge the **base revision's** configuration declares about each changed
+protected path (`tool` and `actor` `ci`, the merge base's copy as `before`, `harness_update` planned from the merge
+base), never one the pull request adds or changes. Only `allow` drops the decider requirement for that path; every
+answer is reported as an `info` note. A path that path gates of two decider groups cover, and a copy reached through
+a symbolic link or not valid UTF-8, are not put to the judge and still need a decider.
+
 ### Asking the person about a gated edit
 
 By default the `acceptance` guardrail refuses an agent's move to a status the `authority` table reserves, and a
