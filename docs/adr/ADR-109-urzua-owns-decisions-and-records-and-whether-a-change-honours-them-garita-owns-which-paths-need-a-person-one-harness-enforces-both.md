@@ -47,6 +47,41 @@ Scope of urzua's features:
 
 Unchanged: the harness's own files (`.urzua/cache`, the harness lock, the override log, the git directory) stay refused to an agent by urzua, since they protect the harness itself, not a risk class. A Bash write is not prevented: the post-command check reports one to a protected path, and not one to the files the harness keeps.
 
+## Amendment (2026-12-16): the harness judges each protected-path edit instead of refusing it outright
+
+Maintainer direction, 2026-12-16 (chat, relayed by central): "Whether an edit to a protected path is safe
+(is this just a version update? then allow) is a judgement call; it belongs in a separate harness kit that
+judges each edit with garita checks and the decision agent kit: allow safe updates, escalate the rest."
+
+What this changes, read against the Decision above:
+- The harness's blanket refusal or report of a protected-path edit is not core urzua. In agent-harness-kit
+  the harness judges each protected-path edit through `garita judge` and the decision agent kit: a
+  version-only update (the lock, the hook files and the agent-instructions block equal to what a released
+  version writes, or a pinned urzua bumped to a released version) is allowed, and anything else is escalated.
+- "Unchanged: the harness's own files ... stay refused to an agent by urzua" holds until the kit replaces it.
+  After that, a version-only update of those files is allowed by the judge, and any other edit of them is
+  escalated, not silently allowed.
+- `.urzua/config.yaml` stays protected in urzua until the kit replaces that protection, and the kit's
+  replacement must keep the guarantee it gives: an agent cannot turn off or weaken the acceptance gate.
+- urzua's harness is frozen (decision 3885), so urzua changes only what this needs: one judge call in the
+  seam (`MILE-392`) and the evidence a judge needs to call a change version-only. The policy itself is the
+  kit's.
+
+## Amendment (2026-12-16): decision 4282 builds the judge call in urzua's harness now
+
+This narrows the amendment above. Decision 4282 (2026-12-16, the maintainer, relayed by central): "judged
+protected-path edits NOW, not kit 0.2. Freeze lifted for this. Build in urzua's harness." So the judge call
+does not wait for agent-harness-kit:
+- urzua's harness takes an optional `harness.guardrails.protected-paths.judge` command. Where the guardrail
+  would refuse an agent's edit to a protected path, `.urzua/config.yaml` included, urzua runs that command
+  on the edit (payload `urzua.judge/1`, which carries what `harness update` of the running released version
+  writes to that path). It lets the edit through on `allow`, with a report line, and refuses it on
+  `escalate` or `refuse`. Without a judge, nothing changes.
+- The policy is the configured command's, written in decision-agent-kit, not urzua's. The harness's own
+  files and the git directory are never judged and stay refused by urzua.
+- The freeze of decision 3885 is lifted for this feature only. The move to agent-harness-kit (`MILE-395`)
+  is unchanged, and the call moves with the rest of the harness.
+
 ## Reversibility
 
 Moderate. Until garita's policy query exists and GitHub's rulesets enforce the same paths, the path gates stay in urzua and nothing is removed. If garita's side never lands, option A remains open, with the work done for status moves unchanged.
@@ -78,3 +113,5 @@ Moderate. Until garita's policy query exists and GitHub's rulesets enforce the s
 > | 2026-12-01 | Evidence aligned with two answers given before acceptance: no shared signed attestation, and garita verifies no approvals; the in-session answer gates the session and the GitHub approval is the CI proof. **Why:** the maintainer's answer "c: GitHub counts" to status page decision 643 (via: page), and the maintainer in the org orchestrator's thread on 2026-12-01, relayed verbatim: "So yeah, I think chart [sic, chat] gating the session and GitHub approval CI is good. Yeah." | **substantive** |
 > | 2026-12-02 | garita is the one reader of GitHub's computed approvals, urzua emits which decider group a move needs and stops judging approvers once that reader lands, and the harness seam is the JSON command lines with a later move to agent-harness-kit (Decision and Consequences). This replaces the second row's wording that garita verifies no approvals. **Why:** the org orchestrator's decision log, relayed on 2026-12-01: decision 784 amends the answer to 643 so that garita is the one reader of GitHub's computed approvals for content-based needs and urzua emits 'needs group X' and stops judging approvers; decision 785 (a) keeps the harness in urzua with an explicit seam and moves it to agent-harness-kit once garita's judge query is wired. The maintainer approved that plan in the orchestrator's thread, relayed verbatim: "in terms of the plan, I think everything looks good ... the approvals file get rid of it project [sic, reject] it. Yeah, I'm happy with the direction of everything." `Status` unchanged; acceptance is the maintainer's. | **substantive** |
 > | 2026-12-15 | `Status: Accepted`. **Why:** decision 3885, the maintainer in chat on 2026-12-15: "Let's pull the harness kit out. Let's do it. I authorize that." The decision also freezes new harness features in urzua (fixes only) and starts the move to agent-harness-kit (`MILE-395`). | **structural** |
+> | 2026-12-16 | Amendment added: the harness judges each protected-path edit (allow a version-only update, escalate the rest) in agent-harness-kit instead of refusing it outright; `.urzua/config.yaml` stays protected until the kit keeps its guarantee. The Decision text is unchanged. **Why:** maintainer direction, 2026-12-16 (chat, relayed by central), quoted in the amendment. | **substantive** |
+> | 2026-12-16 | A second amendment of 2026-12-16 records decision 4282: the judge call is built in urzua's harness now, as an optional configured command (`protected-paths.judge`, payload `urzua.judge/1`), with the freeze lifted for that feature only. The Decision text is unchanged. **Why:** decision 4282, the maintainer, relayed by central on 2026-12-16: "judged protected-path edits NOW, not kit 0.2. Freeze lifted for this. Build in urzua's harness." | **substantive** |
