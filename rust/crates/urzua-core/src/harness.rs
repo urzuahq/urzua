@@ -469,7 +469,31 @@ pub struct Guardrail {
     /// refused at; an edit to any other protected path is allowed and reported
     /// after it (`ADR-114` item 3). `None` refuses every protected path.
     pub refuse_at_edit: Option<Vec<String>>,
+    /// `protected-paths` only: the command asked about an edit the guardrail
+    /// would refuse (`MILE-439`); `None` refuses without asking.
+    pub judge: Option<JudgeDecl>,
 }
+
+/// What a protected-path refusal does when the judge cannot answer (it exits
+/// nonzero, times out, or writes no verdict). There is no `allow`: a judge that
+/// cannot answer never lets a protected edit through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JudgeOnError {
+    Escalate,
+    Refuse,
+}
+
+/// `harness.guardrails.protected-paths.judge` (`MILE-439`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgeDecl {
+    /// The argv run with no shell, in the repository root.
+    pub command: Vec<String>,
+    pub timeout_s: u64,
+    pub on_error: JudgeOnError,
+}
+
+/// `judge.timeout_s` when it is not declared.
+pub const JUDGE_DEFAULT_TIMEOUT_S: u64 = 10;
 
 /// The post-command comparison ref when `base` is not declared: the remote's
 /// default branch as a clone records it.
@@ -547,7 +571,7 @@ impl GuardrailInfo {
         } else if self.name == "post-command" {
             &["enabled", "base", "base_match", "output"]
         } else if self.name == "protected-paths" {
-            &["enabled", "on_unjudged", "refuse_at_edit"]
+            &["enabled", "on_unjudged", "refuse_at_edit", "judge"]
         } else if self.takes_on_unjudged {
             &["enabled", "on_unjudged"]
         } else {
@@ -589,6 +613,7 @@ impl HarnessDecl {
             base_match: None,
             in_session: None,
             refuse_at_edit: None,
+            judge: None,
         };
         for (k, val) in body {
             match k.as_str().unwrap_or("?") {
@@ -637,6 +662,9 @@ impl HarnessDecl {
                     guardrail.refuse_at_edit =
                         Some(read_refuse_at_edit(val).map_err(D::Error::custom)?)
                 }
+                "judge" if name == "protected-paths" => {
+                    guardrail.judge = Some(self.read_judge(val).map_err(D::Error::custom)?)
+                }
                 "base" if name == "post-command" => match val.as_str().map(str::trim) {
                     // A leading '-' would reach git as an option.
                     Some(r) if !r.is_empty() && !r.starts_with('-') => {
@@ -649,17 +677,7 @@ impl HarnessDecl {
                     }
                 },
                 "base_match" if name == "post-command" => {
-                    use crate::report::FindingSeverity as S;
-                    guardrail.base_match = Some(match val.as_str() {
-                        Some("info") => S::Info,
-                        Some("warning") => S::Warning,
-                        Some("error") => S::Error,
-                        _ => {
-                            return Err(D::Error::custom(
-                                "harness.guardrails.post-command.base_match must be info, warning or error",
-                            ))
-                        }
-                    })
+                    guardrail.base_match = Some(read_base_match(val).map_err(D::Error::custom)?)
                 }
                 other => self.note_unknown_key(
                     format!("harness.guardrails.{name}"),
@@ -670,6 +688,54 @@ impl HarnessDecl {
             }
         }
         Ok(guardrail)
+    }
+
+    /// `protected-paths.judge`: `command`, a non-empty list of non-blank
+    /// strings; `timeout_s`, a positive whole number; `on_error`, `escalate`
+    /// or `refuse`. Another key is reported as unknown.
+    fn read_judge(&mut self, val: &yaml_serde::Value) -> Result<JudgeDecl, String> {
+        const AT: &str = "harness.guardrails.protected-paths.judge";
+        const KEYS: [&str; 3] = ["command", "timeout_s", "on_error"];
+        let map = val
+            .as_mapping()
+            .ok_or_else(|| format!("{AT} must be a mapping with a command"))?;
+        let mut judge = JudgeDecl {
+            command: Vec::new(),
+            timeout_s: JUDGE_DEFAULT_TIMEOUT_S,
+            on_error: JudgeOnError::Escalate,
+        };
+        for (k, v) in map {
+            match k.as_str().unwrap_or("?") {
+                "command" => {
+                    let must = || format!("{AT}.command must be a non-empty list of non-blank strings (the argv, run with no shell)");
+                    let list = v.as_sequence().ok_or_else(must)?;
+                    judge.command = list
+                        .iter()
+                        .map(|a| match a.as_str() {
+                            Some(s) if !s.trim().is_empty() => Ok(s.to_string()),
+                            _ => Err(must()),
+                        })
+                        .collect::<Result<_, _>>()?;
+                }
+                "timeout_s" => {
+                    judge.timeout_s = v.as_u64().filter(|n| *n > 0).ok_or_else(|| {
+                        format!("{AT}.timeout_s must be a positive whole number of seconds")
+                    })?
+                }
+                "on_error" => {
+                    judge.on_error = match v.as_str() {
+                        Some("escalate") => JudgeOnError::Escalate,
+                        Some("refuse") => JudgeOnError::Refuse,
+                        _ => return Err(format!("{AT}.on_error must be escalate or refuse (allow is not accepted: a judge that cannot answer never lets a protected edit through)")),
+                    }
+                }
+                other => self.note_unknown_key(AT.to_string(), other, &KEYS, "which it does not take"),
+            }
+        }
+        if judge.command.is_empty() {
+            return Err(format!("{AT}.command must be a non-empty list of non-blank strings (the argv, run with no shell)"));
+        }
+        Ok(judge)
     }
 
     /// The effective `outside_writes`: the declared value, else `allow`.
@@ -727,6 +793,14 @@ impl HarnessDecl {
     }
 
     /// The effective `session-start.output.version`.
+    /// The declared `protected-paths.judge`, while that guardrail is on.
+    pub fn protected_judge(&self) -> Option<&JudgeDecl> {
+        self.guardrails
+            .get("protected-paths")
+            .filter(|g| g.enabled)
+            .and_then(|g| g.judge.as_ref())
+    }
+
     pub fn version_notice(&self) -> VersionNotice {
         self.guardrails
             .get("session-start")
@@ -860,6 +934,19 @@ fn read_in_session(guardrail: &mut Guardrail, val: &yaml_serde::Value) -> Result
         _ => return Err("harness.guardrails.acceptance.in_session must be refuse or ask".into()),
     });
     Ok(())
+}
+
+/// `post-command.base_match`: `info`, `warning` or `error`.
+fn read_base_match(val: &yaml_serde::Value) -> Result<crate::report::FindingSeverity, String> {
+    use crate::report::FindingSeverity as S;
+    match val.as_str() {
+        Some("info") => Ok(S::Info),
+        Some("warning") => Ok(S::Warning),
+        Some("error") => Ok(S::Error),
+        _ => {
+            Err("harness.guardrails.post-command.base_match must be info, warning or error".into())
+        }
+    }
 }
 
 /// `protected-paths.refuse_at_edit`: a list of non-blank path entries.
