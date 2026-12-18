@@ -1,0 +1,52 @@
+---
+Stable-Id: 01MA4W896NDDPCD0HD3YB8EVX8
+Status: Open
+Found-in: 'an adopter corpus, daydreamsai/taskmarket (its ADR 0635, revision row of 2026-12-09), relayed by the org orchestrator on 2026-12-18'
+Realized-by:
+Implements:
+---
+# 300 — A single source back-pointer lifts a record with no Realized-by to Implemented, though only part of it is built
+
+## What was wrong
+
+In daydreamsai/taskmarket, an ADR (its 0635) has no `Realized-by` field. `embodiment.consistency`
+therefore computed its `Embodiment` from source back-pointers alone and recorded `Implemented` (the
+revision row of 2026-12-09). Only half of that decision is built: the per-environment card binding
+is done, while the per-wallet registration indexes, locks and config are still per chain. One
+`Implements:` comment anywhere in the source is enough to make a record compute as fully built.
+
+This is the behaviour `MILE-149` specified: "a record with no `Realized-by` field that a back-pointer
+cites is judged on that evidence alone". A back-pointer says that some code realizes part of the
+record. It cannot say that all of the record is realized, so treating it as the whole claim
+over-credits the record. That is the tier-collapse ADR-101's "report what was examined" principle
+warns against.
+
+The adopter suggested two remedies:
+- treat a record whose only evidence is back-pointers as a partial or unknown tier, not `Implemented`;
+- require `Realized-by` before a record can compute to `Implemented`.
+
+Either one changes what `MILE-149` decided, so the choice needs a decision record before the fix.
+It might be a configuration option, which would keep the engine config-driven.
+
+## Why nothing caught it
+
+The back-pointer path (`MILE-128`, `MILE-146`, `MILE-149`) was designed and tested for the question
+"is anything realized?", and its tests in `rust/crates/urzua-core/src/rules/embodiment.rs` (for
+example `a_back_pointer_lifts_a_specified_record_to_implemented_observed_failing`) assert that one
+back-pointer lifts a record to `Implemented`. No test or record asked whether one pointer covers a
+record with several parts. This repository's own records mostly carry `Realized-by`, so the gap
+showed only on an adopter corpus that relies on back-pointers.
+
+## References
+
+- `rust/crates/urzua-core/src/rules/embodiment.rs`: `embodiment_consistency` and its use of
+  `back_pointer_evidence` for a record with no `Realized-by`.
+- `MILE-149`, which specified the current behaviour; `MILE-128` and `MILE-146`.
+- The design and the fix are scheduled for 2026-12-20 or later, under the slowdown (decision 4298),
+  starting with a decision record that chooses between the two remedies above.
+
+> **Revision log**
+>
+> | Date | Change | Class |
+> |---|---|---|
+> | 2026-12-18 | Filed `Open`. **Why:** reported by the org orchestrator from Taskmarket on 2026-12-18 as a medium-priority finding: "One 'Implements: ADR-NNNN' marker anywhere makes a record look fully built. Their suggestions: treat back-pointer-only records as Partial or Unknown, or require Realized-by before Implemented." | **structural** |
