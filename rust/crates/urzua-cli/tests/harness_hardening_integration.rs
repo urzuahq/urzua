@@ -555,10 +555,13 @@ fn this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit() {
     // ADR-114 item 3: the templates stay protected but are not in `refuse_at_edit`.
     let (code, v) = run_edit(&dir, ".urzua/templates/adr.md", "x\n");
     assert_eq!(code, 0, "{v}");
-    // Decision 2607: the config is reported, the merge-gating workflows are refused.
+    // Decision 2607 as decision 4104 narrowed it: the config is reported, a CI workflow is not
+    // protected, and a release workflow is refused.
     let (code, v) = run_edit(&dir, ".urzua/config.yaml", "x: 1\n");
     assert_eq!(code, 0, "{v}");
     let (code, v) = run_edit(&dir, ".github/workflows/ci.yml", "x: 1\n");
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = run_edit(&dir, ".github/workflows/publish-release.yml", "x: 1\n");
     assert_eq!(code, 1, "{v}");
     assert!(
         v["message"].as_str().unwrap().contains("protected-paths"),

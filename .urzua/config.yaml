@@ -731,8 +731,11 @@ authority:
     # Agents may move an ADR or RFC to a decided status; only the paths stay gated (ADR-89,
     # amendment of 2026-12-11).
     # The same paths as `protected` in .garita/config.yaml and the owned paths in
-    # .github/CODEOWNERS: the maintainer's always-them list of decision 2607.
-    - paths: [".github/workflows", ".github/actions", "knope.toml", "rust/release.toml",
+    # .github/CODEOWNERS: the maintainer's always-them list of decision 2607, narrowed by
+    # decision 4104 (CI workflows and the gate action merge on green checks and an agent
+    # review; the release workflows stay the maintainer's).
+    - paths: [".github/workflows/prepare-release.yml", ".github/workflows/publish-release.yml",
+              ".github/workflows/homebrew-tap.yml", "knope.toml", "rust/release.toml",
               ".claude-plugin", "plugins/*/.claude-plugin/**",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore"]
       by: maintainers

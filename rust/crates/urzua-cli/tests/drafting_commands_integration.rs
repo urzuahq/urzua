@@ -668,11 +668,12 @@ fn this_repository_runs_on_the_installed_bundle_with_no_drift_and_no_hook_script
     assert!(!root.join(".claude/hooks/urzua-record.sh").exists());
 }
 
-/// MILE-200, narrowed by ADR-114 item 3: an agent's edit to the gate action and its scripts
-/// (under `refuse_at_edit`) is denied in this repository, a person's is not; the release
-/// configuration is still a protected path but is reported after the edit, not refused.
+/// MILE-200, narrowed by ADR-114 item 3 and decision 4104: an agent's edit to a release
+/// workflow (protected and under `refuse_at_edit`) is denied in this repository, a person's is
+/// not; the gate action and the CI workflows are no longer protected, and the release
+/// configuration is protected but reported after the edit, not refused.
 #[test]
-fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository() {
+fn an_agent_edit_to_a_release_workflow_is_denied_in_this_repository() {
     use std::io::Write;
     use std::process::Stdio;
     let root = repo_root();
@@ -704,9 +705,9 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         )
     };
     for path in [
-        ".github/actions/urzua-gate/action.yml",
-        ".github/actions/urzua-gate/actors.sh",
-        ".github/workflows/ci.yml",
+        ".github/workflows/prepare-release.yml",
+        ".github/workflows/publish-release.yml",
+        ".github/workflows/homebrew-tap.yml",
     ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 1, "{path}: {v}");
@@ -714,7 +715,13 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         let (code, v) = edit(path, "human");
         assert_eq!(code, 0, "{path}: {v}");
     }
-    for path in ["knope.toml", ".github/scripts/release-invariants.sh"] {
+    for path in [
+        "knope.toml",
+        ".github/scripts/release-invariants.sh",
+        ".github/actions/urzua-gate/action.yml",
+        ".github/actions/urzua-gate/actors.sh",
+        ".github/workflows/ci.yml",
+    ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 0, "{path}: {v}");
     }
