@@ -60,12 +60,7 @@ fn fixture(name: &str, config: &str) -> common::TempDir {
 }
 
 fn bash(dir: &Path, script: &str) {
-    let status = Command::new("sh")
-        .args(["-c", script])
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success(), "{script}");
+    common::sh_in(dir, script);
 }
 
 fn run_with_stdin(c: &mut Command, stdin: &str) -> Output {
