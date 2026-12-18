@@ -25,7 +25,18 @@ The adopter suggested two remedies:
 - treat a record whose only evidence is back-pointers as a partial or unknown tier, not `Implemented`;
 - require `Realized-by` before a record can compute to `Implemented`.
 
-Either one changes what `MILE-149` decided, so the choice needs a decision record before the fix.
+Adding `Realized-by` does not fix it either (Taskmarket's addendum, 2026-12-18). The default tier
+ladder ranks locators by kind: `spec`, then `code`, then `test`. Naming the built half of that ADR
+in `Realized-by` computes `Verified`, and naming only the spec computes `Specified`. There is no way
+to say that part of a decision is built, whatever evidence the record carries. Taskmarket now records
+build status in a dated amendment instead. Their suggestions for this half:
+- a partial tier;
+- locators scoped to one decision point, so evidence counts for that point and not the whole record.
+
+So the defect is wider than back-pointers: `Embodiment` is one value for the whole record. The
+decision record has to cover both paths.
+
+Any of these changes what `MILE-149` and the tier ladder decided, so the choice needs a decision record before the fix.
 It might be a configuration option, which would keep the engine config-driven.
 
 ## Why nothing caught it
@@ -50,3 +61,4 @@ showed only on an adopter corpus that relies on back-pointers.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-18 | Filed `Open`. **Why:** reported by the org orchestrator from Taskmarket on 2026-12-18 as a medium-priority finding: "One 'Implements: ADR-NNNN' marker anywhere makes a record look fully built. Their suggestions: treat back-pointer-only records as Partial or Unknown, or require Realized-by before Implemented." | **structural** |
+> | 2026-12-18 | Scope widened: `Realized-by` cannot express a partly built decision either, since the tier ladder ranks locators by kind. Added the adopter's two further suggestions, a partial tier and locators scoped to one decision point. `Status` unchanged. **Why:** Taskmarket's addendum, relayed by the org orchestrator on 2026-12-18: "adding Realized-by doesn't fix it either ... There's no way to say part of a decision is built. Their suggestions: a Partial tier, or locators scoped to one decision point." | **structural** |
