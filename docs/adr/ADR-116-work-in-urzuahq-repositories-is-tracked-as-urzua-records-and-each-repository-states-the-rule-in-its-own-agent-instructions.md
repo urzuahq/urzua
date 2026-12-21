@@ -22,7 +22,7 @@ the podio orchestration kit, which stays generic.
 
 | Option | Pros | Cons |
 |---|---|---|
-| A. One line in each urzuahq repository's `AGENTS.md` (chosen) | Plain; works now; each repository owns it | Prose in seven places; nothing enforces it |
+| A. One line in each urzuahq repository's `AGENTS.md` (proposed) | Plain; works now; each repository owns it | Prose in six places; nothing enforces it |
 | B. urzua's harness bundle or adopter template ships the line | Reaches every adopter | It is urzuahq's practice, not urzua's: an adopter may rightly take reports through issues; the bundle is harness code, frozen by `ADR-109` |
 | C. Turn GitHub Issues off per repository | Enforced | A host setting, the maintainer's per repository; stops Renovate's Dependency Dashboard where Renovate runs |
 | D. An org-wide issue template in `urzuahq/.github` (`ISSUE_TEMPLATE/config.yml` with `blank_issues_enabled: false` and a link to the records) | One file covers every repository without its own template; Renovate is unaffected | Steers only the web form: an agent filing through the API or `gh issue create` is not stopped; a change to the org's host configuration, the maintainer's |
@@ -30,25 +30,26 @@ the podio orchestration kit, which stays generic.
 ## Decision
 
 In the context of urzuahq's repositories, facing agents that filed GitHub issues because no rule said
-not to, we decided that each urzuahq repository's `AGENTS.md` carries this text, citing this record:
+not to, the maintainer directed (decisions 4455, 4460 and 4461) and this record proposes that each
+urzuahq repository that uses urzua carries this text in its `AGENTS.md`, citing this record:
 "This repository dogfoods urzua: plans, decisions, milestones, bugs and tasks are urzua records
-(`urzua new`, `urzua check`). Track all work there; never open a GitHub issue. Leave bot issues, such as
+(`urzua new` with a type this repository declares, then `urzua check`). Track all work there; never open a GitHub issue. Leave bot issues, such as
 Renovate's Dependency Dashboard, alone." The aim is that an agent sees the rule where
 it reads its instructions, accepting that nothing enforces it. A repository without an `AGENTS.md`
-creates one with the line. Options C and D are left to the maintainer as optional backstops. Option B stays out of urzua's product; a later harness may offer it as
+creates one with it. Accepting this record is the maintainer's act. Options C and D are left to the maintainer as optional backstops. Option B stays out of urzua's product; a later harness may offer it as
 configuration (agent-harness-kit, held on `MILE-395`).
 
 ## Reversibility
 
-Easy: one line per repository.
+Easy: one short text per repository.
 
 ## Consequences
 
 - This repository's `AGENTS.md` gains the line under "The record-type workflow", with a `SPEC-19` revision
   row.
-- podio, garita, platform and agent-cli-kit have no `AGENTS.md` and create one; decision-agent-kit and
-  ui-kit add the line to theirs. ui-kit has no urzua configuration, so it adopts urzua or points to where
-  its work is tracked.
+- podio, garita, platform and agent-cli-kit have no `AGENTS.md` and create one; decision-agent-kit adds
+  the text to its own. ui-kit has no urzua configuration, so the text does not apply to it until it
+  adopts urzua.
 - An issue an agent still files is found by a person or a sweep.
 
 ## References
@@ -66,3 +67,4 @@ Easy: one line per repository.
 > | 2026-12-21 | Narrowed to one `AGENTS.md` line per repository, with the line's text, and three options. Option B (urzua ships the line to adopters) is kept out of urzua's product. **Why:** the org orchestrator relayed the maintainer's narrowing on 2026-12-21 (decision 4460): "a plain AGENTS.md rule in each repo ... Keep the ADR small". | **structural** |
 > | 2026-12-21 | The per-repository text now says the repository dogfoods urzua and lists what is a record (plans, decisions, milestones, bugs, tasks). **Why:** the maintainer asked for it, relayed by the org orchestrator on 2026-12-21 (decision 4461): "include a dogfooding instruction in the same AGENTS.md text". | **structural** |
 > | 2026-12-21 | Gave the open-issue count as measured (24, not counting Renovate's dashboard) and added option D, an org-wide issue template. **Why:** the independent review of head 33e4df2 on pull request 903 found the count overstated and the `.github` route missing. | **structural** |
+> | 2026-12-21 | The text names no record type (only decision-agent-kit declares `task`); the Decision states that this record proposes and the maintainer accepts; ui-kit is out of scope until it adopts urzua. **Why:** the independent review of head e09a45c on pull request 903. | **structural** |
