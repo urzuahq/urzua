@@ -8,7 +8,7 @@ urzua [--config <path>] judge < query.json
 refused? It reads one judge query on stdin and prints one judge report, in the shapes of the published
 agent CLI contract's RFC-7 (`urzuahq/agent-cli-kit`, schemas `query`, `judge-report`, `verdict` and
 `needs-finding`, vendored for the tests from the tag in
-`rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/judge/VERSION`). It is the command the agent
+`rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/VERSION`). It is the command the agent
 harness and a judge such as garita call instead of the `urzua harness` subcommands (`MILE-431`,
 `ADR-109`).
 

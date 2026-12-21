@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/urzuahq/agent-cli-kit/main/schemas/verification.schema.json",
+  "title": "Verification record (draft)",
+  "type": "object",
+  "required": ["schema", "target", "tool", "properties", "synced_at"],
+  "properties": {
+    "schema": {"const": 1},
+    "target": {
+      "description": "The code the properties are about.",
+      "type": "object",
+      "required": ["paths"],
+      "properties": {
+        "paths": {
+          "description": "Repository-relative paths of the target. A change to one after synced_at makes the record stale.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "tool": {
+      "description": "The tool that checks the properties.",
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "version": {"type": ["string", "null"]}
+      }
+    },
+    "properties": {
+      "description": "The properties the target is verified against. The tool that checks the record, not this schema, enforces that each has at least one broken variant and that argv is not empty.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "argv", "model", "bounds", "assumptions", "broken_variants"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+          "statement": {"description": "The property in plain words.", "type": "string", "pattern": "\\S"},
+          "argv": {
+            "description": "The exact command that checks the property.",
+            "type": "array",
+            "items": {"$ref": "#/$defs/text"}
+          },
+          "model": {"description": "What is modelled.", "type": "string", "pattern": "\\S"},
+          "bounds": {"description": "The limits within which the property was checked.", "type": "string", "pattern": "\\S"},
+          "limits": {
+            "description": "The limits of bounds as numbers, so a tool can see that one was narrowed. Optional.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "value"],
+              "properties": {
+                "name": {"$ref": "#/$defs/text"},
+                "value": {"type": "integer", "minimum": 0},
+                "unit": {"description": "What the value counts. Optional.", "type": "string", "pattern": "\\S"}
+              }
+            }
+          },
+          "assumptions": {
+            "description": "What the property takes as given.",
+            "type": "array",
+            "items": {"$ref": "#/$defs/text"}
+          },
+          "broken_variants": {
+            "description": "Deliberate mutations of the target that the property must fail on.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["description", "patch", "argv", "result"],
+              "properties": {
+                "description": {"$ref": "#/$defs/text"},
+                "patch": {
+                  "description": "Repository-relative path of a diff applied to the target, or null when argv builds the variant itself.",
+                  "type": ["string", "null"],
+                  "pattern": "\\S"
+                },
+                "argv": {
+                  "description": "The exact command that runs the property against the variant.",
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/text"}
+                },
+                "result": {"const": "fail"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "synced_at": {
+      "description": "The commit at which every property was last run and passed against the target, or null when they never all have.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{40}$"
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"}
+  }
+}

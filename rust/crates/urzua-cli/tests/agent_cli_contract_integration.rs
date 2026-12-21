@@ -17,19 +17,8 @@ fn schema_dir() -> PathBuf {
     contract_dir().join("schemas")
 }
 
-/// The judge query's schemas (RFC-7), vendored from the tag in `judge/VERSION`
-/// beside the 1.1 set; the schemas they refer to are unchanged since 1.1.
-fn judge_schema_dir() -> PathBuf {
-    contract_dir().join("judge")
-}
-
 fn load(name: &str) -> Value {
     let path = schema_dir().join(name);
-    let path = if path.exists() {
-        path
-    } else {
-        judge_schema_dir().join(name)
-    };
     let text = std::fs::read_to_string(path).unwrap();
     serde_json::from_str(&text).unwrap()
 }
@@ -341,13 +330,19 @@ fn every_vendored_schema_uses_only_the_contract_keywords_and_every_pattern_compi
             "describe",
             "finding",
             "gate-report",
+            "judge-report",
             "log-line",
+            "needs-finding",
+            "policy-report",
+            "query",
             "receipt",
             "report",
-            "run-report"
+            "run-report",
+            "verdict",
+            "verification"
         ]
         .map(|n| format!("{n}.schema.json")),
-        "the walk covers each of the contract's seven schemas"
+        "the walk covers each of the contract's thirteen schemas"
     );
     let outside: Vec<&String> = found
         .iter()
@@ -1365,25 +1360,33 @@ fn as_of_with_apply_is_refused_before_or_after_the_subcommand() {
     }
 }
 
+/// The judge query's schemas (RFC-7), which the contract ships beside the rest.
+const JUDGE_SCHEMAS: [&str; 4] = [
+    "judge-report.schema.json",
+    "needs-finding.schema.json",
+    "query.schema.json",
+    "verdict.schema.json",
+];
+
 /// The judge query's schemas are vendored whole, checksummed, and use only the
 /// contract's keywords.
 #[test]
 fn the_vendored_judge_schemas_match_their_checksums_and_keywords() {
-    let sums = std::fs::read_to_string(judge_schema_dir().join("SHA256SUMS")).unwrap();
+    let sums = std::fs::read_to_string(schema_dir().join("SHA256SUMS")).unwrap();
     let mut listed = Vec::new();
     let mut found = std::collections::BTreeSet::new();
     for line in sums.lines().filter(|l| !l.trim().is_empty()) {
         let (hash, name) = line.split_once("  ").expect("sha256sum line");
-        let actual = urzua_io::sha256_hex_of_file(&judge_schema_dir().join(name)).unwrap();
+        if !JUDGE_SCHEMAS.contains(&name) {
+            continue;
+        }
+        let actual = urzua_io::sha256_hex_of_file(&schema_dir().join(name)).unwrap();
         assert_eq!(actual, hash, "{name} differs from its checksum");
         let root = load(name);
         keywords_of(&root, &root, &mut found);
         listed.push(name.to_string());
     }
-    assert_eq!(
-        listed,
-        ["judge-report", "needs-finding", "query", "verdict"].map(|n| format!("{n}.schema.json"))
-    );
+    assert_eq!(listed, JUDGE_SCHEMAS);
     assert!(
         found
             .iter()
