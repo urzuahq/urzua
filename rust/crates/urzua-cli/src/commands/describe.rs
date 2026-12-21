@@ -9,9 +9,9 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, Command};
 use serde::Serialize;
 
-/// The contract version urzua conforms to. `MILE-370` moves it to `1.1` once
-/// every 1.1 piece is delivered; the inputs below are printed already.
-const CONTRACT_VERSION: &str = "1.0";
+/// The contract version urzua conforms to: 1.3, whose RFC-9 lets a hook
+/// command declare `cannot_run: report` (`ADR-114`; `MILE-370`).
+const CONTRACT_VERSION: &str = "1.3";
 
 /// What clap cannot say about one command, keyed by its full path.
 struct Entry {
@@ -24,6 +24,7 @@ struct Entry {
     stdin: Option<(&'static str, &'static str)>,
     example: Option<&'static [&'static str]>,
     protocol: Option<&'static str>,
+    cannot_run: Option<&'static str>,
 }
 
 const fn base(name: &'static str, safe: bool) -> Entry {
@@ -37,6 +38,7 @@ const fn base(name: &'static str, safe: bool) -> Entry {
         stdin: None,
         example: None,
         protocol: None,
+        cannot_run: None,
     }
 }
 
@@ -46,6 +48,15 @@ const fn exempt(name: &'static str, protocol: &'static str, stdin: &'static str)
         stdin: Some(("json", stdin)),
         protocol: Some(protocol),
         ..base(name, false)
+    }
+}
+
+/// A hook command: one that cannot run urzua reports and lets the action
+/// through (`ADR-114` item 1), which `describe` declares as `cannot_run: report`.
+const fn hook(name: &'static str, protocol: &'static str, stdin: &'static str) -> Entry {
+    Entry {
+        cannot_run: Some("report"),
+        ..exempt(name, protocol, stdin)
     }
 }
 
@@ -114,33 +125,33 @@ const COMMANDS: &[Entry] = &[
     base("harness uninstall", false),
     base("harness adapters", true),
     base("harness limits", true),
-    exempt(
+    hook(
         "harness hook",
         "harness-hook",
         "The hook event the agent sends, in that agent's format.",
     ),
     base("harness record", false),
-    exempt(
+    hook(
         "harness run edit",
         "harness-run",
         "A neutral request naming the proposed edit.",
     ),
-    exempt(
+    hook(
         "harness run session-start",
         "harness-run",
         "A neutral request naming the session.",
     ),
-    exempt(
+    hook(
         "harness run post-command",
         "harness-run",
         "A neutral request naming the shell command that ran.",
     ),
-    exempt(
+    hook(
         "harness run question",
         "harness-run",
         "A neutral request carrying the question the agent is about to ask.",
     ),
-    exempt(
+    hook(
         "harness run answer",
         "harness-run",
         "A neutral request carrying the person's answer.",
@@ -152,6 +163,7 @@ const COMMANDS: &[Entry] = &[
     Entry {
         profile: "exempt",
         protocol: Some("git-hook"),
+        cannot_run: Some("report"),
         ..base("hooks run", false)
     },
     base("doctor", true),
@@ -268,6 +280,8 @@ struct CommandDecl {
     example: Option<&'static [&'static str]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     protocol: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cannot_run: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -391,6 +405,7 @@ fn command_decl(path: &str, command: &Command) -> Result<CommandDecl, String> {
             .map(|(format, means)| StdinDecl { format, means }),
         example: entry.example,
         protocol: entry.protocol,
+        cannot_run: entry.cannot_run,
     })
 }
 

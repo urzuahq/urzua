@@ -556,8 +556,8 @@ fn describe() -> Value {
 }
 
 /// `describe` as a 1.1 tool would print it: the same object with the version
-/// raised, so the schema's 1.1 requirements (`args`, `env`, `config`, `log`,
-/// `stdin` and `protocol`) are checked although urzua still declares 1.0.
+/// raised to 1.1, so the schema's 1.1 requirements (`args`, `env`, `config`,
+/// `log`, `stdin` and `protocol`) are checked although urzua declares 1.3.
 fn as_one_one(mut d: Value) -> Value {
     d["contract_version"] = serde_json::json!("1.1");
     d
@@ -618,7 +618,7 @@ fn argument_names_resolve(d: &Value) -> Result<(), String> {
 #[test]
 fn describe_validates_against_the_describe_schema() {
     let d = describe();
-    assert_eq!(d["contract_version"], "1.0", "1.1 is declared by MILE-370");
+    assert_eq!(d["contract_version"], "1.3", "MILE-370 item 5");
     validate("describe.schema.json", &d).unwrap_or_else(|e| panic!("describe fails: {e}"));
     validate("describe.schema.json", &as_one_one(d.clone()))
         .unwrap_or_else(|e| panic!("describe fails the 1.1 requirements: {e}"));
@@ -628,6 +628,28 @@ fn describe_validates_against_the_describe_schema() {
             assert_eq!(command["safe"], false, "{}", command["name"]);
         }
     }
+}
+
+/// A hook that cannot run urzua reports and lets the action through (`ADR-114`
+/// item 1), so each exempt hook command declares `cannot_run: report`; `mcp` is
+/// a server, not a hook, and declares none. No other command declares it.
+#[test]
+fn every_exempt_hook_command_declares_cannot_run_report() {
+    let d = describe();
+    let mut hooks = 0;
+    for command in d["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        if command["profile"] == "exempt" && name != "mcp" {
+            hooks += 1;
+            assert_eq!(command["cannot_run"], "report", "{name}");
+        } else {
+            assert!(command.get("cannot_run").is_none(), "{name}");
+        }
+    }
+    assert_eq!(
+        hooks, 7,
+        "harness hook, five harness run commands, hooks run"
+    );
 }
 
 #[test]
