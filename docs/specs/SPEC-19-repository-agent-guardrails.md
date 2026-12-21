@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.49'
+Version: '0.50'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -417,3 +417,4 @@ Do none of these.
 > | 2026-12-16 | Bumped to `0.47`. The `0.46` row's **Why** quotes the rule it rests on, as the org orchestrator relayed it on 2026-12-16: "User rule: AGENTS.md stays under 60 lines." **Why:** a row that cites a maintainer decision quotes it; review of #877. | **structural** |
 > | 2026-12-16 | Bumped to `0.48`. The merge rule in `docs/reference/agent-rules.md` and in `AGENTS.md` drops "protected configuration included": an agent squash-merges its own PR on green checks and a second agent's clean review of that head, and a PR that touches a protected path is still merged by the maintainer. The two clauses contradicted each other; the org orchestrator settled it on 2026-12-16: "decision 2607 settles it, the always-you list wins. Drop 'protected configuration included' in agent-rules.md". The `AGENTS.md` line changes in the same maintainer-applied patch as the rest of pull request 877's rewrite. **Why:** one rule, not two that disagree. | **substantive** |
 > | 2026-12-16 | Bumped to `0.49`. Where the rewrite landed: the `0.46` row's "maintainer-applied patch on this branch" and the `0.48` row's "pull request 877's rewrite" name the branch of pull request 877, but the 57-line `AGENTS.md` lands in pull request 881. Part 1 (the new homes) merged in pull request 877, and the `agent-rules.md` half of the 2607 change in pull request 879; the maintainer's Apply (b143b44) arrived after pull request 879 merged, so pull request 881 carries it. **Why:** a reader following the rows should find the PR that changed the file; review of pull request 881. | **structural** |
+> | 2026-12-21 | Bumped to `0.50`. `AGENTS.md` gains the dogfooding text of `ADR-116` before "Use the tool on itself": work is tracked as urzua records and never as GitHub issues, and bot issues are left alone; `docs/reference/agent-rules.md`, "Use the tool on itself", gives the reason. **Why:** `ADR-116`, accepted by the maintainer in chat on 2026-12-21 (decision 4464, relayed by the org orchestrator), after agents filed GitHub issues because no rule named them. | **substantive** |

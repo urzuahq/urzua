@@ -143,7 +143,11 @@ much as to a change's own author. The loop:
 ## Use the tool on itself
 
 This project's own backlog is tracked through `urzua`'s own record types, not scratch notes or
-conversation history. If you're doing multi-step work worth remembering:
+conversation history. Never in a GitHub issue either (`ADR-116`, the maintainer's decisions 4455 and
+4464): agents filed about two dozen issues across urzuahq's repositories because no rule named issues,
+and an issue sits outside every check, status and relation urzua computes. A follow-up found in a review
+goes into a new record or an item on an existing milestone. Bot issues, such as Renovate's Dependency
+Dashboard, are left alone; GitHub Issues stay switched on for them. If you're doing multi-step work worth remembering:
 
 - **Track it as a `milestone`** (`urzua new milestone "..."`) if it's planned work — set `Phase`,
   `Track`, and `Implements` (comma-separated, pointing at whichever RFC/ADR it realizes) honestly.
