@@ -23,7 +23,7 @@ the podio orchestration kit, which stays generic.
 | Option | Pros | Cons |
 |---|---|---|
 | A. One line in each urzuahq repository's `AGENTS.md` (proposed) | Plain; works now; each repository owns it | Prose in six places; nothing enforces it |
-| B. urzua's harness bundle or adopter template ships the line | Reaches every adopter | It is urzuahq's practice, not urzua's: an adopter may rightly take reports through issues; the bundle is harness code, frozen by `ADR-109` |
+| B. urzua's harness bundle or adopter template ships the text | Reaches every adopter | It is urzuahq's practice, not urzua's: an adopter may rightly take reports through issues; the bundle is harness code, frozen by `ADR-109` |
 | C. Turn GitHub Issues off per repository | Enforced | A host setting, the maintainer's per repository; stops Renovate's Dependency Dashboard where Renovate runs |
 | D. An org-wide issue template in `urzuahq/.github` (`ISSUE_TEMPLATE/config.yml` with `blank_issues_enabled: false` and a link to the records) | One file covers every repository without its own template; Renovate is unaffected | Steers only the web form: an agent filing through the API or `gh issue create` is not stopped; a change to the org's host configuration, the maintainer's |
 
@@ -36,8 +36,9 @@ urzuahq repository that uses urzua carries this text in its `AGENTS.md`, citing 
 (`urzua new` with a type this repository declares, then `urzua check`). Track all work there; never open a GitHub issue. Leave bot issues, such as
 Renovate's Dependency Dashboard, alone." The aim is that an agent sees the rule where
 it reads its instructions, accepting that nothing enforces it. A repository without an `AGENTS.md`
-creates one with it. Accepting this record is the maintainer's act. Options C and D are left to the maintainer as optional backstops. Option B stays out of urzua's product; a later harness may offer it as
-configuration (agent-harness-kit, held on `MILE-395`).
+creates one with it. Accepting this record is the maintainer's act. GitHub Issues stay on: the maintainer rejected option C
+in decision 4464. Option D is left open. Option B stays out of urzua's product; a later harness may
+offer it as configuration (agent-harness-kit, held on `MILE-395`).
 
 ## Reversibility
 
@@ -45,7 +46,7 @@ Easy: one short text per repository.
 
 ## Consequences
 
-- This repository's `AGENTS.md` gains the line under "The record-type workflow", with a `SPEC-19` revision
+- This repository's `AGENTS.md` gains the text under "The record-type workflow", with a `SPEC-19` revision
   row.
 - podio, garita, platform and agent-cli-kit have no `AGENTS.md` and create one; decision-agent-kit adds
   the text to its own. ui-kit has no urzua configuration, so the text does not apply to it until it
@@ -68,3 +69,4 @@ Easy: one short text per repository.
 > | 2026-12-21 | The per-repository text now says the repository dogfoods urzua and lists what is a record (plans, decisions, milestones, bugs, tasks). **Why:** the maintainer asked for it, relayed by the org orchestrator on 2026-12-21 (decision 4461): "include a dogfooding instruction in the same AGENTS.md text". | **structural** |
 > | 2026-12-21 | Gave the open-issue count as measured (24, not counting Renovate's dashboard) and added option D, an org-wide issue template. **Why:** the independent review of head 33e4df2 on pull request 903 found the count overstated and the `.github` route missing. | **structural** |
 > | 2026-12-21 | The text names no record type (only decision-agent-kit declares `task`); the Decision states that this record proposes and the maintainer accepts; ui-kit is out of scope until it adopts urzua. **Why:** the independent review of head e09a45c on pull request 903. | **structural** |
+> | 2026-12-21 | Recorded that the maintainer rejected option C (GitHub Issues stay on) and left option D open; "line" reads "text" throughout. **Why:** decision 4464, the maintainer in chat on 2026-12-21, relayed by the org orchestrator: "the user accepts ADR-116 option C in chat, and GitHub Issues stay on (D rejected)". The relay used the option letters of the version filed first, where C was this record's option A and D was its option C. The review of head ee271aa asked for the wording. Acceptance itself is the maintainer's commit. | **structural** |
