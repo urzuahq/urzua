@@ -12,10 +12,18 @@ Implements:
 Every `suggested_action` variant a rule emits must be declared in `RULE_TABLE`. The test that proves it,
 `a_variant_a_rule_constructs_is_declared_in_the_table` in `rust/crates/urzua-core/src/rules/action.rs`,
 reads rule sources for literal `ActionSource::new("...")` names only. A variant whose name is built at
-runtime is invisible to it: `ActionSource::new(variant)` in `rules/schedule.rs`, `rules/back_pointer.rs`
-(four sites), `rules/override_log.rs`, `rules/pointer.rs`, `rules/root_doc.rs`, `waive.rs` and `waiver.rs`.
+runtime is invisible to it. At `origin/main` 6b128be that is 25 call sites in 18 files: the rule
+modules `back_pointer` (four), `boundary`, `claim`, `decider`, `declaration` (two), `embodiment`, `index`
+(two), `override_log`, `pin_attestation`, `pointer`, `relation` (two), `root_doc`, `schedule`, `sequence`
+(two), `status` and `waiver`, plus `waive.rs` and `waiver.rs` in `urzua-core/src`. The list goes stale as
+rules change; enumerate it with `grep -rn 'ActionSource::new(' rust/crates --include=*.rs | grep -v
+'ActionSource::new("'`, leaving out `rules/action.rs` itself.
 
-For those, an undeclared variant is caught only by the `debug_assert!` in `resolve_action`, and only when
+The reverse test, `a_declared_variant_is_constructed_by_some_rule`, has the same blind spot: it looks for
+the quoted variant name, so a declared variant that only a runtime-named site constructs is reported as never
+constructed unless its name also appears quoted somewhere in the rule sources.
+
+An undeclared runtime-named variant is caught only by the `debug_assert!` in `resolve_action`, and only when
 some test happens to reach that variant. In a release build the finding is reported with no
 `suggested_action` and nothing says why, which is a silent no-op.
 
@@ -44,3 +52,4 @@ The fix is one of two shapes, as the issue proposed:
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-21 | Filed `Open`. **Why:** moved from GitHub issue 280 under decision 4455 (the maintainer, relayed by the org orchestrator on 2026-12-21): "we don't use GitHub issues ... move it into a record". The gap is still open at `origin/main` 6b128be. | **structural** |
+> | 2026-12-21 | Corrected the call-site list from nine sites to the 25 in 18 files at `origin/main` 6b128be, with the grep that enumerates them, and noted the reverse test's blind spot. **Why:** the independent review of head edc9932 on pull request 902 found the first list incomplete; it also dropped the status and index families that issue 280 named. | **structural** |
