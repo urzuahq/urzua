@@ -28,9 +28,10 @@ the podio orchestration kit, which stays generic.
 ## Decision
 
 In the context of urzuahq's repositories, facing agents that filed GitHub issues because no rule said
-not to, we decided that each urzuahq repository's `AGENTS.md` carries this line, citing this record:
-"Track work as urzua records (`urzua new bug`, `milestone` or `task`); never open a GitHub issue. Leave
-bot issues, such as Renovate's Dependency Dashboard, alone." The aim is that an agent sees the rule where
+not to, we decided that each urzuahq repository's `AGENTS.md` carries this text, citing this record:
+"This repository dogfoods urzua: plans, decisions, milestones, bugs and tasks are urzua records
+(`urzua new`, `urzua check`). Track all work there; never open a GitHub issue. Leave bot issues, such as
+Renovate's Dependency Dashboard, alone." The aim is that an agent sees the rule where
 it reads its instructions, accepting that nothing enforces it. A repository without an `AGENTS.md`
 creates one with the line. Option B stays out of urzua's product; a later harness may offer it as
 configuration (agent-harness-kit, held on `MILE-395`).
@@ -61,3 +62,4 @@ Easy: one line per repository.
 > |---|---|---|
 > | 2026-12-21 | Filed `Proposed`, with options A to D and a recommendation (C). **Why:** the org orchestrator relayed the maintainer's decision 4455 on 2026-12-21, which says urzuahq tracks work as urzua records and never GitHub issues, and asked for a decision record in the repository and a mechanism delivered through each repository's instructions. The choice among the options is the maintainer's. | **structural** |
 > | 2026-12-21 | Narrowed to one `AGENTS.md` line per repository, with the line's text, and three options. Option B (urzua ships the line to adopters) is kept out of urzua's product. **Why:** the org orchestrator relayed the maintainer's narrowing on 2026-12-21 (decision 4460): "a plain AGENTS.md rule in each repo ... Keep the ADR small". | **structural** |
+> | 2026-12-21 | The per-repository text now says the repository dogfoods urzua and lists what is a record (plans, decisions, milestones, bugs, tasks). **Why:** the maintainer asked for it, relayed by the org orchestrator on 2026-12-21 (decision 4461): "include a dogfooding instruction in the same AGENTS.md text". | **structural** |
