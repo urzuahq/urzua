@@ -138,3 +138,5 @@
   reason: "the hook-time harness verdict for an edit urzua could not judge under protected-paths with no on_unjudged; no check, new, init, fix or doctor run over a corpus exercises it, so the unit and integration tests in Realized-by are the evidence"
 - bug: BUG-294
   reason: "this repository's own milestone template lacking a Priority line that its own priority rules require; template content the acceptance corpus runs never scaffold from, so drafting_commands_integration, which drafts a milestone through this repository's own command and template, is the evidence"
+- bug: BUG-299
+  reason: "urzua harness record amend-finish refusing a plain-table revision log; it diffs the work tree against HEAD of a git repository and stages the file, which no case invocation (args over a fixed corpus with no commit history) can drive, so lifecycle_commands_integration plants the plain-table record and runs it"
