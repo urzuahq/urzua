@@ -507,6 +507,68 @@ fn amend_accepts_an_added_dated_section_and_a_row_and_refuses_a_changed_decision
     refusal(&out);
 }
 
+/// BUG-299: a type whose revision log is a plain `## Revision log` section with
+/// an unquoted table, and whose dated amendment form is declared by
+/// `section.amendment-dated`, not the literal `## Amendment (`.
+const PLAIN_CONFIG_TAIL: &str = "    revision_log:\n      heading: \"Revision log\"\n";
+const PLAIN_RULE: &str = "  revision-log.change-class-required: error\n  section.amendment-dated:\n    level: error\n    decision_types: {note: [Open]}\n    amendment_marker: ['^Amend']\n    appendable_sections: ['^Amended on \\d{4}-\\d{2}-\\d{2}']\n";
+const PLAIN: &str = "---\nStatus: Open\n---\n# NOTE-1 — N\n\n## Decision\n\nWe do it this way.\n\n## Revision log\n\n| Date | Change | Class |\n|---|---|---|\n| 2026-11-04 | Filed. | **substantive** |\n";
+
+fn plain_repo(name: &str) -> common::TempDir {
+    let config = BASE.replacen("rules:\n", &format!("rules:\n{PLAIN_RULE}"), 1) + PLAIN_CONFIG_TAIL;
+    let dir = installed(name, &config);
+    std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), PLAIN).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "a plain-log note"]);
+    dir
+}
+
+fn plain_amended(heading: &str, row: bool) -> String {
+    let mut text = PLAIN.replace(
+        "\n## Revision log",
+        &format!("\n## {heading}\n\nThe wording was wrong.\n\n## Revision log"),
+    );
+    if row {
+        text += "| 2026-11-06 | Amendment added: a correction. | **substantive** |\n";
+    }
+    text
+}
+
+#[test]
+fn amend_finishes_a_record_whose_revision_log_is_a_plain_table_under_the_declared_dated_form() {
+    let dir = plain_repo("amend-plain");
+    let check = urzua(&dir, &["check", "docs/notes"]);
+    assert_eq!(check.status.code(), Some(0), "{}", json(&check));
+    let good = plain_amended("Amended on 2026-11-06: a correction", true);
+    std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), &good).unwrap();
+    let out = amend_finish(&dir);
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // No new row: still refused.
+    let dir = plain_repo("amend-plain-no-row");
+    let no_row = plain_amended("Amended on 2026-11-06: a correction", false);
+    std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), no_row).unwrap();
+    assert!(refusal(&amend_finish(&dir)).contains("no added revision-log row"));
+
+    // A heading outside the declared dated form is not an amendment section.
+    let dir = plain_repo("amend-plain-wrong-heading");
+    let wrong = plain_amended("Amendment (2026-11-06): a correction", true);
+    std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), wrong).unwrap();
+    assert!(refusal(&amend_finish(&dir)).contains("no added dated amendment section"));
+
+    // A changed line is still refused.
+    let dir = plain_repo("amend-plain-changed");
+    let bad = plain_amended("Amended on 2026-11-06: a correction", true)
+        .replace("We do it this way.", "We do it another way.");
+    std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), bad).unwrap();
+    assert!(refusal(&amend_finish(&dir)).contains("changed or removed"));
+}
+
 #[test]
 fn amend_refuses_a_removed_list_item_blank_line_or_rule_in_the_decision() {
     let decided = "---\nStatus: Open\n---\n# NOTE-1 — N\n\n## Decision\n\n- keep A\n- keep B\n\n----\n\nWe do it this way.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-11-04 | Filed. | **substantive** |\n";
