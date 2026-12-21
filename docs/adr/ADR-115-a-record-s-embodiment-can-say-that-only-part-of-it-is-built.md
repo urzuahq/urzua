@@ -76,6 +76,22 @@ text.
 - `BUG-300` is fixed by building this, with planted tests for both halves: a stray back-pointer and
   a half-named `Realized-by`.
 - `MILE-149` stands for records whose type declares no items.
+- Left open for the maintainer, and to settle before this is built:
+  - The ladder is first-match over one evidence kind per tier, and a partial state has no evidence
+    kind, so it needs a new configuration shape, not only a new tier.
+  - Items that are all built but at different tiers (Verified and Implemented) should take the
+    lowest tier; partial is for built items beside items at Specified or Not started.
+  - Whether the partial state is `claims_built`, which decides how the delivery rules and
+    `embodiment.requires-accepted-status` treat it.
+  - How a record-level `Realized-by` combines with per-item evidence on an itemised record.
+  - An ADR is frozen once `Accepted`, so item evidence kept in its body would need an amendment for
+    each update, or must live outside the frozen text.
+  - Item identity: a positional `ADR-12#2` shifts when items are edited, and `#` already marks a
+    symbol in a `path#Symbol` locator.
+  - The severity of an unscoped back-pointer on an itemised record, and what happens to existing
+    records that carry one.
+  - `statuses.delivery.items` computes lifecycle `Status`, not `Embodiment`, so the reuse covers the
+    item parser and resolver; the computation is new.
 
 ## References
 
@@ -89,3 +105,4 @@ text.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-21 | Filed `Proposed` with options A to C and a recommendation (C, computing option A's partial state for mixed items). **Why:** the org orchestrator relayed the adopter's two reports and asked on 2026-12-21 (decision 4413) for "BUG-300's decision record (cover partial embodiment, per 4409)". The decision is the maintainer's. | **structural** |
+> | 2026-12-21 | Listed the questions left open under Consequences. **Why:** the independent review of head 4279fc7 on pull request 894 found them glossed over; none changes the options or the recommendation. | **structural** |
