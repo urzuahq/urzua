@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.217'
+Version: '0.218'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:3193abd24ef839abde478995c55cf371f9ec693ebd3ad980f92289eaf888d490, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9fdd15692c3f9477e3af151d906f7948d9d260f23298926a606d70b474afacd9, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1627,7 +1627,6 @@ hooks:
   pre-commit: [check, --base, HEAD]   # the default
   pre-push: {command: [check], managed: block}   # the same as [check], the default
   # pre-push: off                     # or: the repository wires no pre-push hook
-  on_not_run: warn                    # the default; or block
   verify_timeout_seconds: 600         # the default
   path: .git-hooks                    # absent by default
   print_success: false                # the default
@@ -1698,11 +1697,12 @@ hooks:
   `refs` would reach the network and `hooks run` would call the hook again, on every commit. `check --base HEAD` took
   about 9 seconds with a release build on this repository; a cheaper check (for example `[check, docs/adr]`) can be
   named.
-- **`on_not_run`** is what a hook does when urzua is not found, is a release without `hooks run`, or the check cannot
-  run: `warn` (the default) prints the agent CLI contract's `not-run` report, one JSON object on stderr saying urzua did
-  not run, the records were NOT checked and CI will check them, and lets the commit or push through (`ADR-114` item 1); `block` stops it and names `--no-verify` to skip
-  once. A blocking finding always blocks. `urzua hooks run` reads the value when it runs; the hook's block also carries
-  it, for when urzua is missing and cannot be asked, and `urzua hooks status` reports `stale-policy` when the two differ.
+- **What a hook does when urzua is not found, is a release without `hooks run`, or the check cannot run is not
+  configurable.** It prints the agent CLI contract's `not-run` report, one JSON object on stderr saying urzua did not
+  run, the records were NOT checked and CI will check them, and lets the commit or push through (`ADR-114` item 1). A
+  blocking finding always blocks. No key, flag or environment variable changes this (`ADR-107` item 2, the contract's
+  RFC-9 section 4). The key `hooks` once took for it is gone, so a configuration that still names it is refused as the
+  unknown key it now is.
 - **Any other key under `hooks` is a load error** (exit 2).
 
 ## Editor hook blocking: `block_on`
@@ -3648,3 +3648,5 @@ proves this configuration produces the three findings.
 > | 2026-12-15 | Bumped to `0.215`. Names the case `protected-paths`' allow default opens: while the configuration fails to load, an agent's edit-tool write to the configuration, an `authority` path or a file the harness keeps is reported, not refused, unless the guardrail sets `on_unjudged: deny`. **Why:** review of #862; `BUG-289`, decision 3813. | **substantive** |
 > | 2026-12-16 | Bumped to `0.216`. Adds `harness.guardrails.protected-paths.judge` (`command`, `timeout_s`, `on_error`: `escalate` or `refuse`, never `allow`). **Why:** the maintainer's decision 4282 (2026-12-16, relayed by central): "judged protected-path edits NOW ... Freeze lifted for this. Build in urzua's harness.", and decision 4297 (2026-12-16): "yes, the CI decider gate accepts protected-path edits the judge allowed. Escalated or unjudged edits still need a decider."; `ADR-109`, amendment of 2026-12-16 "decision 4282 builds the judge call in urzua's harness now"; built by `MILE-439`. | **substantive** |
 > | 2026-12-16 | Bumped to `0.217`. `protected-paths.judge`: a `command` that names a file in the repository runs it as committed (`HEAD` at edit time, the merge base in CI), not as the work tree holds it. **Why:** the first review of pull request 891 found that a judge script read from the checkout let a change decide its own judgement (`MILE-439`). | **substantive** |
+> | 2026-12-21 | Bumped to `0.218`. Removes the `hooks` key that chose what a hook does when urzua cannot run; a configuration that still names it is refused as an unknown key under `hooks` (exit 2), and what a hook does then is not configurable. **Why:** A hook that cannot run urzua reports and lets the action through, with no key, flag or variable to turn that into a block: `ADR-107` item 2 (the key, `URZUA_HOOKS_ON_NOT_RUN` and the `hooks run` exit code 3 are removed, no replacement), kept by `ADR-114` item 1, and the agent CLI contract's RFC-9 section 4, which forbids anything changing a declared `cannot_run` posture; `MILE-368`. | **substantive** |
+> | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 3193abd24ef8 -> 9fdd15692c3f. Reason: config.rs: HooksDecl loses the on_not_run field and the HookOnNotRun enum (the removed hooks key), so a configuration naming it is an unknown key under hooks; no other config behaviour changed, so the pinned claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

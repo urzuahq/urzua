@@ -698,12 +698,11 @@ stderr, the blocking findings' rule, file and message and the command for the fu
 prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
 cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to
-install or upgrade urzua and that CI will check them, and lets the commit through (`hooks.on_not_run: block` stops it instead). See
+install or upgrade urzua and that CI will check them, and lets the commit through. See
 [CI](ci.md#local-hooks).
 
 Output: `status` (`ok`, `drift` from `status` when a hook is `missing`, `not-wired`, `not-executable`,
-`unmanaged-call` (urzua is mentioned outside the managed block, which text cannot prove runs), `stale-policy`,
-`stale-block`, `duplicated`, `declared-missing`, `declared-not-executable` or `declared-no-call`; a declared hook
+`unmanaged-call` (urzua is mentioned outside the managed block, which text cannot prove runs), `stale-block`, `duplicated`, `declared-missing`, `declared-not-executable` or `declared-no-call`; a declared hook
 that is plausible is `declared`, which counts as wired), `not-run` when `install` or `uninstall` refused),
 `action`, `dry_run`, `layout`, `items` (`{hook, path, state}`), `stanza`, `problems`. `uninstall` removes
 only the blocks, restoring the file byte for byte, deletes only a hook file it created, and refuses where
