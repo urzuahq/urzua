@@ -29,7 +29,7 @@ git -C "$tmp/head" update-ref refs/remotes/origin/main "$base_sha"
 git -C "$tmp/head" checkout -q -b pr "$base_sha"
 git -C "$tmp/head" show "$base_sha:.urzua/config.yaml" >"$tmp/base-config.yaml"
 commit() { # message: a planted change to a protected path, committed
-  echo "# $1" >>"$tmp/head/.github/workflows/ci.yml"
+  echo "# $1" >>"$tmp/head/.github/workflows/publish-release.yml"
   git -C "$tmp/head" -c user.name=agent -c user.email=agent@example.com commit -q -am "$1"
 }
 
