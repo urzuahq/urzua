@@ -65,7 +65,7 @@ const TRANSITIONS: &str = "      transitions:
         InProgress: [Planned, Done, WontDo]
         Done: [Planned, InProgress, Superseded]
         WontDo: []
-        Superseded: []
+        Superseded: [InProgress]
 ";
 
 fn declared() -> String {
@@ -252,6 +252,26 @@ fn a_milestone_may_reach_superseded_only_from_done() {
         let found = findings(&report, "status.transition-allowed");
         assert_eq!(found.is_empty(), allowed, "from {from}: {report}");
     }
+}
+
+#[test]
+fn a_superseded_milestone_that_gains_an_item_to_meet_can_be_reopened() {
+    let dir = repo("reopen", &declared(), "Superseded", SUPERSEDED_ITEMS);
+    common::commit_all(&dir, 1);
+    let gained = format!("{SUPERSEDED_ITEMS}- A new thing is built.\n");
+    write(&dir, "Superseded", &gained);
+    let report = parsed(&run(&dir, &["check", "--base", "HEAD"]));
+    assert_eq!(findings(&report, "status.delivery-agreement").len(), 1);
+    write(&dir, "InProgress", &gained);
+    let report = parsed(&run(&dir, &["check", "--base", "HEAD"]));
+    assert!(
+        findings(&report, "status.delivery-agreement").is_empty(),
+        "{report}"
+    );
+    assert!(
+        findings(&report, "status.transition-allowed").is_empty(),
+        "{report}"
+    );
 }
 
 #[test]

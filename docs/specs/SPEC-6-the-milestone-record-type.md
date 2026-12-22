@@ -4,7 +4,7 @@ Version: '0.33'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-core/src/status_model.rs@sha256:c5ec30ebd82aa04c972720031cb426378115058c6532cfbb0472d8a169d299b9, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:4ab3b45287dac12350e32d6de36bd404179aef9bc94ac293cd24bcee93a7a95a, test:rust/crates/urzua-cli/tests/status_delivery_integration.rs@sha256:c2b1f70ed7a114e18dca61c2ced7531c96c414675f08366ccd4b643992e24f4d
+Realized-by: code:rust/crates/urzua-core/src/status_model.rs@sha256:49a40ee3f02246b2f5ff75fa3499d5f0d99c21b48a55a01cca6de8a28e6e869b, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:4ab3b45287dac12350e32d6de36bd404179aef9bc94ac293cd24bcee93a7a95a, test:rust/crates/urzua-cli/tests/status_delivery_integration.rs@sha256:c2b1f70ed7a114e18dca61c2ced7531c96c414675f08366ccd4b643992e24f4d
 Author: beauwilliams
 Subject: 'The `milestone` record type -- this project''s own planned-work backlog as a checkable corpus.'
 Implements: ADR-34
@@ -90,7 +90,7 @@ value outside the five, `status.transition-allowed` reports a move the `transiti
 allow (on a `--base` run, against the merge base's copy), `status.unreachable-state` reports a declared
 value nothing reaches, and the `initial` set is the values a new milestone may carry. A milestone is
 filed `Planned`, or `Done` when the PR that files it delivers it; `Done` can be reopened to `Planned` or
-`InProgress`; `WontDo` and `Superseded` are terminal. Which values are `success` and `failure` is this declaration's, not
+`InProgress`, and `Superseded` to `InProgress`; `WontDo` is terminal. Which values are `success` and `failure` is this declaration's, not
 the engine's.
 
 History is the existing revision-log model (RFC-6), reused unmodified: a milestone's `Status`
@@ -103,7 +103,9 @@ A milestone whose work was delivered and then replaced by a later decision can s
 (`MILE-422`). The type declares it under `statuses.delivery.items.superseded` (`SPEC-3`), here
 `{status: Superseded, waiver_category: superseded-by-decision}`; the engine names neither. The status is a
 `success` status, so it counts as finished and a milestone that `Depends-on` one is not blocked by it. It is
-reached only from `Done` and is terminal (`Done: [..., Superseded]`, `Superseded: []`).
+reached only from `Done` (`Done: [..., Superseded]`), and goes back only to `InProgress`, for one that gains an
+item still to be met (`Superseded: [InProgress]`). A record that depends on one is still told so by
+`pointer.target-status`, a warning to look at what replaced the work.
 
 It is held to the items. `urzua fix --apply` moves a `Done` milestone to it when every Done-means item is
 waived `superseded-by-decision` and none resolves. `urzua check` reports an error no waiver silences
@@ -381,3 +383,4 @@ to another record — nothing to check for resolution, no cycle risk, no new rul
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` 579c5a053dd5 -> 4ab3b45287da. Reason: record_types_own_config_integration.rs: the milestone fixture that must pass this repository's own config now states Priority: P2, since that config requires a priority at Planned; no assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Bumped to `0.33`. Adds the terminal `Superseded` status (a `success` status reached from `Done`), its `statuses.delivery.items.superseded` declaration and the section "A superseded milestone"; `exempt_statuses` does not list it, because a superseded milestone keeps its Done means. **Why:** `MILE-422`, `ADR-117`; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` 35822f120da1 -> c5ec30ebd82a. Reason: status_model.rs: config load now validates statuses.delivery.items.superseded (validate_superseded: status must be a declared success status outside not_done, the waiver category declared, and transitions must reach it from every other success status); no other status validation changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` c5ec30ebd82a -> 49a40ee3f022. Reason: status_model.rs drops a not_done check an earlier validation already makes, and SPEC-3 calls the superseded status one of a delivered record, not a terminal one; no other behaviour or text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -991,19 +991,18 @@ fn validate_items(
     }
     validate_waiver_categories(items)?;
     if let Some(superseded) = &items.superseded {
-        validate_superseded(d, delivery, items, superseded)?;
+        validate_superseded(d, items, superseded)?;
     }
     Ok(())
 }
 
 /// `statuses.delivery.items.superseded` is refused at load when it would be
-/// inert or unrepairable (`MILE-422`): a status outside `values`, one that is
-/// not a `success` status, one a record is still working toward, a waiver category the
-/// type does not declare, or a graph `fix` could not follow from a finished
-/// status.
+/// inert or unrepairable: a status outside `values`, one that is not a
+/// `success` status, a waiver category the type does not declare, or a graph
+/// `fix` could not follow from a finished status. A status in `not_done` is
+/// already refused as a contradiction with `success`.
 fn validate_superseded(
     d: &StatusDecl,
-    delivery: &DeliveryDecl,
     items: &crate::done_items::ItemsDecl,
     superseded: &crate::done_items::SupersededDecl,
 ) -> Result<(), String> {
@@ -1017,11 +1016,6 @@ fn validate_superseded(
     if !d.is_success(status) {
         return Err(format!(
             "`{key}.status` names '{status}', which is not a `success` status: a superseded record counts as finished, so a dependent is not blocked by it"
-        ));
-    }
-    if delivery.not_done.iter().any(|s| s == status) {
-        return Err(format!(
-            "`{key}.status` names '{status}', which is in `delivery.not_done`"
         ));
     }
     if items.category(&superseded.waiver_category).is_none() {

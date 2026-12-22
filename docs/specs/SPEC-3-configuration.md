@@ -3163,8 +3163,8 @@ from the items only: a record-level `Realized-by` locator never makes an opted-i
 though item locators are evidence for `Embodiment`, drift, `embodiment.locator-exists` and
 `fix --rebaseline` as `Realized-by` locators are.
 
-`items.superseded` (optional, `MILE-422`) declares a terminal status for a delivered record whose work a
-later decision replaced: `status` (a declared `success` status) and `waiver_category` (a category the type
+`items.superseded` (optional, `MILE-422`) declares the status of a delivered record whose work a later
+decision replaced: `status` (a declared `success` status) and `waiver_category` (a category the type
 declares under `waiver_categories`). The engine names neither. `urzua fix --apply` moves a record at a `success`
 status to `status` when every item is waived with `waiver_category` and none resolves; `status.delivery-agreement`
 reports, as an error no waiver silences, a record that states `status` while any item is unmet, resolved or
