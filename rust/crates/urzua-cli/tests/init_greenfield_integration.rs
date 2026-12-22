@@ -495,6 +495,10 @@ fn adopt_reports_a_root_level_record_it_could_not_classify() {
 /// the same report; the binary's standard output is redirected to a file inside
 /// `script`, so the transcript holds anything shown on the terminal.
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "BUG-287: the test drives util-linux `script`; the BSD `script` takes different arguments"
+)]
 fn init_prints_the_same_report_with_and_without_a_terminal() {
     let dir = repo("menu");
     let (_, piped, _) = run(dir.path(), &["init"]);

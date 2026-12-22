@@ -78,6 +78,18 @@ jobs:
           persist-credentials: false
       - run: make homebrew-formula-test
 
+  test-changed-script:
+    name: test-changed script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test-changed-test.sh
+
   gate-released:
     name: gate (pinned release)
     runs-on: ubuntu-latest
@@ -117,7 +129,7 @@ jobs:
 
   full:
     name: full
-    needs: [rust, release-invariants, gate-action, install-script, homebrew-formula, gate-released, workflow-lint]
+    needs: [rust, release-invariants, gate-action, install-script, homebrew-formula, test-changed-script, gate-released, workflow-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
