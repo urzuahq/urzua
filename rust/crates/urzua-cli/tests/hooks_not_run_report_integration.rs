@@ -173,7 +173,7 @@ fn hooks_run_that_cannot_read_the_configuration_reports_not_run_and_exits_0() {
     std::fs::write(dir.join(".urzua/config.yaml"), "bogus: [\n").unwrap();
     let out = common::urzua()
         .args(["hooks", "run", "pre-commit"])
-        .env_remove("URZUA_HOOKS_ON_NOT_RUN")
+        .env("URZUA_HOOKS_ON_NOT_RUN", "block")
         .current_dir(&dir)
         .output()
         .unwrap();
