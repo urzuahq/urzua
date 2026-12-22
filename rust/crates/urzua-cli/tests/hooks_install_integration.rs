@@ -532,7 +532,7 @@ fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
 }
 
 #[test]
-fn a_missing_binary_warns_loudly_by_default_and_blocks_when_configured() {
+fn a_missing_binary_reports_and_lets_the_commit_through_and_no_key_or_variable_changes_that() {
     let dir = fixture("missing");
     let (code, _) = urzua(&dir, &["hooks", "install"]);
     assert_eq!(code, 0);
@@ -545,6 +545,7 @@ fn a_missing_binary_warns_loudly_by_default_and_blocks_when_configured() {
     let commit_without_urzua = |dir: &Path| {
         common::isolated_git()
             .args(["commit", "-q", "-m", "x"])
+            .env("URZUA_HOOKS_ON_NOT_RUN", "block")
             .env_remove("URZUA_BIN")
             .env("PATH", "/usr/bin:/bin")
             .current_dir(dir)
@@ -564,30 +565,26 @@ fn a_missing_binary_warns_loudly_by_default_and_blocks_when_configured() {
     assert!(stderr.contains("install.md"), "{stderr}");
     assert!(!stderr.contains("--no-verify"), "{stderr}");
 
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
-    let (code, status) = urzua(&dir, &["hooks", "status"]);
-    assert_eq!(code, 1, "{status}");
-    assert_eq!(
-        states(&status),
-        ["pre-commit=stale-policy", "pre-push=stale-policy"]
-    );
-    assert_eq!(status["next_action"], "urzua hooks install");
-    let (_, report) = urzua(&dir, &["hooks", "install"]);
-    assert_eq!(states(&report), ["pre-commit=updated", "pre-push=updated"]);
-    std::fs::write(
-        dir.join("docs/adr/ADR-3-c.md"),
-        "---\nStatus: Draft\n---\n# C\n",
-    )
-    .unwrap();
-    common::git(&dir, &["add", "-A"]);
-    let out = commit_without_urzua(&dir);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("git commit --no-verify"), "{stderr}");
+    let hook = std::fs::read_to_string(dir.join(".git/hooks/pre-commit")).unwrap();
+    assert!(!hook.contains("on_not_run"), "{hook}");
+    assert!(!hook.contains("ON_NOT_RUN"), "{hook}");
+}
+
+#[test]
+fn a_configuration_naming_hooks_on_not_run_is_refused_as_an_unknown_key() {
+    let dir = fixture("removed-key");
+    for value in ["block", "warn"] {
+        std::fs::write(
+            dir.join(".urzua/config.yaml"),
+            format!("{CONFIG}hooks:\n  on_not_run: {value}\n"),
+        )
+        .unwrap();
+        let (code, report) = urzua(&dir, &["hooks", "status"]);
+        assert_eq!(code, 2, "{report}");
+        let text = report.to_string();
+        assert!(text.contains("on_not_run"), "{text}");
+        assert!(text.contains("unknown field"), "{text}");
+    }
 }
 
 #[test]

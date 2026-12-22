@@ -4,6 +4,7 @@
 # GitHub starts the step with -e; urzua's exit 1 must not end it.
 set +e
 set -uo pipefail
+SKIP_RULES="${SKIP_RULES:-}"
 out="$RUNNER_TEMP/urzua-gate"
 mkdir -p "$out" || exit 2
 echo "dir=$out" >> "$GITHUB_OUTPUT"
@@ -42,6 +43,29 @@ if [ -n "$BASE_REF" ]; then
       echo "::warning::urzua-gate: the actors file could not be written, so gated changes are judged without it"
     fi
   fi
-  "$BIN" check --base "origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} >"$out/base.json"
+  # `skip-rules` narrows the --base run to every rule the whole-tree run
+  # enabled except those named, so a rule another required check judges cannot
+  # fail this one. A name that is not a rule of this run is a mistake in the
+  # caller, so the --base run is recorded as not run rather than as a pass.
+  rules_args=()
+  if [ -n "$SKIP_RULES" ]; then
+    skip_base_not_run() {
+      echo "::error::urzua-gate: skip-rules: $1"
+      echo "base_code=2" >> "$GITHUB_OUTPUT"
+      exit 0
+    }
+    selected="$(jq -er --arg skip "$SKIP_RULES" '
+      ($skip | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) as $s
+      | [.rules_executed[]?.rule] as $all
+      | [$s[] | select(IN($all[]) | not)] as $unknown
+      | if ($s | length) == 0 then error("no rule id given")
+        elif ($unknown | length) > 0 then error("not a rule of this run: \($unknown | join(", "))")
+        else [.rules_executed[] | select(.status != "not-enabled") | .rule | select(IN($s[]) | not)]
+          | if length == 0 then error("no rule would be left to run") else join(",") end
+        end' "$out/check.json" 2>&1)" || skip_base_not_run "${selected:-the whole-tree report could not be read}"
+    echo "::notice::urzua-gate: check --base skips $SKIP_RULES; another check judges it"
+    rules_args=(--rules "$selected")
+  fi
+  "$BIN" check --base "origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} ${rules_args[@]+"${rules_args[@]}"} >"$out/base.json"
   echo "base_code=$?" >> "$GITHUB_OUTPUT"
 fi

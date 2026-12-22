@@ -1,0 +1,124 @@
+name: decider
+# Implements: ADR-0047
+
+# diff.decider-required as its own required check, `decider gate`, so `ci`
+# turns red only for a failed build or test and needs no bypass for a change a
+# person still has to approve (BUG-295). It is judged by an urzua built from the
+# base branch, with the base branch's configuration and verdict script: the
+# records gate in checks.yml runs the pull request's own build, and rust/ is not
+# a protected path, so a pull request could change the rule's code and pass its
+# own authority gate (BUG-265). The rules that decide whether a changed record
+# can be read, and what its status is, are judged with it, so a record the rule
+# cannot read is not a pass.
+# A review submitted or dismissed starts a run, so the decider's approval of the
+# head commit turns the check green without a push, and a dismissal turns it red.
+# No label types and no `edited` (RFC-1 R2); unfiltered, so the required check
+# reports on every pull request. A push has no base branch to judge against.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  # The base is checked out at the workspace root so the build reuses main's
+  # `release` cargo cache; the head is checked out under head/, at the pull
+  # request's head commit on a review event too (the event's own ref is the
+  # merge ref).
+  decider:
+    name: decider gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    # One run per head commit: a later event on the same head replaces the
+    # earlier run, and a review of an older head never cancels the newer one.
+    concurrency:
+      group: ${{ github.workflow }}-decider-${{ github.event.pull_request.number || github.sha }}-${{ github.event.pull_request.head.sha || github.sha }}
+      cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+      - name: install the base branch's pinned toolchain
+        working-directory: rust
+        run: rustup show
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust
+          shared-key: release
+          save-if: "false"
+      - name: build the base branch's urzua
+        working-directory: rust
+        run: cargo build --workspace --release --locked
+      # The verdict script is the base branch's, so the pull request cannot
+      # rewrite the verdict it is judged by. Only before the script exists on
+      # the base (the change that adds it) is the head's copy used.
+      - name: choose the verdict script
+        id: gate
+        run: |
+          dir=.github/scripts
+          if [ ! -x "$dir/base-authority-gate.sh" ]; then
+            echo "::warning::the base branch has no $dir/base-authority-gate.sh yet, so the head's copy is used"
+            dir=head/$dir
+          fi
+          echo "dir=$GITHUB_WORKSPACE/$dir" >> "$GITHUB_OUTPUT"
+      - name: verdict logic planted cases
+        run: '"$DIR/base-authority-gate.test.sh"'
+        env:
+          DIR: ${{ steps.gate.outputs.dir }}
+      # Only once the base branch carries it: the head's copy is not run.
+      - name: decider gate planted cases (base build)
+        run: |
+          if [ -x .github/scripts/decider-gate.test.sh ]; then
+            .github/scripts/decider-gate.test.sh rust/target/release/urzua .
+          else
+            echo "the base branch has no decider-gate.test.sh yet"
+          fi
+      - name: judge diff.decider-required and the record-reading rules with the base build
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ steps.gate.outputs.dir }}
+        run: |
+          set -uo pipefail
+          base="${PR_BASE:-${QUEUE_BASE#refs/heads/}}"
+          bin="$PWD/rust/target/release/urzua"
+          cp .urzua/config.yaml "$RUNNER_TEMP/base-config.yaml" || exit 2
+          # A merge-queue run has no pull request and writes no actors file;
+          # the rule then reports the gated change as unproven.
+          actors=""
+          if [ -n "$PR_NUMBER" ]; then
+            if .github/actions/urzua-gate/actors.sh "$RUNNER_TEMP/actors.json"; then
+              actors="$RUNNER_TEMP/actors.json"
+              # The approvals listed are those on the API's head; a run whose
+              # checkout is an older head (a push landed after the event) is
+              # not judged with them, and the newer head's own run decides.
+              listed="$(jq -r '.head_sha' "$actors")"
+              judged="$(git -C head rev-parse HEAD)"
+              if [ "$listed" != "$judged" ]; then
+                echo "::error::the pull request's head is $listed but this run checked out $judged; the run for the newer head judges it"
+                exit 1
+              fi
+            else
+              echo "::warning::the actors file could not be written, so gated changes are judged without it"
+            fi
+          fi
+          cd head || exit 2
+          "$DIR/base-authority-gate.sh" \
+            "$bin" "$RUNNER_TEMP/base-config.yaml" "$base" "$RUNNER_TEMP/authority-base.json" ${actors:+"$actors"}

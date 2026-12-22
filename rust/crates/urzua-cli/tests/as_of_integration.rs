@@ -30,13 +30,9 @@ fn json(out: &Output) -> serde_json::Value {
     serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("not JSON ({e}): {out:?}"))
 }
 
-/// A UTC calendar date `offset` days from today, via `date`.
+/// A UTC calendar date `offset` days from today.
 fn day(offset: i64) -> String {
-    let out = Command::new("date")
-        .args(["-u", "-d", &format!("{offset} days"), "+%Y-%m-%d"])
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+    common::day_offset(offset)
 }
 
 const WAIVER_CONFIG: &str = "schema_version: 2
