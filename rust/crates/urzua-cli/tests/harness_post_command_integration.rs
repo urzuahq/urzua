@@ -48,12 +48,7 @@ fn fixture(name: &str, config: &str, record: &str) -> common::TempDir {
 
 /// Runs a shell command the way the agent's Bash tool does, in the repository.
 fn bash(dir: &Path, script: &str) {
-    let status = Command::new("sh")
-        .args(["-c", script])
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success(), "{script}");
+    common::sh_in(dir, script);
 }
 
 fn run_with_stdin(c: &mut Command, stdin: &str) -> Output {
@@ -1267,7 +1262,12 @@ fn crlf_on_disk_under_autocrlf_does_not_match_the_base() {
     upstream_change(&up);
     bash(
         &dir,
-        "git pull -q --ff-only && git config core.autocrlf true && sed -i 's/$/\\r/' .github/workflows/ci.yml",
+        "git pull -q --ff-only && git config core.autocrlf true && awk '{ printf \"%s\\r\\n\", $0 }' .github/workflows/ci.yml > ci.crlf && mv ci.crlf .github/workflows/ci.yml",
+    );
+    let bytes = std::fs::read(dir.join(".github/workflows/ci.yml")).unwrap();
+    assert!(
+        bytes.windows(2).any(|w| w == b"\r\n"),
+        "the fixture file holds CRLF line endings"
     );
     let v = post(&dir);
     assert!(
@@ -1371,6 +1371,10 @@ fn at_base_match_error_the_sentence_does_not_say_nothing_needs_doing() {
 const NON_UTF8: &str = "printf 'evil\\n' > \".github/workflows/$(printf '\\377').yml\"";
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "BUG-286: APFS refuses a file name that is not valid UTF-8, so the fixture cannot be built"
+)]
 fn a_file_name_that_is_not_utf8_never_matches() {
     let (_up, dir, _h) = cloned_fixture("non-utf8");
     bash(&dir, NON_UTF8);

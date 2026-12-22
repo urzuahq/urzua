@@ -106,6 +106,57 @@ fn the_installed_hook_reports_not_run_and_commits_without_urzua_or_when_it_dies(
     assert_reports_not_run(&commit(&dir, Some(&dying(&tools))), "dying");
 }
 
+fn push(dir: &Path, remote: &Path, branch: &str, bin: Option<&str>) -> Output {
+    let mut c = common::isolated_git();
+    c.args(["push", "-q", remote.to_str().unwrap()])
+        .arg(format!("HEAD:refs/heads/{branch}"))
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(dir);
+    match bin {
+        Some(b) => c.env("URZUA_BIN", b),
+        None => c.env_remove("URZUA_BIN"),
+    };
+    c.output().unwrap()
+}
+
+fn has_branch(remote: &Path, branch: &str) -> bool {
+    common::isolated_git()
+        .args(["show-ref", "--verify", "--quiet"])
+        .arg(format!("refs/heads/{branch}"))
+        .current_dir(remote)
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn the_installed_pre_push_hook_reports_not_run_and_pushes_without_urzua_or_when_it_dies() {
+    if urzua_installed_system_wide() {
+        return;
+    }
+    let dir = fixture("push");
+    let remote = common::TempDir::new("urzua-not-run-push-remote");
+    common::git(&remote, &["init", "-q", "--bare"]);
+    let out = common::urzua()
+        .args(["hooks", "install"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let tools = common::TempDir::new("urzua-not-run-push-tools");
+    let blocking = tools.join("blocking-urzua");
+    write_exec(&blocking, "#!/bin/sh\nexit 1\n");
+
+    let refused = push(&dir, &remote, "blocked", blocking.to_str());
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(!has_branch(&remote, "blocked"));
+
+    assert_reports_not_run(&push(&dir, &remote, "missing", None), "missing");
+    assert!(has_branch(&remote, "missing"));
+    assert_reports_not_run(&push(&dir, &remote, "dying", Some(&dying(&tools))), "dying");
+    assert!(has_branch(&remote, "dying"));
+}
+
 #[test]
 fn the_printed_line_for_a_hook_urzua_will_not_write_reports_not_run() {
     if urzua_installed_system_wide() {
