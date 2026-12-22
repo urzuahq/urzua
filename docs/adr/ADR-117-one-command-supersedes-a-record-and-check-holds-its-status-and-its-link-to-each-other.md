@@ -57,22 +57,22 @@ Everything below applies only to a type that declares it. An existing configurat
 kind until its owner adds it.
 
 **2. The command.** `urzua supersede <OLD> --with <NEW>` previews; `--apply --reason` writes. While NEW is a
-proposal, only NEW is written: it names OLD, and OLD is not touched. Once NEW is accepted, the same command
-puts the link on OLD and moves OLD to the superseded status. So no decision reads `Superseded` because of a
+proposal, only NEW is written: it names OLD, and OLD is not touched. Once NEW is accepted, or has since
+been superseded itself, the same command puts the link on OLD and moves OLD to the superseded status. So no decision reads `Superseded` because of a
 proposal, and a rejected proposal leaves no trace on what it would have replaced. The command completes
 whatever is missing: a record already at the status but without a link gets the link, a second replacement
 for the same record is added beside the first, and running it again changes nothing. It refuses a NEW that was
-rejected, an OLD whose declared transitions do not reach the status, and a move `authority` gates for someone
+rejected, to move OLD for a NEW that is retired (OLD may stand again, so that is a person's call), an OLD whose declared transitions do not reach the status, and a move `authority` gates for someone
 else. It links records of different types where the configuration allows it.
 
 **3. The check.** One rule, `relation.supersession-status`, an error, reports two things:
 
-- an accepted record whose replacement was accepted: it should read superseded. With one two-way field, where
+- an accepted record whose replacement is accepted, or is itself superseded: it should read superseded. With one two-way field, where
   the sides look alike, this is two linked records that are both accepted;
 - a superseded record whose links lead to no replacement. A chain is followed: A replaced by B, itself
   replaced by C, is complete when C was accepted and is not itself superseded.
 
-An accepted record is never reported for naming a replacement that never was accepted, such as a proposal.
+An accepted record is not reported for a replacement that is a proposal, rejected or retired.
 With two link fields the finding names the old side; with one two-way field it shows both possible commands and does not
 guess. Every state it reports is one the command clears, or a link to remove.
 
