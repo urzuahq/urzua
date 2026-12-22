@@ -17,19 +17,8 @@ fn schema_dir() -> PathBuf {
     contract_dir().join("schemas")
 }
 
-/// The judge query's schemas (RFC-7), vendored from the tag in `judge/VERSION`
-/// beside the 1.1 set; the schemas they refer to are unchanged since 1.1.
-fn judge_schema_dir() -> PathBuf {
-    contract_dir().join("judge")
-}
-
 fn load(name: &str) -> Value {
     let path = schema_dir().join(name);
-    let path = if path.exists() {
-        path
-    } else {
-        judge_schema_dir().join(name)
-    };
     let text = std::fs::read_to_string(path).unwrap();
     serde_json::from_str(&text).unwrap()
 }
@@ -341,13 +330,19 @@ fn every_vendored_schema_uses_only_the_contract_keywords_and_every_pattern_compi
             "describe",
             "finding",
             "gate-report",
+            "judge-report",
             "log-line",
+            "needs-finding",
+            "policy-report",
+            "query",
             "receipt",
             "report",
-            "run-report"
+            "run-report",
+            "verdict",
+            "verification"
         ]
         .map(|n| format!("{n}.schema.json")),
-        "the walk covers each of the contract's seven schemas"
+        "the walk covers each of the contract's thirteen schemas"
     );
     let outside: Vec<&String> = found
         .iter()
@@ -561,8 +556,8 @@ fn describe() -> Value {
 }
 
 /// `describe` as a 1.1 tool would print it: the same object with the version
-/// raised, so the schema's 1.1 requirements (`args`, `env`, `config`, `log`,
-/// `stdin` and `protocol`) are checked although urzua still declares 1.0.
+/// raised to 1.1, so the schema's 1.1 requirements (`args`, `env`, `config`,
+/// `log`, `stdin` and `protocol`) are checked although urzua declares 1.3.
 fn as_one_one(mut d: Value) -> Value {
     d["contract_version"] = serde_json::json!("1.1");
     d
@@ -623,7 +618,7 @@ fn argument_names_resolve(d: &Value) -> Result<(), String> {
 #[test]
 fn describe_validates_against_the_describe_schema() {
     let d = describe();
-    assert_eq!(d["contract_version"], "1.0", "1.1 is declared by MILE-370");
+    assert_eq!(d["contract_version"], "1.3", "MILE-370 item 5");
     validate("describe.schema.json", &d).unwrap_or_else(|e| panic!("describe fails: {e}"));
     validate("describe.schema.json", &as_one_one(d.clone()))
         .unwrap_or_else(|e| panic!("describe fails the 1.1 requirements: {e}"));
@@ -633,6 +628,28 @@ fn describe_validates_against_the_describe_schema() {
             assert_eq!(command["safe"], false, "{}", command["name"]);
         }
     }
+}
+
+/// A hook that cannot run urzua reports and lets the action through (`ADR-114`
+/// item 1), so each exempt hook command declares `cannot_run: report`; `mcp` is
+/// a server, not a hook, and declares none. No other command declares it.
+#[test]
+fn every_exempt_hook_command_declares_cannot_run_report() {
+    let d = describe();
+    let mut hooks = 0;
+    for command in d["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        if command["profile"] == "exempt" && name != "mcp" {
+            hooks += 1;
+            assert_eq!(command["cannot_run"], "report", "{name}");
+        } else {
+            assert!(command.get("cannot_run").is_none(), "{name}");
+        }
+    }
+    assert_eq!(
+        hooks, 7,
+        "harness hook, five harness run commands, hooks run"
+    );
 }
 
 #[test]
@@ -1365,25 +1382,33 @@ fn as_of_with_apply_is_refused_before_or_after_the_subcommand() {
     }
 }
 
+/// The judge query's schemas (RFC-7), which the contract ships beside the rest.
+const JUDGE_SCHEMAS: [&str; 4] = [
+    "judge-report.schema.json",
+    "needs-finding.schema.json",
+    "query.schema.json",
+    "verdict.schema.json",
+];
+
 /// The judge query's schemas are vendored whole, checksummed, and use only the
 /// contract's keywords.
 #[test]
 fn the_vendored_judge_schemas_match_their_checksums_and_keywords() {
-    let sums = std::fs::read_to_string(judge_schema_dir().join("SHA256SUMS")).unwrap();
+    let sums = std::fs::read_to_string(schema_dir().join("SHA256SUMS")).unwrap();
     let mut listed = Vec::new();
     let mut found = std::collections::BTreeSet::new();
     for line in sums.lines().filter(|l| !l.trim().is_empty()) {
         let (hash, name) = line.split_once("  ").expect("sha256sum line");
-        let actual = urzua_io::sha256_hex_of_file(&judge_schema_dir().join(name)).unwrap();
+        if !JUDGE_SCHEMAS.contains(&name) {
+            continue;
+        }
+        let actual = urzua_io::sha256_hex_of_file(&schema_dir().join(name)).unwrap();
         assert_eq!(actual, hash, "{name} differs from its checksum");
         let root = load(name);
         keywords_of(&root, &root, &mut found);
         listed.push(name.to_string());
     }
-    assert_eq!(
-        listed,
-        ["judge-report", "needs-finding", "query", "verdict"].map(|n| format!("{n}.schema.json"))
-    );
+    assert_eq!(listed, JUDGE_SCHEMAS);
     assert!(
         found
             .iter()
