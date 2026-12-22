@@ -64,7 +64,16 @@
             }
           },
           "example": {"type": "array", "items": {"type": "string"}},
-          "protocol": {"type": "string", "minLength": 1}
+          "protocol": {"type": "string", "minLength": 1},
+          "cannot_run": {
+            "description": "What a hook command does when it cannot run its tool: block (RFC-4 §5.1) or report and let the action through (RFC-9). Absent means block.",
+            "enum": ["block", "report"]
+          },
+          "queries": {
+            "description": "The RFC-7 queries the command answers (§9).",
+            "type": "array",
+            "items": {"enum": ["policy", "judge"]}
+          }
         }
       }
     }

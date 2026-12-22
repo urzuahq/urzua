@@ -136,8 +136,8 @@ pub struct Config {
     pub hooks: HooksDecl,
 }
 
-/// The `hooks` key: the urzua arguments each git hook runs, and what a hook
-/// does when urzua is missing or cannot run.
+/// The `hooks` key: the urzua arguments each git hook runs. A hook that cannot
+/// run urzua always reports and lets the action through (`ADR-114` item 1).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct HooksDecl {
@@ -145,8 +145,6 @@ pub struct HooksDecl {
     pub pre_commit: HookDecl,
     #[serde(rename = "pre-push", default)]
     pub pre_push: HookDecl,
-    #[serde(default)]
-    pub on_not_run: HookOnNotRun,
     /// Seconds `urzua hooks verify --run` lets one hook run before it stops
     /// the hook and everything it started. Default 600.
     #[serde(default = "HooksDecl::default_verify_timeout")]
@@ -237,32 +235,11 @@ impl<'de> Deserialize<'de> for HookDecl {
     }
 }
 
-/// `warn` (the default) says loudly that the records were not checked and
-/// lets the commit or push through, since CI remains the guarantee; `block`
-/// stops it and names how to skip once. A blocking finding always blocks.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HookOnNotRun {
-    Block,
-    #[default]
-    Warn,
-}
-
-impl HookOnNotRun {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HookOnNotRun::Block => "block",
-            HookOnNotRun::Warn => "warn",
-        }
-    }
-}
-
 impl Default for HooksDecl {
     fn default() -> Self {
         HooksDecl {
             pre_commit: HookDecl::default(),
             pre_push: HookDecl::default(),
-            on_not_run: HookOnNotRun::default(),
             verify_timeout_seconds: Self::default_verify_timeout(),
             path: None,
             print_success: false,

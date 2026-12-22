@@ -5,6 +5,10 @@
 //! name: each directory is one adapter, named by its directory, holding
 //! `adapter.json`, `settings.fragment.json` and, when it has one, `files/` (a tree installed at
 //! the same relative paths).
+//!
+//! Also compiles in the release headings of the repository's `CHANGELOG.md`,
+//! newest first, for the protected-paths judge's payload (`MILE-439`): read
+//! offline, empty where the file is not beside the crate (a packaged crate).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -90,4 +94,24 @@ fn main() {
     let out =
         PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets it")).join("bundle_table.rs");
     std::fs::write(out, table).expect("write the generated table");
+    released_versions(&root);
+}
+
+/// `## <version> (<date>)` headings, in the file's order (newest first).
+fn released_versions(root: &Path) {
+    let changelog = root.join("../../../CHANGELOG.md");
+    println!("cargo:rerun-if-changed={}", changelog.display());
+    let text = std::fs::read_to_string(&changelog).unwrap_or_default();
+    let versions: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("## ")?.split_whitespace().next())
+        .filter(|v| v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u64>().is_ok()))
+        .collect();
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets it"))
+        .join("released_versions.rs");
+    std::fs::write(
+        out,
+        format!("pub(crate) const RELEASED_VERSIONS: &[&str] = &{versions:?};\n"),
+    )
+    .expect("write the release list");
 }

@@ -80,6 +80,7 @@ fn commit_with(dir: &Path, bin: &str) -> Output {
     common::isolated_git()
         .args(["commit", "-q", "-m", "x"])
         .env("URZUA_BIN", bin)
+        .env("URZUA_HOOKS_ON_NOT_RUN", "block")
         .env("PATH", common::path_with_stub_gh())
         .current_dir(dir)
         .output()
@@ -174,16 +175,6 @@ fn a_binary_without_hooks_run_is_not_run_and_obeys_the_policy() {
     assert!(stderr.contains("orig"), "{stderr}");
     assert!(!stderr.contains("unrecognized subcommand"), "{stderr}");
     assert!(!String::from_utf8_lossy(&out.stdout).contains("not-run"));
-
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
-    urzua(&dir, &["hooks", "install"]);
-    common::git(&dir, &["add", "-A"]);
-    let out = commit_with(&dir, &old);
-    assert!(!out.status.success());
 }
 
 #[test]
@@ -630,19 +621,14 @@ fn uninstall_never_writes_outside_the_repository() {
 }
 
 #[test]
-fn an_unreadable_config_still_blocks_when_block_was_installed() {
+fn an_unreadable_config_reports_and_lets_the_commit_through_whatever_the_environment_says() {
     let dir = fixture("unreadable");
-    std::fs::write(
-        dir.join(".urzua/config.yaml"),
-        format!("{CONFIG}hooks:\n  on_not_run: block\n"),
-    )
-    .unwrap();
     urzua(&dir, &["hooks", "install"]);
     std::fs::write(dir.join(".urzua/config.yaml"), "schema_version: [\n").unwrap();
     record(&dir, "ADR-30-x", false);
     let out = commit(&dir);
     assert!(
-        !out.status.success(),
+        out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );

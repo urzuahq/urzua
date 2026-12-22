@@ -31,6 +31,7 @@ clap = { workspace = true }
 yaml_serde = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+regex = { workspace = true }
 
 # SPEC-4's corpus acceptance suite. A custom harness so the per-case report
 # (and the private-corpus skip note) is always printed, not captured away by
@@ -41,4 +42,3 @@ harness = false
 
 [dev-dependencies]
 urzua-cli = { path = ".", features = ["test-seams"] }
-regex = { workspace = true }

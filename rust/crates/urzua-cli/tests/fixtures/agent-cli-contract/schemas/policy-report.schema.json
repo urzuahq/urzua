@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/urzuahq/agent-cli-kit/main/schemas/policy-report.schema.json",
+  "title": "Report (policy query)",
+  "description": "A gate report that answers the policy query: one answer per path asked (RFC-7 §4).",
+  "allOf": [
+    {
+      "$ref": "gate-report.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "type": "object",
+          "required": [
+            "schema",
+            "base",
+            "person",
+            "paths"
+          ],
+          "properties": {
+            "schema": {
+              "const": 1
+            },
+            "base": {
+              "$ref": "verdict.schema.json#/$defs/commit"
+            },
+            "person": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/entry"
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "not-run"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "else": {
+        "required": [
+          "policy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "blocking": {
+            "const": false
+          }
+        },
+        "required": [
+          "blocking",
+          "policy"
+        ]
+      },
+      "then": {
+        "properties": {
+          "policy": {
+            "properties": {
+              "paths": {
+                "items": {
+                  "properties": {
+                    "kind": {
+                      "const": "allow"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "policy": {
+            "properties": {
+              "paths": {
+                "items": {
+                  "properties": {
+                    "kind": {
+                      "const": "allow"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "paths"
+            ]
+          }
+        },
+        "required": [
+          "policy"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking": {
+            "const": false
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "needs_person",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "verdict.schema.json#/$defs/path"
+        },
+        "kind": {
+          "$ref": "verdict.schema.json#/$defs/kind"
+        },
+        "needs_person": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "whom": {
+          "type": "array",
+          "items": {
+            "$ref": "verdict.schema.json#/$defs/whom"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "ask"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "whom"
+        ]
+      }
+    }
+  }
+}
