@@ -156,6 +156,20 @@ pub enum DeliveryDisagreement {
         unresolved: Vec<UnresolvedItem>,
         reopen_to: String,
     },
+    /// A `success` status while every item is waived with the declared
+    /// superseded category (`MILE-422`): the work was delivered and a decision
+    /// then superseded it. The one correct value is the superseded status.
+    DeliveredThenSuperseded {
+        superseded_status: String,
+        category: String,
+    },
+    /// The superseded status while an item is not so waived (`MILE-422`): a
+    /// guaranteed error. `unmet` names each such item and why.
+    SupersededWithoutSupersession {
+        superseded_status: String,
+        category: String,
+        unmet: Vec<String>,
+    },
 }
 
 /// What a judgement reads beyond the record: the back-pointers that cite it,
@@ -283,6 +297,22 @@ fn items_disagreement(
     } = *input;
     let items_decl = delivery.items.as_ref().expect("checked by the caller");
     let unresolved = !judged.unresolved.is_empty();
+    if let Some(sup) = &items_decl.superseded {
+        let superseded = judged.superseded_by(&sup.waiver_category);
+        if status == sup.status {
+            return (!superseded).then(|| DeliveryDisagreement::SupersededWithoutSupersession {
+                superseded_status: sup.status.clone(),
+                category: sup.waiver_category.clone(),
+                unmet: judged.not_superseded(&sup.waiver_category),
+            });
+        }
+        if superseded && in_list(&decl.success, status) {
+            return Some(DeliveryDisagreement::DeliveredThenSuperseded {
+                superseded_status: sup.status.clone(),
+                category: sup.waiver_category.clone(),
+            });
+        }
+    }
     if in_list(&decl.success, status) && unresolved {
         let to_partial = judged.resolved_delivered >= 1
             && !(blocked && decl.is_progress_status(&items_decl.partial_status));
@@ -508,6 +538,33 @@ fn delivery_finding(
             line = unresolved.first().map(|u| u.line);
             unresolved_items_report(record, config, decl, judged, unresolved, reopen_to)
         }
+        DeliveryDisagreement::DeliveredThenSuperseded { superseded_status, category } => (
+            format!(
+                "{} is '{}', but every {} item is waived `{category}`: the work was delivered and a decision superseded it; set {} to '{superseded_status}' (`urzua fix --apply` does)",
+                judged.status_field,
+                judged.status,
+                items_section(config, &record.record_type),
+                judged.status_field
+            ),
+            ActionSource::new("delivery-superseded").argv([
+                "urzua",
+                "fix",
+                "--apply",
+                "--ids",
+                &record.path.display().to_string(),
+                "--actor",
+                "agent",
+            ]),
+        ),
+        DeliveryDisagreement::SupersededWithoutSupersession { superseded_status, category, unmet } => (
+            format!(
+                "{} is '{superseded_status}', which says a decision superseded the delivered work, but not every {} item is waived `{category}`: {}",
+                judged.status_field,
+                items_section(config, &record.record_type),
+                unmet.join("; ")
+            ),
+            ActionSource::new("superseded-without-supersession"),
+        ),
     };
     let computed = match judged.disagreement.as_ref()? {
         DeliveryDisagreement::DeliveredButNotDone { set_status } => Some(set_status.as_str()),
@@ -516,7 +573,11 @@ fn delivery_finding(
             blocked: false,
         } => Some(partial_status.as_str()),
         DeliveryDisagreement::DoneWithUnresolvedItems { reopen_to, .. } => Some(reopen_to.as_str()),
-        DeliveryDisagreement::SuccessWithoutEvidence
+        DeliveryDisagreement::DeliveredThenSuperseded {
+            superseded_status, ..
+        } => Some(superseded_status.as_str()),
+        DeliveryDisagreement::SupersededWithoutSupersession { .. }
+        | DeliveryDisagreement::SuccessWithoutEvidence
         | DeliveryDisagreement::PartialButNotStarted { blocked: true, .. } => None,
     };
     let repair = source

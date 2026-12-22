@@ -224,8 +224,16 @@ impl RepairScan<'_> {
                 partial_status,
                 blocked: false,
             }) => Some(partial_status),
+            Some(crate::rules::DeliveryDisagreement::DeliveredThenSuperseded {
+                superseded_status,
+                ..
+            }) => Some(superseded_status),
             _ => None,
         };
+        let superseded = matches!(
+            judged.disagreement,
+            Some(crate::rules::DeliveryDisagreement::DeliveredThenSuperseded { .. })
+        );
         let repair = repaired.map(|set_status| Repair {
             record: record.path.clone(),
             field: judged.status_field.clone(),
@@ -233,16 +241,23 @@ impl RepairScan<'_> {
             current_value: judged.status.clone(),
             computed_value: set_status,
             tier: 1,
-            evidence: format!(
-                "{}, {} {}",
-                judged.evidence,
-                if judged.items.is_some() {
-                    "lowest evidence tier"
-                } else {
-                    "evidence tier"
-                },
-                judged.tier
-            ),
+            evidence: if superseded {
+                format!(
+                    "{}, every item waived as superseded by a decision",
+                    judged.evidence
+                )
+            } else {
+                format!(
+                    "{}, {} {}",
+                    judged.evidence,
+                    if judged.items.is_some() {
+                        "lowest evidence tier"
+                    } else {
+                        "evidence tier"
+                    },
+                    judged.tier
+                )
+            },
             inverse: None,
         });
         (Outcome::Examined, repair)
