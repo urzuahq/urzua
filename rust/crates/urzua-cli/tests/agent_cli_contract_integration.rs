@@ -1102,7 +1102,8 @@ fn every_required_argument_is_refused_when_missing() {
 }
 
 /// Every command that prints a report carries `schema_version`, the integer
-/// `ADR-108` starts at 1, whether it answers or refuses. Each command `describe`
+/// `ADR-108` starts at 1 and `next_action_argv`, null exactly when `next_action`
+/// is, which the contract requires and its schema leaves optional. Each command `describe`
 /// lists is run, in its order, in one corpus, so `harness status` reads what
 /// `harness install` wrote. Left out: the `exempt` commands, which speak a
 /// host's protocol.
@@ -1129,6 +1130,11 @@ fn every_report_carries_the_schema_version() {
         });
         assert!(report["status"].is_string(), "{argv:?}: {report}");
         assert_eq!(report["schema_version"], 1, "{argv:?}: {report}");
+        assert_eq!(
+            report.get("next_action_argv").map(Value::is_null),
+            Some(report["next_action"].is_null()),
+            "{argv:?}: {report}"
+        );
         ran.push(name);
     }
     assert!(
