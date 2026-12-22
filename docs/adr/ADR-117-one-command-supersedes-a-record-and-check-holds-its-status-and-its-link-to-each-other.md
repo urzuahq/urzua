@@ -67,17 +67,18 @@ else. It links records of different types where the configuration allows it.
 
 **3. The check.** One rule, `relation.supersession-status`, an error, reports two things:
 
-- two linked records that are both accepted: one of them should read superseded;
+- an accepted record whose replacement was accepted: it should read superseded. With one two-way field, where
+  the sides look alike, this is two linked records that are both accepted;
 - a superseded record whose links lead to no replacement. A chain is followed: A replaced by B, itself
   replaced by C, is complete when C was accepted and is not itself superseded.
 
 A link to a record that is not accepted, such as a proposal, is never reported by this rule. With two link
-fields the finding names the old side; with one two-way field nothing says which side is new, so it shows both
-possible commands and does not guess. Every state it reports is one the command clears, or a link to remove.
+fields the finding names the old side; with one two-way field it shows both possible commands and does not
+guess. Every state it reports is one the command clears, or a link to remove.
 
-`relation.supersession-reciprocity` starts doing what `SPEC-2` says for these types: a proposal's one-sided
-link is information, not an error, and `urzua fix` does not write the other side until the proposal is
-accepted. `MILE-127` chose a warning for a pending claim in a declared pair. This is one level lower, because
+`relation.supersession-reciprocity` starts doing what `SPEC-2` says for these types: the one-sided link of a
+record that never was accepted is information, not an error, and `urzua fix` does not write the other side
+until it is accepted. `MILE-127` chose a warning for a pending claim in a declared pair. This is one level lower, because
 every proposal that replaces something has one, and a repository that blocks on warnings could not file any.
 
 **4. Milestones** (decisions 4426 and 4618). `ADR-96` is extended: a type whose status is computed from items
