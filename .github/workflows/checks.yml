@@ -224,6 +224,16 @@ jobs:
       - name: urzua harness status (no drift)
         working-directory: .
         run: rust/target/release/urzua harness status
+      # Agent CLI contract conformance over the binary just built, against the
+      # vendored contract (SPEC-20; agent-cli-kit MILE-6). A `uses:` step runs at
+      # the repository root, which is the fixture `make conform` uses.
+      - name: agent CLI contract conformance
+        uses: urzuahq/platform/ci/actions/agent-cli-contract@2e4d95fb8c9f1ffd8d26c260365709c319fd2331 # v0.11.2
+        with:
+          binary: rust/target/release/urzua
+          schemas-dir: rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/schemas
+          version-file: rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/VERSION
+          allow-prerelease: true
 
 
   # The corpus acceptance runner is one custom-harness process, so nextest
