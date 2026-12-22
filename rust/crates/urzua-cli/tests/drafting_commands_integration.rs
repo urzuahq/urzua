@@ -170,7 +170,6 @@ fn fill(record: &Path) {
                     "Deciders" => Some("tester"),
                     "Phase" => Some("'0'"),
                     "Track" => Some("governance-process"),
-                    "Priority" => Some("P2"),
                     "Implements" => Some("ADR-70"),
                     "Derives-from" => Some("RFC-7"),
                     "Embodiment" | "Supersedes / Superseded-by" | "Blocked-on" => None,
@@ -668,11 +667,12 @@ fn this_repository_runs_on_the_installed_bundle_with_no_drift_and_no_hook_script
     assert!(!root.join(".claude/hooks/urzua-record.sh").exists());
 }
 
-/// MILE-200, narrowed by ADR-114 item 3: an agent's edit to the gate action and its scripts
-/// (under `refuse_at_edit`) is denied in this repository, a person's is not; the release
-/// configuration is still a protected path but is reported after the edit, not refused.
+/// MILE-200, narrowed by ADR-114 item 3 and decision 4104: an agent's edit to a release
+/// workflow (protected and under `refuse_at_edit`) is denied in this repository, a person's is
+/// not; the gate action and the CI workflows are no longer protected, and the release
+/// configuration is protected but reported after the edit, not refused.
 #[test]
-fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository() {
+fn an_agent_edit_to_a_release_workflow_is_denied_in_this_repository() {
     use std::io::Write;
     use std::process::Stdio;
     let root = repo_root();
@@ -704,9 +704,9 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         )
     };
     for path in [
-        ".github/actions/urzua-gate/action.yml",
-        ".github/actions/urzua-gate/actors.sh",
-        ".github/workflows/ci.yml",
+        ".github/workflows/prepare-release.yml",
+        ".github/workflows/publish-release.yml",
+        ".github/workflows/homebrew-tap.yml",
     ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 1, "{path}: {v}");
@@ -714,7 +714,13 @@ fn an_agent_edit_to_the_files_that_enforce_the_gate_is_denied_in_this_repository
         let (code, v) = edit(path, "human");
         assert_eq!(code, 0, "{path}: {v}");
     }
-    for path in ["knope.toml", ".github/scripts/release-invariants.sh"] {
+    for path in [
+        "knope.toml",
+        ".github/scripts/release-invariants.sh",
+        ".github/actions/urzua-gate/action.yml",
+        ".github/actions/urzua-gate/actors.sh",
+        ".github/workflows/ci.yml",
+    ] {
         let (code, v) = edit(path, "agent");
         assert_eq!(code, 0, "{path}: {v}");
     }
@@ -745,4 +751,16 @@ fn a_fresh_milestone_scaffold_reports_only_its_two_placeholder_items() {
             "only placeholder findings are expected on a scaffold: {report}"
         );
     }
+}
+
+#[test]
+fn an_option_default_may_be_changed_before_finish() {
+    let (dir, record, s) = scaffold("milestone.md", "Throwaway priority record");
+    let path = dir.join(&record);
+    fill(&path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\nPriority: P2\n"), "{text}");
+    std::fs::write(&path, text.replacen("Priority: P2", "Priority: P1", 1)).unwrap();
+    let out = run_step_with_bin(&dir, &s[1], "", &record, &pinned_bin(&dir));
+    assert!(out.status.success(), "{}", record_report(&out));
 }

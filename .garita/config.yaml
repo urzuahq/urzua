@@ -8,12 +8,14 @@ risk:
     - { name: protected, approvals: 1 }
   default: guarded
   # A person merges any change to these: the maintainer's always-them list of decision 2607
-  # (2026-12-10). Every other change, protected configuration included, merges once its
-  # checks pass and a second agent has reviewed the exact head with nothing blocking.
+  # (2026-12-10), narrowed by decision 4104 (2026-12-16): the CI workflows and the gate
+  # action merge once their checks pass and a second agent has reviewed the exact head with
+  # nothing blocking. Every other change, protected configuration included, merges that way.
   protected:
-    # The workflows and the gate action that gate merges and releases.
-    - ".github/workflows/**"
-    - ".github/actions/**"
+    # The workflows that cut and publish a release.
+    - ".github/workflows/prepare-release.yml"
+    - ".github/workflows/publish-release.yml"
+    - ".github/workflows/homebrew-tap.yml"
     # Release and publish configuration.
     - "knope.toml"
     - "rust/release.toml"

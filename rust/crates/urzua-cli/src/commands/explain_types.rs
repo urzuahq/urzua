@@ -339,7 +339,7 @@ impl Ctx<'_> {
             ("cannot_create", self.cannot_create(name, t)),
             ("prefix", self.prefix(name, t)),
             ("dirs", Value::from(dirs)),
-            ("template", self.template(name)),
+            ("template", self.template(name, t)),
             ("header_fields", Value::from(self.fields(name, t))),
         ];
         if let Some(d) = &decl {
@@ -491,12 +491,21 @@ impl Ctx<'_> {
         obj(rest)
     }
 
-    fn template(&self, name: &str) -> Value {
+    fn template(&self, name: &str, t: &RecordTypeConfig) -> Value {
         let rel = crate::commands::new::template_path(name)
             .to_string_lossy()
             .replace('\\', "/");
-        let readable = crate::commands::new::read_template(self.repo_root, name).is_some();
-        json!({"value": rel, "default": true, "source": "conventional_template_path", "readable_when_run": readable})
+        let text = crate::commands::new::read_template(self.repo_root, name);
+        let mut out = json!({"value": rel, "default": true, "source": "conventional_template_path", "readable_when_run": text.is_some()});
+        let spec = urzua_core::new_record::ScaffoldSpec::plain(
+            t, None, "X", "X-1-x.md", 1, "T", "ID", "A", "D",
+        );
+        let (_, _, defaults) =
+            urzua_core::new_record::scaffold_record_detailed(&spec, text.as_deref());
+        if !defaults.is_empty() {
+            out["option_defaults"] = json!(defaults);
+        }
+        out
     }
 
     /// Every field the type names: required, then known, then any other a

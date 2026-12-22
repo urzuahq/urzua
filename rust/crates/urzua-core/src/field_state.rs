@@ -169,6 +169,26 @@ pub fn vocabularies_of(
     out
 }
 
+/// Whether `token`, one option of a template line, is template text rather than
+/// a value: blank, wrapped in `<>` or backticks, or read as a placeholder or
+/// pending marker by the type's vocabularies (`vocabularies_of`: the declared
+/// `statuses.placeholders` and `statuses.pending`, else the compiled-in words,
+/// the `pending` word and a `RFC-NNNN` style reference). `n/a` is a value here,
+/// as in [`classify`].
+pub fn is_template_placeholder(
+    token: &str,
+    declared: Option<&crate::status_model::StatusDecl>,
+) -> bool {
+    let t = token.trim();
+    let wrapped = |open: char, close: char| {
+        t.chars().count() >= 2 && t.starts_with(open) && t.ends_with(close)
+    };
+    is_blank_value(t)
+        || wrapped('<', '>')
+        || wrapped('`', '`')
+        || !vocabularies_of(t, declared).is_empty()
+}
+
 /// The compiled-in vocabulary read against the WHOLE trimmed value, case
 /// insensitively: `TBD`, `TODO`, `name` and the other placeholder tokens are a
 /// Placeholder, and `pending` alone is Pending. A sentence that merely contains
@@ -361,5 +381,27 @@ mod tests {
             classify_against_template(Some("tbd"), None, None),
             FieldState::Present
         );
+    }
+
+    #[test]
+    fn template_text_is_a_placeholder_and_a_value_is_not() {
+        for t in [
+            "--", "TBD", "tbd", "name", "<value>", "`a`", "RFC-NNNN", "pending", "",
+        ] {
+            assert!(super::is_template_placeholder(t, None), "{t:?}");
+        }
+        for t in ["P2", "N/A", "RFC-N", "feature"] {
+            assert!(!super::is_template_placeholder(t, None), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_declared_vocabulary_decides_what_template_text_is() {
+        let decl: crate::status_model::StatusDecl =
+            yaml_serde::from_str("values: [Open]\nplaceholders: [unset]\npending: [awaiting]\n")
+                .unwrap();
+        assert!(super::is_template_placeholder("Unset", Some(&decl)));
+        assert!(super::is_template_placeholder("awaiting", Some(&decl)));
+        assert!(!super::is_template_placeholder("tbd", Some(&decl)));
     }
 }
