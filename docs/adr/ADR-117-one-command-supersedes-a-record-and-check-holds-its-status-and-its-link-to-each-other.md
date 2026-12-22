@@ -72,8 +72,8 @@ else. It links records of different types where the configuration allows it.
 - a superseded record whose links lead to no replacement. A chain is followed: A replaced by B, itself
   replaced by C, is complete when C was accepted and is not itself superseded.
 
-A link to a record that is not accepted, such as a proposal, is never reported by this rule. With two link
-fields the finding names the old side; with one two-way field it shows both possible commands and does not
+An accepted record is never reported for naming a replacement that never was accepted, such as a proposal.
+With two link fields the finding names the old side; with one two-way field it shows both possible commands and does not
 guess. Every state it reports is one the command clears, or a link to remove.
 
 `relation.supersession-reciprocity` starts doing what `SPEC-2` says for these types: the one-sided link of a
