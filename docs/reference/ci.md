@@ -217,6 +217,12 @@ The job fails when any record drifted, and its log is the report. Set `tag` to t
 - `urzua refs refresh` is for a maintainer to run and commit the result; it uses the network, so it
   does not belong in the gate. (`check` and `check --base` make no network call.)
 
+## Conformance to the agent CLI contract
+
+urzua's own CI runs the published agent CLI contract's conformance runner over the binary it just built, in
+the `build` job of `checks.yml`, against the contract version urzua vendors. A failure turns the required `ci`
+check red. `make conform` runs the same runner locally, and `make ci` includes it.
+
 ## Local hooks
 
 A pre-commit hook that runs `urzua check` catches findings before they reach CI. One command wires
