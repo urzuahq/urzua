@@ -5,7 +5,7 @@ Phase: '0'
 Track: header-format
 Implements: ADR-33
 Blocked-on: —
-Realized-by: code:.urzua/config.yaml#record_types@sha256:e92f9b9d2bfb4a9d0ee75c2240e0d993cf39f189c72ee40c9b5c8921dca0248b, code:.github/workflows/checks.yml@sha256:67df7e01529667ba05dc5356fa0da560e36bcb93d1c0136c53b570d2ed01d0bb
+Realized-by: code:.urzua/config.yaml#record_types@sha256:e92f9b9d2bfb4a9d0ee75c2240e0d993cf39f189c72ee40c9b5c8921dca0248b, code:.github/workflows/checks.yml@sha256:28bae836044bd2191bdfcbbcbfd80bfb66c28ff2282fcdf158c2348c24309b68
 ---
 # 3 — Convert this repo's own docs to yaml-frontmatter
 
@@ -22,7 +22,7 @@ The actual dogfooding step ADR-33 named as the real forcing function for this wo
 ## Done means
 
 - Every record type configured in this repository's `.urzua/config.yaml` declares `header_shape: yaml-frontmatter`. — evidence: code:.urzua/config.yaml#record_types@sha256:e92f9b9d2bfb4a9d0ee75c2240e0d993cf39f189c72ee40c9b5c8921dca0248b
-- Every ADR, RFC, spec, milestone and bug record parses under it, and `urzua check` over this repository reports no unreadable header. — evidence: code:.github/workflows/checks.yml@sha256:67df7e01529667ba05dc5356fa0da560e36bcb93d1c0136c53b570d2ed01d0bb
+- Every ADR, RFC, spec, milestone and bug record parses under it, and `urzua check` over this repository reports no unreadable header. — evidence: code:.github/workflows/checks.yml@sha256:28bae836044bd2191bdfcbbcbfd80bfb66c28ff2282fcdf158c2348c24309b68
 - The conversion was a one-time pass that shipped no tool, and nothing below the header changed. — waived: process-outcome -- a property of the one-time conversion of 2026-09-08, verified at the time by a before/after field-set comparison against every file (see the revision log); the scratch tool was never committed, so no file can evidence it now
 
 > **Revision log**
@@ -73,3 +73,4 @@ The actual dogfooding step ADR-33 named as the real forcing function for this wo
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 4588537c32c1 -> b6c9c0deaaad. Reason: ci.yml and checks.yml: every urzuahq/platform reference (changes, changeset, workflow-lint and ci-gate in ci.yml; rust.yml, install-knope and ci-gate in checks.yml) moves from v0.11.0 (736dd7eb) to v0.11.1 (9682b81b), whose only changes to these units are rust.yml's lint, build, shards and test jobs spelling their job in their concurrency groups instead of the empty github.job (so they no longer cancel each other) and workflow-lint's R2.no-github-job and spelled-out-job-id checks, which this repository's workflows pass; no input, output, job, step or gate in either file changed. The claim this record pins still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.urzua/config.yaml#record_types` (lines 84-639) 50732005fb33 -> e92f9b9d2bfb. Reason: .urzua/config.yaml's milestone schedule gained require_priority [Planned, InProgress] and max_in {P0: 3} (MILE-430's rules switched on); nothing else changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` b6c9c0deaaad -> 67df7e015296. Reason: checks.yml: the records gate's urzua-gate step no longer passes actors: true and sets skip-rules: diff.decider-required instead, so diff.decider-required is judged by decider.yml and not by this check **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 67df7e015296 -> 28bae836044b. Reason: checks.yml's build job gains one step after urzua harness status, which runs the agent CLI contract conformance action over the release binary the job already builds; no other step, job, trigger or permission changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

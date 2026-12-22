@@ -127,12 +127,7 @@ fn run_event(dir: &Path, event: &str) -> serde_json::Value {
 }
 
 fn bash(dir: &Path, script: &str) {
-    let status = Command::new("sh")
-        .args(["-c", script])
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success(), "{script}");
+    common::sh_in(dir, script);
 }
 
 fn which(name: &str) -> PathBuf {
