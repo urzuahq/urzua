@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:0e38f4632eef4fb77f3271af22ffe8783bd084cd634429f9376b79c4aee1861f, code:.github/workflows/checks.yml@sha256:b6c9c0deaaad72f67fcdcf763765d81aef384e69bd316c8b9a6dd3bd2b99605b, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:a8aad8eb9938756dbc6f2ee40e8dd4d0010163d64a205fc30b63dc0fceb0fa6c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
+Realized-by: code:.github/workflows/ci.yml@sha256:f6abad1807276710862b670eb691729573561208712351ef71e5752706cad95f, code:.github/workflows/checks.yml@sha256:67df7e01529667ba05dc5356fa0da560e36bcb93d1c0136c53b570d2ed01d0bb, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.33'
+Version: '0.34'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -47,15 +47,17 @@ falls back to the full lane for `Cargo.lock`, the toolchain, `.github/**`, share
 other members depend on, a deletion or rename, or more than thirty files; `ci.yml` adds one more fallback,
 any changed path outside `rust/crates/<package>/`, because the rust tests read the records, the
 configuration and the release tree. The merge queue and a push to `main` always take the full lane. The
-other jobs run in both lanes. **`full.yml`** runs every check except `changeset` and `authority-base`, with
+other jobs run in both lanes. **`full.yml`** runs every check except `changeset` and the `decider` workflow, with
 the rust tests on `ubuntu-latest` and `macos-latest`, nightly and on `workflow_dispatch`; its aggregate job
 is `full`, never `ci`, so it never satisfies the required check.
 
 The required check is the aggregate job **`ci`**. It `needs` every other job, runs `if: always()`, and
 runs platform's `ci-gate` unit, which fails when any of them failed, was cancelled or was skipped; the one
-allowed skips are `changeset` outside a pull request and `authority-base` on a push to `main`; `changes`
-is a need like any other. It is the only name a ruleset should require; the jobs
-nested inside a called workflow have unstable names (`ADR-95`).
+allowed skip is `changeset` outside a pull request; `changes` is a need like any other. `ci` judges
+the build and the tests only, never who may make a change: that is the second required check,
+**`decider gate`** (below), so a red `ci` is always a defect and a ruleset needs no bypass for a change
+waiting on a person's approval (`BUG-295`). `ci` and `decider gate` are the only names a ruleset should
+require; the jobs nested inside a called workflow have unstable names (`ADR-95`).
 
 Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope install are the
 org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.11.0`, `736dd7eb`);
@@ -90,11 +92,13 @@ workflow file.
   - **`build`**: `cargo build --release --locked`; `make rule-table-check` (the `SPEC-2` rule table is
     current); a fetch of the pull-request head refs into a private namespace, which
     `identity.open-pr-collision` reads (`ADR-93`; `check` never fetches); the **urzua gate** action over
-    the binary just built: `urzua check`, and on a pull request `urzua check --base origin/<base>` with the
-    author and approvers as `--actors`, reported as annotations and one updating comment. `base-ref` is the
+    the binary just built: `urzua check`, and on a pull request `urzua check --base origin/<base>`, with
+    `skip-rules: diff.decider-required`: the `--base` run is narrowed with `--rules` to every rule the
+    whole-tree run enabled except that one, which `decider gate` judges with the base branch's build
+    (`BUG-265`, `BUG-295`). Findings are reported as annotations and one updating comment. `base-ref` is the
     base branch on a pull request and the branch a queued commit will land on in a merge queue
     (`merge_group`), so the diff rules run for the commit about to merge; it is empty on a push and on a
-    tag, where only the whole-tree check runs. A merge-queue run has no pull request number, so it writes no actors file and judges a gated change as `info` (the pull request run judged it); an actors API outage likewise passes the gate with a warning unless `require_evidence` is on (`ADR-89`, rename pairing amendment). The workflow's `comment` input (default `"true"`) lets a
+    tag, where only the whole-tree check runs. The workflow's `comment` input (default `"true"`) lets a
     caller keep the gate from commenting; then `urzua harness status` (the installed hooks and commands have
     not drifted);
   - `.github/scripts/ci-tests.sh` defines the acceptance commands below for the workflow and the test
@@ -140,17 +144,23 @@ workflow file.
 - **`gate-released`** (`gate (pinned release)`): the pinned release, installed through the same unit an
   adopter uses (checksum and attestation verified), run over this repository's corpus as of that release
   tag. Its version, sha256 and ref are bumped together by hand when a release is cut.
-- **`authority-base`** (`authority gate (base branch build)`, `BUG-265`): on a pull request and in a merge
-  queue, `diff.decider-required` judged by a build the pull request cannot change. The `rust` job's gate
-  runs the pull request's own build, and `rust/` is not a protected path, so a pull request could change
-  the rule's code and pass its own authority gate. This job checks out the base branch at the workspace
-  root and the head under `head/`, builds the base branch's urzua (`cargo build --release --locked`,
+- **`decider gate`** (the `decider` workflow, `BUG-265`, `BUG-295`): its own workflow and its own
+  required check, never a need of `ci`. It runs on a pull request (`opened`, `synchronize`, `reopened`),
+  on a review (`pull_request_review`: `submitted`, `dismissed`) and in a merge queue, so the decider's
+  approval of the head commit turns it green without a push, a dismissal turns it red, and a push makes
+  an earlier approval stale. It judges `diff.decider-required` with a build the pull request cannot
+  change. The `rust` job's gate runs the pull request's own build, and `rust/` is not a protected path,
+  so a pull request could change the rule's code and pass its own authority gate. This job checks out the
+  base branch (the event's `pull_request.base.ref`, which a review event carries where `github.base_ref`
+  is empty) at the workspace root and the pull request's head commit (`pull_request.head.sha`, not the
+  event's merge ref) under `head/`, builds the base branch's urzua (`cargo build --release --locked`,
   restoring the `release` cache without writing it), copies the base branch's `.urzua/config.yaml` out of
   the checkout, and runs `.github/scripts/base-authority-gate.sh` on the head checkout: `urzua --config
   <base config> check --base origin/<base> --rules diff.decider-required,<the record-reading rules>`, with
-  the pull request's actors file (none in a merge queue, so a gated change is judged unproven, as in
-  `checks.yml`). The head's configuration is never loaded, so one the base build cannot parse is still
-  judged, and changing it is itself a protected-path change. The record-reading rules
+  the pull request's actors file (none in a merge queue, so a gated change is judged unproven). A run
+  whose checkout is not the head the actors file names (a push landed after the event) fails; the newer
+  head's own run decides. The head's configuration is never loaded, so one the base build cannot parse is
+  still judged, and changing it is itself a protected-path change. The record-reading rules
   (`identity.record-symlink-escapes`, `identity.collision`, `header.required-fields`,
   `header.case-variant-key`, `header.field-case-mismatch`, `status.undeclared-value`,
   `filename.identity-pattern`) are selected because the rule judges only a record it can read; their
@@ -159,9 +169,12 @@ workflow file.
   blocks. It fails closed: exit 2, never a pass, when there is no base build or configuration, the base
   ref is not in the checkout, `check` could not run, the report is not JSON, or a selected rule did not
   run. The verdict script and its planted cases (`base-authority-gate.test.sh`, run first) are taken from
-  the base branch; only before the script exists there is the head's copy used, with a warning. `ci`
-  requires the job, and allows it to skip only on a push. A pull request that changes its own workflow
-  is still run with that workflow (`ADR-89` section 4's accepted risk).
+  the base branch; only before the script exists there is the head's copy used, with a warning. The
+  base branch's `decider-gate.test.sh` then runs `actors.sh` and the verdict script with the base build
+  over a clone of the base: an agent's protected-path change fails with no approval, passes with the
+  decider's approval of the head and fails after a later push. Its concurrency group is per head commit,
+  so a review of an older head never cancels the newer head's run. A pull request that changes its own
+  workflow is still run with that workflow (`ADR-89` section 4's accepted risk).
 
 Concurrency is workflow-level, so a new commit on a pull request cancels the whole superseded run, and no
 other event does. GitHub's documented behaviour is that a queued run replaces the pending run in a group
@@ -450,3 +463,5 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-13 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/prepare-release.yml` f1c1a61778b5 -> feeb1717a47e. Reason: prepare-release.yml: the check-the-release-commit step admits M docs/reference/adopt.md and holds it to the release tag (unchanged with urzuahq/urzua@v<semver> tokens normalised, every token v<version>) (BUG-279); its error message names the adopt page; nothing else in the workflow changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Bumped to `0.33`. Documents `homebrew-tap.yml`, which writes the Homebrew formula to `urzuahq/homebrew-tap` on `workflow_run` after each successful `publish release` run of a merged release pull request, or by hand for a tag; the archives' digests and build provenance (pinned to `main` and the tagged commit) are checked before rendering, and the token job runs in the `homebrew-tap` environment, with its one-time setup; `ci.yml` and `full.yml` gain a `homebrew-formula` job running the renderer's tests, and the install-script paragraph no longer says no CI job runs `install-test.sh` (the `install-script` job does). **Why:** `MILE-217`'s last item asks for a Homebrew formula. `workflow_run` runs `main`'s copy of the workflow, which lets an environment limited to `main` gate a dispatch from any other branch. The workflow ships as a patch for the maintainer to apply, since `.github/workflows` is a protected path, and this spec describes it as that patch writes it. | **substantive** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 0a3b3814accd -> 0e38f4632eef. Reason: ci.yml gains a homebrew-formula job (checkout, then make homebrew-formula-test) and lists it in the ci job's needs; no other job changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.34`. `diff.decider-required` leaves `ci`: the `authority-base` job becomes the `decider` workflow's `decider gate`, its own required check, re-run on a review submitted or dismissed and judging the pull request's head commit; the records gate passes `skip-rules: diff.decider-required` to the gate action, which narrows `check --base` to every other enabled rule. **Why:** a decider failure is expected on every agent pull request that touches a protected path, so with `ci` the only required check those were merged through the ruleset's admin bypass, which merged #876 and #882 past failing tests (`BUG-295`). | **substantive** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 0e38f4632eef -> f6abad180727, `.github/workflows/checks.yml` b6c9c0deaaad -> 67df7e015296, `.github/actions/urzua-gate/test.sh` a8aad8eb9938 -> bdf072195e2b. Reason: ci.yml: the authority-base job is removed from the workflow, the ci job's needs and allow-skipped list; decider.yml carries the decider gate; checks.yml: the records gate's urzua-gate step no longer passes actors: true and sets skip-rules: diff.decider-required, so decider.yml judges that rule; test.sh: four added skip-rules cases **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
