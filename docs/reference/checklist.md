@@ -64,6 +64,7 @@ What each key means:
 | `items.evidence_marker`, `items.waiver_marker` | The words that start an evidence clause and a waiver clause. Neither may be a prefix of the other. |
 | `items.partial_status` | The status a partly met record is held at and repaired to. It must be in `values` and in `not_done`. |
 | `items.waiver_categories` | The reasons an item may be waived. A category may require a cited record (`cite: required`) or an expiry date (`expires: required`). |
+| `items.superseded` | Optional: `{status, waiver_category}`, a terminal `success` status for a finished record whose every item is waived with that category. `fix --apply` sets it; `check` reports it on a record whose items do not say so. |
 | `items.resolving_tiers` | Tiers at which an item's own evidence counts. Omitted means `delivered_tiers`. |
 
 The smallest declaration that loads is shorter still (no `transitions`, no `initial`, no waiver

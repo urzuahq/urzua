@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5QF32RM76Y50THPQEG
-Version: '0.32'
+Version: '0.33'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-core/src/status_model.rs@sha256:35822f120da1263aff16ec4bb34002b76626788d10f59532bc848e2b82e1afa1, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:4ab3b45287dac12350e32d6de36bd404179aef9bc94ac293cd24bcee93a7a95a, test:rust/crates/urzua-cli/tests/status_delivery_integration.rs@sha256:c2b1f70ed7a114e18dca61c2ced7531c96c414675f08366ccd4b643992e24f4d
+Realized-by: code:rust/crates/urzua-core/src/status_model.rs@sha256:c5ec30ebd82aa04c972720031cb426378115058c6532cfbb0472d8a169d299b9, test:rust/crates/urzua-cli/tests/record_types_own_config_integration.rs@sha256:4ab3b45287dac12350e32d6de36bd404179aef9bc94ac293cd24bcee93a7a95a, test:rust/crates/urzua-cli/tests/status_delivery_integration.rs@sha256:c2b1f70ed7a114e18dca61c2ced7531c96c414675f08366ccd4b643992e24f4d
 Author: beauwilliams
 Subject: 'The `milestone` record type -- this project''s own planned-work backlog as a checkable corpus.'
 Implements: ADR-34
@@ -32,8 +32,8 @@ record_types:
     known_fields: ["Stable-Id", "Implements", "Blocked-on", "Depends-on", "Blocks", "Realized-by", "Non-reference-ids"]
     revision_log: {marker: "**Revision log**", required: true}
     statuses:
-      values: ["Planned", "InProgress", "Done", "WontDo"]
-      success: ["Done"]
+      values: ["Planned", "InProgress", "Done", "WontDo", "Superseded"]
+      success: ["Done", "Superseded"]
       failure: ["WontDo"]
       progress: ["InProgress", "Done"]
       implementable: ["Planned", "InProgress", "Done"]
@@ -41,12 +41,15 @@ record_types:
       transitions:
         Planned: ["InProgress", "Done", "WontDo"]
         InProgress: ["Planned", "Done", "WontDo"]
-        Done: ["Planned", "InProgress"]
+        Done: ["Planned", "InProgress", "Superseded"]
+        Superseded: []
       delivery:
         delivered_tiers: ["Implemented", "Verified"]
         unevidenced_tiers: ["Not started"]
         not_done: ["Planned", "InProgress"]
         set_status: "Done"
+        items:
+          superseded: {status: "Superseded", waiver_category: "superseded-by-decision"}
     sections:
       from: headings
       required:
@@ -72,7 +75,7 @@ Per-record-type, not global — any type can shorten its own prefix without affe
 
 | Field | Values | Notes |
 |---|---|---|
-| `Status` | `Planned` \| `InProgress` \| `Done` \| `WontDo` | The realization axis for a milestone — orthogonal to whatever `Embodiment` on the RFC/ADR it implements is doing. `WontDo` is terminal, for work deliberately deferred or decided against — distinct from a milestone that is waiting (a specific, nameable blocker exists and the work is still intended), which is not a status: `Blocked` is derived from `Depends-on` and never written (`RFC-48`, `ADR-83`), so a waiting milestone stays `Planned` (or `InProgress` while it has started, which `sequence.status-agreement` reports if it is also blocked) and from leaving a milestone `Planned` (which misrepresents a reversed decision as still-pending work). Precedent: `bug`'s `WontFix`, `adr`'s `Rejected`/`Superseded` — every other record type in this corpus already has a terminal "decided against" state; milestone didn't until this version. |
+| `Status` | `Planned` \| `InProgress` \| `Done` \| `WontDo` \| `Superseded` | The realization axis for a milestone — orthogonal to whatever `Embodiment` on the RFC/ADR it implements is doing. `WontDo` is terminal, for work deliberately deferred or decided against — distinct from a milestone that is waiting (a specific, nameable blocker exists and the work is still intended), which is not a status: `Blocked` is derived from `Depends-on` and never written (`RFC-48`, `ADR-83`), so a waiting milestone stays `Planned` (or `InProgress` while it has started, which `sequence.status-agreement` reports if it is also blocked) and from leaving a milestone `Planned` (which misrepresents a reversed decision as still-pending work). Precedent: `bug`'s `WontFix`, `adr`'s `Rejected`/`Superseded` — every other record type in this corpus already has a terminal "decided against" state; milestone didn't until this version. `Superseded` is terminal too, but says the opposite of `WontDo`: the work was delivered and a later decision replaced it (`MILE-422`). See "A superseded milestone". |
 | `Phase` | a plain tag (`0`, `1`, ...) | Sequential grouping. Not a resolved pointer — no cross-referencing, just a bucket. `urzua roadmap` groups by it (`roadmap.group_by`). |
 | `Track` | a plain tag (`header-format`, `section-checks`, ...) | Parallel workstream. Also a plain tag, not a pointer; the roadmap groups by it within a phase. |
 | `Kind` | `build` or `decision` (the vocabulary `statuses.delivery.items.kind` declares); optional | What the milestone is, so what counts as done (`ADR-96` amendment of 2026-11-07). `decision`: every Done-means item cites a decided record or evidence above one. `build`, or no `Kind`: the delivered-tier rule. Declared only where the type declares `delivery.items.kind`; see "Done means as items". |
@@ -83,16 +86,30 @@ Per-record-type, not global — any type can shorten its own prefix without affe
 | `Blocked-on` | free text, optionally citing a record ID; optional | What has to be true before this milestone can move. Free text with no reference token stays legal ("a decision not yet made"); a real ID (`BUG-3`) is checked by `pointer.resolution` for resolution and by `narrative-field.stale` (ADR-42, generalized by MILE-90/ADR-44) for whether the target has since reached a terminal status. Declared as this type's one `narrative_fields` entry (MILE-90/ADR-44) — prose-tolerant, unlike `Implements`. Was a body section (`## Blocked on`) before this version — moved into the header (ADR-42) since it's the one field-shaped exception in the schema that hadn't been. |
 
 `Status` is mechanically validated against the declared `statuses`: `status.undeclared-value` reports a
-value outside the four, `status.transition-allowed` reports a move the `transitions` graph does not
+value outside the five, `status.transition-allowed` reports a move the `transitions` graph does not
 allow (on a `--base` run, against the merge base's copy), `status.unreachable-state` reports a declared
 value nothing reaches, and the `initial` set is the values a new milestone may carry. A milestone is
 filed `Planned`, or `Done` when the PR that files it delivers it; `Done` can be reopened to `Planned` or
-`InProgress`; `WontDo` is terminal. Which values are `success` and `failure` is this declaration's, not
+`InProgress`; `WontDo` and `Superseded` are terminal. Which values are `success` and `failure` is this declaration's, not
 the engine's.
 
 History is the existing revision-log model (RFC-6), reused unmodified: a milestone's `Status`
 transitions are recorded as dated, classified revision-log entries on the milestone record itself,
 not a separate mechanism.
+
+## A superseded milestone
+
+A milestone whose work was delivered and then replaced by a later decision can state `Superseded`
+(`MILE-422`). The type declares it under `statuses.delivery.items.superseded` (`SPEC-3`), here
+`{status: Superseded, waiver_category: superseded-by-decision}`; the engine names neither. The status is a
+`success` status, so it counts as finished and a milestone that `Depends-on` one is not blocked by it. It is
+reached only from `Done` and is terminal (`Done: [..., Superseded]`, `Superseded: []`).
+
+It is held to the items. `urzua fix --apply` moves a `Done` milestone to it when every Done-means item is
+waived `superseded-by-decision` and none resolves. `urzua check` reports an error no waiver silences
+(`status.delivery-agreement`, variant `superseded-without-supersession`) on a milestone that states it while
+any item is unmet, met by evidence or waived for another reason, or while it has no items. No existing
+milestone has all its items superseded, so none carries it yet; it is declared for the first that does.
 
 ## Required sections
 
@@ -103,7 +120,7 @@ milestone derives them from its What and Why; a `Done` milestone states the crit
 "done" is judged against them and not against the What, and a closure that does not meet its What is
 reopened rather than left `Done`. Where it fits, the criteria include that the capability is exercised in
 the repository's own configuration and records, not only by unit tests. A `WontDo` milestone is exempt
-(`exempt_statuses`): it will never be done, so it has no criteria to meet. The template
+(`exempt_statuses`): it will never be done, so it has no criteria to meet. A `Superseded` milestone is not: it was delivered, and its Done means items are what `Superseded` is checked against, so it keeps the section and the type's `exempt_statuses` does not list it. The template
 (`.urzua/templates/milestone.md`) carries the section, scaffolded as list items (the shape a type that
 declares `statuses.delivery.items` requires) so a fresh `urzua new milestone` reports no
 `status.done-items-shape` finding before it is filled, and `/milestone` fills it.
@@ -362,3 +379,5 @@ to another record — nothing to check for resolution, no cycle risk, no new rul
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` 5a4f1cda1184 -> 35822f120da1. Reason: status_model.rs: StatusDecl gains the paused list with its is_paused_status accessor and load validation (subset of values, disjoint from success, failure, progress and blocked); every existing list, check and accessor is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` c54ac806e2c9 -> 579c5a053dd5. Reason: Read the diff of each re-pinned file against main since the old pin (MILE-227, `urzua audit` removed), and the claim each record makes about it still holds. record_types_own_config_integration.rs: the supersession-reciprocity test is renamed `check_reports_a_one_directional_supersession_and_passes_a_reciprocated_one` and runs `check` instead of `audit` over the same fixtures with the same assertions; the other tests unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/record_types_own_config_integration.rs` 579c5a053dd5 -> 4ab3b45287da. Reason: record_types_own_config_integration.rs: the milestone fixture that must pass this repository's own config now states Priority: P2, since that config requires a priority at Planned; no assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-22 | Bumped to `0.33`. Adds the terminal `Superseded` status (a `success` status reached from `Done`), its `statuses.delivery.items.superseded` declaration and the section "A superseded milestone"; `exempt_statuses` does not list it, because a superseded milestone keeps its Done means. **Why:** `MILE-422`, `ADR-117`; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` 35822f120da1 -> c5ec30ebd82a. Reason: status_model.rs: config load now validates statuses.delivery.items.superseded (validate_superseded: status must be a declared success status outside not_done, the waiver category declared, and transitions must reach it from every other success status); no other status validation changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

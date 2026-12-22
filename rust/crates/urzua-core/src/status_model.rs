@@ -998,7 +998,7 @@ fn validate_items(
 
 /// `statuses.delivery.items.superseded` is refused at load when it would be
 /// inert or unrepairable (`MILE-422`): a status outside `values`, one that is
-/// not terminal, one a record is still working toward, a waiver category the
+/// not a `success` status, one a record is still working toward, a waiver category the
 /// type does not declare, or a graph `fix` could not follow from a finished
 /// status.
 fn validate_superseded(
@@ -1014,9 +1014,9 @@ fn validate_superseded(
             "`{key}.status` names '{status}', which is not in `values`"
         ));
     }
-    if !d.is_terminal(status) {
+    if !d.is_success(status) {
         return Err(format!(
-            "`{key}.status` names '{status}', which is neither a `success` nor a `failure` status: a superseded record is finished"
+            "`{key}.status` names '{status}', which is not a `success` status: a superseded record counts as finished, so a dependent is not blocked by it"
         ));
     }
     if delivery.not_done.iter().any(|s| s == status) {

@@ -273,7 +273,25 @@ fn a_superseded_status_that_fix_could_not_reach_is_refused_at_load() {
         (
             "not-terminal",
             declared().replace("status: Superseded", "status: InProgress"),
-            "neither a `success` nor a `failure` status",
+            "not a `success` status",
+        ),
+        (
+            "failure-status",
+            declared().replace("status: Superseded", "status: WontDo"),
+            "not a `success` status",
+        ),
+        (
+            "undeclared",
+            declared().replace("status: Superseded", "status: Gone"),
+            "not in `values`",
+        ),
+        (
+            "not-done",
+            declared().replace(
+                "not_done: [Planned, InProgress]",
+                "not_done: [Planned, InProgress, Superseded]",
+            ),
+            "`delivery.not_done`",
         ),
     ] {
         let dir = repo(name, &config, "Done", SUPERSEDED_ITEMS);
@@ -285,5 +303,35 @@ fn a_superseded_status_that_fix_could_not_reach_is_refused_at_load() {
             stderr.contains(expected) || stdout.contains(expected),
             "{name}: {stderr}{stdout}"
         );
+    }
+}
+
+#[test]
+fn a_dependent_of_a_superseded_milestone_is_not_blocked() {
+    let base = declared()
+        .replace(
+            "rules:\n",
+            "relation_pairs:\n  - {name: sequencing, forward: Depends-on, inverse: Blocks, reciprocity: none, acyclic: true}\nroadmap:\n  pairs: [sequencing]\nrules:\n  sequence.status-agreement: error\n",
+        )
+        .replace(
+            "known_fields: [Realized-by]",
+            "known_fields: [Realized-by, Depends-on, Blocks]\n    pointer_fields: [Depends-on, Blocks]",
+        );
+    for (upstream, blocked) in [("Superseded", false), ("Planned", true)] {
+        let dir = repo(
+            &format!("dep-{upstream}"),
+            &base,
+            upstream,
+            SUPERSEDED_ITEMS,
+        );
+        std::fs::write(
+            dir.join("docs/milestones/MILE-2-n.md"),
+            "---\nStatus: InProgress\nDepends-on: MILE-1\n---\n# Y\n\n## Done means\n\n- Later work. — waived: not-applicable -- none\n",
+        )
+        .unwrap();
+        common::git(&dir, &["add", "-A"]);
+        let report = parsed(&run(&dir, &["check"]));
+        let found = findings(&report, "sequence.status-agreement");
+        assert_eq!(!found.is_empty(), blocked, "{upstream}: {report}");
     }
 }

@@ -474,6 +474,57 @@ pub fn status_delivery_agreement(
     )
 }
 
+fn fix_apply_argv(record: &Record) -> [String; 7] {
+    [
+        "urzua",
+        "fix",
+        "--apply",
+        "--ids",
+        &record.path.display().to_string(),
+        "--actor",
+        "agent",
+    ]
+    .map(str::to_string)
+}
+
+fn delivered_then_superseded_report(
+    record: &Record,
+    config: &Config,
+    judged: &DeliveryJudgement,
+    superseded_status: &str,
+    category: &str,
+) -> (String, ActionSource) {
+    (
+        format!(
+            "{} is '{}', but every {} item is waived `{category}`: the work was delivered and a decision superseded it; set {} to '{superseded_status}' (`urzua fix --apply` does)",
+            judged.status_field,
+            judged.status,
+            items_section(config, &record.record_type),
+            judged.status_field
+        ),
+        ActionSource::new("delivery-superseded").argv(fix_apply_argv(record)),
+    )
+}
+
+fn superseded_without_supersession_report(
+    record: &Record,
+    config: &Config,
+    judged: &DeliveryJudgement,
+    superseded_status: &str,
+    category: &str,
+    unmet: &[String],
+) -> (String, ActionSource) {
+    (
+        format!(
+            "{} is '{superseded_status}', which says a decision superseded the delivered work, but not every {} item is waived `{category}`: {}",
+            judged.status_field,
+            items_section(config, &record.record_type),
+            unmet.join("; ")
+        ),
+        ActionSource::new("superseded-without-supersession"),
+    )
+}
+
 /// The finding for a judgement that disagrees; `None` when it agrees.
 fn delivery_finding(
     record: &Record,
@@ -490,15 +541,7 @@ fn delivery_finding(
                 "{} is '{}', but the evidence computes to '{}', from {}: the work reads as delivered; set {} to '{set_status}' (`urzua fix --apply` does)",
                 judged.status_field, judged.status, judged.tier, judged.evidence, judged.status_field
             ),
-            ActionSource::new("delivery-not-done").argv([
-                "urzua",
-                "fix",
-                "--apply",
-                "--ids",
-                &record.path.display().to_string(),
-                "--actor",
-                "agent",
-            ]),
+            ActionSource::new("delivery-not-done").argv(fix_apply_argv(record)),
         ),
         // No single correct value exists and `fix` writes nothing for it,
         // so no command is offered.
@@ -514,15 +557,7 @@ fn delivery_finding(
                 "{} is '{}', but {} resolve, from {}: the work has begun{}; set {} to '{partial_status}' (`urzua fix --apply` does)",
                 judged.status_field, judged.status, judged.evidence_counts(), judged.evidence, judged.cap_note(partial_status), judged.status_field
             ),
-            ActionSource::new("delivery-partial-not-started").argv([
-                "urzua",
-                "fix",
-                "--apply",
-                "--ids",
-                &record.path.display().to_string(),
-                "--actor",
-                "agent",
-            ]),
+            ActionSource::new("delivery-partial-not-started").argv(fix_apply_argv(record)),
         ),
         // A derived-blocked record is not written a `progress` status
         // (`sequence.status-agreement` would refuse it): the finding
@@ -538,33 +573,12 @@ fn delivery_finding(
             line = unresolved.first().map(|u| u.line);
             unresolved_items_report(record, config, decl, judged, unresolved, reopen_to)
         }
-        DeliveryDisagreement::DeliveredThenSuperseded { superseded_status, category } => (
-            format!(
-                "{} is '{}', but every {} item is waived `{category}`: the work was delivered and a decision superseded it; set {} to '{superseded_status}' (`urzua fix --apply` does)",
-                judged.status_field,
-                judged.status,
-                items_section(config, &record.record_type),
-                judged.status_field
-            ),
-            ActionSource::new("delivery-superseded").argv([
-                "urzua",
-                "fix",
-                "--apply",
-                "--ids",
-                &record.path.display().to_string(),
-                "--actor",
-                "agent",
-            ]),
-        ),
-        DeliveryDisagreement::SupersededWithoutSupersession { superseded_status, category, unmet } => (
-            format!(
-                "{} is '{superseded_status}', which says a decision superseded the delivered work, but not every {} item is waived `{category}`: {}",
-                judged.status_field,
-                items_section(config, &record.record_type),
-                unmet.join("; ")
-            ),
-            ActionSource::new("superseded-without-supersession"),
-        ),
+        DeliveryDisagreement::DeliveredThenSuperseded { superseded_status, category } => {
+            delivered_then_superseded_report(record, config, judged, superseded_status, category)
+        }
+        DeliveryDisagreement::SupersededWithoutSupersession { superseded_status, category, unmet } => {
+            superseded_without_supersession_report(record, config, judged, superseded_status, category, unmet)
+        }
     };
     let computed = match judged.disagreement.as_ref()? {
         DeliveryDisagreement::DeliveredButNotDone { set_status } => Some(set_status.as_str()),

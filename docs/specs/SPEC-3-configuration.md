@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.218'
+Version: '0.219'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9fdd15692c3f9477e3af151d906f7948d9d260f23298926a606d70b474afacd9, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -3163,6 +3163,22 @@ from the items only: a record-level `Realized-by` locator never makes an opted-i
 though item locators are evidence for `Embodiment`, drift, `embodiment.locator-exists` and
 `fix --rebaseline` as `Realized-by` locators are.
 
+`items.superseded` (optional, `MILE-422`) declares a terminal status for a delivered record whose work a
+later decision replaced: `status` (a declared `success` status) and `waiver_category` (a category the type
+declares under `waiver_categories`). The engine names neither. `urzua fix --apply` moves a record at a `success`
+status to `status` when every item is waived with `waiver_category` and none resolves; `status.delivery-agreement`
+reports, as an error no waiver silences, a record that states `status` while any item is unmet, resolved or
+waived for another category, or while it has no items. The status counts as finished, so a dependent is not
+blocked by it. Omitted keeps today's behaviour. It is refused at load when `status` is not in `values`, is not a
+`success` status, is in `not_done`, when `waiver_category` is not declared, or when `transitions` has no edge to
+it from another `success` status. A type that exempts a status from its required sections lists `Superseded`
+there only deliberately: the record keeps its items.
+
+```yaml
+      items:
+        superseded: {status: "Superseded", waiver_category: "superseded-by-decision"}
+```
+
 ### Sticky Embodiment states (`MILE-148`)
 
 Some `Embodiment` values are a human's decision that no evidence can reproduce, such as
@@ -3650,3 +3666,4 @@ proves this configuration produces the three findings.
 > | 2026-12-16 | Bumped to `0.217`. `protected-paths.judge`: a `command` that names a file in the repository runs it as committed (`HEAD` at edit time, the merge base in CI), not as the work tree holds it. **Why:** the first review of pull request 891 found that a judge script read from the checkout let a change decide its own judgement (`MILE-439`). | **substantive** |
 > | 2026-12-21 | Bumped to `0.218`. Removes the `hooks` key that chose what a hook does when urzua cannot run; a configuration that still names it is refused as an unknown key under `hooks` (exit 2), and what a hook does then is not configurable. **Why:** A hook that cannot run urzua reports and lets the action through, with no key, flag or variable to turn that into a block: `ADR-107` item 2 (the key, `URZUA_HOOKS_ON_NOT_RUN` and the `hooks run` exit code 3 are removed, no replacement), kept by `ADR-114` item 1, and the agent CLI contract's RFC-9 section 4, which forbids anything changing a declared `cannot_run` posture; `MILE-368`. | **substantive** |
 > | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 3193abd24ef8 -> 9fdd15692c3f. Reason: config.rs: HooksDecl loses the on_not_run field and the HookOnNotRun enum (the removed hooks key), so a configuration naming it is an unknown key under hooks; no other config behaviour changed, so the pinned claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-22 | Bumped to `0.219`. Documents `statuses.delivery.items.superseded` (`status`, `waiver_category`): the opt-in terminal `success` status for a delivered record whose every item a decision superseded, the move `fix` makes, the error `check` reports and the load errors. **Why:** `MILE-422`, `ADR-117`; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there."; a configuration that omits the key is unchanged. | **substantive** |
