@@ -1965,6 +1965,10 @@ pub struct NewReport {
     /// author still has to fill. Always present; empty when `new`
     /// filled every field it wrote.
     pub to_fill: Vec<crate::new_record::FieldToFill>,
+    /// The header fields `new` started at the first option of the template's
+    /// line for them: starting values the author may change.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub option_defaults: Vec<crate::new_record::OptionDefault>,
     /// Where the status `new` wrote came from; `null` when the type
     /// declares no `statuses`.
     pub status_from: Option<crate::new_record::StatusFrom>,

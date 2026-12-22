@@ -255,8 +255,15 @@ fn new(run: &mut Run, root: &Path, ty: &str, title: &str) -> Outcome {
         .ok_or_else(|| refuse("internal", "urzua new reported no record path"))?;
     run.record = Some(path.clone());
     let scaffold = scaffold_of(root, &path);
+    let defaulted: Vec<String> = first_of(&out, "option_defaults")
+        .and_then(|d| d.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.get("field").and_then(|f| f.as_str()).map(str::to_string))
+        .collect();
     std::fs::create_dir_all(scaffold.parent().unwrap_or(&snapshots(root)))
-        .and_then(|()| std::fs::copy(&path, &scaffold))
+        .and_then(|()| std::fs::read_to_string(&path))
+        .and_then(|text| std::fs::write(&scaffold, blank_fields(&text, &defaulted)))
         .map_err(|e| {
             refuse(
                 "environment",
@@ -264,6 +271,26 @@ fn new(run: &mut Run, root: &Path, ty: &str, title: &str) -> Outcome {
             )
         })?;
     Ok(0)
+}
+
+/// `text` with the header value of each field in `fields` emptied: a starting
+/// value the author may change is, in the snapshot, a field left empty.
+fn blank_fields(text: &str, fields: &[String]) -> String {
+    let mut in_header = false;
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        if line.trim_end() == "---" {
+            in_header = i == 0;
+        }
+        let key = line.split(':').next().unwrap_or("");
+        if in_header && i > 0 && line.contains(':') && fields.iter().any(|f| f == key) {
+            out.push_str(key);
+            out.push_str(":\n");
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// The header problems of `now` against the scaffold: a field renamed, added,
@@ -333,9 +360,49 @@ fn finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
     check_record(run, path, &format!("wrote {path}"))
 }
 
+/// What an amendment is judged against, all read from the configuration:
+/// the record type's revision log and the dated amendment form that
+/// `section.amendment-dated` declares.
+struct AmendmentForm {
+    log_id: urzua_core::config::RevisionLogId,
+    shape: urzua_core::config::RevisionLogShape,
+    /// `appendable_sections`; empty when the rule declares none.
+    dated: Vec<regex::Regex>,
+}
+
+impl AmendmentForm {
+    fn of(config: &urzua_core::config::Config, path: &str) -> Self {
+        let record_type = config
+            .record_types
+            .iter()
+            .find(|(_, t)| t.governs_path(Path::new(path)))
+            .map(|(name, _)| name.as_str())
+            .unwrap_or_default();
+        let opts: urzua_core::rules::AmendmentDatedOpts =
+            config.rule_opts(urzua_core::rules::RULE_SECTION_AMENDMENT_DATED);
+        AmendmentForm {
+            log_id: config.revision_log_id(record_type),
+            shape: config.revision_log_shape(record_type),
+            dated: opts
+                .appendable_sections
+                .iter()
+                .filter_map(|p| regex::Regex::new(p).ok())
+                .collect(),
+        }
+    }
+}
+
 /// The problems of an amendment: every removed line is a change to existing
-/// text, and it adds a dated amendment section and a revision-log row.
-fn amendment_problems(diff: &str, path: &str) -> Vec<String> {
+/// text, and it adds a dated amendment section and a revision-log row. The row
+/// is counted by the reader `check` uses, before and after (`BUG-299`); the
+/// section is an added `##` heading in the declared dated form, or any added
+/// `##` heading where the configuration declares none.
+fn amendment_problems(
+    diff: &str,
+    (before, after): (&str, &str),
+    path: &str,
+    form: &AmendmentForm,
+) -> Vec<String> {
     let mut in_hunk = false;
     let mut removed = 0;
     for line in diff.lines() {
@@ -348,24 +415,45 @@ fn amendment_problems(diff: &str, path: &str) -> Vec<String> {
     if removed != 0 {
         return vec![format!("refusing; an amendment only adds lines, and {removed} existing line(s) of {path} were changed or removed")];
     }
-    if !diff.lines().any(|l| l.starts_with("+## Amendment (")) {
+    let dated_heading = diff.lines().any(|l| {
+        l.strip_prefix("+## ").is_some_and(|heading| {
+            form.dated.is_empty() || form.dated.iter().any(|d| d.is_match(heading.trim()))
+        })
+    });
+    if !dated_heading {
         return vec![format!(
-            "refusing; no added '## Amendment (YYYY-MM-DD): ...' section in {path}"
+            "refusing; no added dated amendment section in {path} (a `##` heading in the form section.amendment-dated declares)"
         )];
     }
-    if !diff.lines().any(|l| l.starts_with("+> |")) {
+    let rows =
+        |text: &str| urzua_core::rules::revision_log_rows(text, &form.log_id, &form.shape).len();
+    if rows(after) <= rows(before) {
         return vec![format!("refusing; no added revision-log row in {path}")];
     }
     Vec::new()
 }
 
-fn amend_finish(run: &mut Run, path: &str) -> Outcome {
+fn amend_finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
     if !Path::new(path).is_file() {
         return Err(refuse("usage", format!("{path} does not exist")));
     }
     let diff = git(&["diff", "-U0", "HEAD", "--", path])
         .ok_or_else(|| refuse("environment", format!("git diff of {path} failed")))?;
-    if let Some(problem) = amendment_problems(&diff, path).into_iter().next() {
+    let config_path = crate::discovery::default_config_path(root);
+    let config = crate::discovery::load_config(&config_path).map_err(|f| {
+        refuse(
+            "environment",
+            format!("could not read the configuration: {}", f.message),
+        )
+    })?;
+    let before = git(&["show", &format!("HEAD:{path}")]).unwrap_or_default();
+    let after = std::fs::read_to_string(path)
+        .map_err(|e| refuse("environment", format!("could not read {path}: {e}")))?;
+    let form = AmendmentForm::of(&config, path);
+    if let Some(problem) = amendment_problems(&diff, (&before, &after), path, &form)
+        .into_iter()
+        .next()
+    {
         return Err(refuse("usage", problem));
     }
     git_add(path)?;
@@ -501,7 +589,7 @@ fn step_of(run: &mut Run, step: &str, args: &[String]) -> Outcome {
         }
         ("amend-finish", [path]) => {
             run.record = Some((*path).to_string());
-            amend_finish(run, path)
+            amend_finish(run, &root, path)
         }
         ("repin", [path, rest @ ..]) if rest.len() <= 1 => {
             run.record = Some((*path).to_string());
@@ -618,17 +706,40 @@ mod tests {
         assert!(!removed.is_empty());
     }
 
+    fn form(yaml_tail: &str) -> AmendmentForm {
+        let config = urzua_core::config::parse(&format!(
+            "schema_version: 2\nrecord_types:\n  note:\n    dir: docs/notes\n    required_fields: []\n    revision_log: {{heading: \"Revision log\"}}\n{yaml_tail}"
+        ))
+        .unwrap();
+        AmendmentForm::of(&config, "docs/notes/NOTE-1-x.md")
+    }
+
     #[test]
     fn an_amendment_only_adds() {
-        let ok = "--- a/x\n+++ b/x\n@@ -9,0 +10,3 @@\n+## Amendment (2026-11-17): y\n+> | 2026-11-17 | z |\n";
-        assert!(amendment_problems(ok, "x").is_empty());
+        let f = form("");
+        let log = "## Revision log\n\n| Date | Change | Class |\n|---|---|---|\n";
+        let before = format!("# x\n\n{log}| 2026-11-04 | Filed. | **substantive** |\n");
+        let after = format!("{before}| 2026-11-17 | z | **substantive** |\n");
+        let ok = "@@ -9,0 +10,3 @@\n+## Amendment (2026-11-17): y\n+| 2026-11-17 | z |\n";
+        assert!(amendment_problems(ok, (&before, &after), "x", &f).is_empty());
         let removes = format!("{ok}@@ -3 +3 @@\n-old\n+new\n");
-        assert!(amendment_problems(&removes, "x")[0].contains("1 existing line"));
-        assert!(amendment_problems("@@ -1,0 +2 @@\n+> | r |\n", "x")[0]
-            .contains("no added '## Amendment"));
         assert!(
-            amendment_problems("@@ -1,0 +2 @@\n+## Amendment (d): t\n", "x")[0]
-                .contains("revision-log row")
+            amendment_problems(&removes, (&before, &after), "x", &f)[0].contains("1 existing line")
+        );
+        assert!(
+            amendment_problems("@@ -1,0 +2 @@\n+| r |\n", (&before, &after), "x", &f)[0]
+                .contains("no added dated amendment section")
+        );
+        assert!(amendment_problems(
+            "@@ -1,0 +2 @@\n+## Amendment (d): t\n",
+            (&before, &before),
+            "x",
+            &f
+        )[0]
+        .contains("revision-log row"));
+        let dated = form("rules:\n  section.amendment-dated:\n    level: error\n    decision_types: {note: [Open]}\n    amendment_marker: ['^Amend']\n    appendable_sections: ['^Amended on']\n");
+        assert!(
+            amendment_problems(ok, (&before, &after), "x", &dated)[0].contains("dated amendment")
         );
     }
 

@@ -454,7 +454,7 @@ fn judge_and_harness_run_edit_give_the_same_verdict() {
 
 /// The same parity over this repository's own corpus, read only: an unchanged
 /// record, a body edit of one, its configuration (reported, not refused, at
-/// edit time under `refuse_at_edit`) and a workflow, which is refused.
+/// edit time under `refuse_at_edit`) and a release workflow, which is refused.
 #[test]
 fn judge_and_harness_run_edit_agree_on_this_repository() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -466,7 +466,7 @@ fn judge_and_harness_run_edit_agree_on_this_repository() {
     let spec = "docs/specs/SPEC-24-the-harness-request-verdict-and-adapter-layout.md";
     let text = std::fs::read_to_string(root.join(spec)).unwrap();
     let config = std::fs::read_to_string(root.join(".urzua/config.yaml")).unwrap();
-    let workflow = ".github/workflows/checks.yml";
+    let workflow = ".github/workflows/publish-release.yml";
     let checks = std::fs::read_to_string(root.join(workflow)).unwrap();
     assert_parity(&root, spec, &text);
     assert_parity(&root, spec, &format!("{text}\nA trailing line.\n"));

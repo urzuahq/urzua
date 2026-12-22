@@ -119,4 +119,6 @@ This directory holds urzua's ADRs, one `ADR-N-slug.md` file each. This index is 
 - [A record type can take its ids from file or folder names](ADR-112-a-record-type-can-take-its-ids-from-file-or-folder-names.md)
 - [A fixed bug's test is its cited evidence, and the bug coverage gate is urzua rules](ADR-113-a-fixed-bug-s-test-is-its-cited-evidence-and-the-bug-coverage-gate-is-urzua-rules.md)
 - [Guardrails are sized by risk: a hook that cannot run urzua reports, and the edit-time refusal narrows](ADR-114-guardrails-are-sized-by-risk-a-hook-that-cannot-run-urzua-reports-and-the-edit-time-refusal-narrows.md)
+- [A record's Embodiment can say that only part of it is built](ADR-115-a-record-s-embodiment-can-say-that-only-part-of-it-is-built.md)
+- [Work in urzuahq repositories is tracked as urzua records, and each repository states the rule in its own agent instructions](ADR-116-work-in-urzuahq-repositories-is-tracked-as-urzua-records-and-each-repository-states-the-rule-in-its-own-agent-instructions.md)
 <!-- urzua:index:end -->

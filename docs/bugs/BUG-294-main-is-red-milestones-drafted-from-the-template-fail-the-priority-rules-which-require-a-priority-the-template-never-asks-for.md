@@ -30,10 +30,11 @@ final head, so the failure first showed on `main`.
 
 - Pull request 876, the priority rules.
 - Pull request 880, which makes `urzua new` draft the first listed option and so writes a default
-  `Priority`; it replaces this hint line.
+  `Priority`; it replaces this hint line (see the 2026-12-16 revision row).
 
 > **Revision log**
 >
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-16 | Initial record, filed `Fixed` with its fix. **Why:** main was red on 0548ba3. | **structural** |
+> | 2026-12-16 | Pull request 880 replaced the template's `Priority` hint line with `Priority: P2 \| P0 \| P1 \| P3`, which `urzua new` drafts as `P2`; the tests' fill helper no longer sets `Priority`. **Why:** the hint line was only a stopgap until `urzua new` took the first listed option. | **structural** |

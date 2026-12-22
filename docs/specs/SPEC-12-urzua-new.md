@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5C0WX34AQKF79DQDS5
-Version: '0.45'
+Version: '0.48'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:4acedeb54de0a0ffc77dd26a37f3a77d01fc8f531f243f5b0f1d733179d23dbf, code:rust/crates/urzua-core/src/new_record.rs@sha256:2a04e62b33abf8d1f5fba1b8c84a5633b2ade36ac03c423e58c39c783efe95a4, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
+Realized-by: code:rust/crates/urzua-cli/src/commands/new.rs@sha256:e67d59986c78b2ccca136584822934122c74c618e45adfcd2425759ed02b73ca, code:rust/crates/urzua-core/src/new_record.rs@sha256:c3897c3a95cbd26a9cb5d9780ac6980fa29541129b444d67a99e7631479a51c7, test:rust/crates/urzua-cli/tests/new_integration.rs@sha256:e25c6bfd1efb4450ea25e70da2703a41e423deb210d4410f4534f1ed7f13fb3b
 Author: beauwilliams
 Subject: '`urzua new` -- generating a record''s initial content with a real stable ID assigned.'
 Implements: ADR-27
@@ -47,9 +47,31 @@ other field is a decision a human makes and is written as the next section says.
 colon: the same YAML null as `Kind: null`, read the same by every rule), required or optional, whenever
 the type's header carries the field; the set and order of fields `new` writes is unchanged, so an
 author fills an optional field without adding a line. `new` never writes `—` on the author's behalf
-(it asserts "deliberately no value") and never copies a template's text into a header field. The date,
+(it asserts "deliberately no value") and never copies a template's prose into a header field. The date,
 author and status are filled only in a field the type requires; a field only the template lists is
-written empty like any other.
+written empty like any other, except as the next paragraph says.
+
+A template header line whose value lists options is the exception: `new` writes the first option, in
+any field, so a repository decides a field's starting value in its own template and the engine names
+no field. A value lists options when it has two or more `|`-separated parts and every part is a single
+token (no whitespace) that is not template text: not blank, not read as a placeholder or pending marker by the type's vocabularies (its
+`statuses.placeholders` and `statuses.pending`, else the built-in words, `pending` and a `NNNN`
+reference such as `RFC-NNNN`), and not wrapped in `<>` or backticks, a whole value included
+(`<a | b>`). `P2 | P0 | P1 | P3` yields `P2`; `Not started | Specified`,
+`<value> | other`, `` `a` | `b` `` and prose with a `|` in it yield nothing, and the field stays empty
+and in `to_fill`. `N/A` and `RFC-N` are values, as `classify` reads them. A field the type declares a
+vocabulary for (`field_values`) takes the first option only when the vocabulary lists it. A field
+`new` does not decide never takes an option: the status field (which keeps its configured start,
+`statuses.initial`, else the first of `statuses.values`, and stays empty when the type does not require
+it), the fields of the type's other relation roles (the embodiment state and locator, the
+supersession), and any field a status rule sets by an act of deciding: a `statuses.require` rule whose
+`when` leaves out the status the record starts at (an ADR's `Deciders`, required only at `Accepted`),
+or a `statuses.forbid` rule whose `when` names it (a rule with no `when` applies at every status, the starting one included). A field required at the starting status keeps its
+default. The option is a starting value, not one `new` decided: the report
+lists it in `option_defaults`, `explain --types` lists it under the type's `template`, and neither
+`header.scaffold-mismatch` nor `harness record finish` holds the author to it. Decided by the
+maintainer, option c of the template-defaults choice (decision ref 4049); the exclusions and the
+vocabulary rule are the builder's, pending maintainer review.
 
 Accepted by the maintainer on 2026-11-17, in his words: "leave it empty and tell the agent what to
 fill ... that means it doesn't get filled with data that shouldn't be in there. The agent should
@@ -360,3 +382,10 @@ steps and in seconds, for each record type.
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 8cd906c23e2a -> 050d28e49d39, `rust/crates/urzua-core/src/new_record.rs` 7f1278fc462c -> 2a04e62b33ab. Reason: Read the diff of each pinned file. new.rs: run dispatches to run_numbered (the former body, unchanged apart from borrowing) or run_named for a type declaring identity {from: name}, which takes --name or a title-derived name, assigns no number and refuses a taken name; --name on a numbered type is refused; display_number is reported as before; new_record.rs: NewRecordParams gains h1_name_id, false in every existing case and set only for a name-id type, whose H1 is the title alone; tests set the field; numbered rendering is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 050d28e49d39 -> 4069a8ce22f2. Reason: new.rs: writes <dir>/<name>/<entry> for a folder type and numbers past folder names, including on other refs **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 4069a8ce22f2 -> 4acedeb54de0. Reason: MILE-234 read the diff of each pinned file: new.rs: passes new.stale_lock_seconds to acquire_lock, nothing else changed. The pinned claim still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.46`. A template header line listing single-token options drafts its first option in any field; the status field and the other fields `new` does not decide never take one, a declared vocabulary must list the option, and the report and `explain --types` list option defaults, which no scaffold comparison holds the author to. Pins re-baselined for this change. **Why:** decision ref 4049, the maintainer's choice of option c: `urzua new` takes the first listed value for any field whose template line lists options, so a repository's own default (a milestone's `Priority: P2`) lives in its template and a fresh draft passes `schedule.require_priority`. | **substantive** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 2a04e62b33ab -> 375c5a69e458. Reason: Read the diff of each pinned file. new_record.rs: added first_option and UnsetFields::first_option, and render_yaml_with writes a template line's first single-token option for a field new has no other value for; the status field still starts at the declared initial status, and two unit tests changed their template text so it is no longer an options list. milestone.md template: one added line, Priority with options P2 P0 P1 P3. SPEC-12 describes the first-option rule at Version 0.46. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/new.rs` 4acedeb54de0 -> e67d59986c78, `rust/crates/urzua-core/src/new_record.rs` 375c5a69e458 -> 7742fe2c286f. Reason: Read the diff of each pinned file. new_record.rs: option defaults skip the status field and fields a relation role or a status require or forbid rule names, take the first option only when the declared vocabulary lists it, and treat a placeholder part as no list; scaffold_record_detailed and ScaffoldSpec.option_defaults let header.scaffold-mismatch compare without them. new.rs and report.rs: the new report lists option_defaults. record.rs: harness record new empties the option-default fields in the scaffold snapshot so finish lets the author change them. field_state.rs: is_template_placeholder added, nothing else changed. explain_types.rs: the type template lists option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 7742fe2c286f -> 91b9e8756b79. Reason: Read the diff of each pinned file. new_record.rs: first_option refuses a whole value wrapped in angle brackets or backticks; is_decided_field now reads the status the record starts at, so a require rule that includes it no longer decides the field; the unit tests are unchanged. field_state.rs: is_template_placeholder reads the type's vocabularies through vocabularies_of, so declared pending words count. SPEC-12 and SPEC-13 document these rules and option_defaults. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/new_record.rs` 91b9e8756b79 -> c3897c3a95cb. Reason: Read the diff of the pinned file. new_record.rs: at_entry in is_decided_field now treats a status rule with an empty when as applying at every status, the starting one included, for require and forbid alike; nothing else changed. SPEC-12 is unchanged in meaning. The claims these records evidence still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-16 | Bumped to `0.47`. States that a `statuses.require` or `statuses.forbid` rule with no `when` applies at every status, so a field it names is not given an option default; the code already did this. **Why:** the spec named only a `forbid` rule whose `when` names the starting status. | **substantive** |
+> | 2026-12-16 | Bumped to `0.48`. Corrected the 0.47 row above, which said a `statuses.require` rule with no `when` withholds the option default: only a `statuses.forbid` rule with no `when` does; a `statuses.require` rule with no `when` covers the starting status, so its field keeps the default, as the clause added in 0.47 already says. **Why:** caught by review before merge; the code (`at_entry` in `is_decided_field`) and the test `a_field_required_by_a_when_field_rule_alone_keeps_its_default` keep the default. | **structural** |
