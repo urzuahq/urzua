@@ -774,17 +774,21 @@ fn this_repositorys_own_authority_lets_an_agent_accept_and_still_denies_it_the_w
         assert_eq!(code, 0, "{actor}: {v}");
         assert_ne!(v["verdict"], "block", "{actor}: {v}");
     }
+    // Decision 4104: the release workflows stay the maintainer's.
     for path in [
-        ".github/workflows/ci.yml",
-        ".github/actions/urzua-gate/action.yml",
+        ".github/workflows/prepare-release.yml",
+        ".github/workflows/publish-release.yml",
     ] {
         let (code, v) = run_edit(&dir, path, "x\n", "agent", &[]);
         assert_eq!(code, 1, "{path}: {v}");
         let (code, _) = run_edit(&dir, path, "x\n", "human", &[]);
         assert_eq!(code, 0, "{path}");
     }
-    // Decision 2607: configuration outside the maintainer's list is an agent's to change.
+    // Decisions 2607 and 4104: configuration outside the maintainer's list, the CI workflows
+    // and the gate action included, is an agent's to change.
     for path in [
+        ".github/workflows/ci.yml",
+        ".github/actions/urzua-gate/action.yml",
         ".claude/settings.json",
         ".git-hooks/pre-commit",
         ".urzua/config.yaml",

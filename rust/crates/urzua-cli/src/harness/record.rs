@@ -255,8 +255,15 @@ fn new(run: &mut Run, root: &Path, ty: &str, title: &str) -> Outcome {
         .ok_or_else(|| refuse("internal", "urzua new reported no record path"))?;
     run.record = Some(path.clone());
     let scaffold = scaffold_of(root, &path);
+    let defaulted: Vec<String> = first_of(&out, "option_defaults")
+        .and_then(|d| d.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.get("field").and_then(|f| f.as_str()).map(str::to_string))
+        .collect();
     std::fs::create_dir_all(scaffold.parent().unwrap_or(&snapshots(root)))
-        .and_then(|()| std::fs::copy(&path, &scaffold))
+        .and_then(|()| std::fs::read_to_string(&path))
+        .and_then(|text| std::fs::write(&scaffold, blank_fields(&text, &defaulted)))
         .map_err(|e| {
             refuse(
                 "environment",
@@ -264,6 +271,26 @@ fn new(run: &mut Run, root: &Path, ty: &str, title: &str) -> Outcome {
             )
         })?;
     Ok(0)
+}
+
+/// `text` with the header value of each field in `fields` emptied: a starting
+/// value the author may change is, in the snapshot, a field left empty.
+fn blank_fields(text: &str, fields: &[String]) -> String {
+    let mut in_header = false;
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        if line.trim_end() == "---" {
+            in_header = i == 0;
+        }
+        let key = line.split(':').next().unwrap_or("");
+        if in_header && i > 0 && line.contains(':') && fields.iter().any(|f| f == key) {
+            out.push_str(key);
+            out.push_str(":\n");
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// The header problems of `now` against the scaffold: a field renamed, added,
