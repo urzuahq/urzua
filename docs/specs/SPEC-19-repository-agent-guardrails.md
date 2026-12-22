@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.51'
+Version: '0.52'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -277,6 +277,14 @@ and the post-command check, `check` and `diff.decider-required` report it; it is
 to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
 report (`ADR-114` item 1); CI's gate still fails closed.
 
+This repository also names a judge for that refusal, `protected-paths.judge` (`SPEC-3`; `SPEC-24`, "The
+protected-paths judge"): decision-agent-kit's `dak judge edit`, 0.3.0 or later, with `on_error: escalate`. It
+allows only urzua's own released output and a CI pin moved to an exact released urzua version, and it
+escalates everything else, so an agent's edit to a release workflow that is neither is refused as before and
+names the judge's reason. It takes nothing off the maintainer's list: a machine without `dak`, a timeout or
+an unreadable answer escalates too. CI runs no `dak`, so there every change to a protected path still needs a
+decider. An urzua older than 0.4.30 does not know the key and keeps the plain refusal.
+
 An ADR or RFC moving to a decided status is not gated (the maintainer, 2026-12-11: "Yeah can we just
 remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11): an agent
 may make that move when the maintainer has asked for it, and the `acceptance` guardrail is off. The
@@ -419,3 +427,4 @@ Do none of these.
 > | 2026-12-16 | Bumped to `0.49`. Where the rewrite landed: the `0.46` row's "maintainer-applied patch on this branch" and the `0.48` row's "pull request 877's rewrite" name the branch of pull request 877, but the 57-line `AGENTS.md` lands in pull request 881. Part 1 (the new homes) merged in pull request 877, and the `agent-rules.md` half of the 2607 change in pull request 879; the maintainer's Apply (b143b44) arrived after pull request 879 merged, so pull request 881 carries it. **Why:** a reader following the rows should find the PR that changed the file; review of pull request 881. | **structural** |
 > | 2026-12-16 | Bumped to `0.50`. The protected paths `authority` gates name the three release workflows instead of all of `.github/workflows` and `.github/actions`, following decision 4104 (the user, 2026-12-16: "PRs touching workflows or AGENTS.md/agent-rules no longer need the user. Merge them yourself once every required check is green on the head and an independent agent review of that exact head is clean; name reviewer and head in the PR. Still the user's: records moving to Accepted, releases, rulesets, branch protection, secrets."), applied by the user to `.urzua/config.yaml`, `.garita/config.yaml` and `.github/CODEOWNERS` from the status page (task 4204). The edit-time refusal (`refuse_at_edit`) is unchanged. **Why:** the list in this spec named paths the configuration no longer gates. | **substantive** |
 > | 2026-12-16 | Bumped to `0.51`. Corrects the `0.50` row: `refuse_at_edit` is unchanged, but it refuses only paths that are protected, so since decision 4104 an agent's edit is refused at the three release workflows and no longer at the other CI workflows or the gate action; the section on the edit-time refusal says so. **Why:** the repository-config test `this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit` failed in CI on this PR, showing the edit-time refusal narrowed with the list. | **substantive** |
+> | 2026-12-22 | Bumped to `0.52`. This repository names `dak judge edit` as `protected-paths.judge`, asked before an agent's edit to a release workflow is refused. **Why:** decision 4392 (the maintainer, 2026-12-18, relayed by the org orchestrator): turn the judge on, "starting with urzua"; `MILE-439` built the key and decision-agent-kit 0.3.0 ships the command. The configuration line is the maintainer's, by Apply. | **substantive** |
