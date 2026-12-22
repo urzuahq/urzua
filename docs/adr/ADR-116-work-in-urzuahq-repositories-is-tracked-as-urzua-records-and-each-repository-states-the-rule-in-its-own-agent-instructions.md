@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01MACWH13EPV6F25GWGPS1QA55
-Status: Proposed
+Status: Accepted
 Date: 2026-12-21
+Accepted-on: 2026-12-22
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
