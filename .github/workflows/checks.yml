@@ -235,7 +235,6 @@ jobs:
           binary: rust/target/release/urzua
           schemas-dir: rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/schemas
           version-file: rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/VERSION
-          allow-prerelease: true
 
 
   # The corpus acceptance runner is one custom-harness process, so nextest
