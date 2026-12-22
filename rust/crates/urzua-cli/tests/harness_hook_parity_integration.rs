@@ -553,12 +553,7 @@ fn other_cases() -> Vec<Case> {
 }
 
 fn sh(dir: &Path, script: &str) {
-    let status = Command::new("sh")
-        .args(["-c", script])
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success(), "{script}");
+    common::sh_in(dir, script);
 }
 
 const BINARY_CLOSED: &str = "The configuration does not show with certainty that an unjudged edit may go through (acceptance or protected-paths is at on_unjudged: deny, or the configuration could not be read with certainty), so an agent's edit that was not judged is refused.";
