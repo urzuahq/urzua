@@ -26,7 +26,7 @@ here but has no line in `.github/CODEOWNERS`, so the ruleset's code-owner review
 ## Why nothing caught it
 
 `ADR-89` records that `pr-author` "proves nothing about who accepted" while agents share the maintainer's
-token, and names a distinct agent identity as the remedy. The App exists since 2026-12-01, but nothing makes
+token, and describes a distinct agent identity as a future option, not decided there. The App exists since 2026-12-01, but nothing makes
 an agent use it: the maintainer's login is still the default `gh` account on the machines agents run on, and
 no check compares who opened a pull request with who wrote it.
 
@@ -36,7 +36,11 @@ no check compares who opened a pull request with who wrote it.
    then the only thing that clears a gated change, whoever opened the pull request. The cost falls on a pull
    request the maintainer opens by hand: GitHub lets nobody approve their own, so a gated change in one needs
    the ruleset's organisation-admin bypass. Those are rare, since the maintainer's changes arrive by Apply on
-   a branch an agent opened. It is one line in `.urzua/config.yaml`, which is the maintainer's to change.
+   a branch an agent opened. The same goes for a gated pull request an agent opens with the maintainer's login
+   by mistake: it can no longer pass quietly, and has to be reopened as the App. `ADR-89` says a
+   single-maintainer repository "cannot use `pr-approver`", because every pull request there was the
+   maintainer's own; it holds no longer where agents open theirs as the App. It is one line in
+   `.urzua/config.yaml`, which is the maintainer's to change.
 2. **Take the maintainer's `gh` login off the machines agents use,** or make the App the default account
    there. This is the only option that also stops an agent from submitting the approval itself: whoever holds
    that login can approve as the maintainer, so option 1 stops the accident and not a deliberate act. It is
@@ -59,3 +63,4 @@ default, `pr-author` alone, is `BUG-247`'s subject.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-22 | Filed `Open`. **Why:** the org orchestrator asked on 2026-12-22 (reply to 4392) whether the gate should count a pull request's author as an approver "when an agent can open PRs with the maintainer's login", and for a bug record with a recommendation. Choosing an option is the maintainer's. | **structural** |
+> | 2026-12-22 | Option 1's cost now covers a gated pull request an agent opens with the maintainer's login, and `ADR-89`'s line against `pr-approver` is quoted and answered. **Why:** the independent review of head a44d196 on pull request 908. | **structural** |
