@@ -198,7 +198,7 @@ Parent: the task this one belongs to
 Up: the task this one rolls up into
 Down:
 Decided: YYYY-MM-DD
-Labels: ui | api
+Labels: ui, api
 Notes: anything a reader needs
 ---
 # NNNN — Title
@@ -226,14 +226,14 @@ fn empty_optional_fields_of_every_kind_trip_no_rule_and_empty_required_ones_are_
     let dir = custom_repo("custom");
     let (report, text) = new_staged(dir.path(), "task");
     assert_header_invents_nothing(&text, &report);
-    assert!(!text.contains("feature"), "{text}");
+    assert!(header(&text).contains("\nKind: feature\n"), "{text}");
     let fields: Vec<String> = to_fill_entries(&report)
         .iter()
         .map(|e| e["field"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(
         fields,
-        ["Kind", "Owner", "Parent", "Up", "Down", "Decided", "Labels", "Notes"],
+        ["Owner", "Parent", "Up", "Down", "Decided", "Labels", "Notes"],
         "{report}"
     );
     let labels = to_fill_entries(&report)
@@ -254,7 +254,7 @@ fn empty_optional_fields_of_every_kind_trip_no_rule_and_empty_required_ones_are_
         .filter(|f| f["rule"] == "field.quality")
         .map(|f| f["message"].as_str().unwrap())
         .collect();
-    assert_eq!(blank.len(), 2, "{findings:?}");
+    assert_eq!(blank.len(), 1, "{findings:?}");
 }
 
 /// An empty optional pointer written by hand, as `Field:` or as an existing
@@ -541,4 +541,437 @@ fn the_next_action_separates_required_from_optional_fields() {
         reason.contains("Category (read only for a waiver without Expires"),
         "{reason}"
     );
+}
+
+const OPTIONS_CONFIG: &str = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Phase, Level]
+    statuses:
+      values: [Todo, Done]
+";
+
+const OPTIONS_TEMPLATE: &str = "---
+Status: Done | Todo
+Kind: feature | fix
+Phase: the phase number this belongs to
+Level: high or low | P1 | P2
+---
+# NNNN — Title
+
+## What
+
+x
+";
+
+/// A template line listing single-token options drafts its first option in any
+/// field, a prose line stays empty, and the status keeps the type's initial.
+#[test]
+fn a_template_line_listing_options_drafts_its_first_option_in_any_field() {
+    let dir = repo("options");
+    write(dir.path(), ".urzua/config.yaml", OPTIONS_CONFIG);
+    write(dir.path(), ".urzua/templates/task.md", OPTIONS_TEMPLATE);
+    std::fs::create_dir_all(dir.join("docs/tasks")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    let (report, text) = new_staged(dir.path(), "task");
+    let head = &format!("\n{}\n", header(&text));
+    assert!(head.contains("\nKind: feature\n"), "{text}");
+    assert!(head.contains("\nStatus: Todo\n"), "{text}");
+    assert!(head.contains("\nPhase:\n"), "{text}");
+    assert!(head.contains("\nLevel:\n"), "{text}");
+    let fields: Vec<String> = to_fill_entries(&report)
+        .iter()
+        .map(|e| e["field"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(fields, ["Phase", "Level"], "{report}");
+}
+
+/// A milestone drafted in this repository starts at the template's first
+/// priority, so `schedule.require_priority` has nothing to report on it.
+#[test]
+fn a_milestone_drafted_here_starts_at_the_templates_first_priority() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = repo("own-milestone");
+    for rel in [".urzua/config.yaml", ".urzua/templates/milestone.md"] {
+        write(
+            dir.path(),
+            rel,
+            &std::fs::read_to_string(root.join(rel)).unwrap(),
+        );
+    }
+    std::fs::create_dir_all(dir.join("docs/milestones")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    let (_, text) = new_staged(dir.path(), "milestone");
+    assert!(header(&text).contains("\nPriority: P2\n"), "{text}");
+}
+
+fn options_repo(label: &str, config: &str, template: &str) -> common::TempDir {
+    let dir = repo(label);
+    write(dir.path(), ".urzua/config.yaml", config);
+    write(dir.path(), ".urzua/templates/task.md", template);
+    std::fs::create_dir_all(dir.join("docs/tasks")).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "-m", "config"]);
+    dir
+}
+
+fn header_of_new(dir: &Path) -> String {
+    let (_, text) = new_staged(dir, "task");
+    format!("\n{}\n", header(&text))
+}
+
+const MISMATCH_CONFIG: &str = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Priority]
+    statuses:
+      values: [Todo, Done]
+rules:
+  header.scaffold-mismatch: warn
+";
+
+const PRIORITY_TEMPLATE: &str = "---
+Status: Todo | Done
+Priority: P2 | P0 | P1
+---
+# NNNN — Title
+
+## What
+
+x
+";
+
+/// An option default is a starting value: changing it is not a departure from
+/// the scaffold `check --base` compares a new record against.
+#[test]
+fn changing_an_option_default_is_no_scaffold_mismatch() {
+    let dir = options_repo("mismatch", MISMATCH_CONFIG, PRIORITY_TEMPLATE);
+    common::git(&dir, &["branch", "base"]);
+    let (report, text) = new_staged(dir.path(), "task");
+    assert!(header(&text).contains("Priority: P2"), "{text}");
+    let path = report["path"].as_str().unwrap();
+    write(
+        dir.path(),
+        path,
+        &text.replace("Priority: P2", "Priority: P1"),
+    );
+    common::git(&dir, &["add", "--", path]);
+    let report = run(dir.path(), &["check", "--base", "base"]);
+    let mismatches: Vec<&serde_json::Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "header.scaffold-mismatch")
+        .collect();
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+}
+
+/// A decided field (the status, a relation role's field, a field a status rule
+/// requires) never takes a template option, whatever the configuration declares.
+#[test]
+fn a_decided_field_never_takes_a_template_option() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Deciders, Embodiment, Priority]
+    statuses:
+      values: [Draft, Accepted]
+      require:
+        - {when: [Accepted], fields: [Deciders]}
+";
+    let template = "---
+Status: Accepted | Draft
+Deciders: tester | other
+Embodiment: Verified | Specified
+Priority: P2 | P1
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("decided", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nStatus: Draft\n"), "{head}");
+    assert!(head.contains("\nDeciders:\n"), "{head}");
+    assert!(head.contains("\nEmbodiment:\n"), "{head}");
+    assert!(head.contains("\nPriority: P2\n"), "{head}");
+
+    let no_statuses = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+";
+    let dir = options_repo("no-statuses", no_statuses, template);
+    assert!(
+        header_of_new(dir.path()).contains("\nStatus:\n"),
+        "a required status with no statuses block stays empty"
+    );
+    let known_only = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    known_fields: [Status]
+";
+    let dir = options_repo("known-only", known_only, template);
+    assert!(
+        header_of_new(dir.path()).contains("\nStatus:\n"),
+        "a status field only the template lists stays empty"
+    );
+}
+
+/// A declared vocabulary decides: a first option outside it is not taken.
+#[test]
+fn a_first_option_outside_the_declared_vocabulary_is_not_taken() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Size]
+    field_values:
+      Kind: [fix, feature]
+      Size: [s, m]
+    statuses:
+      values: [Todo, Done]
+";
+    let template = "---
+Status: Todo | Done
+Kind: chore | fix
+Size: s | m
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("vocab", config, template);
+    let (report, text) = new_staged(dir.path(), "task");
+    let head = format!("\n{}\n", header(&text));
+    assert!(head.contains("\nKind:\n"), "{head}");
+    assert!(head.contains("\nSize: s\n"), "{head}");
+    let fields: Vec<&str> = report["to_fill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["Kind"], "{report}");
+}
+
+/// Template text is not an option: a blank, a placeholder word, an angle
+/// bracketed or backticked token, or a `NNNN` reference anywhere in the line
+/// leaves the field empty. `N/A` and a bare `RFC-N` are values the engine has
+/// no notion of as placeholders.
+#[test]
+fn a_line_with_template_text_in_it_is_not_a_list_of_options() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [A, B, C, D, E, F, G, H, K]
+    statuses:
+      values: [Todo, Done]
+";
+    let template = "---
+Status: Todo | Done
+A: -- | x
+B: TBD | x
+C: <value> | other
+D: `a` | `b`
+E: RFC-NNNN | ADR-NNNN
+F: x | TBD
+G: N/A | x
+H: RFC-N | ADR-N
+K: <a | b>
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("placeholders", config, template);
+    let head = header_of_new(dir.path());
+    for f in ["A", "B", "C", "D", "E", "F", "K"] {
+        assert!(head.contains(&format!("\n{f}:\n")), "{f}: {head}");
+    }
+    assert!(head.contains("\nG: N/A\n"), "{head}");
+    assert!(head.contains("\nH: RFC-N\n"), "{head}");
+}
+
+/// `explain --types` names the fields `new` starts at an option.
+#[test]
+fn explain_types_reports_the_option_defaults() {
+    let dir = options_repo("explain", MISMATCH_CONFIG, PRIORITY_TEMPLATE);
+    let report = run(dir.path(), &["explain", "--types", "--full"]);
+    let task = report["types"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == "task"))
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(
+        task["template"]["option_defaults"],
+        serde_json::json!([{"field": "Priority", "value": "P2"}]),
+        "{task}"
+    );
+}
+
+/// The type's own pending words are template text too: an option the type
+/// declares pending is no starting value.
+#[test]
+fn a_declared_pending_word_is_not_an_option() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [F, G]
+    statuses:
+      values: [Todo, Done]
+      pending: [awaiting]
+";
+    let template = "---
+Status: Todo | Done
+F: awaiting | done
+G: done | awaiting
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("pending", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nF:\n"), "{head}");
+    assert!(head.contains("\nG:\n"), "{head}");
+}
+
+/// A status rule that requires a field at the status the record starts at does
+/// not make it decided; one that requires it only at a later status does.
+#[test]
+fn a_field_required_at_the_starting_status_keeps_its_default() {
+    let config = "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Priority, Deciders]
+    statuses:
+      values: [Todo, Done, Accepted]
+      initial: [Todo]
+      transitions:
+        Todo: [Done]
+        Done: [Accepted]
+      require:
+        - {when: [Todo, Done], fields: [Priority]}
+        - {when: [Accepted], fields: [Deciders]}
+";
+    let template = "---
+Status: Todo | Done
+Priority: P2 | P1
+Deciders: tester | other
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    let dir = options_repo("require-entry", config, template);
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nPriority: P2\n"), "{head}");
+    assert!(head.contains("\nDeciders:\n"), "{head}");
+}
+
+fn rule_repo(label: &str, rules: &str) -> common::TempDir {
+    let config = format!(
+        "schema_version: 2
+record_types:
+  task:
+    dir: docs/tasks
+    prefix: TASK
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Kind, Reviewer, Owner]
+    field_values:
+      Kind: [chore, feature]
+    statuses:
+      values: [Todo, Done]
+{rules}"
+    );
+    let template = "---
+Status: Todo | Done
+Kind: chore | feature
+Reviewer: alice | bob
+Owner: carol | dave
+---
+# NNNN — Title
+
+## What
+
+x
+";
+    options_repo(label, &config, template)
+}
+
+/// A `forbid` rule with an empty `when` applies at every status, the starting
+/// one included, so the field it names must start empty.
+#[test]
+fn a_field_forbidden_at_every_status_starts_empty() {
+    let dir = rule_repo(
+        "forbid-any",
+        "      forbid:
+        - {when_field: {Kind: [chore]}, fields: [Reviewer]}
+",
+    );
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nKind: chore\n"), "{head}");
+    assert!(head.contains("\nReviewer:\n"), "{head}");
+    assert!(head.contains("\nOwner: carol\n"), "{head}");
+}
+
+/// A `require` rule with only a `when_field` applies at every status too, so it
+/// does not make its field one decided later.
+#[test]
+fn a_field_required_by_a_when_field_rule_alone_keeps_its_default() {
+    let dir = rule_repo(
+        "require-any",
+        "      require:
+        - {when_field: {Kind: [chore]}, fields: [Owner]}
+",
+    );
+    let head = header_of_new(dir.path());
+    assert!(head.contains("\nOwner: carol\n"), "{head}");
+    assert!(head.contains("\nReviewer: alice\n"), "{head}");
 }
