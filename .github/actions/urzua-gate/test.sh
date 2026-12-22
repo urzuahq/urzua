@@ -312,6 +312,43 @@ for helper in "$tmp/action"/*.sh; do
 done
 expect "run step: a helper that cannot run never leaves a pull-request run unmarked" "$helper_ok"
 
+# ---- the run step: skip-rules ----
+# The --base run is narrowed to every rule the whole-tree run enabled except
+# the skipped ones; a skip that names no rule of the run fails as not run.
+cat >"$tmp/fakebin/urzua-rules" <<'BIN'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_URZUA_LOG"
+echo '{"rules_executed":[{"rule":"a.one","status":"ran"},{"rule":"diff.decider-required","status":"not-applicable"},{"rule":"b.off","status":"not-enabled"},{"rule":"c.two","status":"not-applicable"}]}'
+BIN
+chmod +x "$tmp/fakebin/urzua-rules"
+skip_step() { # SKIP_RULES -> base.txt, output.txt
+  rm -rf "$tmp/runner" && mkdir -p "$tmp/runner/ws"
+  : >"$tmp/output.txt" && : >"$tmp/urzua.log"
+  SKIP_RULES="$1" ACTORS=false PR_NUMBER=7 REPO=o/r BASE_REF=main WORKDIR=. \
+    BIN="$tmp/fakebin/urzua-rules" FAKE_URZUA_LOG="$tmp/urzua.log" \
+    GITHUB_WORKSPACE="$tmp/runner/ws" RUNNER_TEMP="$tmp/runner" GITHUB_OUTPUT="$tmp/output.txt" \
+    GITHUB_ACTION_PATH="$here" \
+    bash -e -o pipefail -c '"$GITHUB_ACTION_PATH/run-check.sh"' >"$tmp/step.txt" 2>&1
+  grep '^check --base' "$tmp/urzua.log" >"$tmp/base.txt"
+}
+
+skip_step diff.decider-required
+{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected --rules a.one,c.two" ] \
+  && grep -qx 'base_code=0' "$tmp/output.txt"; }
+expect "skip-rules: check --base runs every enabled rule but the skipped one" $?
+
+skip_step ""
+[ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ]
+expect "skip-rules: unset, check --base runs unrestricted" $?
+
+skip_step diff.decider-requird
+{ [ ! -s "$tmp/base.txt" ] && grep -qx 'base_code=2' "$tmp/output.txt" && grep -q 'not a rule of this run' "$tmp/step.txt"; }
+expect "skip-rules: a name that is no rule of the run is recorded as not run" $?
+
+skip_step "a.one,diff.decider-required,c.two"
+{ [ ! -s "$tmp/base.txt" ] && grep -qx 'base_code=2' "$tmp/output.txt"; }
+expect "skip-rules: skipping every enabled rule is recorded as not run" $?
+
 # ---- base resolution ----
 base() { # event, input, queue base
   EVENT_NAME="$1" BASE_REF="$2" QUEUE_BASE="$3" "$here/resolve-base.sh"
