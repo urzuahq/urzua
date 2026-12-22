@@ -283,7 +283,14 @@ allows only urzua's own released output and a CI pin moved to an exact released 
 escalates everything else, so an agent's edit to a release workflow that is neither is refused as before and
 names the judge's reason. It takes nothing off the maintainer's list: a machine without `dak`, a timeout or
 an unreadable answer escalates too. CI runs no `dak`, so there every change to a protected path still needs a
-decider. An urzua older than 0.4.30 does not know the key and keeps the plain refusal.
+decider. An urzua older than 0.4.30 does not know the key: it keeps the plain refusal, and
+`check` and `doctor` warn about it.
+
+Two limits. Today nothing an agent's edit is refused for here is something the judge would allow: the three
+release workflows pin no urzua version and `urzua harness update` writes none of them, so the judge only
+adds its reason to a refusal. And the judge is trusted as far as the `dak` that `PATH` finds: an agent that
+can write to a directory on `PATH`, or to the install directory, by a shell command can answer in its place
+at edit time. That is the accepted shell-write risk above; CI, which runs no `dak`, still asks for a decider.
 
 An ADR or RFC moving to a decided status is not gated (the maintainer, 2026-12-11: "Yeah can we just
 remove the agents can't move an ADR or RFC"; `ADR-89` and `ADR-102`, amendments of 2026-12-11): an agent
