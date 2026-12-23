@@ -302,3 +302,16 @@ fn a_bad_declaration_is_refused_at_load_naming_the_key() {
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("`max_in` needs `statuses`"), "{text}");
 }
+
+// Verifies: BUG-304
+#[test]
+fn an_unreadable_statuses_block_is_named_not_the_schedule_that_reads_it() {
+    let text = config("", "{priority: Priority, require_priority: [Planned]}");
+    let text = text.replacen("      failure: [WontDo]", "      failures: [WontDo]", 1);
+    let dir = repo("unreadable-statuses", &text, &[], &[]);
+    let (code, _, report) = run(&dir);
+    let error = report["error"].as_str().unwrap();
+    assert_eq!(code, Some(2), "{report}");
+    assert!(error.contains("failures"), "{error}");
+    assert!(!error.contains("schedule"), "{error}");
+}
