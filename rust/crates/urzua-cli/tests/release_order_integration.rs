@@ -1,9 +1,9 @@
 //! No release is public before its archives are attached (`BUG-220`). The
 //! publish workflow's own shell steps run here against a `gh` that keeps its
 //! state in files, so an order or a condition that breaks this fails.
+//!
+//! Verifies: BUG-220
 #![cfg(unix)]
-
-// Verifies: BUG-220
 
 mod common;
 
