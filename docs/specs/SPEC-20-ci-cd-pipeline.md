@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.36'
+Version: '0.37'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -179,8 +179,9 @@ workflow file.
   the base branch; only before the script exists there is the head's copy used, with a warning. The
   base branch's `decider-gate.test.sh` then runs `actors.sh` and the verdict script with the base build
   over a clone of the base: an agent's protected-path change fails with no approval, passes with the
-  decider's approval of the head and fails after a later push. Its concurrency group is per head commit,
-  so a review of an older head never cancels the newer head's run. A pull request that changes its own
+  decider's approval of the head and fails after a later push. Every run has a concurrency
+  group of its own, so a push's run and a review's never cancel each other: GitHub counts a cancelled
+  required check as failed even beside a later success (`BUG-305`). A pull request that changes its own
   workflow is still run with that workflow (`ADR-89` section 4's accepted risk).
 
 Concurrency is workflow-level, so a new commit on a pull request cancels the whole superseded run, and no
@@ -478,3 +479,4 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 67df7e015296 -> 28bae836044b. Reason: checks.yml's build job gains one step after urzua harness status, which runs the agent CLI contract conformance action over the release binary the job already builds; no other step, job, trigger or permission changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Bumped to `0.36`. The conformance step drops `allow-prerelease`, since `VERSION` names the contract's final `v1.3.0`, and `make ci` runs `make conform`, which fetches the runner at the vendored commit. **Why:** contract 1.3 is final, on the release candidate's commit; `MILE-369` asks that a contributor can run what CI runs. | **substantive** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 28bae836044b -> 3bae80e7eea0. Reason: checks.yml's contract conformance step no longer passes allow-prerelease, and the Makefile's conform target fetches the vendored commit itself and joins make ci, which docs/reference/ci.md now says; VERSION names v1.3.0 on the same commit as before; one contract test also checks next_action_argv **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.37`. Every run of the decider gate has a concurrency group of its own. **Why:** `BUG-305`: a review's run cancelled the push's run, and the cancelled check blocked an approved pull request whose checks were green. | **substantive** |
