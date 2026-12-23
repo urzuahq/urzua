@@ -111,6 +111,9 @@ record_types:
       failure: ["Rejected", "Superseded", "Retired"]
       implementable: ["Accepted"]
       claim_retained: ["Superseded", "Retired"]
+      # The status that means another record replaced this one (ADR-117): check holds it and
+      # the Supersedes / Superseded-by link to each other (relation.supersession-status).
+      superseded: "Superseded"
       # The lifecycle (MILE-144, ADR-72): a decision is Proposed, then Accepted or
       # Rejected; an Accepted one is later Superseded or Retired. A decision enters
       # Proposed and is accepted in a later change, never filed already Accepted.
@@ -196,6 +199,7 @@ record_types:
       success: ["Accepted"]
       failure: ["Rejected", "Superseded"]
       implementable: ["Accepted"]
+      superseded: "Superseded"   # ADR-117, as for an ADR
       initial: ["Draft"]
       transitions:
         Draft: ["Discussion", "Accepted", "Rejected"]
@@ -867,6 +871,7 @@ rules:
   filename.title-consistency: {level: error, types: [adr, rfc, spec, milestone, bug, waiver, condition]}
   filename.identity-pattern: warn
   relation.supersession-reciprocity: error
+  relation.supersession-status: error
   relation.pair-reciprocity: error
   relation.target-status-undeclared: error
   # The sequencing relation (MILE-27): no loop, and no Depends-on value that
