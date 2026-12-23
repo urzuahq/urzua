@@ -48,6 +48,22 @@ pub struct ItemsDecl {
     /// `status.done-items-shape` reports it. Omitted keeps today's behaviour.
     #[serde(default)]
     pub pending: Option<Vec<crate::status_model::PendingEntry>>,
+    /// Opt-in terminal status for a record delivered and later superseded by a
+    /// decision (`MILE-422`). Omitted keeps today's behaviour.
+    #[serde(default)]
+    pub superseded: Option<SupersededDecl>,
+}
+
+/// `statuses.delivery.items.superseded`: the status a delivered record holds
+/// once a later decision supersedes its work, and the waiver category that says
+/// so. The status agrees with the items only while every item is waived with
+/// that category; a `success` status whose items are all so waived is repaired
+/// to it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupersededDecl {
+    pub status: String,
+    pub waiver_category: String,
 }
 
 /// `statuses.delivery.items.kind`: the field that holds a record's kind and the
