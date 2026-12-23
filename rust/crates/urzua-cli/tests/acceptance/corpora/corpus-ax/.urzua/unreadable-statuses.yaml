@@ -1,0 +1,17 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  schedule.priority-missing: warn
+  schedule.priority-cap: warn
+record_types:
+  milestone:
+    dir: "docs/milestones"
+    prefix: MILE
+    required_fields: [Status]
+    known_fields: [Priority]
+    pointer_fields: []
+    narrative_fields: []
+    schedule: {priority: Priority, priority_order: [P0, P1], require_priority: [Planned], max_in: {P0: 1}}
+    statuses:
+      values: [Planned, Done]
+      successes: [Done]

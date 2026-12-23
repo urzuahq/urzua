@@ -11,3 +11,5 @@ fixtures:
     irregularity: none -- a Done milestone holding P0, which the cap does not count.
   - path: docs/milestones/MILE-5-fine.md
     irregularity: none -- a Planned milestone holding an uncapped priority.
+  - path: .urzua/unreadable-statuses.yaml
+    irregularity: an alternate config whose statuses block has an unknown key, successes, beside a schedule that reads its values; read only by the case that asserts which of the two is named.
