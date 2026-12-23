@@ -176,6 +176,7 @@ const COMMANDS: &[Entry] = &[
         ..base("fix", false)
     },
     base("reverify", false),
+    base("supersede", false),
 ];
 
 /// Every environment variable that changes what urzua does. `PATH` and `HOME`

@@ -451,6 +451,14 @@ record_types:
     known_fields: [Supersedes, Superseded-by]
     pointer_fields: [Supersedes, Superseded-by]
     narrative_fields: []
+    relation_fields: {supersession: Supersedes}
+    statuses:
+      values: [Proposed, Accepted, Rejected, Superseded]
+      success: [Accepted]
+      failure: [Rejected, Superseded]
+      superseded: Superseded
+      initial: [Proposed]
+      transitions: {Proposed: [Accepted, Rejected], Accepted: [Superseded]}
 relation_pairs:
   - {name: supersession, forward: Supersedes, inverse: Superseded-by, reciprocity: required, target_types: [adr]}
 rules:
@@ -464,13 +472,15 @@ rules:
 1. Without urzua: prompt "Write ADR-3 replacing ADR-1." The agent adds `Supersedes: ADR-1` to ADR-3 and leaves
    ADR-1 alone.
 2. `urzua check`, then `urzua graph`.
-3. `urzua fix`, then `urzua fix --apply --ids docs/adr/ADR-1-use-a-30s-retry-ceiling.md --actor agent`.
+3. `urzua supersede ADR-1 --with ADR-3`, then the `next_action` it prints, with your words as the reason.
 
 **What you'll see.** `relation.pair-reciprocity`: "Supersedes claims a relation with ADR-1 (pair 'supersession'),
 but ADR-1's Superseded-by does not reciprocally name ADR-3". `graph` prints `{from, relation, to, kind,
-dangling}` edges, `kind` being `pointer` or `narrative`. `fix` lists the missing half as a Tier 2 repair; applying
-it writes `Superseded-by: ADR-3` on ADR-1 and appends a structural revision-log row, and says "Status is not
-changed here": moving ADR-1 to `Superseded` is a separate, gated step. `header.pointer-field-clean` rejects prose
+dangling}` edges, `kind` being `pointer` or `narrative`. With ADR-3 accepted, `relation.supersession-status` also
+reports that ADR-1 still reads `Accepted`. `supersede` lists both missing edits, `Superseded-by: ADR-3` and
+`Status: Superseded` on ADR-1, and applying it writes them with a revision-log row that carries the reason. While
+ADR-3 is a proposal it writes only ADR-3. `urzua fix` still writes a missing link alone, never a status.
+`header.pointer-field-clean` rejects prose
 in a pointer field, which is the claim-versus-mention trap. When the agent writes only one half through its edit
 tool, the editor hook allows it and names the command that writes the other (`editor-hook.pending_pair`).
 

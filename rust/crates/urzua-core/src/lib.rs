@@ -41,6 +41,7 @@ pub mod schedule;
 pub mod schema_version;
 pub mod section;
 pub mod status_model;
+pub mod supersede;
 pub mod supersession;
 pub mod values;
 pub mod view_model;

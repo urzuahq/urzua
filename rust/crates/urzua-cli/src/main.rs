@@ -690,6 +690,17 @@ enum Command {
         #[arg(long, requires = "apply")]
         reason: Option<String>,
     },
+
+    /// Record that one record replaced another (`ADR-117`): `urzua supersede
+    /// <OLD> --with <NEW>` lists what is missing, and `--apply --reason` writes
+    /// it on both records or neither, with a revision row on each.
+    ///
+    /// While NEW is a proposal only NEW is written: it names OLD. Once NEW is
+    /// accepted the same command puts the link on OLD and moves OLD to the status
+    /// its type declares as `statuses.superseded`. A second run changes nothing.
+    /// That one decision replaces another is a person's call: an agent applies
+    /// it only when that person asked, with their words as the reason.
+    Supersede(commands::supersede::SupersedeArgs),
 }
 
 #[derive(Subcommand)]
@@ -881,7 +892,7 @@ enum MigrateTarget {
 /// The values `fix --actor` accepts; `unspecified` is what a run without the
 /// flag records, not a value to pass.
 #[derive(Clone, Copy, clap::ValueEnum)]
-enum ActorArg {
+pub(crate) enum ActorArg {
     Agent,
     Human,
 }
@@ -1037,6 +1048,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
             },
         ),
         fix @ Command::Fix { .. } => dispatch_fix(config, fix),
+        Command::Supersede(args) => commands::supersede::run(config, args),
     }
 }
 
@@ -1316,6 +1328,7 @@ fn command_name(command: &Command) -> &'static str {
         Command::Refs { .. } => "refs",
         Command::Fix { .. } => "fix",
         Command::Reverify { .. } => "reverify",
+        Command::Supersede(_) => "supersede",
     }
 }
 

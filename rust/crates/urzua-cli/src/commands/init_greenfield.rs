@@ -78,7 +78,14 @@ pub(crate) struct Structure {
     /// The dependency relation as a forward field and the inverse it is read
     /// back through; a declared acyclic pair that `roadmap` orders.
     sequencing: Option<(&'static str, &'static str)>,
+    /// The status that means another record replaced this one
+    /// (`statuses.superseded`), whose link fields are [`SUPERSESSION`].
+    superseded: Option<&'static str>,
 }
+
+/// The fields two records of one type link a replacement with: from the
+/// replacement to what it replaced, and back.
+const SUPERSESSION: (&str, &str) = ("Supersedes", "Superseded-by");
 
 impl Structure {
     const NONE: Structure = Structure {
@@ -89,6 +96,15 @@ impl Structure {
         initial: &[],
         progress: &[],
         sequencing: None,
+        superseded: None,
+    };
+
+    /// A type whose records one another replace (`ADR-117` part 5): two fields,
+    /// so the old side is never a guess.
+    const REPLACEABLE: Structure = Structure {
+        pointer_fields: &[SUPERSESSION.0, SUPERSESSION.1],
+        superseded: Some("Superseded"),
+        ..Structure::NONE
     };
 
     fn declares_relations(&self) -> bool {
@@ -123,9 +139,9 @@ pub(crate) const PROFILES: &[Profile] = &[
         folder_entry: None,
         name_ids: false,
         name_field: false,
-        known_fields: &[],
+        known_fields: &[SUPERSESSION.0, SUPERSESSION.1],
         formats: &[],
-        structure: Structure::NONE,
+        structure: Structure::REPLACEABLE,
     },
     Profile {
         name: "rfc",
@@ -146,9 +162,9 @@ pub(crate) const PROFILES: &[Profile] = &[
         folder_entry: None,
         name_ids: false,
         name_field: false,
-        known_fields: &[],
+        known_fields: &[SUPERSESSION.0, SUPERSESSION.1],
         formats: &[],
-        structure: Structure::NONE,
+        structure: Structure::REPLACEABLE,
     },
     Profile {
         name: "spec",
@@ -189,9 +205,9 @@ pub(crate) const PROFILES: &[Profile] = &[
         folder_entry: None,
         name_ids: false,
         name_field: false,
-        known_fields: &[],
+        known_fields: &[SUPERSESSION.0, SUPERSESSION.1],
         formats: &[],
-        structure: Structure::NONE,
+        structure: Structure::REPLACEABLE,
     },
     // `MILE-376`: planned work. `Blocked-on` is prose; the other relations are
     // clean references. Done is held to a `Done means` section, not to evidence.
@@ -224,6 +240,7 @@ pub(crate) const PROFILES: &[Profile] = &[
             initial: &["Planned", "Done"],
             progress: &["InProgress", "Done"],
             sequencing: Some(("Depends-on", "Blocks")),
+            superseded: None,
         },
     },
     // `RFC-52`: a folder record read from `SKILL.md`, named by its folder.
@@ -303,6 +320,8 @@ Status: Proposed | Accepted | Rejected | Superseded
 Date: YYYY-MM-DD
 Author: name
 Deciders: name(s)
+Supersedes:
+Superseded-by:
 ---
 # NNNN — Title
 
@@ -335,6 +354,8 @@ Stable-Id: assigned by `urzua new`; never written by hand
 Status: Draft | Discussion | Accepted | Rejected | Superseded
 Date: YYYY-MM-DD
 Author: name
+Supersedes:
+Superseded-by:
 ---
 # NNNN — Title
 
@@ -382,6 +403,8 @@ Status: Draft | Review | Approved | Rejected | Superseded
 Date: YYYY-MM-DD
 Author: name
 Owner: name
+Supersedes:
+Superseded-by:
 ---
 # NNNN — Title
 
@@ -526,6 +549,9 @@ fn statuses_mapping(p: &Profile) -> Mapping {
     if !p.failure.is_empty() {
         m.insert("failure".into(), strings(p.failure));
     }
+    if let Some(status) = p.structure.superseded {
+        m.insert("superseded".into(), status.into());
+    }
     m.insert("implementable".into(), strings(p.implementable));
     let initial = if p.structure.initial.is_empty() {
         &p.values[..1]
@@ -618,6 +644,9 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
         if let Some(title) = p.title_field {
             relation.insert("title".into(), title.into());
         }
+        if p.structure.superseded.is_some() {
+            relation.insert("supersession".into(), SUPERSESSION.0.into());
+        }
         entry.insert("relation_fields".into(), Value::Mapping(relation));
         entry.insert("statuses".into(), Value::Mapping(statuses_mapping(p)));
     }
@@ -680,6 +709,21 @@ fn render(
     for (rule, _) in OWN_OUTPUT_FINDINGS {
         rules.remove(*rule);
     }
+    let replaceable: Vec<&str> = profiles
+        .iter()
+        .filter(|p| p.structure.superseded.is_some())
+        .map(|p| p.name)
+        .collect();
+    if !replaceable.is_empty() {
+        rules.insert(
+            Value::from(urzua_core::rules::RULE_RELATION_SUPERSESSION_STATUS),
+            Value::from("error"),
+        );
+        rules.insert(
+            Value::from(urzua_core::rules::RULE_RELATION_CROSS_TYPE_DISALLOWED),
+            Value::from("warn"),
+        );
+    }
     let sequencing = profiles.iter().find_map(|p| p.structure.sequencing);
     if sequencing.is_some() {
         for rule in SEQUENCE_RULES {
@@ -691,6 +735,12 @@ fn render(
         types,
         rules,
     );
+    if !replaceable.is_empty() || sequencing.is_some() {
+        config.push_str("\nrelation_pairs:\n");
+    }
+    if !replaceable.is_empty() {
+        config.push_str(&supersession_pair(&replaceable));
+    }
     if let Some((forward, inverse)) = sequencing {
         config.push_str(&sequencing_config(forward, inverse));
     }
@@ -703,11 +753,22 @@ const SEQUENCE_RULES: &[&str] = &[
     urzua_core::rules::RULE_SEQUENCE_STATUS_AGREEMENT,
 ];
 
-/// The `relation_pairs` and `roadmap` keys a type with a dependency relation
+/// The `relation_pairs` entry the types a record can replace another in share.
+/// Each links records of its own type; `cross_type: true` lets one replace
+/// another's.
+fn supersession_pair(types: &[&str]) -> String {
+    let (forward, inverse) = SUPERSESSION;
+    format!(
+        "  - name: supersession\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: required\n    cross_type: false\n    types: [{}]\n",
+        types.join(", ")
+    )
+}
+
+/// The `relation_pairs` entry and the `roadmap` key a type with a dependency relation
 /// needs, so the `sequence.*` rules have a pair to read.
 fn sequencing_config(forward: &str, inverse: &str) -> String {
     format!(
-        "\nrelation_pairs:\n  - name: sequencing\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: none\n    cross_type: true\n    acyclic: true\nroadmap:\n  pairs:\n    - sequencing\n"
+        "  - name: sequencing\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: none\n    cross_type: true\n    acyclic: true\nroadmap:\n  pairs:\n    - sequencing\n"
     )
 }
 
@@ -727,6 +788,10 @@ pub(crate) fn declared(profiles: &[&Profile]) -> Vec<urzua_core::rules::Declarat
     }
     if profiles.iter().any(|p| !p.structure.progress.is_empty()) {
         declared.push(Declaration::BlockedOrProgress);
+    }
+    if profiles.iter().any(|p| p.structure.superseded.is_some()) {
+        declared.push(Declaration::SupersessionField);
+        declared.push(Declaration::SupersededStatus);
     }
     if profiles.iter().any(|p| !p.formats.is_empty()) {
         declared.push(Declaration::FieldFormats);

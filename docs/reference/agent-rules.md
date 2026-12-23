@@ -234,7 +234,12 @@ about behavior as true:
 If understanding changes after an ADR/RFC is `Accepted`, don't edit its Decision/Consequences
 content to match. Either add a dated `## Amendment (YYYY-MM-DD): <what changed>` section after the
 Decision explaining the correction, leaving the Decision text as it was, or write a new record that
-narrows/supersedes it and say so explicitly in both places. `Status` is never silently changed during an otherwise-structural edit.
+narrows/supersedes it and say so explicitly in both places. A record that replaces another says so through
+`urzua supersede <OLD> --with <NEW>` (`ADR-117`), run while filing the new one and again once it is accepted, never
+by editing the links and the status by hand; run it with `--apply` only when the maintainer asked for the
+replacement, with their words as `--reason`. (It refuses a type whose configuration does not declare
+`statuses.superseded`, and this repository's gains the key by the maintainer's Apply; until then the maintainer's
+replacement is recorded as before.) `Status` is never silently changed during an otherwise-structural edit.
 
 ## A record's Status: who sets it
 
@@ -251,7 +256,7 @@ disagree, and `urzua fix --apply` writes the `Done` for you when the evidence is
 the PR only partly delivers keeps its `Status` and gets a revision row saying what remains; put no
 `Realized-by` locator on it until it is delivered, because the evidence is read as "delivered". A
 bug follows the fixed-in-PR convention. The same rule covers any other field whose value asserts a
-decision was reached on someone's behalf (`Supersedes / Superseded-by`, a vacated-number tombstone,
+decision was reached on someone's behalf (`Supersedes / Superseded-by`, which `urzua supersede` writes when asked, a vacated-number tombstone,
 closing a cross-reference) and is not covered by the exceptions above. Distinct from the rule above
 this one: that one guards an already-decided record's content; this one guards the decision itself.
 
