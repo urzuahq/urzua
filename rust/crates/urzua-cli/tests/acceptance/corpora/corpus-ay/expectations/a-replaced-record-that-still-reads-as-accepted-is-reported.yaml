@@ -1,0 +1,17 @@
+id: a-replaced-record-that-still-reads-as-accepted-is-reported
+corpus: corpus-ay
+# ADR-2 is accepted and replaces ADR-1; ADR-8 is a proposal, so ADR-7 still stands.
+invocation: [check, docs/]
+expect_exit: 1
+expect_rules_ran:
+  - relation.supersession-status
+expect_findings:
+  - rule: relation.supersession-status
+    file: docs/adr/ADR-1-replaced-and-still-accepted.md
+    severity: error
+    message_contains: "ADR-2 (Status 'Accepted') replaced this record: set Status to 'Superseded'"
+    suggested_action: {kind: edit-field}
+expect_no_findings:
+  - {rule: relation.supersession-status, file: docs/adr/ADR-2-replacement.md}
+  - {rule: relation.supersession-status, file: docs/adr/ADR-7-standing.md}
+  - {rule: relation.supersession-status, file: docs/adr/ADR-8-proposal.md}

@@ -411,7 +411,7 @@ mod tests {
                     sections: None,
                     statuses: Some(
                         yaml_serde::from_str(
-                            "{values: [Open, Done], success: [Done], progress: [Open], delivery: {delivered_tiers: [Implemented], unevidenced_tiers: [\"Not started\"], not_done: [Open], set_status: Done}, require: [{when: [Done], fields: [Derives-from]}], forbid: [{when: [Open], fields: [Blocked-on]}]}",
+                            "{values: [Open, Done, Replaced], success: [Done], superseded: Replaced, progress: [Open], delivery: {delivered_tiers: [Implemented], unevidenced_tiers: [\"Not started\"], not_done: [Open], set_status: Done}, require: [{when: [Done], fields: [Derives-from]}], forbid: [{when: [Open], fields: [Blocked-on]}]}",
                         )
                         .unwrap(),
                     ),
@@ -541,6 +541,10 @@ mod tests {
                     &record_index,
                     &Default::default(),
                 ),
+            ),
+            (
+                "relation.supersession-status",
+                rules::supersession_status(&records, &config, &record_index),
             ),
             (
                 "relation.pair-reciprocity",

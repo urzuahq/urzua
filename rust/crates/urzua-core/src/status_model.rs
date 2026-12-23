@@ -53,6 +53,12 @@ pub struct StatusDecl {
     /// Could later be derived from transitions (MILE-144).
     #[serde(default)]
     pub claim_retained: Vec<String>,
+    /// The status that means another record replaced this one (`ADR-117`).
+    /// Declaring it turns on `relation.supersession-status` and tells a
+    /// proposal's one-sided link from an accepted record's; omitted, nothing
+    /// reads it.
+    #[serde(default)]
+    pub superseded: Option<String>,
     /// Non-terminal statuses a person writes to say the record is waiting on a
     /// dependency (`MILE-144`, `RFC-48`). With a sequencing relation declared,
     /// `sequence.status-agreement` holds them to the derived `blocked` value: a
@@ -443,6 +449,7 @@ pub struct DeclaredStatusEntries {
     pub require: bool,
     pub forbid: bool,
     pub delivery_items: bool,
+    pub superseded: bool,
 }
 
 impl DeclaredStatusEntries {
@@ -452,6 +459,7 @@ impl DeclaredStatusEntries {
             require: any(|d| !d.require.is_empty()),
             forbid: any(|d| !d.forbid.is_empty()),
             delivery_items: any(|d| d.delivery.as_ref().is_some_and(|d| d.items.is_some())),
+            superseded: any(|d| d.superseded.is_some()),
         }
     }
 }
@@ -669,10 +677,37 @@ fn validate_one(
         }
     }
     validate_transitions(d)?;
+    if let Some(status) = &d.superseded {
+        validate_superseded_status(rt, d, status)?;
+    }
     if let Some(delivery) = &d.delivery {
         validate_delivery(rt, d, delivery, embodiment)?;
     }
     validate_field_rules(rt, d)
+}
+
+/// `superseded` names a status the type declares, on a type whose records can
+/// name what replaced them: without a link field no record could agree with it.
+fn validate_superseded_status(
+    rt: &RecordTypeConfig,
+    d: &StatusDecl,
+    status: &str,
+) -> Result<(), String> {
+    if !d.declares(status) {
+        return Err(format!(
+            "`superseded` names '{status}', which is not in `values`"
+        ));
+    }
+    let link = rt.relation_field(crate::config::RelationRole::Supersession);
+    if !rt
+        .declared_fields()
+        .contains(&crate::values::FieldName::new(link))
+    {
+        return Err(format!(
+            "`superseded` is declared, but the type has no supersession link field: '{link}' is in neither `required_fields` nor `known_fields`; declare it, or name the type's own field under `relation_fields.supersession`"
+        ));
+    }
+    Ok(())
 }
 
 fn validate_field_rules(rt: &RecordTypeConfig, d: &StatusDecl) -> Result<(), String> {
@@ -1229,6 +1264,31 @@ mod tests {
         format!(
             "schema_version: 2\nrecord_types:\n  bug:\n    dir: docs/bugs\n    required_fields: [Status]\n    known_fields: [Fixed-in]\n    statuses:\n{statuses}"
         )
+    }
+
+    #[test]
+    fn a_superseded_status_is_declared_and_its_type_has_a_link_field() {
+        let undeclared = err("      values: [Open, Replaced]\n      superseded: Gone\n");
+        assert!(
+            undeclared.contains("`superseded` names 'Gone', which is not in `values`"),
+            "{undeclared}"
+        );
+        let no_link = err("      values: [Open, Replaced]\n      superseded: Replaced\n");
+        assert!(
+            no_link
+                .contains("`superseded` is declared, but the type has no supersession link field"),
+            "{no_link}"
+        );
+        let linked = cfg("      values: [Open, Replaced]\n      superseded: Replaced\n").replace(
+            "known_fields: [Fixed-in]",
+            "known_fields: [Swap]\n    relation_fields: {supersession: Swap}",
+        );
+        let config = parse(&linked).unwrap();
+        assert_eq!(
+            config.record_types["bug"].status_decl().unwrap().superseded,
+            Some("Replaced".to_string())
+        );
+        assert!(config.declared_status_entries.superseded);
     }
 
     fn err(statuses: &str) -> String {

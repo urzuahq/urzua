@@ -1423,14 +1423,14 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
         .into_iter()
         .partition(|f| f.severity == FindingSeverity::Error);
     let (introduced, existing) = split_introduced(j, errors);
+    let (still_accepted, introduced) = let_acceptance_through(j, introduced);
     let (pending, introduced): (Vec<&Finding>, Vec<&Finding>) = introduced
         .into_iter()
         .partition(|f| pending_half(f, &j.rel));
     // The other half going into a protected path is not one edit the agent
     // can make, so that half is refused for a decider instead.
-    let (protected, pending): (Vec<&Finding>, Vec<&Finding>) = pending.into_iter().partition(|f| {
-        urzua_core::fix::inverse::UNRECIPROCATED_PROTECTED.contains(&f.action_source.variant)
-    });
+    let (protected, pending): (Vec<&Finding>, Vec<&Finding>) =
+        pending.into_iter().partition(|f| half_is_protected(f));
     let protected_note = protected_note(&protected);
     let introduced: Vec<&Finding> = introduced.into_iter().chain(protected).collect();
     let pending_allowed = urzua_core::harness::PendingPair::Allow
@@ -1439,7 +1439,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
             .as_ref()
             .map(|h| h.pending_pair())
             .unwrap_or_default();
-    let (introduced, pending_note) = if pending.is_empty() {
+    let (introduced, mut pending_note) = if pending.is_empty() {
         (introduced, String::new())
     } else if pending_allowed && introduced.is_empty() {
         (introduced, follow_up(&pending, true))
@@ -1448,6 +1448,8 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
         all.extend(&pending);
         (all, follow_up(&pending, false))
     };
+
+    pending_note.push_str(&still_accepted_note(&still_accepted));
 
     let parts = output_parts(j.config);
     let (mut note, hidden) = standing_note(
@@ -1463,6 +1465,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
             .iter()
             .chain(&others)
             .chain(&pending)
+            .chain(&still_accepted)
             .copied()
             .collect();
         let parent_note = if parts.warnings {
@@ -1596,14 +1599,75 @@ fn parent_note(j: &Judging<'_>, content: &str) -> String {
     )
 }
 
+/// Sets apart the finding that two linked records both read as accepted when
+/// this edit is what accepts the record (`ADR-117`): with a two-way link the
+/// replacement is accepted first and the old record moves after, so refusing
+/// here would leave no order in which the two edits could be made. A record
+/// already accepted, or one leaving its superseded status, is not let through.
+fn let_acceptance_through<'a>(
+    j: &Judging<'_>,
+    introduced: Vec<&'a Finding>,
+) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
+    const VARIANT: &str = "superseded-side-unknown";
+    if !introduced
+        .iter()
+        .any(|f| f.action_source.variant == VARIANT)
+        || !accepts_record(j)
+    {
+        return (Vec::new(), introduced);
+    }
+    introduced
+        .into_iter()
+        .partition(|f| f.action_source.variant == VARIANT)
+}
+
+/// Whether the record on disk is not yet accepted. A file that does not exist
+/// is a record the edit files; one that cannot be read is not assumed to be.
+fn accepts_record(j: &Judging<'_>) -> bool {
+    use urzua_core::supersession::{standing_of, Standing};
+    let on_disk = match std::fs::read_to_string(j.repo_root.join(&j.rel)) {
+        Ok(text) => text,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
+    crate::discovery::parse_prospective_record(j.config, &j.rel, &on_disk).is_ok_and(|record| {
+        matches!(
+            standing_of(j.config, &record),
+            Standing::NeverAccepted | Standing::OnceAccepted
+        )
+    })
+}
+
+fn still_accepted_note(findings: &[&Finding]) -> String {
+    if findings.is_empty() {
+        return String::new();
+    }
+    let steps = findings
+        .iter()
+        .map(|f| format!("  - {}", f.message))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "\nNow required, the replaced record's status:\n{steps}\nUntil it moves, `urzua check` reports the two records, and pre-commit and CI block them."
+    )
+}
+
+fn half_is_protected(f: &Finding) -> bool {
+    use urzua_core::fix::inverse::{DIRECTION_UNKNOWN_PROTECTED, UNRECIPROCATED_PROTECTED};
+    let variant = f.action_source.variant;
+    UNRECIPROCATED_PROTECTED.contains(&variant) || variant == DIRECTION_UNKNOWN_PROTECTED
+}
+
 /// Whether a finding is only the missing other half of a declared relation,
 /// which one edit of another record (or `urzua fix`) supplies (`MILE-287`).
 fn pending_half(f: &Finding, rel: &Path) -> bool {
+    use urzua_core::fix::inverse::{DIRECTION_UNKNOWN, UNRECIPROCATED};
     let source = &f.action_source;
-    (urzua_core::fix::inverse::UNRECIPROCATED.contains(&source.variant)
-        || urzua_core::fix::inverse::UNRECIPROCATED_PROTECTED.contains(&source.variant))
+    let directed = source.target.field.is_some();
+    (UNRECIPROCATED.contains(&source.variant)
+        || source.variant == DIRECTION_UNKNOWN
+        || half_is_protected(f))
         && source.target.file.as_deref().is_some_and(|t| t != rel)
-        && source.target.field.is_some()
+        && (directed || source.variant.starts_with(DIRECTION_UNKNOWN))
         && source.value.is_some()
 }
 
@@ -1627,6 +1691,9 @@ fn follow_up(pending: &[&Finding], allowed: bool) -> String {
         .iter()
         .map(|f| {
             let s = &f.action_source;
+            if s.target.field.is_none() {
+                return format!("  - {}", f.message);
+            }
             let target = s.target.file.as_deref().unwrap_or(Path::new("")).display();
             let field = s.target.field.as_deref().unwrap_or_default();
             let id = match &s.value {
