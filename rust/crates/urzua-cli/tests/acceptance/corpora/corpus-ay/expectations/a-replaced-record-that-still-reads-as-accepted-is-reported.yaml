@@ -9,8 +9,8 @@ expect_findings:
   - rule: relation.supersession-status
     file: docs/adr/ADR-1-replaced-and-still-accepted.md
     severity: error
-    message_contains: "ADR-2 (Status 'Accepted') replaced this record: set Status to 'Superseded'"
-    suggested_action: {kind: edit-field}
+    message_contains: "ADR-2 (Status 'Accepted') replaced this record: `urzua supersede ADR-1 --with ADR-2`"
+    suggested_action: {kind: run-command}
 expect_no_findings:
   - {rule: relation.supersession-status, file: docs/adr/ADR-2-replacement.md}
   - {rule: relation.supersession-status, file: docs/adr/ADR-7-standing.md}

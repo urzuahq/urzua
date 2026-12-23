@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::{field_line, is_empty_yaml_value, InverseOf, Repair};
+use super::{field_line, InverseOf, Repair};
 use crate::config::{Config, RuleLevel};
 use crate::record::Record;
 use crate::report::{Finding, Notice, NoticeSeverity};
@@ -46,7 +46,7 @@ pub fn any_enabled(config: &Config) -> bool {
 /// The text of the `Status` note every inverse repair carries.
 pub fn status_note(status_field: &str) -> String {
     format!(
-        "{status_field} is not changed: if this relation means the record's {status_field} should move (to Superseded, say), that is a separate step, and gated where the authority table names the status"
+        "{status_field} is not changed: if this relation means the record's {status_field} should move (to Superseded, say), that is a separate step (`urzua supersede`, where the type declares `statuses.superseded`), and gated where the authority table names the status"
     )
 }
 
@@ -252,18 +252,12 @@ fn repair_for(
         }
     }
     let stated = current.unwrap_or("").trim().to_string();
-    let computed = if is_empty_yaml_value(&stated) || crate::values::is_no_value_sentinel(&stated) {
-        ids.join(", ")
-    } else if extract_references(&stated).is_empty() {
-        return Err(format!(
+    let computed = super::value_with_ids(&stated, &ids).ok_or_else(|| {
+        format!(
             "{field} holds '{stated}', which names no record, and {claimants} asks it to name {}: the existing value is not overwritten; correct one of the two records by hand",
             ids.join(", ")
-        ));
-    } else if let Some(inner) = stated.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        format!("[{}, {}]", inner.trim(), ids.join(", "))
-    } else {
-        format!("{stated}, {}", ids.join(", "))
-    };
+        )
+    })?;
     let status_field = crate::rules::relation_field_name(
         config,
         &record.record_type,

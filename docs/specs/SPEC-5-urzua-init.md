@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.38'
+Version: '0.39'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:eb6b27973e041a6cda8d0334af3084e22899a233d9ffc2df26376c439c0c8a69, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:a4476f68fb6ebe7907d8ea5f88850c3048047b227dcefa3819bd48f582cc3a2c, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:6dbe1e846af1a681a35e32d3e9154c125028ec0dbf5459159efa9102659a4770
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:eb6b27973e041a6cda8d0334af3084e22899a233d9ffc2df26376c439c0c8a69, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:42a2b22530e26ec9758d8c854638cdfb4b70498dbd7bb8b7d057f2722297cdb4, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:f59724174249299e95518fae3d77b806997b027a7d2fbb2832d0143401708743
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -92,7 +92,7 @@ listed twice and an empty list are refused by name, with the available profiles,
 
 A profile is a **starting point that is written out, not a hidden default.** `init` materializes the
 profile into `config.yaml` as an ordinary `record_types` entry (`dir`, `prefix`, `required_fields`,
-`known_fields: []`, `header_shape`, `relation_fields`, `statuses`, and for `spec` a `revision_log` with
+`known_fields`, `header_shape`, `relation_fields`, `statuses`, and for `spec` a `revision_log` with
 its version bump), and nothing in the config names a profile. A user who disagrees with a required
 field edits a visible line. The `rules` section proposes every rule adopt proposes, at `warn`, and also
 those that read `required_fields` or `known_fields` (`field.quality`, `field.pending`,
@@ -114,6 +114,15 @@ The built-in profiles:
 `skill` and `command` (`RFC-52`, `MILE-402`) are written out the same way, from keys the engine already reads, with no code that names either. A `skill` is `layout: folder` with `entry: SKILL.md`, so each skill is a folder read from its `SKILL.md` and every other file in it an attachment (`ADR-111`); a `command` is one markdown file. Both take `identity: {from: name, field: name}` (`ADR-112`): the id is the name with no number, and the header's `name` must equal it. A `skill` also writes `field_formats`: `name` matches `^[a-z0-9]+(-[a-z0-9]+)*$` and is at most 64 characters, `description` is at most 1024 characters and holds no markup tag (`<[A-Za-z/]` is forbidden). Neither has a `statuses` block, a `Date`, an `Author` or a `Stable-Id` requirement, so a `Stable-Id` that `new` adds is listed in `known_fields`; the `skill` type excludes `.gitkeep`, which keeps its empty directory in a clone, from the folder check. Renaming the type in the written config changes nothing about what `check` reports. **Agents always pass `--name` to `urzua new` for these two types** (`urzua new skill "<title>" --name <name>`): a name derived from the title is a convenience for a person, and `new` reports that it derived one (`RFC-54`).
 
 `milestone` (`MILE-376`) is the first profile to declare more than a header, from keys the engine already reads. Its id prefix is `MILE`, not the upper-cased name. It writes `Implements`, `Depends-on` and `Blocks` as `pointer_fields` and `Blocked-on` as a `narrative_fields` entry, a `**Revision log**` with no version bump, a required `## Done means` section, `progress: [InProgress, Done]` and `initial: [Planned, Done]` as `SPEC-6` sets them. It also writes the sequencing pair (`Depends-on`, inverse `Blocks`, `acyclic`, `reciprocity: none`) under `relation_pairs` and `roadmap.pairs`, and proposes `sequence.cycle`, `sequence.unresolved-blocker` and `sequence.status-agreement`, so a dependency cycle is a finding. A selection with no `milestone` writes none of these keys. Done is held to a `Done means` section, not to evidence: the profile writes no `Realized-by` and no `statuses.delivery`.
+
+`adr`, `rfc` and `prd` can be replaced (`ADR-117`, `MILE-333`), so each also writes `Supersedes` and `Superseded-by`
+as `known_fields` and `pointer_fields` (with `narrative_fields: []`), `relation_fields.supersession: Supersedes`,
+`statuses.superseded: Superseded`, and both fields, empty, in its template. The selected ones share one
+`relation_pairs` entry, `supersession`, with `reciprocity: required`, `cross_type: false` and their names under
+`types`; an adopter whose RFC may be replaced by an ADR sets `cross_type: true`. The rules gain
+`relation.supersession-status` at `error`, and `relation.supersession-reciprocity`, `relation.cross-type-disallowed`
+and those that read a pointer field at `warn`. A selection with none of the three writes none of these keys, and an
+existing configuration is never rewritten.
 
 The role each type is accountable to is a required field: `Deciders` on an `adr`, `Owner` on a `prd`,
 `Author` elsewhere. Every profile requires `Stable-Id`, which `new` always assigns (`ADR-21`). The
@@ -446,3 +455,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-12-11 | Bumped to `0.38`. States that `section.shape` reads its own declaration (`a sections.required entry with a shape`), so a selection that writes `sections.required` with no `shape`, greenfield's `milestone` profile among them, does not enable it and `check` raises no `config.scope-matches-nothing` for it. **Why:** `MILE-341`: `check` now reports an enabled rule that judges no record, and the `milestone` profile enabled `section.shape` through the shared `sections.required` declaration. | **substantive** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/init_adopt_integration.rs` e4f6e92a173b -> 66737645d683, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 7bd89c84b8a3 -> 6ff292639332. Reason: init_greenfield_integration.rs: a test runs init for every profile and then check, and fails on a config.scope-matches-nothing finding; init_adopt_integration.rs: the withheld-rule notice assertion for section.shape names the new declaration key; no test removed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 6ff292639332 -> 6dbe1e846af1. Reason: one test is ignored on macOS (BUG-287); no assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.39`. The `adr`, `rfc` and `prd` profiles declare the two link fields, the pair, `statuses.superseded` and the rules that hold them, in the configuration and the template, so a new adopter's first replacement can be linked, checked and written with `urzua supersede`. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init_greenfield.rs` a4476f68fb6e -> 42a2b22530e2, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` 6dbe1e846af1 -> f59724174249. Reason: init_greenfield.rs: the adr, rfc and prd profiles declare Supersedes and Superseded-by, the supersession pair, statuses.superseded and the rules that hold them, in config and template; the milestone, spec, skill and command profiles are written as before; init_greenfield_integration.rs: tests added for the link fields and a replacement end to end, and the every-rule-examines test files a second decision that names the first, since pointer rules read a link **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

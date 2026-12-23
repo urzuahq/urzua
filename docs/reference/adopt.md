@@ -148,6 +148,9 @@ The file name's number stays as the record's display number, so existing referen
 
 The starter config checks very little. Over the first week, add what your records already mean:
 
+- `statuses.superseded` and the fields that link a record to its replacement
+  ([config](config.md#replaced-records-superseded)), so a replaced decision cannot go on reading as accepted and
+  [`urzua supersede`](commands.md#supersede) records a replacement in one step.
 - `required_fields` and `known_fields` per type, so a missing or misspelled field is a finding.
 - `statuses` per type: the allowed values, which are successful or failed, and the lawful
   transitions. See [the record model](record-model.md).

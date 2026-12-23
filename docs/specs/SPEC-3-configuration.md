@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.221'
+Version: '0.222'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:2d69e326f51707cde48e6dc62c4dcf71e2e9a20dc3646e5060df91c32806f9b0, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -715,7 +715,8 @@ Two details carry weight:
   whose `reciprocity` is `required`, `relation.pair-reciprocity` judges the echo when it is on for the
   type and `relation.supersession-reciprocity` when it is not, so one missing echo is one finding. The load
   refuses a status that is not in `values`, and the key on a type that does not declare its link field in
-  `required_fields` or `known_fields`. `urzua doctor` suggests the key, as `info`, to a type that declares a
+  `required_fields` or `known_fields`. `urzua supersede` (`SPEC-2`) writes the links and the move together, and
+  needs the key on the type of the record it moves. `urzua doctor` suggests the key, as `info`, to a type that declares a
   link field and not the key, and with it `relation.supersession-reciprocity` while that rule is off: the key does
   not turn reciprocity on, and without it a link on the replacement alone, and on a `--base` run the old record's
   forgotten status, go unreported. A link between two records is read by direction as soon as either type declares
@@ -3704,3 +3705,4 @@ proves this configuration produces the three findings.
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 9fdd15692c3f -> 2d69e326f517. Reason: config.rs: load checks a type's statuses before its schedule, so a statuses mistake is named itself (BUG-304); the same configurations are accepted and refused **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Bumped to `0.220`. Documents `statuses.superseded`: the status that means replaced, how a type's one or two supersession link fields are read, what accepted and was accepted mean, the rule the key turns on, the level of a proposal's one-sided link and the load errors. **Why:** `MILE-440`, `ADR-117` parts 1, 3 and 5; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions."; a configuration that omits the key is unchanged. | **substantive** |
 > | 2026-12-23 | Bumped to `0.221`. `statuses.superseded`: enable reciprocity with it, a shared pair is read by direction once either type declares it, a two-way claim gets no guessed field, two accepted records are reported only when both types declare it, a move `transitions` forbids is not suggested, and the editor hook lets the replacement be accepted first. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
+> | 2026-12-23 | Bumped to `0.222`. `statuses.superseded` names the command that writes a supersession, `urzua supersede`. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |

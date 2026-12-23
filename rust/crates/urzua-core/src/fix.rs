@@ -288,7 +288,7 @@ pub fn pinned_drift_records(
 }
 
 /// The 1-based line of `field` in `record`'s header; `0` when it has none.
-fn field_line(record: &Record, field: &str) -> usize {
+pub(crate) fn field_line(record: &Record, field: &str) -> usize {
     record
         .header
         .fields
@@ -412,14 +412,26 @@ fn is_empty_yaml_value(value: &str) -> bool {
 fn replace_field_value(line: &str, field: &str, stated: &str, computed: &str) -> Option<String> {
     let body = line.trim_start_matches(['>', ' ', '\t']);
     let rest = body.strip_prefix(field)?.strip_prefix(':')?;
+    let quote = ['"', '\''].into_iter().find(|q| {
+        !stated.is_empty()
+            && rest
+                .trim()
+                .strip_prefix(*q)
+                .and_then(|r| r.strip_suffix(*q))
+                == Some(stated)
+    });
     let matches = if stated.is_empty() {
         is_empty_yaml_value(rest)
     } else {
-        rest.trim() == stated
+        rest.trim() == stated || quote.is_some()
     };
     if !matches {
         return None;
     }
+    let computed = match quote {
+        Some(q) => format!("{q}{computed}{q}"),
+        None => computed.to_string(),
+    };
     let value_start = line.len() - rest.len();
     let gap: &str = &rest[..rest.len() - rest.trim_start().len()];
     let gap = if gap.is_empty() { " " } else { gap };
@@ -542,7 +554,12 @@ pub fn apply_repair(
             insert_header_field(&mut doc, &repair.field, &repair.computed_value)?
         }
         Some(inv) => append_ids(&mut doc, &repair.field, &inv.ids)?,
-        None => replace_stated(&mut doc, repair)?,
+        None => replace_stated(
+            &mut doc,
+            &repair.field,
+            &repair.current_value,
+            &repair.computed_value,
+        )?,
     }
 
     if !log_required {
@@ -597,7 +614,11 @@ const NO_LOG_TABLE: &str = "record's Revision log section has no table (a header
 /// Adds `field: value` as the last line of a front-matter header. Fails when
 /// the record has no front matter, or already writes the field (it changed
 /// since detect ran).
-fn insert_header_field(doc: &mut LineDoc, field: &str, value: &str) -> Result<(), String> {
+pub(crate) fn insert_header_field(
+    doc: &mut LineDoc,
+    field: &str,
+    value: &str,
+) -> Result<(), String> {
     if doc.line(1).map(str::trim_end) != Some("---") {
         return Err(format!(
             "could not add '{field}:' -- the record has no front-matter header to add it to"
@@ -628,7 +649,7 @@ fn insert_header_field(doc: &mut LineDoc, field: &str, value: &str) -> Result<()
 /// in: a flow list `[a]`, a block list of `- a` lines, a quoted scalar or a
 /// plain one; a value that states nothing becomes the ids. Fails when the
 /// field is gone or already names one of the ids (it changed since detect).
-fn append_ids(doc: &mut LineDoc, field: &str, ids: &[String]) -> Result<(), String> {
+pub(crate) fn append_ids(doc: &mut LineDoc, field: &str, ids: &[String]) -> Result<(), String> {
     let changed = || format!("the record's '{field}:' changed since detect ran");
     let mut n = 2;
     let at = loop {
@@ -687,7 +708,7 @@ fn append_ids(doc: &mut LineDoc, field: &str, ids: &[String]) -> Result<(), Stri
         .find(|q| rest.len() > 1 && rest.starts_with(*q) && rest.ends_with(*q))
     {
         let inner = rest[1..rest.len() - 1].trim();
-        if is_empty_yaml_value(inner) {
+        if is_empty_yaml_value(inner) || crate::values::is_no_value_sentinel(inner) {
             format!("{q}{joined}{q}")
         } else {
             format!("{q}{inner}, {joined}{q}")
@@ -699,22 +720,42 @@ fn append_ids(doc: &mut LineDoc, field: &str, ids: &[String]) -> Result<(), Stri
     Ok(())
 }
 
-/// Replaces the stated value of the repair's field on the field's own line.
-fn replace_stated(doc: &mut LineDoc, repair: &Repair) -> Result<(), String> {
+/// `stated` with `ids` added beside what it names, in the form it is written in.
+/// `None` when it holds text that names no record, which is not overwritten.
+pub(crate) fn value_with_ids(stated: &str, ids: &[&str]) -> Option<String> {
+    let ids = ids.join(", ");
+    if is_empty_yaml_value(stated) || crate::values::is_no_value_sentinel(stated) {
+        Some(ids)
+    } else if crate::rules::extract_references(stated).is_empty() {
+        None
+    } else if let Some(inner) = stated.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(format!("[{}, {ids}]", inner.trim()))
+    } else {
+        Some(format!("{stated}, {ids}"))
+    }
+}
+
+/// Replaces the stated value on the field's own line.
+pub(crate) fn replace_stated(
+    doc: &mut LineDoc,
+    field: &str,
+    stated: &str,
+    value: &str,
+) -> Result<(), String> {
     // Edit by field position: the value after `Field:` on the field's own line,
     // never a substring match (an empty or null stated value is a substring of
     // everything and would be inserted at column 0).
     let (field_line, edited_line) = (1..)
         .map_while(|n| doc.line(n).map(|l| (n, l)))
         .find_map(|(n, line)| {
-            replace_field_value(line, &repair.field, &repair.current_value, &repair.computed_value)
+            replace_field_value(line, field, stated, value)
                 .map(|edited| (n, edited))
         })
         .ok_or_else(|| {
             format!(
                 "could not find a '{}:' line stating {} to edit -- the record may have changed since detect ran",
-                repair.field,
-                describe_stated(&repair.current_value)
+                field,
+                describe_stated(stated)
             )
         })?;
     doc.replace_line(field_line, edited_line);

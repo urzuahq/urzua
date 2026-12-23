@@ -324,6 +324,7 @@ The chain above is one path through this repo's own graph, documented here becau
 | `export --format json` | Real: every record as plain JSON data |
 | `waive --from-report` | Real: previews, and with `--apply` writes, one pending waiver per rule and file for the current findings; a draft suppresses nothing until a person fills in the reason and the date |
 | `mcp` | Real: a read-only MCP server over stdio, five tools ([`docs/reference/mcp.md`](docs/reference/mcp.md)) |
+| `supersede <OLD> --with <NEW>` | Real: records that one record replaced another, link and status on both or neither; read-only without `--apply` ([`docs/reference/commands.md`](docs/reference/commands.md#supersede)) |
 | `reverify` | Real: renews an expired evidence claim, or pins unpinned locators with `--pin-only`; read-only without `--apply` |
 | `fix --rebaseline` | Real: lists, and with `--apply` re-pins, stale `@sha256:` evidence pins |
 | `harness` | Real: `install`, `status`, `update`, `uninstall`, `adapters` and `run` for the agent harness |
@@ -417,7 +418,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 Urzua collects nothing and phones home never. It reads the files you point it at and writes to
 stdout/stderr and the paths you configure. No analytics and no crash reporting. `check` makes no
 network call. The commands that do are `refs refresh` (the GitHub API, with `curl`); `new`, `waive`
-and the `--apply` modes of `fix` and `reverify`, which ask `gh api user` who is acting and fall back to
+and the `--apply` modes of `fix`, `reverify` and `supersede`, which ask `gh api user` who is acting and fall back to
 `--by` and `git config user.name`; and `new` with `new.check_open_prs`, which runs `git fetch`
 ([the list](docs/reference/commands.md#what-uses-the-network)).
 

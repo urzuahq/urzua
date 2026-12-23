@@ -131,8 +131,8 @@ it is superseded by A. The editor hook judges one file at a time, so neither hal
   and the command that writes it, `urzua fix --apply --ids <other record> --actor agent`, which
   changes only that field and adds a revision-log row. When the other record is a protected path, the edit
   is refused instead: an agent can write that record neither by an edit nor by `urzua fix`, so a decider
-  makes the paired change. It never changes a `Status`: a move to `Superseded` is a
-  separate step, and gated where your `authority` table names it.
+  makes the paired change. It never changes a `Status`: [`urzua supersede`](commands.md#supersede) moves a
+  replaced record, when a person asked for it, and is held by the gate where your `authority` table names the status.
 - Whatever this key says, on a type that declares `statuses.superseded` an edit that accepts a record is not refused
   because a record it is linked to by a two-way field is accepted too. The replacement is accepted first and the old
   record moves after, so refusing would leave no order for the two edits. The message names the move still required, and
@@ -141,7 +141,7 @@ it is superseded by A. The editor hook judges one file at a time, so neither hal
 - `refuse`: the edit is refused as it was before this key existed, and the refusal names the same command.
 
 The commands that write records on someone's behalf honour path gates as the hook does. `urzua fix --apply`,
-`fix --rebaseline --apply`, `fix --conflicts --apply` and `reverify --apply` write a path-gated record only for
+`fix --rebaseline --apply`, `fix --conflicts --apply`, `reverify --apply` and `supersede --apply` write a path-gated record only for
 `--actor human` under a `gh`-verified login in the gate's group, and refuse an agent; `waive --apply`, `index
 --apply`, `migrate ids --apply`, `migrate filenames --apply` and `new` take no actor and refuse under a path gate.
 Each refusal names the gate's group and its logins. A repository with no path gate is unaffected. `--actor human`

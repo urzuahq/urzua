@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::config::{Config, RecordTypeConfig, RelationPair, RelationRole};
+use crate::pointer_targets::PointerTargets;
 use crate::record::Record;
 use crate::rules::{extract_references, record_id, RecordIndex};
 use crate::status_model::StatusDecl;
@@ -140,6 +141,7 @@ impl Part {
 pub struct Supersessions<'a> {
     config: &'a Config,
     types: HashMap<&'a str, TypeFacts<'a>>,
+    targets: PointerTargets,
     links: HashMap<&'a Path, Vec<Link<'a>>>,
 }
 
@@ -152,18 +154,16 @@ impl<'a> Supersessions<'a> {
                 .iter()
                 .map(|(name, rt)| (name.as_str(), TypeFacts::of(config, name, rt)))
                 .collect(),
+            targets: crate::pointer_targets::constraints(config),
             links: HashMap::new(),
         };
-        let targets = crate::pointer_targets::constraints(config);
         for record in records {
             for (field, part) in read.fields_read(record) {
-                let allowed = crate::pointer_targets::allowed(&targets, &record.record_type, field);
                 for reference in extract_references(record.header.get(field).unwrap_or("")) {
                     let Some(other) = index.get(&RecordId::new(&reference)).copied() else {
                         continue;
                     };
-                    let allowed = allowed.is_none_or(|t| t.contains(&other.record_type));
-                    if allowed && read.may_link(record, other) && other.path != record.path {
+                    if read.may_name(record, field, other) && other.path != record.path {
                         read.add(record, other, part);
                     }
                 }
@@ -191,15 +191,20 @@ impl<'a> Supersessions<'a> {
         }
     }
 
-    /// A pair that keeps to one type, or to listed types, links no other.
-    fn may_link(&self, record: &Record, other: &Record) -> bool {
-        match self.fields(&record.record_type) {
+    /// Whether the configuration lets `record`'s link field `field` name a record
+    /// of `other`'s type. A pair that keeps to one type, or to listed types,
+    /// links no other.
+    pub fn may_name(&self, record: &Record, field: &str, other: &Record) -> bool {
+        let paired = match self.fields(&record.record_type) {
             LinkFields::Paired(pair) => {
                 (pair.cross_type || record.record_type == other.record_type)
                     && carries(pair, &other.record_type)
             }
             _ => true,
-        }
+        };
+        paired
+            && crate::pointer_targets::allowed(&self.targets, &record.record_type, field)
+                .is_none_or(|t| t.contains(&other.record_type))
     }
 
     /// Records a link on both ends. A field that states the direction settles
@@ -226,14 +231,55 @@ impl<'a> Supersessions<'a> {
             .map_or(LinkFields::Undeclared, |t| t.fields)
     }
 
+    /// The statuses `record`'s type declares.
+    pub fn statuses(&self, record: &Record) -> Option<&StatusDecl> {
+        self.types.get(record.record_type.as_str())?.decl.as_ref()
+    }
+
     /// The status `record`'s type declares to mean replaced.
     pub fn superseded_status(&self, record: &Record) -> Option<&str> {
-        self.types
-            .get(record.record_type.as_str())?
-            .decl
-            .as_ref()?
-            .superseded
-            .as_deref()
+        self.statuses(record)?.superseded.as_deref()
+    }
+
+    /// Whether `record`, never accepted, can no longer be: it is at a `failure`
+    /// status, or no declared transition leads from its status to a `success` one.
+    pub fn was_rejected(&self, record: &Record) -> bool {
+        let Some(facts) = self.types.get(record.record_type.as_str()) else {
+            return false;
+        };
+        let (Some(decl), Some(status)) = (&facts.decl, record.header.get(facts.status_field))
+        else {
+            return false;
+        };
+        facts.standing(record) == Standing::NeverAccepted
+            && (decl.failure.iter().any(|s| s == status)
+                || decl.has_transitions()
+                    && !reached(decl, [status]).iter().any(|s| decl.is_success(s)))
+    }
+
+    /// Whether the links that state a direction say `later` was itself replaced,
+    /// directly or through others, by `earlier`.
+    pub fn was_replaced_by(&self, later: &'a Record, earlier: &Record) -> bool {
+        let mut seen: BTreeSet<&Path> = BTreeSet::new();
+        let mut next = vec![later];
+        while let Some(record) = next.pop() {
+            for link in self.links(record) {
+                if link.part != Part::Replacement || !seen.insert(link.other.path.as_path()) {
+                    continue;
+                }
+                if link.other.path == earlier.path {
+                    return true;
+                }
+                next.push(link.other);
+            }
+        }
+        false
+    }
+
+    /// Whether the superseded `record` has a replacement of its own: with `moved`,
+    /// as it would once that record reads superseded.
+    pub fn has_a_replacement(&self, record: &'a Record, moved: Option<&Record>) -> bool {
+        self.leads_to_a_replacement(record, moved) != Some(false)
     }
 
     /// Whether `target` names `claimant` back, in a field that agrees with the
@@ -312,7 +358,7 @@ impl<'a> Supersessions<'a> {
         }
         match self.standing(record) {
             Standing::Accepted => self.accepted_agreement(record),
-            Standing::Superseded => match self.leads_to_a_replacement(record) {
+            Standing::Superseded => match self.leads_to_a_replacement(record, None) {
                 Some(false) => Agreement::NoReplacement(self.possible_replacements(record)),
                 Some(true) => Agreement::Agrees,
                 None => Agreement::NotJudged,
@@ -358,8 +404,9 @@ impl<'a> Supersessions<'a> {
 
     /// Follows the links from a superseded record, through superseded ones, to
     /// a record that was accepted and still stands on its own. `None` when none
-    /// is found and some linked record's standing cannot be read.
-    fn leads_to_a_replacement(&self, record: &Record) -> Option<bool> {
+    /// is found and some linked record's standing cannot be read. `moved` is
+    /// read as superseded whatever its status says.
+    fn leads_to_a_replacement(&self, record: &Record, moved: Option<&Record>) -> Option<bool> {
         let mut seen: BTreeSet<&Path> = [record.path.as_path()].into();
         let mut next = self.possible_replacements(record);
         let mut unknown = false;
@@ -367,7 +414,12 @@ impl<'a> Supersessions<'a> {
             if !seen.insert(candidate.path.as_path()) {
                 continue;
             }
-            match self.standing(candidate) {
+            let standing = if moved.is_some_and(|m| m.path == candidate.path) {
+                Standing::Superseded
+            } else {
+                self.standing(candidate)
+            };
+            match standing {
                 Standing::Accepted | Standing::OnceAccepted => return Some(true),
                 Standing::Superseded => next.extend(self.possible_replacements(candidate)),
                 Standing::NeverAccepted => {}
@@ -388,7 +440,10 @@ impl<'a> TypeFacts<'a> {
         TypeFacts {
             fields: link_fields(config, name),
             status_field: rt.relation_field(RelationRole::Status),
-            once_accepted: decl.as_ref().map(reached_from_success).unwrap_or_default(),
+            once_accepted: decl
+                .as_ref()
+                .map(|d| reached(d, d.success.iter().map(String::as_str)))
+                .unwrap_or_default(),
             decl,
         }
     }
@@ -411,14 +466,14 @@ impl<'a> TypeFacts<'a> {
     }
 }
 
-/// The statuses the declared transitions reach from a `success` one.
-fn reached_from_success(decl: &StatusDecl) -> BTreeSet<String> {
+/// The statuses the declared transitions reach from `from`.
+fn reached<'s>(decl: &StatusDecl, from: impl IntoIterator<Item = &'s str>) -> BTreeSet<String> {
     let mut reached = BTreeSet::new();
-    let mut next: Vec<&String> = decl.success.iter().collect();
+    let mut next: Vec<String> = from.into_iter().map(str::to_string).collect();
     while let Some(status) = next.pop() {
-        for to in decl.transitions.get(status).into_iter().flatten() {
+        for to in decl.transitions.get(&status).into_iter().flatten() {
             if reached.insert(to.clone()) {
-                next.push(to);
+                next.push(to.clone());
             }
         }
     }

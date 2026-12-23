@@ -5,14 +5,14 @@ use crate::supersession::{filing_order, Agreement, LinkFields, Supersessions};
 /// status and its supersession links say the same thing. Links are read from
 /// both ends, whichever record wrote them; a link only one side wrote is
 /// `relation.supersession-reciprocity`'s.
-pub fn supersession_status(
-    records: &[Record],
-    config: &Config,
-    index: &RecordIndex,
+pub fn supersession_status<'a>(
+    records: &'a [Record],
+    config: &'a Config,
+    index: &RecordIndex<'a>,
 ) -> (RuleExecution, Vec<Finding>) {
     let mut findings = Vec::new();
     let supersessions = Supersessions::read(records, config, index);
-    let candidates: Vec<&Record> = records
+    let candidates: Vec<&'a Record> = records
         .iter()
         .filter(|r| supersessions.superseded_status(r).is_some())
         .collect();
@@ -37,13 +37,34 @@ pub fn supersession_status(
     )
 }
 
-struct SupersessionStatusCheck<'a> {
+struct SupersessionStatusCheck<'s, 'a> {
     config: &'a Config,
-    supersessions: &'a Supersessions<'a>,
+    supersessions: &'s Supersessions<'a>,
 }
 
-impl SupersessionStatusCheck<'_> {
-    fn judge(&self, record: &Record, findings: &mut Vec<Finding>) -> Outcome {
+enum Way {
+    /// `urzua supersede` as anyone may run it.
+    Command(Vec<String>),
+    /// The same command, which only a gate's decider may apply.
+    Gated(Vec<String>, String),
+    Refused(String),
+}
+
+impl Way {
+    fn describe(&self) -> String {
+        match self {
+            Way::Command(argv) => format!(
+                "`{}` lists what is missing, and with --apply --reason writes it, once the person who decides has asked for it",
+                argv.join(" ")
+            ),
+            Way::Gated(argv, gate) => format!("`{}` lists what is missing ({gate})", argv.join(" ")),
+            Way::Refused(why) => format!("`urzua supersede` cannot complete it: {why}"),
+        }
+    }
+}
+
+impl<'a> SupersessionStatusCheck<'_, 'a> {
+    fn judge(&self, record: &'a Record, findings: &mut Vec<Finding>) -> Outcome {
         if record.header.is_unreadable() {
             return Outcome::Unreadable;
         }
@@ -65,30 +86,36 @@ impl SupersessionStatusCheck<'_> {
         Outcome::Examined
     }
 
-    fn status_not_moved(&self, record: &Record, by: &[&Record]) -> Finding {
+    fn status_not_moved(&self, record: &'a Record, by: &[&'a Record]) -> Finding {
         let field = self.status_field(record);
-        let source = if self.supersessions.may_be_superseded(record) {
-            ActionSource::new("superseded-status-not-moved")
+        let ways: Vec<Way> = by.iter().map(|new| self.way(record, new)).collect();
+        let action = match ways.iter().find(|w| !matches!(w, Way::Refused(_))) {
+            Some(Way::Command(argv)) => {
+                ActionSource::new("superseded-status-not-moved").argv(argv.iter().cloned())
+            }
+            Some(_) => ActionSource::new("superseded-status-not-moved-gated")
                 .field(field)
-                .text(self.superseded(record))
-        } else {
-            ActionSource::new("superseded-status-not-reachable")
+                .text(self.superseded(record)),
+            None => ActionSource::new("superseded-status-not-reachable"),
         };
         Finding::new(
             RULE_RELATION_SUPERSESSION_STATUS,
             FindingSeverity::Error,
             record.path.clone(),
-            source,
+            action,
             format!(
                 "{field} is '{}', but {} replaced this record: {}",
                 self.status(record),
                 self.with_statuses(by),
-                self.way_to_supersede(record, by)
+                ways.iter()
+                    .map(Way::describe)
+                    .collect::<Vec<_>>()
+                    .join("; or ")
             ),
         )
     }
 
-    fn both_accepted(&self, record: &Record, other: &Record) -> Finding {
+    fn both_accepted(&self, record: &'a Record, other: &'a Record) -> Finding {
         Finding::new(
             RULE_RELATION_SUPERSESSION_STATUS,
             FindingSeverity::Error,
@@ -101,10 +128,10 @@ impl SupersessionStatusCheck<'_> {
                 self.link_field(record),
                 id(other),
                 id(record),
-                self.way_to_supersede(record, &[other]),
+                self.way(record, other).describe(),
                 id(record),
                 id(other),
-                self.way_to_supersede(other, &[record]),
+                self.way(other, record).describe(),
             ),
         )
     }
@@ -125,47 +152,27 @@ impl SupersessionStatusCheck<'_> {
             record.path.clone(),
             ActionSource::new("superseded-without-replacement"),
             format!(
-                "{} is '{}', but {why}: name the accepted record that replaced it in {link}, or, if none did, correct the status and remove the link",
+                "{} is '{}', but {why}: `urzua supersede {} --with <the accepted record that replaced it>` names one in {link}; if none did, correct the status and remove the link",
                 self.status_field(record),
                 self.status(record),
+                id(record),
             ),
         )
     }
 
-    /// How a person or an agent makes `old` read as replaced `by` others: the
-    /// one text both findings about a status that did not move end with.
-    fn way_to_supersede(&self, old: &Record, by: &[&Record]) -> String {
-        if !self.supersessions.may_be_superseded(old) {
-            return format!(
-                "the `transitions` of type '{}' do not allow a move from '{}' to '{}', so {} cannot be marked replaced as configured: declare that move, or remove the link if nothing replaced it",
-                old.record_type,
-                self.status(old),
-                self.superseded(old),
-                id(old)
-            );
+    /// How `old` comes to read as replaced by `new`: what `urzua supersede`
+    /// would do, asked of the plan it writes from.
+    fn way(&self, old: &'a Record, new: &'a Record) -> Way {
+        match crate::supersede::plan(self.config, self.supersessions, old, new) {
+            Err(why) => Way::Refused(why.message),
+            Ok(plan) => {
+                let argv = crate::supersede::preview_argv(&id(old), &id(new));
+                match crate::supersede::gate_refusal(self.config, &plan, None) {
+                    Some(gate) => Way::Gated(argv, gate),
+                    None => Way::Command(argv),
+                }
+            }
         }
-        let link = self.link_field(old);
-        let written = extract_references(old.header.get(link).unwrap_or(""));
-        let missing: Vec<String> = by
-            .iter()
-            .map(|r| id(r))
-            .filter(|id| {
-                !written
-                    .iter()
-                    .any(|w| crate::values::RecordId::new(w) == crate::values::RecordId::new(id))
-            })
-            .collect();
-        let name_them = if missing.is_empty() {
-            String::new()
-        } else {
-            format!(" and add {} to its {link}", missing.join(", "))
-        };
-        format!(
-            "set {} to '{}' in {}{name_them}",
-            self.status_field(old),
-            self.superseded(old),
-            old.path.display()
-        )
     }
 
     /// The field `record` names its replacement in.
@@ -266,6 +273,7 @@ mod tests {
     }
 
     const NOT_MOVED: &str = "superseded-status-not-moved";
+    const CANNOT_MOVE: &str = "superseded-status-not-reachable";
     const NO_REPLACEMENT: &str = "superseded-without-replacement";
     const UNKNOWN_SIDE: &str = "superseded-side-unknown";
 
@@ -294,12 +302,51 @@ mod tests {
         let (_, findings) = run(&config, &records);
         let message = &findings[0].message;
         assert!(
-            message.contains(
-                "set State to 'Replaced' in docs/old/OLD-1-x.md and add OLD-2 to its Replaced-by"
-            ),
+            message.contains("`urzua supersede OLD-1 --with OLD-2` lists what is missing"),
             "{message}"
         );
-        assert!(!message.contains("urzua supersede"), "{message}");
+        assert_eq!(
+            findings[0].action_source.target.argv.as_deref(),
+            Some(&crate::supersede::preview_argv("OLD-1", "OLD-2")[..])
+        );
+    }
+
+    #[test]
+    fn a_move_a_gate_reserves_is_an_edit_for_its_decider() {
+        let mut config = two_fields(KEY, "");
+        let gated = |gate: &str| -> crate::authority::AuthorityDecl {
+            yaml_serde::from_str(&format!(
+                "deciders: {{board: {{logins: [ana]}}}}\ngates: [{{{gate}, by: board}}]\n"
+            ))
+            .unwrap()
+        };
+        let records = [
+            rec("OLD-1", "Live", ""),
+            rec("OLD-2", "Live", "Replaces: OLD-1\n"),
+        ];
+        for gate in ["type: old, to: [Replaced]", "paths: [docs/old/OLD-1-x.md]"] {
+            config.authority = Some(gated(gate));
+            let (_, findings) = run(&config, &records);
+            assert_eq!(
+                findings[0].action_source.variant, "superseded-status-not-moved-gated",
+                "{gate}"
+            );
+            assert!(findings[0].message.contains("board"), "{findings:?}");
+        }
+    }
+
+    #[test]
+    fn a_move_the_command_refuses_says_why_and_offers_none() {
+        let records = [
+            rec("OLD-1", "Live", ""),
+            rec("OLD-2", "Replaced", "Replaces: OLD-1\n"),
+        ];
+        let (_, findings) = run(&two_fields(KEY, ""), &records);
+        assert_eq!(findings[0].action_source.variant, CANNOT_MOVE);
+        assert!(
+            findings[0].message.contains("complete OLD-2 first"),
+            "{findings:?}"
+        );
     }
 
     #[test]
@@ -359,7 +406,7 @@ mod tests {
             found(&config, &replaces_only),
             [
                 (NO_REPLACEMENT, "OLD-1-x".to_string()),
-                (NOT_MOVED, "OLD-2-x".to_string())
+                (CANNOT_MOVE, "OLD-2-x".to_string())
             ],
             "the record it replaced is no replacement"
         );
@@ -438,8 +485,8 @@ mod tests {
         );
         let message = &findings[0].message;
         for repair in [
-            "If OLD-10 replaced OLD-9: set State to 'Replaced' in docs/old/OLD-9-x.md",
-            "If OLD-9 replaced OLD-10: set State to 'Replaced' in docs/old/OLD-10-x.md",
+            "If OLD-10 replaced OLD-9: `urzua supersede OLD-9 --with OLD-10`",
+            "If OLD-9 replaced OLD-10: `urzua supersede OLD-10 --with OLD-9`",
         ] {
             assert!(message.contains(repair), "{message}");
         }
