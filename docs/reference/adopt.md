@@ -220,11 +220,11 @@ urzua doctor
 `doctor` then reports both `hook-wired` checks as `ok`. The pre-commit hook runs `urzua check --base HEAD`, which took about 9 seconds with a release build on
 urzua's own repository of about 670 records; name a cheaper check under `hooks.pre-commit` in the config if
 that is too slow. When urzua is not installed, the hooks warn and let the commit through (CI still checks).
+See [Local hooks](ci.md#local-hooks).
 
 **After upgrading from 0.4.30 or earlier,** run `urzua hooks install` again in each clone. A hook written while the
 configuration said `hooks.on_not_run: block` keeps refusing commits and pushes when urzua is missing or dies, even
 with the key deleted. `urzua hooks status` reports an out-of-date hook as `stale-block`.
-See [Local hooks](ci.md#local-hooks).
 
 ## 10. Optional: agent hooks
 
