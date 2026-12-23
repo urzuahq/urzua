@@ -909,6 +909,7 @@ fn declaration_read_by(id: &str) -> &'static str {
         rules::RULE_STATUS_DELIVERY_AGREEMENT
         | rules::RULE_STATUS_DONE_ITEMS_SHAPE
         | rules::RULE_STATUS_WAIVED_ITEM_STALE => "`statuses.delivery.items`",
+        rules::RULE_RELATION_SUPERSESSION_STATUS => "`statuses.superseded`",
         rules::RULE_FIELD_VALUE_FORMAT => "`field_formats`",
         rules::RULE_SCHEDULE_PAST_TARGET => "`schedule.target`",
         rules::RULE_SCHEDULE_PRIORITY_MISSING => "`schedule.require_priority`",

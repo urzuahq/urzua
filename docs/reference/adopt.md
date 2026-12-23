@@ -222,6 +222,10 @@ urzua's own repository of about 670 records; name a cheaper check under `hooks.p
 that is too slow. When urzua is not installed, the hooks warn and let the commit through (CI still checks).
 See [Local hooks](ci.md#local-hooks).
 
+**After upgrading from 0.4.30 or earlier,** run `urzua hooks install` again in each clone. A hook written while the
+configuration said `hooks.on_not_run: block` keeps refusing commits and pushes when urzua is missing or dies, even
+with the key deleted. `urzua hooks status` reports an out-of-date hook as `stale-block`.
+
 ## 10. Optional: agent hooks
 
 If agents write records in your repository, install the harness so their edits are judged before they

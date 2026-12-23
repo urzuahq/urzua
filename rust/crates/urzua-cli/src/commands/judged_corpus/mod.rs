@@ -39,6 +39,7 @@ mod tests {
     ("items", "    known_fields: [Status, Embodiment, Realized-by]\n    statuses: {values: [Open, Done], success: [Done], delivery: {delivered_tiers: [Implemented], unevidenced_tiers: [\"Not started\"], not_done: [Open], set_status: Done, items: {section: \"Done means\", clause_separator: \" — \", evidence_marker: \"evidence:\", waiver_marker: \"waived:\", partial_status: Open, resolving_tiers: [Implemented]}}}\n    sections: {from: headings, depth: 2, required: [{name: \"Done means\"}]}\n"),
     ("fold", "    layout: folder\n    entry: README.md\n"),
     ("waiv", "    role: suppression\n    effective_requires: [Reason]\n    required_fields: [Rule, Scope, Reason]\n    header_shape: yaml-frontmatter\n"),
+    ("stsup", "    known_fields: [Status, \"Supersedes / Superseded-by\"]\n    statuses: {values: [Open, Done, Replaced], success: [Done], superseded: Replaced}\n"),
     ("stsucc", "    known_fields: [Status]\n    statuses: {values: [Open, Done], success: [Done]}\n"),
 ];
 

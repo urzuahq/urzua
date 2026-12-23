@@ -442,6 +442,10 @@ pub fn judges_delivery_items(config: &Config) -> Vec<JudgedType> {
     })
 }
 
+pub fn judges_superseded_status(config: &Config) -> Vec<JudgedType> {
+    with_status_decl(config, "statuses.superseded", |d| d.superseded.is_some())
+}
+
 pub fn judges_status_transitions(config: &Config) -> Vec<JudgedType> {
     under_base(with_status_decl(config, "statuses.transitions", |d| {
         d.has_transitions()

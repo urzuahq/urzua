@@ -18,7 +18,12 @@ use crate::rules::{
 /// The finding variants an inverse repair answers, and those whose target
 /// does not exist.
 pub const UNRECIPROCATED: [&str; 2] = ["supersession-unreciprocated", "pair-unreciprocated"];
-/// The same claims when the counterpart is a protected path.
+/// A claim whose other half has two possible fields, one for each direction,
+/// which `fix` does not choose between.
+pub const DIRECTION_UNKNOWN: &str = "supersession-direction-unknown";
+/// The same when the counterpart is a protected path.
+pub const DIRECTION_UNKNOWN_PROTECTED: &str = "supersession-direction-unknown-protected";
+/// The unreciprocated claims when the counterpart is a protected path.
 pub const UNRECIPROCATED_PROTECTED: [&str; 2] = [
     "supersession-unreciprocated-protected",
     "pair-unreciprocated-protected",
@@ -88,6 +93,12 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
             ));
             continue;
         }
+        if [DIRECTION_UNKNOWN, DIRECTION_UNKNOWN_PROTECTED].contains(&source.variant)
+            && in_scope(&f.file)
+        {
+            notices.push(warning(&f.file, f.message.clone()));
+            continue;
+        }
         if !UNRECIPROCATED.contains(&source.variant)
             && !UNRECIPROCATED_PROTECTED.contains(&source.variant)
         {
@@ -101,7 +112,10 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
         if !in_scope(&f.file) && !in_scope(target) {
             continue;
         }
-        let claimant_field = claimant_field(config, source.variant, field);
+        let claimant = records.iter().find(|r| r.path == f.file);
+        let claimant_field = claimant
+            .and_then(|r| paired_claim_field(config, r, target, records, field))
+            .unwrap_or_else(|| claimant_field(config, source.variant, field));
         asks.entry((target.clone(), field.clone()))
             .or_default()
             .push(Ask {
@@ -167,6 +181,46 @@ fn claimant_field(config: &Config, variant: &str, echo: &str) -> String {
             }
         })
         .unwrap_or_default()
+}
+
+/// The side of its supersession pair in which `claimant` names `target`, when
+/// either record's type declares the status that means replaced.
+fn paired_claim_field(
+    config: &Config,
+    claimant: &Record,
+    target: &std::path::Path,
+    records: &[Record],
+    echo: &str,
+) -> Option<String> {
+    let crate::supersession::LinkFields::Paired(pair) =
+        crate::supersession::link_fields(config, &claimant.record_type)
+    else {
+        return None;
+    };
+    let target = records.iter().find(|r| r.path == target)?;
+    let declares = |r: &Record| {
+        config
+            .record_types
+            .get(&r.record_type)
+            .and_then(|t| t.status_decl())
+            .is_some_and(|d| d.superseded.is_some())
+    };
+    if !declares(claimant) && !declares(target) {
+        return None;
+    }
+    let id = crate::values::RecordId::new(&crate::rules::record_id(target)?);
+    // A record that names the target in both fields claims in the one the echo
+    // is not written in.
+    let mut sides = [&pair.forward, &pair.inverse];
+    sides.sort_by_key(|side| side.as_str() == echo);
+    sides
+        .into_iter()
+        .find(|field| {
+            extract_references(claimant.header.get(field).unwrap_or(""))
+                .iter()
+                .any(|r| crate::values::RecordId::new(r) == id)
+        })
+        .cloned()
 }
 
 fn repair_for(

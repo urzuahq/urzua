@@ -135,6 +135,12 @@ it is superseded by A. The editor hook judges one file at a time, so neither hal
   separate step, and gated where your `authority` table names it.
 - `refuse`: the edit is refused as it was before this key existed, and the refusal names the same command.
 
+One finding is outside this key. On a type that declares `statuses.superseded`, an edit that accepts a record is not
+refused because a record it is linked to by a two-way field is accepted too, whichever value is set. The replacement
+is accepted first and the old record moves after, so refusing would leave no order for the two edits. `urzua check`
+reports the two until the old record moves, and the hook's message says so when the finding is on the edited record.
+No other edit gets this: linking two accepted records, or taking a superseded record back to accepted, is refused.
+
 The commands that write records on someone's behalf honour path gates as the hook does. `urzua fix --apply`,
 `fix --rebaseline --apply`, `fix --conflicts --apply` and `reverify --apply` write a path-gated record only for
 `--actor human` under a `gh`-verified login in the gate's group, and refuse an agent; `waive --apply`, `index
@@ -144,10 +150,10 @@ is the caller's claim, so this rests on the `gh`-verified login being in the gro
 member's own token can pass `--actor human` and write. It stops an agent with its own identity or no verified
 login, and accidental writes; the edit hook, which refuses the agent whatever it claims, is the stronger guard.
 
-Any other new error in the same edit still refuses, and the gates are unchanged: an edit that writes the second
+Any new error not named above still refuses, and the gates are unchanged: an edit that writes the second
 half and moves the record to a gated status is still refused for the status. A pair left unmatched is still a
 `urzua check` finding, so the post-command hook reports it and pre-commit and CI block it. The default `allow`
-is the maintainer's decision of 2026-11-16; set `pending_pair: refuse` for the earlier behaviour.
+is the maintainer's decision of 2026-11-16; set `pending_pair: refuse` to refuse a missing half.
 
 ### How much the editor hook says
 

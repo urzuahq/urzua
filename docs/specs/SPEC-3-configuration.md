@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.219'
+Version: '0.221'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:9fdd15692c3f9477e3af151d906f7948d9d260f23298926a606d70b474afacd9, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:2d69e326f51707cde48e6dc62c4dcf71e2e9a20dc3646e5060df91c32806f9b0, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -543,6 +543,7 @@ Two details carry weight:
         implementable: [Open]             # statuses at which code may implement the record
         claim_retained: []                # statuses that may keep an Implemented/Verified claim
         paused: []                        # non-terminal statuses a person writes to park work on purpose
+        # superseded: Superseded          # the status that means replaced; needs a supersession link field
         initial: [Open]                   # where a new record may start (with transitions)
         transitions:                      # which statuses may follow each status
           Open: [Fixed, WontFix]
@@ -694,6 +695,37 @@ Two details carry weight:
   `failure` and `progress`. `RFC-48` computes `blocked` and never writes it, so a repository that
   follows it declares `progress` and no `blocked`, and no record states a waiting status; a type that
   still writes one declares `blocked` to have it checked both ways.
+
+  `superseded` (optional, `ADR-117`) names the one status that means another record replaced this one. A
+  type that omits it behaves as it did before the key existed. The type's supersession link fields are read
+  from what it declares: the field `relation_fields.supersession` names (default
+  `Supersedes / Superseded-by`) is one two-way field, unless it is a side of a `relation_pairs` entry the
+  type carries, in which case the type has two link fields. The pair's `forward` field is then the one a
+  replacement writes to name what it replaces and its `inverse` the one the replaced record writes; either
+  side may be the field `relation_fields.supersession` names. Two words are defined from the declaration:
+  a record is **accepted** at a `success` status other than the superseded one, and **was accepted** at one
+  of those, at the superseded status or at a status `transitions` reach from a `success` one. A record
+  whose status is any other declared one was never accepted; one with an unreadable header, an undeclared
+  status or a type with no `success` status is neither, and no finding is built on it. Declaring the key
+  turns on `relation.supersession-status` at `error` (`SPEC-2`; a configuration that names the rule keeps
+  the level it gives, and `urzua doctor` warns when that level is `off`), and makes the one-sided link of a
+  record that was never accepted `info`, in `relation.supersession-reciprocity` and, for a type that links
+  with a pair, in `relation.pair-reciprocity`; `urzua fix` does not write the other side of such a link
+  (`SPEC-8`). A pair that declares `provisional` keeps the level it declares. For such a type with a pair
+  whose `reciprocity` is `required`, `relation.pair-reciprocity` judges the echo when it is on for the
+  type and `relation.supersession-reciprocity` when it is not, so one missing echo is one finding. The load
+  refuses a status that is not in `values`, and the key on a type that does not declare its link field in
+  `required_fields` or `known_fields`. `urzua doctor` suggests the key, as `info`, to a type that declares a
+  link field and not the key, and with it `relation.supersession-reciprocity` while that rule is off: the key does
+  not turn reciprocity on, and without it a link on the replacement alone, and on a `--base` run the old record's
+  forgotten status, go unreported. A link between two records is read by direction as soon as either type declares
+  the key, so a type that shares the pair and has not opted in is held to the pair's other field when it names a
+  record of one that has. A two-way claim on a record of a type with two link fields states no direction: the
+  finding gives both possible fields and `urzua fix` writes neither. Two accepted records linked by a two-way field
+  are reported only when both types declare the key, since otherwise the old one may have no superseded status to
+  move to. Where `transitions` has no edge from the record's status to the superseded one, the finding says so and
+  suggests no edit. The editor hook does not refuse the edit that accepts a record over that two-way finding
+  (`SPEC-24`).
 
   `paused` (optional, `MILE-360`) names the non-terminal statuses a person writes to park work on
   purpose, for example `Paused`; it must be a subset of `values`, deduplicated, and disjoint from
@@ -1281,7 +1313,8 @@ harness:
   reciprocal relation). `allow` lets it through and the message names the record, the field and value still
   required, and the `urzua fix --apply --ids <record>` command that writes it; `refuse` refuses it, and the
   refusal names the same command. Any other new error refuses either way, and the gates, `on_unjudged` and the
-  override are unaffected. An unmatched pair left in the tree is still a `urzua check` finding, so the
+  override are unaffected. The one finding let through whatever this key says is `relation.supersession-status` on two
+  accepted records linked by a two-way field, and only on the edit that accepts the record (`ADR-117`, `SPEC-24`). An unmatched pair left in the tree is still a `urzua check` finding, so the
   post-command hook reports it and pre-commit and CI block it. The default is `allow`, accepted by the maintainer on 2026-11-16 ("pad edit switch can be on by default", dictated for "paired edit switch"; confirmed: "Yeah, it should be on by default"): a deliberate exception to the `ADR-101` amendment of 2026-11-15, under which a configuration that does not declare a new key behaves as before. A configuration that wants the earlier refusal sets `refuse`. The key's name and values were decided by the builder on 2026-11-16, pending maintainer review.
 - **`editor-hook.output`** is a mapping that sets what the editor hook says about an edit it judged
   (`MILE-426`, `ADR-78` amendment of 2026-12-14). `level` is `silent`, `short` or `verbose`; each other key is
@@ -2150,7 +2183,8 @@ revisits it:
 - **Fixed `RelationRole` set.** Unchanged. `Supersession` keeps its combined
   `Supersedes / Superseded-by` key and `relation.supersession-reciprocity` stays beside the general
   rule: folding it in would change findings (it reads one combined key with no direction), so it is
-  not replaced. This repository declares no pair.
+  not replaced. This repository declares no pair for it. A type that declares `statuses.superseded` may name a
+  side of a pair as its supersession field, and then links with the pair's two fields (`ADR-117`).
 - **Combined keys.** Not supported by `relation_pairs`; a `combined` key is rejected as an unknown
   key. A pair names two distinct fields.
 - **`Amends` one-way.** Not decided. A corpus that wants `Amends` / `Amended-by` echoed declares that
@@ -3667,3 +3701,6 @@ proves this configuration produces the three findings.
 > | 2026-12-21 | Bumped to `0.218`. Removes the `hooks` key that chose what a hook does when urzua cannot run; a configuration that still names it is refused as an unknown key under `hooks` (exit 2), and what a hook does then is not configurable. **Why:** A hook that cannot run urzua reports and lets the action through, with no key, flag or variable to turn that into a block: `ADR-107` item 2 (the key, `URZUA_HOOKS_ON_NOT_RUN` and the `hooks run` exit code 3 are removed, no replacement), kept by `ADR-114` item 1, and the agent CLI contract's RFC-9 section 4, which forbids anything changing a declared `cannot_run` posture; `MILE-368`. | **substantive** |
 > | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 3193abd24ef8 -> 9fdd15692c3f. Reason: config.rs: HooksDecl loses the on_not_run field and the HookOnNotRun enum (the removed hooks key), so a configuration naming it is an unknown key under hooks; no other config behaviour changed, so the pinned claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Bumped to `0.219`. Documents `statuses.delivery.items.superseded` (`status`, `waiver_category`): the opt-in terminal `success` status for a delivered record whose every item a decision superseded, the move `fix` makes, the error `check` reports and the load errors. **Why:** `MILE-422`, `ADR-117`; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there."; a configuration that omits the key is unchanged. | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 9fdd15692c3f -> 2d69e326f517. Reason: config.rs: load checks a type's statuses before its schedule, so a statuses mistake is named itself (BUG-304); the same configurations are accepted and refused **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.220`. Documents `statuses.superseded`: the status that means replaced, how a type's one or two supersession link fields are read, what accepted and was accepted mean, the rule the key turns on, the level of a proposal's one-sided link and the load errors. **Why:** `MILE-440`, `ADR-117` parts 1, 3 and 5; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions."; a configuration that omits the key is unchanged. | **substantive** |
+> | 2026-12-23 | Bumped to `0.221`. `statuses.superseded`: enable reciprocity with it, a shared pair is read by direction once either type declares it, a two-way claim gets no guessed field, two accepted records are reported only when both types declare it, a move `transitions` forbids is not suggested, and the editor hook lets the replacement be accepted first. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |

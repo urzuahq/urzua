@@ -1,0 +1,28 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  relation.supersession-reciprocity: error
+relation_pairs:
+  - {name: supersession, forward: Supersedes, inverse: Superseded-by, reciprocity: required}
+record_types:
+  adr:
+    dir: "docs/adr"
+    prefix: ADR
+    required_fields: [Status]
+    known_fields: [Supersedes, Superseded-by]
+    relation_fields: {supersession: Supersedes}
+    statuses: &lifecycle
+      values: [Proposed, Accepted, Rejected, Superseded, Retired]
+      success: [Accepted]
+      failure: [Rejected, Superseded, Retired]
+      superseded: Superseded
+      initial: [Proposed]
+      transitions:
+        Proposed: [Accepted, Rejected]
+        Accepted: [Superseded, Retired]
+  note:
+    dir: "docs/notes"
+    prefix: NOTE
+    required_fields: [Status]
+    known_fields: ["Supersedes / Superseded-by"]
+    statuses: *lifecycle
