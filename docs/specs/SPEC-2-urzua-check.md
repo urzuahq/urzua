@@ -1561,7 +1561,8 @@ judge the same records (`sequence.cycle`, `sequence.unresolved-blocker`) are unc
 
 `urzua supersede <OLD> --with <NEW>` completes what `relation.supersession-status` and the reciprocity rules check.
 The command and the rule read one model of the links (`supersession.rs`), and the rule asks the command's own plan
-what to print, so a finding never offers a run that would be refused.
+what to print, so a finding offers the command only where it would complete the state. The
+write can still be refused by what only the file shows, a missing revision log or a value that would not read back.
 
 **What it writes.** The arguments alone say which record is old. Each is an id, or a repository-relative path.
 

@@ -429,7 +429,11 @@ fn replace_field_value(line: &str, field: &str, stated: &str, computed: &str) ->
         return None;
     }
     let computed = match quote {
-        Some(q) => format!("{q}{computed}{q}"),
+        Some('\'') => format!("'{}'", computed.replace('\'', "\'\'")),
+        Some(q) => format!(
+            "{q}{}{q}",
+            computed.replace('\\', "\\\\").replace('"', "\\\"")
+        ),
         None => computed.to_string(),
     };
     let value_start = line.len() - rest.len();
@@ -1277,6 +1281,21 @@ fn short(hash: &str) -> &str {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_value_written_into_quotes_reads_back_as_itself() {
+        for (line, value) in [
+            ("Status: 'Planned'", "It's done"),
+            ("Status: \"Planned\"", "say \"x\""),
+            ("Status: \"Planned\"", r"a\b"),
+            ("Status: 'Planned'", r"a\b"),
+        ] {
+            let written = replace_field_value(line, "Status", "Planned", value).unwrap();
+            let read: std::collections::BTreeMap<String, String> =
+                yaml_serde::from_str(&written).unwrap();
+            assert_eq!(read["Status"], value, "{written}");
+        }
+    }
 
     #[test]
     fn a_pipe_in_the_narrative_is_escaped_so_it_stays_one_cell() {
