@@ -220,12 +220,11 @@ fn remove_clause(text: &str, opener: &str, needle: &str) -> Option<String> {
     Some(format!("{}{after}", &text[..at]))
 }
 
-/// Removes `needle` and its separating comma from `text`, whether the entries
-/// share a line or a folded field puts each on its own. A match on a comment
-/// line, or in a comment after a header value, is not an entry.
-fn remove_entry(text: &str, needle: &str, in_header: bool) -> Option<String> {
+/// Where `needle` is next an entry of `text`: not on a comment line, nor in a
+/// comment after a header value.
+fn entry_at(text: &str, needle: &str, in_header: bool) -> Option<usize> {
     let mut from = 0;
-    let at = loop {
+    loop {
         let at = from + text[from..].find(needle)?;
         let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
         let after_a_value = in_header
@@ -233,10 +232,16 @@ fn remove_entry(text: &str, needle: &str, in_header: bool) -> Option<String> {
                 .iter()
                 .any(|c| text[line_start..at].contains(c));
         if !is_comment(&text[line_start..]) && !after_a_value {
-            break at;
+            return Some(at);
         }
         from = at + needle.len();
-    };
+    }
+}
+
+/// Removes `needle` and its separating comma from `text`, whether the entries
+/// share a line or a folded field puts each on its own.
+fn remove_entry(text: &str, needle: &str, in_header: bool) -> Option<String> {
+    let at = entry_at(text, needle, in_header)?;
     let (before, after) = (&text[..at], &text[at + needle.len()..]);
     if let Some(kept) = before.trim_end().strip_suffix(',') {
         return Some(format!("{kept}{after}"));
@@ -297,6 +302,9 @@ pub fn apply_remove(
     while let Some(next) = remove_entry(&field, &needle, in_header) {
         field = next;
     }
+    if entry_at(&field, &needle, in_header).is_some() {
+        return Err(sole());
+    }
     let edited = format!(
         "{}{field}{}",
         lines[..start].concat(),
@@ -310,20 +318,7 @@ pub fn apply_remove(
         label_why(reason)
     );
     let mut edit = HeaderEdit::open(content, form);
-    let still = |value: &str| {
-        without_entry(value, &needle)
-            .split(',')
-            .any(|e| e.trim() == needle)
-    };
-    if in_header
-        && edit
-            .fields()
-            .iter()
-            .any(|f| edit.value(f).is_some_and(still))
-    {
-        return Err(sole());
-    }
-    edit.rewrite(&edited, |value| without_entry(value, &needle));
+    edit.rewrite(&edited, span.0, |value| without_entry(value, &needle));
     append_log_rows(
         &mut edit.doc,
         &form.log_id,

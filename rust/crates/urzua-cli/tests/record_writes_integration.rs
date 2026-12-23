@@ -32,7 +32,7 @@ record_types:
   mile:
     dir: docs/mile
     required_fields: [Status]
-    known_fields: [Realized-by, Last-audited, Stable-Id]
+    known_fields: [Realized-by, Last-audited, Stable-Id, Other]
     statuses:
       values: [Planned, \"It's planned\", Done]
       success: [Done]
@@ -670,4 +670,32 @@ fn a_pin_cited_twice_and_nothing_else_is_not_removed() {
         "{report}"
     );
     assert_eq!(text(&dir, MILE), text_of);
+}
+
+#[test]
+fn a_pin_another_field_also_states_is_removed_from_the_evidence_alone() {
+    let pin = format!("code:src/a.rs@sha256:{STALE}");
+    for other in [pin.clone(), format!("test:src/a.rs, {pin}")] {
+        let value = format!("Status: Done\nOther: {other}\nRealized-by: code:src/b.rs, {pin}");
+        let dir = repo(&[(MILE, record(&value, "Body."))]);
+        let args = [
+            "fix",
+            "--pin",
+            "--ids",
+            MILE,
+            "--remove",
+            "src/a.rs",
+            "--reason",
+            "read the cited file",
+        ];
+        let (code, report) = write(&dir, &args);
+        assert_eq!(
+            (code, &report["status"]),
+            (0, &"applied".into()),
+            "{report}"
+        );
+        let header = header(&dir, MILE);
+        assert_eq!(header[1], format!("Other: {other}"));
+        assert_eq!(header[2], "Realized-by: code:src/b.rs");
+    }
 }

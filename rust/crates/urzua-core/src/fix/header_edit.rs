@@ -138,13 +138,18 @@ impl<'a> HeaderEdit<'a> {
         self.region.map_or(0, |(_, last)| last)
     }
 
-    /// Takes `text` as the edited record, in whose header `value` maps what each
-    /// field stated to what it must read.
-    pub(crate) fn rewrite(&mut self, text: &str, value: impl Fn(&str) -> String) {
-        self.doc = LineDoc::parse(text);
-        for (_, stated) in &mut self.expected {
-            *stated = value(stated).trim().to_string();
+    /// Takes `text` as the edited record, in whose header the field written on
+    /// line `at` reads what `value` makes of it and every other as it did.
+    pub(crate) fn rewrite(&mut self, text: &str, at: usize, value: impl Fn(&str) -> String) {
+        let field = self
+            .fields()
+            .into_iter()
+            .find(|f| self.line_of(f) == Some(at));
+        if let Some(field) = field {
+            let edited = value(self.value(&field).unwrap_or_default());
+            self.expect(&field, &edited);
         }
+        self.doc = LineDoc::parse(text);
     }
 
     /// The edited text, or why its header does not read as every edit meant.

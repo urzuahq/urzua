@@ -25,7 +25,7 @@ Every test of `--replace` used the default log. The other parts of `fix` read th
 ## The fix
 
 Every copy of the pin moves except those in the rows of the log the type declares, which the reader `urzua check` uses
-finds. Evidence below the log is moved too, which the old search never did on a type with the default marker.
+finds, and in a table that follows the log with only blank lines between. Evidence below the log is moved too, which the old search never did on a type with the default marker.
 
 ## References
 
@@ -37,6 +37,6 @@ finds. Evidence below the log is moved too, which the old search never did on a 
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-23 | Filed `Fixed`, with its test in `Realized-by`. **Why:** the independent review of pull request 926 reproduced it on main and on that branch. | **structural** |
-> | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 0 file-level, 2 scoped. Evidence: code:rust/crates/urzua-core/src/fix/pin.rs#apply_replace@sha256:db4c0d4a3cc9, test:rust/crates/urzua-cli/tests/record_writes_integration.rs#a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_other_copy Reason: apply_replace stops at the declared log; the test fails on the previous search **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 0 file-level, 2 scoped. Evidence: code:rust/crates/urzua-core/src/fix/pin.rs#apply_replace@sha256:db4c0d4a3cc9, test:rust/crates/urzua-cli/tests/record_writes_integration.rs#a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_copy_above_it@sha256:47cb5ed90f37 Reason: apply_replace stops at the declared log; the test fails on the previous search **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
 > | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: test:rust/crates/urzua-cli/tests/record_writes_integration.rs#a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_other_copy@sha256:d1894bc990ac Reason: the test, renamed, also covers evidence below the log **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix/pin.rs#apply_replace` (lines 39-87) db4c0d4a3cc9 -> 9b6a02961a20. Reason: apply_replace skips only the declared log's own rows and moves every other copy; the log reader also returns its table's first line, and reads logs as before (BUG-310) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
