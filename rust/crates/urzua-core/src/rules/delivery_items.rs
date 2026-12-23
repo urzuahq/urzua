@@ -232,6 +232,36 @@ impl ItemsJudgement {
         self.items.len()
     }
 
+    /// Every item is waived with `category` and none resolves: the work the
+    /// items describe was superseded by a decision (`MILE-422`). A record with
+    /// no items is not.
+    pub fn superseded_by(&self, category: &str) -> bool {
+        !self.items.is_empty()
+            && self
+                .items
+                .iter()
+                .all(|i| i.is_waived() && i.waived.as_ref().is_some_and(|w| w.category == category))
+    }
+
+    /// The items `superseded_by` finds not superseded, each named with why.
+    pub fn not_superseded(&self, category: &str) -> Vec<String> {
+        if self.items.is_empty() {
+            return vec!["the section has no items".to_string()];
+        }
+        self.items
+            .iter()
+            .filter_map(|i| {
+                let why = match (&i.waived, i.resolved()) {
+                    (_, true) => "it resolves".to_string(),
+                    (Some(w), false) if w.category == category => return None,
+                    (Some(w), false) => format!("it is waived `{}`", w.category),
+                    (None, false) => "it carries no waiver".to_string(),
+                };
+                Some(format!("item {} \"{}\": {why}", i.n, i.text))
+            })
+            .collect()
+    }
+
     /// "3 of 5 items resolved", with the waived ones counted aside.
     pub fn counts(&self) -> String {
         let mut text = format!("{} of {} items resolved", self.resolved, self.total());

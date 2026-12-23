@@ -1303,6 +1303,8 @@ declares `known_fields` keeps the `append` variant.
 | `status.delivery-agreement` | `delivery-partial-blocked` | exempt: the record is derived-blocked with an unresolved item, and `urzua fix` writes no `progress` `partial_status` to it because `sequence.status-agreement` would refuse it; the repair is finishing the open dependency |
 | `status.delivery-agreement` | `done-with-unresolved-items` | `edit-field` `set`; severity floor `error`; not waivable by a rule-level waiver |
 | `status.delivery-agreement` | `done-with-unresolved-items-evidence` | `edit-section` `set`; severity floor `error`; not waivable by a rule-level waiver |
+| `status.delivery-agreement` | `delivery-superseded` | `run-command` |
+| `status.delivery-agreement` | `superseded-without-supersession` | exempt: no single correct value exists: the repair is waiving each item with the superseded category, which says a decision superseded the work, or reopening a record that was not; severity floor `error`; not waivable by a rule-level waiver |
 | `status.done-items-shape` | `done-items-shape` | `edit-section` `set` |
 | `status.waived-item-stale` | `waived-item-stale` | `edit-section` `set` |
 | `status.decider-group-needed` | `gated-move-needs-group` | exempt: the finding names who must decide the move; no edit supplies that person's approval |

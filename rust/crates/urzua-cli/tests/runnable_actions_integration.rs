@@ -397,6 +397,10 @@ const EXEMPT: &[(&str, &str)] = &[
     "delivery-partial-not-started",
     "needs a Done-means items declaration; its action is built by the same code as delivery-not-done (`urzua fix --apply --ids <record> --actor agent`), and done_items_integration runs it",
 ),
+    (
+        "delivery-superseded",
+        "needs a Done-means items declaration that names a superseded status; milestone_superseded_integration runs the command it prints",
+    ),
 ];
 
 /// Every finding of `report` that offers a `run-command` action, as

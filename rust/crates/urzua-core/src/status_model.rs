@@ -989,7 +989,53 @@ fn validate_items(
     if let Some(kind) = &items.kind {
         validate_kind(rt, delivery, kind, embodiment)?;
     }
-    validate_waiver_categories(items)
+    validate_waiver_categories(items)?;
+    if let Some(superseded) = &items.superseded {
+        validate_superseded(d, items, superseded)?;
+    }
+    Ok(())
+}
+
+/// `statuses.delivery.items.superseded` is refused at load when it would be
+/// inert or unrepairable: a status outside `values`, one that is not a
+/// `success` status, a waiver category the type does not declare, or a graph
+/// `fix` could not follow from a finished status. A status in `not_done` is
+/// already refused as a contradiction with `success`.
+fn validate_superseded(
+    d: &StatusDecl,
+    items: &crate::done_items::ItemsDecl,
+    superseded: &crate::done_items::SupersededDecl,
+) -> Result<(), String> {
+    let key = "delivery.items.superseded";
+    let status = superseded.status.as_str();
+    if !d.declares(status) {
+        return Err(format!(
+            "`{key}.status` names '{status}', which is not in `values`"
+        ));
+    }
+    if !d.is_success(status) {
+        return Err(format!(
+            "`{key}.status` names '{status}', which is not a `success` status: a superseded record counts as finished, so a dependent is not blocked by it"
+        ));
+    }
+    if items.category(&superseded.waiver_category).is_none() {
+        return Err(format!(
+            "`{key}.waiver_category` names '{}', which is not in `delivery.items.waiver_categories`",
+            superseded.waiver_category
+        ));
+    }
+    if d.has_transitions() {
+        if let Some(from) = d
+            .success
+            .iter()
+            .find(|s| s.as_str() != status && !d.allows(s, status))
+        {
+            return Err(format!(
+                "`{key}.status` names '{status}', which `transitions` does not allow from '{from}': `fix` could not repair a record at '{from}' to it"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The clause markers: none blank, and none a prefix of the other, so a clause
