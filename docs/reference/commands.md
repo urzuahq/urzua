@@ -187,6 +187,9 @@ findings print this command, `urzua fix --apply --ids <B>`.
   back first: a field that is not one `Field: value` line urzua can rewrite is a failure to fix by hand.
 - A record that still has the conflict markers a merge left is not written into, by any mode here or by `reverify`,
   `supersede` or `migrate`; the refusal names `urzua fix --conflicts`. Other records are written during the merge.
+  Markers quoted at the start of a line count as a conflict unless they are in a code fence, indented or in a quote.
+  Without `--apply` such a record is listed under `failed` and the run exits 1, so a job that only lists repairs
+  fails while a record is unmerged.
 - The report's `identity` says who was recorded and from which source; a verified `gh` login takes precedence over
   `--by`, with a notice.
 - An `--ids` entry names a record by its repo-relative path; the same path written `./`-prefixed, as an

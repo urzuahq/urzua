@@ -55,16 +55,13 @@ pub fn apply_replace(
     for field in edit.fields() {
         found |= edit.edit_value(&field, replace)?;
     }
-    let mut at = edit.header_end() + 1;
-    while let Some(line) = edit.doc.line(at) {
-        if line.contains("**Revision log**") {
-            break;
-        }
-        if let Some(line) = replace(line) {
+    let lines: Vec<&str> = content.lines().collect();
+    let log = crate::rules::log_marker_line(&lines, &form.log_id).unwrap_or(lines.len());
+    for at in edit.header_end() + 1..=log {
+        if let Some(line) = edit.doc.line(at).and_then(replace) {
             edit.doc.replace_line(at, line);
             found = true;
         }
-        at += 1;
     }
     if !found {
         return Err(format!("'{needle}' is not in the record's evidence"));
@@ -242,10 +239,13 @@ fn remove_entry(text: &str, needle: &str, in_header: bool) -> Option<String> {
     }
 }
 
-/// `value` with every comma-separated entry equal to `needle` left out.
+/// `value` with every entry `needle` removed as [`apply_remove`] removes it.
 fn without_entry(value: &str, needle: &str) -> String {
-    let kept = value.split(',').filter(|e| e.trim() != needle);
-    kept.collect::<Vec<_>>().join(",")
+    let mut value = value.to_string();
+    while let Some(next) = remove_entry(&value, needle, false) {
+        value = next;
+    }
+    value
 }
 
 /// Removes the pinned entry `old` (with its separating comma) from the lines

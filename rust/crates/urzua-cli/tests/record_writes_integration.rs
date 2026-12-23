@@ -2,7 +2,7 @@
 //! written on its own header line or not at all, an unmerged record is not
 //! written into, and a reason that is still a printed placeholder is refused.
 //!
-//! Verifies: SPEC-2, BUG-307, BUG-308, BUG-309
+//! Verifies: SPEC-2, BUG-307, BUG-308, BUG-309, BUG-310
 
 mod common;
 
@@ -577,4 +577,69 @@ fn a_status_with_a_line_break_or_a_control_character_is_refused_at_load() {
             assert_eq!(text(&dir, MILE), before);
         }
     }
+}
+
+#[test]
+fn a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_copy_above_it() {
+    let pin = |file: &str, hash: &str| format!("code:src/{file}.rs@sha256:{hash}");
+    let old = pin("a", STALE);
+    let log = LOG.replace("**Revision log**", "**Changelog**");
+    let text_of = format!(
+        "---\nStatus: Done\nRealized-by: {old}\n---\n# T\n\nSee the **Revision log** elsewhere.\n\nCited as {old}.\n{log}> | 2026-01-02 | Pinned {old} first. | **structural** |\n"
+    );
+    let dir = repo(&[(MILE, text_of)]);
+    let declared = CONFIG.replace(
+        "    dir: docs/mile\n",
+        "    dir: docs/mile\n    revision_log: {marker: \"**Changelog**\"}\n",
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), declared).unwrap();
+    let args = [
+        "fix",
+        "--pin",
+        "--ids",
+        MILE,
+        "--replace",
+        "src/a.rs=src/b.rs",
+        "--reason",
+        "read the cited file",
+    ];
+    let (code, report) = write(&dir, &args);
+    assert_eq!(
+        (code, &report["status"]),
+        (0, &"applied".into()),
+        "{report}"
+    );
+    let after = text(&dir, MILE);
+    let moved = pin("b", &urzua_io::sha256_hex_of_str("fn b() {}\n"));
+    assert!(after.contains(&format!("Realized-by: {moved}")), "{after}");
+    assert!(after.contains(&format!("Cited as {moved}.")), "{after}");
+    assert!(after.contains(&format!("Pinned {old} first.")), "{after}");
+}
+
+#[test]
+fn a_pin_is_removed_from_a_value_with_spaces_before_its_commas() {
+    let pin = format!("code:src/a.rs@sha256:{STALE}");
+    let value = format!("Status: Done\nRealized-by: code:src/b.rs , {pin} , test:src/a.rs");
+    let dir = repo(&[(MILE, record(&value, "Body."))]);
+    let args = [
+        "fix",
+        "--pin",
+        "--ids",
+        MILE,
+        "--remove",
+        "src/a.rs",
+        "--reason",
+        "read the cited file",
+    ];
+    let (code, report) = write(&dir, &args);
+    assert_eq!(
+        (code, &report["status"]),
+        (0, &"applied".into()),
+        "{report}"
+    );
+    let line = &header(&dir, MILE)[1];
+    assert!(
+        !line.contains(&pin) && line.contains("test:src/a.rs"),
+        "{line}"
+    );
 }

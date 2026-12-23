@@ -148,3 +148,5 @@
   reason: "which required GitHub check a failed decider verdict turns red, and the repository ruleset around it; no check, new, init, fix or doctor run over a corpus exercises a CI check topology, so decider-gate.test.sh, which runs the gate over a real build, and the gate action's skip-rules cases are the evidence"
 - bug: BUG-299
   reason: "urzua harness record amend-finish refusing a plain-table revision log; it diffs the work tree against HEAD of a git repository and stages the file, which no case invocation (args over a fixed corpus with no commit history) can drive, so lifecycle_commands_integration plants the plain-table record and runs it"
+- bug: BUG-310
+  reason: "fix --pin --replace rewriting old rows of a log with a declared marker; the damage is in the record's text, which no command prints, and record_writes_integration.rs reads the file"
