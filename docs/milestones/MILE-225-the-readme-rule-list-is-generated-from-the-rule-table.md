@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7FVTJ4BVJY5D0AEX22774F7
 Status: Done
-Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:21e92ed9536036360ab827f78b094d472187924270c183459fe99b8ca6391bde, code:README.md@sha256:f01dca5758eecd9f9897b75c9aa3ea63d63cdb0efa6586ecc708335fbaa03126
+Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:46b5ade583b80c1eb20eb0d494223ef72cb8ea6aafb0b67a1d2d29b6fb0a8dc2, code:README.md@sha256:f01dca5758eecd9f9897b75c9aa3ea63d63cdb0efa6586ecc708335fbaa03126
 Phase: '1'
 Track: user-docs
 Blocked-on: null
@@ -18,7 +18,7 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 
 ## Done means
 
-- The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:21e92ed9536036360ab827f78b094d472187924270c183459fe99b8ca6391bde
+- The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:46b5ade583b80c1eb20eb0d494223ef72cb8ea6aafb0b67a1d2d29b6fb0a8dc2
 - The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:f01dca5758eecd9f9897b75c9aa3ea63d63cdb0efa6586ecc708335fbaa03126, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
 
 > **Revision log**
@@ -42,3 +42,4 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 7998f2ca5e99 -> ed5b5ab0b623. Reason: Makefile: the test-changed target passes TEST_CHANGED_ARGS to the script and its help text names it; the ci target's prerequisites gained test-changed-script-test; no existing target's recipe changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` ed5b5ab0b623 -> 09b29e5ba3d7. Reason: Makefile: only the hooks-install help text changed since the last pin (pre-push runs test-changed once the hook change is applied). Correction to the previous row's reason: the change before it was only the test-changed recipe, which now passes TEST_CHANGED_ARGS, and its help text; the ci prerequisite change belongs to the earlier row **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `Makefile` (Realized-by) 09b29e5ba3d7 and 7b3ad660ab0c -> 21e92ed95360, `Makefile` (Done means item 1) 09b29e5ba3d7 and 7b3ad660ab0c -> 21e92ed95360; the new hash is the merged file's, which is the pinned file as merged by hand in the working tree, because git could not merge the two re-pinned commits of it automatically. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 21e92ed95360 -> 46b5ade583b8. Reason: checks.yml's contract conformance step no longer passes allow-prerelease, and the Makefile's conform target fetches the vendored commit itself and joins make ci, which docs/reference/ci.md now says; VERSION names v1.3.0 on the same commit as before; one contract test also checks next_action_argv **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
