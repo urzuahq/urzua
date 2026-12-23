@@ -1,7 +1,8 @@
 ---
 Stable-Id: 01MAF658QG3SP2KW7EBXKBA84A
-Status: Proposed
+Status: Accepted
 Date: 2026-12-22
+Accepted-on: 2026-12-23
 Author: beauwilliams
 Deciders: beauwilliams
 Embodiment:
