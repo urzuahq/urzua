@@ -325,6 +325,50 @@ fn pair_fixture(name: &str) -> common::TempDir {
     dir
 }
 
+/// Two accepted decisions, each replaced by an accepted one that names it: the
+/// first already names its replacement back, the second does not.
+fn superseded_fixture(name: &str) -> common::TempDir {
+    let dir = repo(name);
+    std::fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        "schema_version: 2
+rules:
+  relation.supersession-reciprocity: warn
+relation_pairs:
+  - {name: supersession, forward: Supersedes, inverse: Superseded-by, reciprocity: required}
+record_types:
+  adr:
+    dir: docs/adr
+    prefix: ADR
+    required_fields: [Status]
+    known_fields: [Supersedes, Superseded-by]
+    relation_fields: {supersession: Supersedes}
+    statuses:
+      values: [Proposed, Accepted, Superseded]
+      success: [Accepted]
+      superseded: Superseded
+      initial: [Proposed]
+      transitions: {Proposed: [Accepted], Accepted: [Superseded]}
+",
+    )
+    .unwrap();
+    for (n, fields) in [
+        (1, "Superseded-by: ADR-2\n"),
+        (2, "Supersedes: ADR-1\n"),
+        (3, ""),
+        (4, "Supersedes: ADR-3\n"),
+    ] {
+        std::fs::write(
+            dir.join(format!("docs/adr/ADR-{n}-a.md")),
+            milestone(n, "Accepted", fields),
+        )
+        .unwrap();
+    }
+    commit_all(&dir, 1);
+    dir
+}
+
 fn outdated_schema_fixture(name: &str) -> common::TempDir {
     let dir = repo(name);
     std::fs::write(
@@ -374,6 +418,11 @@ const COVERED: &[(&str, &str, &[&str])] = &[
         "supersession-unreciprocated",
         "relation.supersession-reciprocity",
         &["urzua", "fix", "--apply"],
+    ),
+    (
+        "superseded-status-not-moved",
+        "relation.supersession-status",
+        &["urzua", "supersede"],
     ),
     (
         "claim-expired",
@@ -458,9 +507,10 @@ type Fixture = fn(&str) -> common::TempDir;
 
 #[test]
 fn every_suggested_action_and_every_next_action_runs_as_printed() {
-    let fixtures: [(&str, Fixture); 4] = [
+    let fixtures: [(&str, Fixture); 5] = [
         ("main", main_fixture),
         ("pairs", pair_fixture),
+        ("superseded", superseded_fixture),
         ("claim", claim_fixture),
         ("schema", outdated_schema_fixture),
     ];

@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7FVTJ4BVJY5D0AEX22774F7
 Status: Done
-Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:46b5ade583b80c1eb20eb0d494223ef72cb8ea6aafb0b67a1d2d29b6fb0a8dc2, code:README.md@sha256:497c598a35658de09b517c4534d2f8bcd3c4549736de8912660ae77ef9025392
+Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:46b5ade583b80c1eb20eb0d494223ef72cb8ea6aafb0b67a1d2d29b6fb0a8dc2, code:README.md@sha256:426514f304fa765a5a5740ed5527eb2644b576f73d7457a7be0a683fabfd10f9
 Phase: '1'
 Track: user-docs
 Blocked-on: null
@@ -19,7 +19,7 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 ## Done means
 
 - The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:46b5ade583b80c1eb20eb0d494223ef72cb8ea6aafb0b67a1d2d29b6fb0a8dc2
-- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:497c598a35658de09b517c4534d2f8bcd3c4549736de8912660ae77ef9025392, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
+- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:426514f304fa765a5a5740ed5527eb2644b576f73d7457a7be0a683fabfd10f9, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
 
 > **Revision log**
 >
@@ -44,3 +44,4 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 > | 2026-12-15 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `Makefile` (Realized-by) 09b29e5ba3d7 and 7b3ad660ab0c -> 21e92ed95360, `Makefile` (Done means item 1) 09b29e5ba3d7 and 7b3ad660ab0c -> 21e92ed95360; the new hash is the merged file's, which is the pinned file as merged by hand in the working tree, because git could not merge the two re-pinned commits of it automatically. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 21e92ed95360 -> 46b5ade583b8. Reason: checks.yml's contract conformance step no longer passes allow-prerelease, and the Makefile's conform target fetches the vendored commit itself and joins make ci, which docs/reference/ci.md now says; VERSION names v1.3.0 on the same commit as before; one contract test also checks next_action_argv **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` f01dca5758ee -> 497c598a3565. Reason: README.md: the generated rule summary counts 93 rules and lists relation.supersession-status (MILE-440) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` 497c598a3565 -> 426514f304fa. Reason: README.md: the command table gains a supersede row and the network note names supersede --apply; the rule list and the pinned release are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

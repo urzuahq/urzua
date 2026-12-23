@@ -822,6 +822,13 @@ impl AuthorityDecl {
         self.deciders.get(&gate.by)
     }
 
+    /// The logins of the group a gate names, for a message.
+    fn logins_of(&self, gate: &Gate) -> String {
+        self.group(gate)
+            .map(|g| g.logins.join(", "))
+            .unwrap_or_default()
+    }
+
     /// Whether `login` belongs to the group `gate` names (case-insensitive).
     pub fn in_group(&self, gate: &Gate, login: &str) -> bool {
         self.group(gate).is_some_and(|g| {
@@ -937,22 +944,13 @@ pub fn path_gate_refusal(
     attestation: Option<&crate::fix::Attestation>,
 ) -> Option<String> {
     let authority = authority?;
-    let login = attestation
-        .filter(|a| a.actor == crate::fix::ActorKind::Human)
-        .and_then(|a| match (&a.verified_login, a.source) {
-            (Some(l), _) => Some(l.as_str()),
-            (None, crate::fix::IdentitySource::GhVerified) => Some(a.by.as_str()),
-            _ => None,
-        });
+    let login = person_login(attestation);
     let gate = authority
         .path_gates_over(rel)
         .find(|g| !login.is_some_and(|l| authority.in_group(g, l)))?;
-    let who = authority
-        .group(gate)
-        .map(|g| g.logins.join(", "))
-        .unwrap_or_default();
+    let who = authority.logins_of(gate);
     let how = if attestation.is_some() {
-        "one of them runs it with --actor human under a gh-verified identity (--actor is the caller's claim: the gate rests on the verified login being in the group, so an agent running under a member's own token is not stopped by it)"
+        RUN_BY_A_DECIDER
     } else {
         "this command takes no attestation, so one of them makes the change by hand"
     };
@@ -961,6 +959,41 @@ pub fn path_gate_refusal(
         rel.display(),
         gate.describe(),
         gate.by
+    ))
+}
+
+const RUN_BY_A_DECIDER: &str = "one of them runs it with --actor human under a gh-verified identity (--actor is the caller's claim: the gate rests on the verified login being in the group, so an agent running under a member's own token is not stopped by it)";
+
+/// The `gh`-verified login of a person (`actor: human`), which alone can meet a
+/// gate a command judges.
+fn person_login(attestation: Option<&crate::fix::Attestation>) -> Option<&str> {
+    attestation
+        .filter(|a| a.actor == crate::fix::ActorKind::Human)
+        .and_then(|a| match (&a.verified_login, a.source) {
+            (Some(l), _) => Some(l.as_str()),
+            (None, crate::fix::IdentitySource::GhVerified) => Some(a.by.as_str()),
+            _ => None,
+        })
+}
+
+/// [`path_gate_refusal`] for a status: `None` when no gate names `status` on
+/// `record_type`, or when `attestation` is a person whose `gh`-verified login is
+/// in every such gate's group.
+pub fn status_gate_refusal(
+    authority: Option<&AuthorityDecl>,
+    (record_type, status): (&str, &str),
+    attestation: Option<&crate::fix::Attestation>,
+) -> Option<String> {
+    let authority = authority?;
+    let login = person_login(attestation);
+    let gate = authority
+        .status_gates(record_type, status)
+        .find(|g| !login.is_some_and(|l| authority.in_group(g, l)))?;
+    Some(format!(
+        "refused: '{status}' is under the status gate {}: only group '{}' ({}) may move a record there, and {RUN_BY_A_DECIDER}",
+        gate.describe(),
+        gate.by,
+        authority.logins_of(gate)
     ))
 }
 
@@ -1016,6 +1049,39 @@ mod tests {
         let mut asserted = att("Alice A.", IdentitySource::Asserted, ActorKind::Human);
         asserted.verified_login = Some("bob".into());
         assert!(path_gate_refusal(Some(&a), gated, Some(&asserted)).is_none());
+    }
+
+    #[test]
+    fn a_status_gate_lets_through_only_a_verified_person_in_its_group() {
+        use crate::fix::{ActorKind, Attestation, IdentitySource};
+        let a = parse(OK).unwrap();
+        let refusal = |status: &str, by: Option<&Attestation>| {
+            status_gate_refusal(Some(&a), ("adr", status), by)
+        };
+        assert!(refusal("Superseded", None).is_none());
+        for refused in [
+            None,
+            Some(Attestation::new(
+                "alice",
+                IdentitySource::GhVerified,
+                ActorKind::Agent,
+            )),
+            Some(Attestation::new(
+                "alice",
+                IdentitySource::Asserted,
+                ActorKind::Human,
+            )),
+            Some(Attestation::new(
+                "carol",
+                IdentitySource::GhVerified,
+                ActorKind::Human,
+            )),
+        ] {
+            let why = refusal("accepted", refused.as_ref()).unwrap();
+            assert!(why.contains("'maintainers' (Alice, bob)"), "{why}");
+        }
+        let person = Attestation::new("alice", IdentitySource::GhVerified, ActorKind::Human);
+        assert!(refusal("Accepted", Some(&person)).is_none());
     }
 
     #[test]

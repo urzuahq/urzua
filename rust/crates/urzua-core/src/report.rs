@@ -1323,7 +1323,7 @@ pub fn attested_apply(
 /// offered as its listing, whose report's `next_action` is the apply form.
 /// `urzua refs refresh` is not here: no rule offers it as an action
 /// (`ADR-73`: it needs the network and may not apply to a typo).
-const NEXT_ACTION_ORDER: [(&[&str], &str); 5] = [
+const NEXT_ACTION_ORDER: [(&[&str], &str); 6] = [
     (&["urzua", "fix", "--apply"], "repairs"),
     (
         &["urzua", "fix", "--rebaseline"],
@@ -1332,6 +1332,7 @@ const NEXT_ACTION_ORDER: [(&[&str], &str); 5] = [
     (&["urzua", "reverify"], "lists the claims to renew behind"),
     (&["urzua", "index"], "regenerates the index for"),
     (&["urzua", "migrate"], "migrates the configuration for"),
+    (&["urzua", "supersede"], "previews the supersession behind"),
 ];
 
 /// A word of a command as a shell reads it back unchanged: bare when it is
@@ -1352,7 +1353,7 @@ fn shell_word(word: &str) -> String {
 /// The runnable command that does everything the chosen tool's findings
 /// offer: findings that each name `--ids <record>` take the union of the
 /// records, in first-seen order, in the first finding's argv; any other
-/// tool's findings carry the same argv, so the first stands for all. `None`
+/// tool's first argv stands for the findings that carry the same one. `None`
 /// when a record path holds a comma, which `--ids` could not carry.
 fn union_command(argvs: &[&Vec<String>]) -> Option<Vec<String>> {
     let first = argvs.first()?;
@@ -1404,6 +1405,11 @@ pub fn next_action_for_findings(findings: &[Finding]) -> Option<NextAction> {
             continue;
         }
         let argv = union_command(&argvs)?;
+        let served = if argv.iter().any(|w| w == "--ids") {
+            argvs.len()
+        } else {
+            argvs.iter().filter(|a| ***a == argv).count()
+        };
         let noun = if blocking.len() == 1 {
             "finding"
         } else {
@@ -1411,7 +1417,7 @@ pub fn next_action_for_findings(findings: &[Finding]) -> Option<NextAction> {
         };
         return Some(NextAction::runs_as_printed(
             argv,
-            format!("{verb} {} of {} {noun}", argvs.len(), blocking.len()),
+            format!("{verb} {served} of {} {noun}", blocking.len()),
         ));
     }
     None
@@ -2324,6 +2330,89 @@ pub fn distinct_ids<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Option<Vec<
         }
     }
     Some(ids)
+}
+
+/// The `--reason` placeholder of a supersession's apply form.
+pub const SUPERSEDE_REASON_PLACEHOLDER: &str = "<who asked for it, in their words>";
+
+/// `urzua supersede`'s report (`ADR-117`).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SupersedeReport {
+    pub status: FixStatus,
+    /// `detect` without `--apply`, else `apply`.
+    pub mode: &'static str,
+    pub old: SupersedeSide,
+    pub new: SupersedeSide,
+    /// NEW is not accepted yet, so only its own link is written.
+    pub proposal: bool,
+    /// Each record's edits, listed or, after `--apply`, written.
+    pub writes: Vec<crate::supersede::Write>,
+    pub failed: Vec<FixFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<AttestationReport>,
+    pub notices: Vec<Notice>,
+    /// An `authority` gate reserves the apply for a decider.
+    #[serde(skip)]
+    pub gated: bool,
+}
+
+/// One of the two records, as it stood before the command.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SupersedeSide {
+    pub id: String,
+    pub record: PathBuf,
+    pub status: String,
+}
+
+impl Report for SupersedeReport {
+    fn notices(&self) -> &[Notice] {
+        &self.notices
+    }
+    fn exit_code(&self) -> ExitCode {
+        match self.status {
+            FixStatus::NotRun => ExitCode::from(2),
+            FixStatus::PartialFailure => ExitCode::from(1),
+            FixStatus::Ok | FixStatus::RepairsAvailable | FixStatus::Applied => ExitCode::from(0),
+        }
+    }
+    fn next_action(&self) -> Option<NextAction> {
+        match self.status {
+            FixStatus::RepairsAvailable if !self.gated => {
+                let mut words = crate::supersede::preview_argv(&self.old.id, &self.new.id);
+                words.extend(
+                    [
+                        "--apply",
+                        "--actor",
+                        "agent",
+                        "--reason",
+                        SUPERSEDE_REASON_PLACEHOLDER,
+                    ]
+                    .map(String::from),
+                );
+                Some(
+                    NextAction::runs_as_printed(
+                        words,
+                        format!(
+                            "writes {}, once the person who decides has asked for it",
+                            plural(self.writes.len(), "record")
+                        ),
+                    )
+                    .with_input(
+                        SUPERSEDE_REASON_PLACEHOLDER,
+                        "--reason",
+                        "the words in which the person who decides asked for the replacement, on one line",
+                    ),
+                )
+            }
+            FixStatus::Applied => Some(NextAction::runs_as_printed(
+                ["urzua", "check"],
+                "re-checks the corpus after the supersession",
+            )),
+            _ => None,
+        }
+    }
 }
 
 /// `urzua index`'s report (`MILE-152`): each declared index artifact, and

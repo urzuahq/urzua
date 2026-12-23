@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.98'
+Version: '0.99'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:9cdb5b0e7dc651035b6d71c5e0ea115ef557acf690dd176c4455112ead6d12fc, code:rust/crates/urzua-core/src/fix.rs@sha256:54d13f7663e670b69fedeea9c6969746129315a764f94527c4d9cb09c0f26ee1, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:b48b7f5f4b395d1df1ef9d505eef40031f8c1e18527b354fec5f5805f40f022a, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:9cdb5b0e7dc651035b6d71c5e0ea115ef557acf690dd176c4455112ead6d12fc, code:rust/crates/urzua-core/src/fix.rs@sha256:0ab7f95fb3a02c53b546d6692ee0112d0480b082810066f8fd540d0cc39525bf, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:b48b7f5f4b395d1df1ef9d505eef40031f8c1e18527b354fec5f5805f40f022a, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -50,7 +50,7 @@ reciprocal change to two records only through the shell. When `relation.pair-rec
 field does not name A, `fix` lists a repair on B (`"tier": 2`) whose `computed_value` is B's field with A's id
 added, and an `inverse` object naming the claimant, its field, whether B writes the field yet
 (`field_absent`), and `status`, a note that `fix` never changes a `Status` and that a status move the relation
-implies (to `Superseded`, say) is a separate step, gated where the authority table names the status. The
+implies (to `Superseded`, say) is a separate step, `urzua supersede` (`SPEC-2`), gated where the authority table names the status. The
 repair is read from the rules' own findings, so it covers exactly what `check` reports, in either direction
 (a written inverse with no forward claim gets the forward claim), for every claimant of a list-valued field.
 It is additive and keeps the form the field is written in: a flow list `[a]` becomes `[a, b]`, a block list
@@ -736,6 +736,8 @@ maintainer review):
   `refused`) with a message naming the gate, its group and its logins, and saying that one of them runs the command with
   `--actor human` under a `gh`-verified identity. `--actor agent` is always refused. `fix --pin --apply` writes through
   the same check.
+- **`supersede --apply`** (`SPEC-2`) takes the same attestation, and meets a status gate on the move it makes by the same
+  test. `fix` writes a gated status for nobody.
 - **`waive --apply`**, **`index --apply`**, **`migrate ids --apply`**, **`migrate filenames --apply`** and **`new`** take
   no actor, so they cannot say who runs them: under a path gate they refuse, naming the group, and the change is made by
   hand by one of its members. `migrate filenames` checks every file it would rewrite or rename first and writes nothing
@@ -996,3 +998,6 @@ asserted by test, not assumed by convention.
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 57353fa7436e -> 54d13f7663e6. Reason: fix.rs: the Status repair now also writes the declared superseded status for a success record whose every item is waived with that category (new DeliveredThenSuperseded arm and evidence text); the Embodiment and other repairs are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Bumped to `0.97`. On a type that declares `statuses.superseded`, `fix` lists no inverse for a supersession claimed by a record that was never accepted. **Why:** `MILE-440`, `ADR-117` parts 1, 3 and 5; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions."; a configuration that omits the key is unchanged. | **substantive** |
 > | 2026-12-23 | Bumped to `0.98`. `fix` writes no inverse for a two-way supersession claim on a record whose type has one field for each direction, and says so in a notice. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
+> | 2026-12-23 | Bumped to `0.99`. The note an inverse repair carries names `urzua supersede` as the step that moves a `Status`, and the path-gate section lists that command. A `Status` written in quotes is repaired in its quotes, where it was reported as changed since detect. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 54d13f7663e6 -> 4f17b4c08d91. Reason: fix.rs: the value an id is added to, the header-field edits and the stated-value replacement are shared with the supersede command (value_with_ids, pub(crate) helpers), and a stated value written in quotes is now matched and kept in its quotes; every other repair and the re-pin code are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 4f17b4c08d91 -> 0ab7f95fb3a0. Reason: fix.rs escapes a value it writes into quotes, so a status holding a quote or backslash reads back as itself; unquoted values are written as before **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
