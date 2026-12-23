@@ -5,6 +5,7 @@
 /.github/workflows/prepare-release.yml   @beauwilliams
 /.github/workflows/publish-release.yml   @beauwilliams
 /.github/workflows/homebrew-tap.yml      @beauwilliams
+/.github/workflows/rerun-no-runner.yml      @beauwilliams
 /knope.toml                     @beauwilliams
 /rust/release.toml              @beauwilliams
 /.claude-plugin/                @beauwilliams

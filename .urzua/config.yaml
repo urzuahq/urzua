@@ -735,7 +735,8 @@ authority:
     # decision 4104 (CI workflows and the gate action merge on green checks and an agent
     # review; the release workflows stay the maintainer's).
     - paths: [".github/workflows/prepare-release.yml", ".github/workflows/publish-release.yml",
-              ".github/workflows/homebrew-tap.yml", "knope.toml", "rust/release.toml",
+              ".github/workflows/homebrew-tap.yml", ".github/workflows/rerun-no-runner.yml",
+              "knope.toml", "rust/release.toml",
               ".claude-plugin", "plugins/*/.claude-plugin/**",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore"]
       by: maintainers
