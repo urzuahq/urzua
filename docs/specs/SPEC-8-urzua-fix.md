@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.97'
+Version: '0.98'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -60,7 +60,7 @@ reported as a warning notice instead. A target that is a protected path (a path 
 written: the notice says a decider makes the paired change, so `fix` never writes what the editor hook would
 refuse an agent. A target that does not exist, a target whose type does not declare the field, a claim excluded by a
 pair's `types` or `cross_type`, an acknowledged provisional claim and, on a type that declares
-`statuses.superseded` (`ADR-117`, `SPEC-3`), a supersession claimed by a record that was never accepted get no repair; the first two are
+`statuses.superseded` (`ADR-117`, `SPEC-3`), a supersession claimed by a record that was never accepted, or claimed in a two-way field on a record whose type has one field for each direction (a warning notice gives both), get no repair; the first two are
 reported as notices. `--apply --ids <B>` writes it, adding the field's line at the end of the front matter
 when absent, with one tool-authored revision-log row naming the claim it answers. Either reciprocity rule
 being on is enough for `fix` to run. It is Tier 2, the one Tier 2 repair built: `--tier` still accepts only 1, its
@@ -995,3 +995,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-14 | Bumped to `0.96`. The `allow` message counts the rules that ran in one line and names the rules a single-record edit cannot judge only under `editor-hook.output` (`SPEC-3`); warnings are one line each. **Why:** `MILE-426`, the maintainer's direction relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable". | **substantive** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 57353fa7436e -> 54d13f7663e6. Reason: fix.rs: the Status repair now also writes the declared superseded status for a success record whose every item is waived with that category (new DeliveredThenSuperseded arm and evidence text); the Embodiment and other repairs are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Bumped to `0.97`. On a type that declares `statuses.superseded`, `fix` lists no inverse for a supersession claimed by a record that was never accepted. **Why:** `MILE-440`, `ADR-117` parts 1, 3 and 5; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions."; a configuration that omits the key is unchanged. | **substantive** |
+> | 2026-12-23 | Bumped to `0.98`. `fix` writes no inverse for a two-way supersession claim on a record whose type has one field for each direction, and says so in a notice. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |

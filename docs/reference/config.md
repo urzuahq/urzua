@@ -338,7 +338,24 @@ With the key declared, `relation.supersession-status` is on at `error` and repor
 
 A replacement that is still a proposal, was rejected or was retired leaves the accepted record standing. The
 one-sided link of a proposal is `info` from `relation.supersession-reciprocity`, and `urzua fix` does not write the
-other side until the proposal is accepted. The key is refused at load when the status is not in `values` or the type
+other side until the proposal is accepted. With one two-way field the editor hook lets the replacement be accepted
+while the old record still reads as accepted, since the old one can only move afterwards; `check` reports the two
+until it does.
+
+**Declare `relation.supersession-reciprocity: error` with the key.** The key turns on only
+`relation.supersession-status`. With reciprocity off, a link written on the replacement alone is not reported, and on
+a `check --base` run an old record whose status was never moved is not reported either: that run examines the changed
+records and those that name them, and the old one names nothing. For a type that links with a pair,
+`relation.pair-reciprocity` does the same.
+
+Two states are not reported or not repaired for you:
+
+- an accepted record linked by a two-way field to an accepted record of a type that does not declare the key. The old
+  one may be the record with no superseded status to move to, so declare the key on both types;
+- a claim made in a two-way field on a record whose type has two link fields. The claim does not say which field
+  should name it back, so the finding gives both and `urzua fix` writes neither.
+
+Where `transitions` does not allow the move to the superseded status, the finding says so and suggests no edit. The key is refused at load when the status is not in `values` or the type
 does not declare the link field; `urzua doctor` suggests it to a type that has a link field and not the key.
 
 A vocabulary and a requirement keyed on another field: `Kind` must be one of three values, and a bug must carry a `Severity`.

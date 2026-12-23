@@ -629,11 +629,19 @@ fn superseded_status_suggestion(
             "a status it declares under `statuses.values`, which it does not have yet".to_string()
         }
     };
+    let rule = urzua_core::rules::RULE_RELATION_SUPERSESSION_RECIPROCITY;
+    let beside = if urzua_core::rules::effective_level(config, rule)
+        == urzua_core::config::RuleLevel::Off
+    {
+        format!("; enable `{rule}` under `rules:` with it, since the key turns on only `relation.supersession-status`, and a link written on one side only is reported by `{rule}`")
+    } else {
+        String::new()
+    };
     Some(DoctorCheck::new(
         "superseded-status-undeclared",
         DoctorStatus::Info,
         format!(
-            "record type '{name}' links a replaced record and its replacement through {fields}, and declares no `statuses.superseded`, so `urzua check` does not report a replaced record that still reads as accepted, or a replaced one that names no replacement: set it to the status that means replaced, {values}"
+            "record type '{name}' links a replaced record and its replacement through {fields}, and declares no `statuses.superseded`, so `urzua check` does not report a replaced record that still reads as accepted, or a replaced one that names no replacement: set it to the status that means replaced, {values}{beside}"
         ),
     ))
 }

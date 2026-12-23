@@ -51,9 +51,9 @@ impl SupersessionStatusCheck<'_> {
             Agreement::NotJudged => return Outcome::Absent,
             Agreement::Agrees => {}
             Agreement::StatusNotMoved(by) => findings.push(self.status_not_moved(record, &by)),
-            // One finding for the two, on the record filed first: the hook
-            // judges the edited record, and the later one has to be able to
-            // reach its accepted status before the earlier one moves.
+            // One finding for the two. The number picks the record it sits on
+            // and does not say which is old, so the editor hook lets a record
+            // be accepted over this finding whichever record carries it.
             Agreement::BothAccepted(others) => findings.extend(
                 others
                     .into_iter()
@@ -67,14 +67,18 @@ impl SupersessionStatusCheck<'_> {
 
     fn status_not_moved(&self, record: &Record, by: &[&Record]) -> Finding {
         let field = self.status_field(record);
-        let to = self.superseded(record);
+        let source = if self.supersessions.may_be_superseded(record) {
+            ActionSource::new("superseded-status-not-moved")
+                .field(field)
+                .text(self.superseded(record))
+        } else {
+            ActionSource::new("superseded-status-not-reachable")
+        };
         Finding::new(
             RULE_RELATION_SUPERSESSION_STATUS,
             FindingSeverity::Error,
             record.path.clone(),
-            ActionSource::new("superseded-status-not-moved")
-                .field(field)
-                .text(to),
+            source,
             format!(
                 "{field} is '{}', but {} replaced this record: {}",
                 self.status(record),
@@ -131,6 +135,15 @@ impl SupersessionStatusCheck<'_> {
     /// How a person or an agent makes `old` read as replaced `by` others: the
     /// one text both findings about a status that did not move end with.
     fn way_to_supersede(&self, old: &Record, by: &[&Record]) -> String {
+        if !self.supersessions.may_be_superseded(old) {
+            return format!(
+                "the `transitions` of type '{}' do not allow a move from '{}' to '{}', so {} cannot be marked replaced as configured: declare that move, or remove the link if nothing replaced it",
+                old.record_type,
+                self.status(old),
+                self.superseded(old),
+                id(old)
+            );
+        }
         let link = self.link_field(old);
         let written = extract_references(old.header.get(link).unwrap_or(""));
         let missing: Vec<String> = by

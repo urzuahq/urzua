@@ -133,6 +133,11 @@ it is superseded by A. The editor hook judges one file at a time, so neither hal
   is refused instead: an agent can write that record neither by an edit nor by `urzua fix`, so a decider
   makes the paired change. It never changes a `Status`: a move to `Superseded` is a
   separate step, and gated where your `authority` table names it.
+- Whatever this key says, on a type that declares `statuses.superseded` an edit that accepts a record is not refused
+  because a record it is linked to by a two-way field is accepted too. The replacement is accepted first and the old
+  record moves after, so refusing would leave no order for the two edits. The message names the move still required, and
+  `urzua check` reports the two until it is made. No other edit gets this: linking two accepted records, or taking a
+  superseded record back to accepted, is refused.
 - `refuse`: the edit is refused as it was before this key existed, and the refusal names the same command.
 
 The commands that write records on someone's behalf honour path gates as the hook does. `urzua fix --apply`,

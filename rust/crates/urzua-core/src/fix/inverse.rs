@@ -18,7 +18,12 @@ use crate::rules::{
 /// The finding variants an inverse repair answers, and those whose target
 /// does not exist.
 pub const UNRECIPROCATED: [&str; 2] = ["supersession-unreciprocated", "pair-unreciprocated"];
-/// The same claims when the counterpart is a protected path.
+/// A claim whose other half has two possible fields, one for each direction,
+/// which `fix` does not choose between.
+pub const DIRECTION_UNKNOWN: &str = "supersession-direction-unknown";
+/// The same when the counterpart is a protected path.
+pub const DIRECTION_UNKNOWN_PROTECTED: &str = "supersession-direction-unknown-protected";
+/// The unreciprocated claims when the counterpart is a protected path.
 pub const UNRECIPROCATED_PROTECTED: [&str; 2] = [
     "supersession-unreciprocated-protected",
     "pair-unreciprocated-protected",
@@ -88,6 +93,12 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
             ));
             continue;
         }
+        if [DIRECTION_UNKNOWN, DIRECTION_UNKNOWN_PROTECTED].contains(&source.variant)
+            && in_scope(&f.file)
+        {
+            notices.push(warning(&f.file, f.message.clone()));
+            continue;
+        }
         if !UNRECIPROCATED.contains(&source.variant)
             && !UNRECIPROCATED_PROTECTED.contains(&source.variant)
         {
@@ -101,12 +112,10 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
         if !in_scope(&f.file) && !in_scope(target) {
             continue;
         }
-        let paired = records
-            .iter()
-            .find(|r| r.path == f.file)
-            .and_then(|r| crate::supersession::judged_pair(config, &r.record_type))
-            .is_some();
-        let claimant_field = claimant_field(config, source.variant, field, paired);
+        let claimant = records.iter().find(|r| r.path == f.file);
+        let claimant_field = claimant
+            .and_then(|r| paired_claim_field(config, r, target, records))
+            .unwrap_or_else(|| claimant_field(config, source.variant, field));
         asks.entry((target.clone(), field.clone()))
             .or_default()
             .push(Ask {
@@ -154,10 +163,9 @@ fn warning(subject: &std::path::Path, message: String) -> Notice {
 }
 
 /// The field the claim is written in: the same combined field for the
-/// supersession rule, the other side of the pair for a declared pair, the one
-/// a type links supersessions with included (`paired`).
-fn claimant_field(config: &Config, variant: &str, echo: &str, paired: bool) -> String {
-    if variant == "supersession-unreciprocated" && !paired {
+/// supersession rule, the other side of the pair for a declared pair.
+fn claimant_field(config: &Config, variant: &str, echo: &str) -> String {
+    if variant == "supersession-unreciprocated" {
         return echo.to_string();
     }
     config
@@ -173,6 +181,41 @@ fn claimant_field(config: &Config, variant: &str, echo: &str, paired: bool) -> S
             }
         })
         .unwrap_or_default()
+}
+
+/// The side of its supersession pair in which `claimant` names `target`, when
+/// either record's type declares the status that means replaced.
+fn paired_claim_field(
+    config: &Config,
+    claimant: &Record,
+    target: &std::path::Path,
+    records: &[Record],
+) -> Option<String> {
+    let crate::supersession::LinkFields::Paired(pair) =
+        crate::supersession::link_fields(config, &claimant.record_type)
+    else {
+        return None;
+    };
+    let target = records.iter().find(|r| r.path == target)?;
+    let declares = |r: &Record| {
+        config
+            .record_types
+            .get(&r.record_type)
+            .and_then(|t| t.status_decl())
+            .is_some_and(|d| d.superseded.is_some())
+    };
+    if !declares(claimant) && !declares(target) {
+        return None;
+    }
+    let id = crate::values::RecordId::new(&crate::rules::record_id(target)?);
+    [&pair.forward, &pair.inverse]
+        .into_iter()
+        .find(|field| {
+            extract_references(claimant.header.get(field).unwrap_or(""))
+                .iter()
+                .any(|r| crate::values::RecordId::new(r) == id)
+        })
+        .cloned()
 }
 
 fn repair_for(

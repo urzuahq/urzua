@@ -94,6 +94,16 @@ pub enum Standing {
     Unknown,
 }
 
+/// [`Standing`] of one record, read from its own header alone.
+pub fn standing_of(config: &Config, record: &Record) -> Standing {
+    config
+        .record_types
+        .get(&record.record_type)
+        .map_or(Standing::Unknown, |rt| {
+            TypeFacts::of(config, &record.record_type, rt).standing(record)
+        })
+}
+
 /// Whether a record's status and its supersession links agree.
 #[derive(Debug, Clone)]
 pub enum Agreement<'a> {
@@ -237,6 +247,47 @@ impl<'a> Supersessions<'a> {
         })
     }
 
+    /// Whether either record's type declares the status that means replaced, so
+    /// a link between the two is read by direction (`ADR-117`).
+    pub fn either_declares(&self, record: &Record, other: &Record) -> bool {
+        self.superseded_status(record).is_some() || self.superseded_status(other).is_some()
+    }
+
+    /// The part a record named in `field` of `record`'s type plays.
+    pub fn part_named_in(&self, record: &Record, field: &str) -> Part {
+        self.fields_read(record)
+            .into_iter()
+            .find(|(f, _)| *f == field)
+            .map_or(Part::Either, |(_, part)| part)
+    }
+
+    /// The field `target` names a claimant back in, when the claim says
+    /// `target` plays `part`. `None` when only one direction could be written
+    /// and the claim does not say which.
+    pub fn echo_field(&self, target: &Record, part: Part) -> Option<&'a str> {
+        match (self.fields(&target.record_type), part) {
+            (LinkFields::TwoWay(field), _) => Some(field),
+            (LinkFields::Paired(pair), Part::Replaced) => Some(&pair.inverse),
+            (LinkFields::Paired(pair), Part::Replacement) => Some(&pair.forward),
+            (LinkFields::Paired(_), Part::Either) | (LinkFields::Undeclared, _) => None,
+        }
+    }
+
+    /// Whether the declared transitions let `record` move from its status to
+    /// the superseded one; a type with no lifecycle forbids no move.
+    pub fn may_be_superseded(&self, record: &Record) -> bool {
+        let Some(facts) = self.types.get(record.record_type.as_str()) else {
+            return false;
+        };
+        let Some(decl) = &facts.decl else {
+            return false;
+        };
+        match (&decl.superseded, record.header.get(facts.status_field)) {
+            (Some(to), Some(from)) => !decl.has_transitions() || decl.allows(from, to),
+            _ => false,
+        }
+    }
+
     pub fn links(&self, record: &Record) -> &[Link<'a>] {
         self.links
             .get(record.path.as_path())
@@ -374,8 +425,8 @@ fn reached_from_success(decl: &StatusDecl) -> BTreeSet<String> {
     reached
 }
 
-/// The records in the order a report names them: by number, then path. A
-/// replacement is normally filed after the record it replaces.
+/// The records in the order a report names them: by number, then path. It says
+/// nothing about which of two records replaced the other.
 pub fn filing_order(record: &Record) -> (u64, &Path) {
     let number = record_id(record)
         .and_then(|id| id.rsplit('-').next().and_then(|n| n.parse().ok()))
