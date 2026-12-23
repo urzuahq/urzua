@@ -7,6 +7,9 @@ risk:
     # The highest class, which every protected path below matches.
     - { name: protected, approvals: 1 }
   default: guarded
+  # garita protects every workflow unless told otherwise. This leaves the CI workflows to
+  # `default`, as decisions 4104 and 4749 say; the release workflows stay protected below.
+  release_builtin: [".github/workflows/**"]
   # A person merges any change to these: the maintainer's always-them list of decision 2607
   # (2026-12-10), narrowed by decision 4104 (2026-12-16): the CI workflows and the gate
   # action merge once their checks pass and a second agent has reviewed the exact head with
