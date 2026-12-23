@@ -79,6 +79,15 @@ still refuses, and so do linking two accepted records, taking a superseded recor
 gated status or protected path. `urzua check` reports the pair until the old record moves, so pre-commit and CI
 block a commit that holds only the acceptance.
 
+## Amendment (2026-12-23, second): when no order was left, and what else the same edit may carry
+
+*Status of this amendment: as the one above, which it makes exact and does not change.*
+
+- "No order was left" holds when the replacement has the lower number, as it often does across types. The finding is
+  on the lower-numbered record, so accepting a higher-numbered replacement was never refused.
+- "Every other new error in the edit still refuses" does not cover a missing link back, which follows `pending_pair`
+  as before.
+
 ## Reversibility
 
 Easy. The hook is configuration plus an adapter script; removing it returns to the instruction-only state with no data change. The cost of being wrong is a permissive hook that lets an unsupported value through to the commit and CI layers, or a strict one that is overridden often.
@@ -105,3 +114,4 @@ Easy. The hook is configuration plus an adapter script; removing it returns to t
 > | 2026-11-04 | Status changed from Proposed to Accepted. **Why:** Maintainer decision, 2026-11-04. | **substantive** |
 > | 2026-11-16 | Amendment added: the editor hook lets the first half of a reciprocal relation through and names the other half (`pending_pair`, default `allow`). **Why:** an agent could make a paired change only through the shell (`MILE-287`). | **substantive** |
 > | 2026-12-23 | Amendment added: the editor hook lets an edit accept a replacement while the record it replaces still reads as accepted, on a type that declares `statuses.superseded`; `Status` and the Decision unchanged. **Why:** with one two-way link field neither edit of a supersession could be made first (`ADR-117`, `MILE-440`), and the amendment of 2026-11-16 said any other new error refuses. | **substantive** |
+> | 2026-12-23 | Second amendment of the day added: it states two sentences of the first more exactly; `Status` and the Decision unchanged. **Why:** the independent review of pull request 923 found them broader than the behaviour. | **structural** |

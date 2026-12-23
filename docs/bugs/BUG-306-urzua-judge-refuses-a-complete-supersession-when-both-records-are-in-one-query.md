@@ -13,8 +13,8 @@ Implements:
 superseded, and refuses the old record: "its links lead to no record that was accepted", naming the replacement at
 its old status. Each path is judged against the base commit alone, so the other half of the same query is not seen.
 
-`urzua check` blocks a commit that holds only the acceptance, so a caller that commits what `judge` allows has no
-order that works. It happens with one link field or two, on a type that declares `statuses.superseded`. The editor
+`urzua check` blocks a commit that holds only the acceptance, so a caller that sends a base commit, as
+`judge.md` asks, and commits what `judge` allows has no order that works. It happens with one link field or two, on a type that declares `statuses.superseded`. The editor
 hook is not affected: it judges against the working tree. Judging one path at a time is older than that key; other
 rules that need two records to agree are likely to be refused the same way, which was not tested.
 
