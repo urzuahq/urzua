@@ -128,27 +128,6 @@ fn message(finding: &serde_json::Value) -> &str {
     finding["message"].as_str().unwrap()
 }
 
-fn apply(dir: &Path) -> String {
-    let out = run(
-        dir,
-        &[
-            "fix",
-            "--apply",
-            "--ids",
-            "docs/milestones/MILE-1-m.md",
-            "--by",
-            "tester",
-        ],
-    );
-    assert!(
-        out.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    std::fs::read_to_string(dir.join("docs/milestones/MILE-1-m.md")).unwrap()
-}
-
 const SUPERSEDED_ITEMS: &str = "- The audit command runs. — waived: superseded-by-decision (ADR-79) -- the command was removed
 - The audit report is written. — evidence: code:src/gone.rs — waived: superseded-by-decision (ADR-79) -- the report went with the command
 ";
@@ -178,7 +157,20 @@ fn a_done_milestone_whose_every_item_a_decision_superseded_is_repaired_to_supers
         message(found[0]).contains("set Status to 'Superseded'"),
         "{report}"
     );
-    let text = apply(&dir);
+    let action = &found[0]["suggested_action"];
+    assert_eq!(action["kind"], "run-command", "{report}");
+    let argv: Vec<&str> = action["target"]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(argv[0], "urzua");
+    common::git(&dir, &["config", "user.name", "tester"]);
+    common::git(&dir, &["config", "user.email", "t@example.com"]);
+    let out = run(&dir, &argv[1..]);
+    assert!(out.status.success(), "{argv:?} {out:?}");
+    let text = std::fs::read_to_string(dir.join("docs/milestones/MILE-1-m.md")).unwrap();
     assert!(text.contains("Status: Superseded"), "{text}");
     let again = run(&dir, &["check"]);
     let report = parsed(&again);
