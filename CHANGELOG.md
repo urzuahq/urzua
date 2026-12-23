@@ -4,6 +4,25 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.0 (2026-12-22)
+
+### Breaking Changes
+
+#### Breaking: `hooks.on_not_run` is removed; delete it from `.urzua/config.yaml`
+
+A configuration that still names it is refused as an unknown key (exit 2). Its environment variable `URZUA_HOOKS_ON_NOT_RUN` is gone too, and `urzua hooks run` no longer exits 3. A hook that cannot run urzua (not installed, cannot start, dies without a report, or answers `not-run`) always prints the contract's `not-run` report and lets the commit or push through; nothing turns that into a block, and a blocking finding still blocks (`ADR-107` item 2, kept by `ADR-114` item 1, and the agent CLI contract's RFC-9 section 4). `urzua hooks status` no longer reports `stale-policy`; a hook block or framework stanza written by an earlier urzua is `stale-block`, and `urzua hooks install` rewrites it.
+
+### Features
+
+- `urzua new` now drafts the first option of a header field whose template line lists options, such as `> Priority: P2 | P0 | P1 | P3` giving `Priority: P2`. A line lists options when it has two or more `|`-separated parts that are each a single word and none is template text (a placeholder or pending word of the type's vocabularies, `<value>`, a backticked token, `RFC-NNNN`); prose containing a `|` still leaves the field empty. A field with a declared vocabulary takes the first option only if the vocabulary lists it. The status field, the other relation-role fields (embodiment, supersession) and a field a status rule sets by an act of deciding (a `require` rule that leaves out the starting status, a `forbid` rule that names it) never take an option. An option default is a starting value: `new` lists it in `option_defaults`, `explain --types` shows it under the type's template, and `header.scaffold-mismatch` and `harness record finish` let the author change it.
+
+### Fixes
+
+- `urzua harness record amend-finish` finishes an amendment of a record whose revision log is not a blockquote. It counts the log's rows before (HEAD) and after with the revision-log reader `urzua check` uses, driven by the type's configured `revision_log`, instead of looking for a diff line starting `> |`. It recognises the dated amendment heading by the `appendable_sections` patterns of `section.amendment-dated`, not the literal `## Amendment (`; where that rule declares none, any added `##` heading counts. A removed or changed line, no amendment section and no new row are still refused.
+- `urzua describe` now reports agent CLI contract 1.3 (`contract_version` `"1.3"`) and declares `cannot_run: report` for each of its hook commands (`harness hook`, the `harness run` commands and `hooks run`): a hook that cannot run urzua prints the contract's `not-run` report and lets the action through, and CI's merge gate still fails closed (`ADR-114`). No hook behaviour changes; `describe` states what the hooks already do.
+- The gate action takes a `skip-rules` input: comma-separated rule ids its `check --base` run leaves out, for a rule a separate required check judges. The run is narrowed with `--rules` to every rule the whole-tree run enabled except those named, so the report's `rules_selected` shows what ran, and an id that is not a rule of the run fails the gate as not run instead of passing. Without the input the gate runs as before.
+- Update `serde` and `serde_derive` from 1.0.229, which was yanked, to 1.0.230 in `Cargo.lock`, so `cargo install --locked urzua` no longer resolves a yanked crate and `cargo deny` passes.
+
 ## 0.4.30 (2026-12-18)
 
 ### Fixes
