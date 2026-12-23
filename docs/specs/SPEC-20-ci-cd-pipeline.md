@@ -254,8 +254,8 @@ runs.
   changelog, visible as a real diff, not trusted sight-unseen inside a single dispatched job. Covered
   by the `no-changeset` label: it consumes fragments, it doesn't add one.
 - **`publish-release.yml`** runs when that specific PR (head branch `release`) merges into `main`,
-  and owns the entire publish — tag, GitHub Release, binaries, upload. Detailed below.
-- **One knope pin.** `prepare-release.yml`, `publish-release.yml` and `checks.yml` install knope through the
+  and owns the entire publish: tag, binaries, GitHub Release. Detailed below.
+- **One knope pin.** `prepare-release.yml` and `checks.yml` install knope through the
   platform `install-knope` unit, the only place the version, URL and checksum are written; platform's own
   CI fails when a workflow carries a download of its own. `knope-closes-compat.test.sh` runs on every CI
   run against the knope that unit installed, so a knope upgrade, a bump of the unit's sha, is tested
