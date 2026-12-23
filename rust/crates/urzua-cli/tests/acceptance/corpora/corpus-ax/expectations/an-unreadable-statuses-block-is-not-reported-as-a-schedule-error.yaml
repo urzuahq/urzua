@@ -1,0 +1,11 @@
+id: an-unreadable-statuses-block-is-not-reported-as-a-schedule-error
+corpus: corpus-ax
+bugs: [BUG-304]
+invocation: [--config, .urzua/unreadable-statuses.yaml, check]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "successes"
+  - "invalid `statuses`"
+mutation_exempt: a config error exit; no rule runs, so there is no rule to switch off.
