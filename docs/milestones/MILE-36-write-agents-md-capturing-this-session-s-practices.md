@@ -5,7 +5,7 @@ Phase: '0'
 Track: roadmap-tracking
 Implements: —
 Blocked-on: —
-Realized-by: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
+Realized-by: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
 ---
 # 36 — Write AGENTS.md capturing this session's practices
 
@@ -23,11 +23,11 @@ something worth writing rather than letting it keep living nowhere.
 
 ## Done means
 
-- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
-- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
-- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
-- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
-- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:39a8e9cf33a42acc83351709884dc7f1bfe46c71be56457e12ad0199459d7f12
+- `AGENTS.md` exists at the repository root. — evidence: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
+- `AGENTS.md` instructs an agent to track work in the tool's own record types. — evidence: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
+- `AGENTS.md` instructs an agent to verify claims against real runs rather than memory. — evidence: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
+- `AGENTS.md` instructs an agent never to silently rewrite an Accepted decision (amend with a dated `## Amendment`). — evidence: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
+- `AGENTS.md` instructs an agent not to build speculative capability. — evidence: code:AGENTS.md@sha256:5aeafcd247a8e9e6f08c37319e1ad21e7dfee798d0dc66dbb5758412d76e428f
 - Each of these is a section an agent reads at session start. — waived: scope-changed-by-decision -- unmet as written since pull request 881: the user's rule, relayed by the org orchestrator on 2026-12-16, "User rule: AGENTS.md stays under 60 lines.", turns each practice into a short rule inside a shared `AGENTS.md` section that points at its full section in `docs/reference/agent-rules.md`; the agent still reads each one at session start, but none is a section of its own
 
 > **Revision log**
@@ -64,3 +64,4 @@ something worth writing rather than letting it keep living nowhere.
 > | 2026-12-16 | Item waived, text kept (`ADR-96` item waivers): "Each of these is a section an agent reads at session start" no longer holds as written once pull request 879 cuts `AGENTS.md` to 57 lines. `Status` is unchanged. **Why:** the user's rule, relayed by the org orchestrator on 2026-12-16: "User rule: AGENTS.md stays under 60 lines." | **structural** |
 > | 2026-12-16 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 5e07c425e5d7 -> 39a8e9cf33a4. Reason: Pull request 879 cuts AGENTS.md from 416 to 57 lines under the user's 60-line rule: each section becomes a short rule pointing at its full text, which moves word for word to docs/reference/agent-rules.md (the accepted-risk list to SPEC-19, MCP to docs/reference/mcp.md); the merge rule drops 'protected configuration included' (decision 2607); the harness block is unchanged. Read the diff: AGENTS.md still tells an agent to track work in records and offer /rfc, /adr and /milestone, to verify against real runs, to amend rather than rewrite an Accepted decision, to build nothing speculative, and to list every re-pin line in the PR body, and its harness block still carries the accepted-risk statement, so each claim this record cites AGENTS.md for still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-16 | Corrected the pull request number in the text above from 879 to 881: pull request 879 merged only the `agent-rules.md` half, and the 57-line `AGENTS.md` landed in pull request 881. The revision rows keep what they said. **Why:** review of pull request 881. | **structural** |
+> | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `AGENTS.md` 39a8e9cf33a4 -> 5aeafcd247a8. Reason: AGENTS.md gains one bullet before 'Use the tool on itself' (this repository dogfoods urzua; work is tracked as urzua records, never GitHub issues; bot issues are left alone; ADR-116), and docs/reference/agent-rules.md, 'Use the tool on itself', gains the reason in one paragraph. Nothing these records pin was changed or removed. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

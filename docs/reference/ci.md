@@ -221,7 +221,8 @@ The job fails when any record drifted, and its log is the report. Set `tag` to t
 
 urzua's own CI runs the published agent CLI contract's conformance runner over the binary it just built, in
 the `build` job of `checks.yml`, against the contract version urzua vendors. A failure turns the required `ci`
-check red. `make conform` runs the same runner locally, and `make ci` includes it.
+check red. `make conform` runs the same runner locally, and `make ci` includes it. It fetches the runner at
+the vendored commit, so it needs the network; `make conform CONFORM_KIT=<checkout>` does not.
 
 ## Local hooks
 
