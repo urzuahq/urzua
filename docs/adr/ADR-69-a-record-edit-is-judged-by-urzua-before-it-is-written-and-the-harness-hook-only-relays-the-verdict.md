@@ -60,6 +60,25 @@ to the `ADR-101` amendment of 2026-11-15, under which a configuration that does 
 before: a configuration that wants the earlier refusal sets `pending_pair: refuse`. The key's name, its values and
 the content of the follow-up message were decided by the builder on 2026-11-16, pending maintainer review.
 
+## Amendment (2026-12-23): accepting a replacement is let through while the old record still reads as accepted
+
+*Status of this amendment: written by the agent that owns this repository's engine on 2026-12-23, pending
+maintainer review. It is the hook's side of `ADR-117`, which the maintainer accepted that day and which does not
+mention the hook.*
+
+The amendment of 2026-11-16 lets through an edit whose only new errors are reciprocity findings and says "Any other
+new error still refuses". `ADR-117` adds an error, `relation.supersession-status`, that a type opts into with
+`statuses.superseded`. Where one two-way field links the records, two accepted ones are reported. The hook judges one
+edit at a time, so accepting the replacement was refused because the old record was still accepted, and moving the old
+record first was refused because its replacement was only a proposal. No order was left.
+
+One more finding is therefore let through: that two linked records both read as accepted, on the edit that accepts
+the record. The copy on disk must be a proposal, rejected or retired, or not exist. This holds whatever
+`pending_pair` says, since `refuse` would leave no way to accept a replacement. Every other new error in the edit
+still refuses, and so do linking two accepted records, taking a superseded record straight back to accepted, and a
+gated status or protected path. `urzua check` reports the pair until the old record moves, so pre-commit and CI
+block a commit that holds only the acceptance.
+
 ## Reversibility
 
 Easy. The hook is configuration plus an adapter script; removing it returns to the instruction-only state with no data change. The cost of being wrong is a permissive hook that lets an unsupported value through to the commit and CI layers, or a strict one that is overridden often.
@@ -85,3 +104,4 @@ Easy. The hook is configuration plus an adapter script; removing it returns to t
 > |---|---|---|
 > | 2026-11-04 | Status changed from Proposed to Accepted. **Why:** Maintainer decision, 2026-11-04. | **substantive** |
 > | 2026-11-16 | Amendment added: the editor hook lets the first half of a reciprocal relation through and names the other half (`pending_pair`, default `allow`). **Why:** an agent could make a paired change only through the shell (`MILE-287`). | **substantive** |
+> | 2026-12-23 | Amendment added: the editor hook lets an edit accept a replacement while the record it replaces still reads as accepted, on a type that declares `statuses.superseded`; `Status` and the Decision unchanged. **Why:** with one two-way link field neither edit of a supersession could be made first (`ADR-117`, `MILE-440`), and the amendment of 2026-11-16 said any other new error refuses. | **substantive** |

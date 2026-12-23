@@ -567,6 +567,38 @@ fn a_pair_only_the_old_type_opted_into_is_read_by_direction_from_both_sides() {
 }
 
 #[test]
+fn a_claim_in_both_fields_is_cited_from_the_field_it_answers() {
+    let tail = format!("{MOVES}{KEY}");
+    let config = two_types(
+        (PAIRED, &tail),
+        (PAIRED, &tail),
+        "  relation.supersession-reciprocity: error\n",
+    );
+    let both = "Replaces: A-1\nReplaced-by: A-1\n";
+    let dir = types_repo(
+        "both-fields",
+        &config,
+        &[("A-1", "Accepted", ""), ("B-1", "Accepted", both)],
+    );
+    let target = at("A-1");
+    let (code, fix) = run(
+        &dir,
+        &[
+            "fix", "--apply", "--ids", &target, "--actor", "agent", "--by", "t",
+        ],
+    );
+    assert_eq!(code, 0, "{fix}");
+    let old = std::fs::read_to_string(dir.join(&target)).unwrap();
+    for (written, cited) in [("Replaces", "Replaced-by"), ("Replaced-by", "Replaces")] {
+        let row = old
+            .lines()
+            .find(|l| l.starts_with("> |") && l.contains(&format!("wrote `{written}: B-1`")))
+            .unwrap_or_else(|| panic!("{old}"));
+        assert!(row.contains(&format!("{} {cited}", at("B-1"))), "{row}");
+    }
+}
+
+#[test]
 fn a_move_the_transitions_do_not_allow_is_said_and_not_suggested() {
     let stuck =
         ", transitions: {Proposed: [Accepted, Rejected, Superseded]}, superseded: Superseded";

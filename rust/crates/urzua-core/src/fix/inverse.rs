@@ -114,7 +114,7 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
         }
         let claimant = records.iter().find(|r| r.path == f.file);
         let claimant_field = claimant
-            .and_then(|r| paired_claim_field(config, r, target, records))
+            .and_then(|r| paired_claim_field(config, r, target, records, field))
             .unwrap_or_else(|| claimant_field(config, source.variant, field));
         asks.entry((target.clone(), field.clone()))
             .or_default()
@@ -190,6 +190,7 @@ fn paired_claim_field(
     claimant: &Record,
     target: &std::path::Path,
     records: &[Record],
+    echo: &str,
 ) -> Option<String> {
     let crate::supersession::LinkFields::Paired(pair) =
         crate::supersession::link_fields(config, &claimant.record_type)
@@ -208,7 +209,11 @@ fn paired_claim_field(
         return None;
     }
     let id = crate::values::RecordId::new(&crate::rules::record_id(target)?);
-    [&pair.forward, &pair.inverse]
+    // A record that names the target in both fields claims in the one the echo
+    // is not written in.
+    let mut sides = [&pair.forward, &pair.inverse];
+    sides.sort_by_key(|side| side.as_str() == echo);
+    sides
         .into_iter()
         .find(|field| {
             extract_references(claimant.header.get(field).unwrap_or(""))
