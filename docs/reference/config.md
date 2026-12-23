@@ -340,7 +340,8 @@ A replacement that is still a proposal, was rejected or was retired leaves the a
 one-sided link of a proposal is `info` from `relation.supersession-reciprocity`, and `urzua fix` does not write the
 other side until the proposal is accepted. With one two-way field the editor hook lets the replacement be accepted
 while the old record still reads as accepted, since the old one can only move afterwards; `check` reports the two
-until it does.
+until it does. Accept the replacement and move the old record in the same commit: one that holds only the acceptance
+does not pass.
 
 **Declare `relation.supersession-reciprocity: error` with the key.** The key turns on only
 `relation.supersession-status`. With reciprocity off, a link written on the replacement alone is not reported, and on

@@ -211,7 +211,7 @@ fn proposal_notice(report: &SupersedeReport) -> Option<Notice> {
             NoticeSeverity::Info,
             NOTICE_PROPOSAL.to_string(),
             format!(
-                "{} is '{}', not accepted yet, so only its own link to {} is written and {} stands as it is; run the same command again once {} is accepted",
+                "{} is '{}', not accepted yet, so only its own link to {} is written and {} stands as it is; run the same command again once {} is accepted, in the commit that accepts it",
                 new.id, new.status, old.id, old.id, new.id
             ),
         )

@@ -278,6 +278,8 @@ Run it twice for one replacement:
 1. **While NEW is a proposal** only NEW is written: it names OLD. OLD stands until NEW is accepted, and a rejected
    proposal leaves nothing on it.
 2. **Once NEW is accepted**, or has since been superseded itself, OLD gets the link and moves to its superseded status.
+   Accept NEW and run this in the same commit: a commit that holds only the acceptance leaves OLD reading as
+   accepted, and `check` blocks it.
 
 It completes whatever is missing: a record already at the status but with no link gets the link, a second
 replacement goes beside the first, and a run with nothing missing writes nothing (`status` is `ok`). Each record's

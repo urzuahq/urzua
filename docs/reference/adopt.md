@@ -150,7 +150,8 @@ The starter config checks very little. Over the first week, add what your record
 
 - `statuses.superseded` and the fields that link a record to its replacement
   ([config](config.md#replaced-records-superseded)), so a replaced decision cannot go on reading as accepted and
-  [`urzua supersede`](commands.md#supersede) records a replacement in one step.
+  [`urzua supersede`](commands.md#supersede) records a replacement: once while the new record is a proposal, and
+  again in the commit that accepts it, since a commit holding only the acceptance does not pass `check`.
 - `required_fields` and `known_fields` per type, so a missing or misspelled field is a finding.
 - `statuses` per type: the allowed values, which are successful or failed, and the lawful
   transitions. See [the record model](record-model.md).
