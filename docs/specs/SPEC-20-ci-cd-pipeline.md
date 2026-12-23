@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:efaf0decd7a2494351107d5e90a71dd5ed5e7ff7d866e3efc66f94cdc1f43320, test:.github/scripts/base-authority-gate.test.sh@sha256:86a6825d0f189f13dbbc6835c46100f614778ea4d167e544b3f465c821138dbb
 Date: 2026-09-10
-Version: '0.36'
+Version: '0.37'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -269,18 +269,18 @@ tag-triggered build workflow silently never runs — publishing a release with n
 error. `release.yml` previously held the last three jobs and is deleted.
 
 - **`verify`**: calls `checks.yml` (`ADR-47`) against the merge commit (`merge_commit_sha`: for a
-  squash merge, the commit created on `main`, which is the commit knope tags below), so the tree being
+  squash merge, the commit created on `main`, which is the commit tagged below), so the tree being
   released is the tree that was just checked. It runs only for a merged PR whose head branch is `release`
   in this repository. It does not ask whether a `ci` run happened elsewhere: a cross-workflow query
   could only report whether someone approved a held run, and the merge commit's own `ci` run races this
-  workflow. `release` `needs` it, so a red `verify` publishes nothing. The gate's pull-request comment is
+  workflow. `tag` `needs` it, so a red `verify` publishes nothing. The gate's pull-request comment is
   switched off here (`comment: "false"`): the event is the merged release PR, whose comment would be
   rewritten for a tree nobody is reviewing, and the job still holds `pull-requests: write` because the
   called job asks for it.
-- **`release`**: runs knope's `release` workflow (just the `Release` step) — tags the now-current
-  version and creates the GitHub Release, with the compiled changelog as its notes since `[github]`
-  config is present. Outputs the resolved tag, read from the same anchored `rust/Cargo.toml` line
-  `knope.toml` itself bumps.
+- **`tag`**: creates the tag `v<version>` on that merge commit through GitHub's API, reading the version
+  from the same anchored `rust/Cargo.toml` line `knope.toml` bumps. A re-run finds the tag and fails if it
+  names another commit. It is a job of its own, before the builds, because `release-invariants.sh` fails
+  other pull requests while the manifest leads the newest tag. It creates no release.
 - **`build`**: builds `aarch64-apple-darwin` (on `macos-latest`) and `x86_64-unknown-linux-gnu`; there is no
   Intel Mac build. Checks out the **tag**, not a branch head, so a push
   landing on `main` mid-publish cannot produce binaries that disagree with their release. The Linux
@@ -289,10 +289,15 @@ error. `release.yml` previously held the last three jobs and is deleted.
   (`BUG-259`). A step after the build reads the binary's dynamic symbols and fails if any needs a
   `GLIBC_` version newer than 2.31, so the stated floor (Ubuntu 20.04, Debian 11, RHEL 9) is checked
   on every release rather than assumed.
-- **`upload`**: `gh release upload --clobber` against the release `knope release` already created — never
-  `gh release create`, which would collide with an existing release object. Then **asserts the
-  result**: reads the release back and fails if fewer than two archives are attached. A release
-  object existing is not the same as a release being installable.
+- **`publish`**: the only job that touches the GitHub Release, and it runs once every build has passed
+  (`BUG-220`). It creates the release as a **draft**, with the version's own `CHANGELOG.md` section as its
+  notes, uploads both archives, reads the draft back and makes it public only if it carries exactly those
+  two, each fully uploaded. A draft is not what `releases/latest` resolves to, so a build that fails or
+  waits for a runner leaves the previous release as the latest one. The release becomes the latest only if
+  its tag is the newest `v*` tag. A re-run finishes a draft it finds; it never changes a public release,
+  whose archives and digests people pin, and only checks that it is whole.
+- Only the release pull request's run uses the workflow's shared concurrency group. GitHub keeps one waiting
+  run per group, so another closed pull request in that group could cancel a waiting release.
 - GitHub Release binaries only (`ADR-13`) — not published to crates.io; `Cargo.lock` is committed for
   this reason (a binary, not a library other crates depend on).
 
@@ -301,10 +306,16 @@ release PR's own `ci` run executes, because a GitHub App opened it (`ADR-95`), a
 is gated by the ruleset's required `ci`. `verify` still re-runs the checks against the merge commit, so
 nothing relies on the pull request's run having happened.
 
-**If `verify` fails after the release PR has merged**, `main` carries the bumped version (for example
-0.4.0) with no tag. `release-invariants.sh` then fails every later pull request that has pending fragments,
-because the manifest leads the newest tag (`BUG-92`), until the publish run succeeds. Fix the cause, then
-re-run the failed `publish release` workflow run; do not tag by hand.
+**If a publish run stops**, use "Re-run failed jobs" on that run. Until `publish` finishes, no job has made
+anything public:
+
+| Stopped at | What exists | What to do |
+|---|---|---|
+| `verify` | no tag, no release | Fix the cause and re-run. Until the tag exists, `main` carries the bumped version and `release-invariants.sh` fails every pull request with pending fragments (`BUG-92`). |
+| `tag` | perhaps the tag | Re-run. If GitHub refuses the workflow's token because a workflow file changed on `main` since, a maintainer pushes the tag at the merge commit and the re-run accepts it. A tag on any other commit stops the run. |
+| `build` | the tag | Re-run; the archives already built are kept. A failure no re-run can clear is fixed by the next version; the tag stays without a release. |
+| `publish` | the tag, perhaps a draft | Re-run; it finishes the draft. If two drafts exist, delete one first. |
+| `publish`, after the release is public | the whole release | Re-run; it only checks the release. |
 
 The changeset gate once failed on the release PR because a re-run replayed the **stale `opened` payload**,
 taken before knope's own labelling step (`BUG-34`). The gate now reads the PR's current labels at run time
@@ -352,10 +363,9 @@ so the workflow runs, but a dispatch from any branch can reach the token.
   `rust/Cargo.toml`) — an unanchored pattern would also match every `{ version = "...", ... }`
   dependency pin in `[workspace.dependencies]` and `rust-version` itself, silently corrupting them on
   the next bump (verified against a live dry run before trusting it).
-- `[github]` config (owner/repo) is required for `CreatePullRequest` and `Release` to reach the
-  GitHub API — added by `ADR-45`, absent under the original single-dispatched-job design.
-  `[[workflows]]` declares two named workflows, `prepare-release` and `release`, invoked as `knope
-  prepare-release` / `knope release` respectively.
+- One named workflow, `prepare-release`. There is no `[github]` table and no `release` workflow: knope makes
+  no GitHub call, because `prepare-release.yml` opens the pull request and `publish-release.yml` creates the
+  tag and the release (`ADR-45`, amendment of 2026-12-23).
 - A fragment (`.changeset/*.md`) is the sole release trigger (`ADR-48`) and is real changesets
   format: `default: major | minor | patch`
   frontmatter plus a Markdown body, one per user-visible PR. On a pre-`1.0.0` package, a `major`
@@ -478,3 +488,4 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 67df7e015296 -> 28bae836044b. Reason: checks.yml's build job gains one step after urzua harness status, which runs the agent CLI contract conformance action over the release binary the job already builds; no other step, job, trigger or permission changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Bumped to `0.36`. The conformance step drops `allow-prerelease`, since `VERSION` names the contract's final `v1.3.0`, and `make ci` runs `make conform`, which fetches the runner at the vendored commit. **Why:** contract 1.3 is final, on the release candidate's commit; `MILE-369` asks that a contributor can run what CI runs. | **substantive** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 28bae836044b -> 3bae80e7eea0. Reason: checks.yml's contract conformance step no longer passes allow-prerelease, and the Makefile's conform target fetches the vendored commit itself and joins make ci, which docs/reference/ci.md now says; VERSION names v1.3.0 on the same commit as before; one contract test also checks next_action_argv **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.37`. `publish-release.yml` is `verify`, `tag`, `build`, `publish`: the GitHub Release is created last, as a draft, and becomes public only with both archives; the recovery text covers each stopping point; knope no longer tags or creates the release. **Why:** `BUG-220`: `v0.5.0` was public and the latest release with no archives while its macOS build waited for a runner, so an unpinned install failed. | **substantive** |
