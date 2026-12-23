@@ -17,7 +17,8 @@ use yaml_serde::Value;
 /// `release` holds `draft` or `public`; `assets/` the uploaded names; `log`
 /// what was public after each call. `UPLOAD_FAILS` names an archive to refuse,
 /// `UPLOAD_LOST` one to accept and not keep, `PENDING` one whose state is not
-/// `uploaded`, and `VIEW_FAILS` makes the lookup fail as a network error does.
+/// `uploaded`, `VIEW_FAILS` makes the lookup fail as a network error does, and `EDIT_LOST`
+/// accepts an edit and changes nothing.
 const GH: &str = r#"#!/bin/bash
 set -u
 s="$FAKE_GH"
@@ -36,7 +37,8 @@ case "$1 $2" in
     echo created >> "$s/created" ;;
   "release upload") n=$(basename "$4"); rm -f "$s/assets/$n"; note; [ "$n" != "${UPLOAD_FAILS:-}" ] || exit 1
     [ "$n" = "${UPLOAD_LOST:-}" ] || cp "$4" "$s/assets/$n" ;;
-  "release edit") case "$*" in *--draft=false*) echo public > "$s/release" ;; esac
+  "release edit") echo edited >> "$s/edited"; [ -z "${EDIT_LOST:-}" ] || exit 0
+    case "$*" in *--draft=false*) echo public > "$s/release" ;; esac
     case "$*" in *--latest=true*) echo true > "$s/latest" ;; *) echo false > "$s/latest" ;; esac ;;
   "api "*) case "$2" in
       */commits/*) [ -f "$s/tag" ] && cat "$s/tag" || exit 1 ;;
@@ -128,10 +130,8 @@ fn the_jobs_that_can_write_tag_before_the_build_and_publish_after_it() {
         yaml_serde::from_str::<Value>("contents: read").unwrap()
     );
     let group = w["concurrency"]["group"].as_str().unwrap();
-    assert!(
-        group.contains("head.ref != 'release'"),
-        "only a release run waits in the shared group"
-    );
+    let own = "${{ github.event.pull_request.head.ref != 'release' && format('-{0}', github.run_id) || '' }}";
+    assert_eq!(group, format!("publish-release{own}"));
     for (name, job) in w["jobs"].as_mapping().unwrap() {
         let name = name.as_str().unwrap();
         let writes = !job["permissions"].is_mapping() || job["permissions"]["contents"] == "write";
@@ -149,8 +149,18 @@ fn the_jobs_that_can_write_tag_before_the_build_and_publish_after_it() {
     for job in ["build", "publish"] {
         assert_eq!(checkout(job), "refs/tags/${{ needs.tag.outputs.tag }}");
     }
+    for (name, job) in w["jobs"].as_mapping().unwrap() {
+        let steps = job["steps"].as_sequence();
+        let excused = steps
+            .into_iter()
+            .flatten()
+            .chain([job])
+            .any(|s| s.get("continue-on-error").is_some());
+        assert!(!excused, "{name:?}");
+    }
     let download = &w["jobs"]["publish"]["steps"][1]["with"];
     assert_eq!(download["path"], "dist");
+    assert_eq!(download["pattern"], "urzua-*");
     assert_eq!(download["merge-multiple"], true);
     let matrix = w["jobs"]["build"]["strategy"]["matrix"]["include"].as_sequence();
     let built = matrix
@@ -208,6 +218,7 @@ fn a_draft_without_every_archive_is_not_published() {
     assert_eq!(p.state("release"), "draft\n");
     assert!(!p.job("publish", &[("PENDING", &last)]));
     assert_eq!(p.state("release"), "draft\n");
+    assert!(!p.job("publish", &[("EDIT_LOST", "1")]), "still a draft");
 }
 
 #[test]
@@ -221,6 +232,7 @@ fn a_re_run_never_touches_a_public_release() {
     assert_eq!(p.state(&format!("assets/{last}")), "x");
     let count = p.archives().len().to_string();
     assert!(p.state("public").lines().all(|n| n.trim() == count));
+    assert_eq!(p.state("edited"), "edited\n");
     std::fs::remove_file(p.dir.join("gh/assets").join(&last)).unwrap();
     assert!(!p.job("publish", &[]), "an incomplete public release fails");
 }
