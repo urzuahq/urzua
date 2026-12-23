@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5QF32RM76Y50THPQEG
-Version: '0.33'
+Version: '0.34'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -42,7 +42,7 @@ record_types:
         Planned: ["InProgress", "Done", "WontDo"]
         InProgress: ["Planned", "Done", "WontDo"]
         Done: ["Planned", "InProgress", "Superseded"]
-        Superseded: []
+        Superseded: ["InProgress"]
       delivery:
         delivered_tiers: ["Implemented", "Verified"]
         unevidenced_tiers: ["Not started"]
@@ -384,3 +384,4 @@ to another record — nothing to check for resolution, no cycle risk, no new rul
 > | 2026-12-22 | Bumped to `0.33`. Adds the terminal `Superseded` status (a `success` status reached from `Done`), its `statuses.delivery.items.superseded` declaration and the section "A superseded milestone"; `exempt_statuses` does not list it, because a superseded milestone keeps its Done means. **Why:** `MILE-422`, `ADR-117`; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` 35822f120da1 -> c5ec30ebd82a. Reason: status_model.rs: config load now validates statuses.delivery.items.superseded (validate_superseded: status must be a declared success status outside not_done, the waiver category declared, and transitions must reach it from every other success status); no other status validation changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/status_model.rs` c5ec30ebd82a -> 49a40ee3f022. Reason: status_model.rs drops a not_done check an earlier validation already makes, and SPEC-3 calls the superseded status one of a delivered record, not a terminal one; no other behaviour or text changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.34`. The configuration example declares `Superseded: ["InProgress"]`, not an empty list, so `Superseded` is not terminal as the `0.33` row says. **Why:** the section "A superseded milestone" already describes the reopen, and the example contradicted it; found by the independent review of `MILE-422`'s pull request. | **substantive** |
