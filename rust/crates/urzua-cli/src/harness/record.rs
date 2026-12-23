@@ -461,7 +461,7 @@ fn amend_finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
 }
 
 fn needs_reason(reason: &str, what: &str) -> Result<(), Refusal> {
-    if reason.trim().is_empty() {
+    if reason.trim().is_empty() || urzua_core::placeholders::is_printed(reason) {
         return Err(refuse("usage", format!("refusing; {what}")));
     }
     Ok(())

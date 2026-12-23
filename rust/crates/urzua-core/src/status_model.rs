@@ -548,6 +548,12 @@ fn check_list(what: &str, list: &[String], allow_empty: bool) -> Result<(), Stri
 /// `placeholders` replaces the compiled-in words, so an empty list would turn
 /// placeholder detection off without saying so (`SPEC-1`): it is refused, as
 /// are a blank word and one listed twice ignoring case.
+/// Whether `text` could not stand on one line of a record.
+pub(crate) fn breaks_a_line(text: &str) -> bool {
+    text.chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+}
+
 fn check_placeholders(words: &[String]) -> Result<(), String> {
     if words.is_empty() {
         return Err("`placeholders` is empty, which would read no value as a placeholder; list at least one word or omit the key to keep the built-in words".into());
@@ -618,6 +624,11 @@ fn validate_one(
         );
     }
     check_list("values", &d.values, true)?;
+    if let Some(v) = d.values.iter().find(|v| breaks_a_line(v)) {
+        return Err(format!(
+            "`values` lists {v:?}, which holds a line break or another control character: a status is written on one line of a record's header"
+        ));
+    }
     check_list("success", &d.success, true)?;
     check_list("failure", &d.failure, true)?;
     check_list("implementable", &d.implementable, true)?;

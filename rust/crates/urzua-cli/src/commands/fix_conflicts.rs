@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::{Config, RelationRole};
-use urzua_core::conflicts::{self, Shape, Stages};
+use urzua_core::conflicts::{self, Shape, Stages, UNMERGED_REFUSAL};
+use urzua_core::fix::RecordForm;
+use urzua_core::placeholders::MERGED_REASON;
 use urzua_core::report::{
     Conflict, ConflictKind, ConflictOutcome, ConflictsReport, ConflictsStatus, CouldNotRun,
     Failure, FailureKind, FixFailure, NextAction,
@@ -182,6 +184,30 @@ pub(crate) fn unmerged_paths(repo_root: &Path) -> Result<BTreeSet<PathBuf>, Stri
         .collect())
 }
 
+/// Why nothing is written into `record`, whose text is `text`: it is unmerged,
+/// so a row or a value would land on one side of the conflict or outside both
+/// (`BUG-309`). Markers in a fenced block are a quotation unless git lists the
+/// record as unmerged.
+pub(crate) fn unmerged_refusal(repo_root: &Path, record: &Path, text: &str) -> Option<String> {
+    let unmerged = conflicts::has_unquoted_conflict_markers(text)
+        || conflicts::has_conflict_markers(text)
+            && unmerged_paths(repo_root).is_ok_and(|paths| paths.contains(record));
+    unmerged.then(|| {
+        format!("{UNMERGED_REFUSAL}: nothing is written to it until they are resolved (`urzua fix --conflicts` lists what it can resolve; the rest is by hand)")
+    })
+}
+
+/// The text of `record`, re-read to be written into; refused when it cannot be
+/// read or is unmerged.
+pub(crate) fn read_for_edit(repo_root: &Path, record: &Path) -> Result<String, String> {
+    let text = urzua_io::read_to_string(&repo_root.join(record))
+        .map_err(|e| format!("could not re-read: {e}"))?;
+    match unmerged_refusal(repo_root, record, &text) {
+        Some(refusal) => Err(refusal),
+        None => Ok(text),
+    }
+}
+
 pub(crate) fn record_type<'c>(config: &'c Config, path: &Path) -> Option<&'c str> {
     config
         .record_types
@@ -326,6 +352,9 @@ impl Ctx<'_> {
             Ok(r) => r,
             Err(e) => return Ok(refused(e)),
         };
+        if let Some(why) = self.unread(path, &ours, &resolved, &shape) {
+            return Ok(refused(why));
+        }
         if let Some(why) = self.write_resolved(path, write, &resolved.content)? {
             return Ok(refused(why));
         }
@@ -343,6 +372,31 @@ impl Ctx<'_> {
             rows_kept: resolved.rows_kept,
             waits_on: Vec::new(),
             take_side: None,
+        })
+    }
+
+    /// Why the resolved text's header does not read as it was meant to: it no
+    /// longer parses, or its version is not the merged one.
+    fn unread(
+        &self,
+        path: &Path,
+        ours: &str,
+        resolved: &conflicts::Resolved,
+        shape: &Shape<'_>,
+    ) -> Option<String> {
+        let form = RecordForm::of(self.config, record_type(self.config, path)?);
+        let header = form.header(&resolved.content);
+        let quotes = |c| c == '\'' || c == '"';
+        let version_kept = match (shape.version_field, &resolved.version) {
+            (Some(field), Some(version)) => header
+                .get(field)
+                .is_some_and(|read| read.trim() == version.trim_matches(quotes)),
+            _ => true,
+        };
+        let read = header.region.is_some() || form.header(ours).region.is_none();
+        (!read || !version_kept).then(|| {
+            "the resolved record's header would not read back as merged; resolve it by hand"
+                .to_string()
         })
     }
 
@@ -500,7 +554,7 @@ impl Ctx<'_> {
         why.map_err(|e| match e {
             Unverified::Unmerged(f, line) => Unverified::Unmerged(f, line),
             Unverified::Other(e) => Unverified::Other(format!(
-                "the pin on '{}' ({}) cannot be recomputed on merge: {e}. Take the merged-in side's version of the record, whose pins are the base's (the next action), `git add` it, then re-pin with a person's reason: urzua fix --rebaseline --apply --ids {} --actor agent --reason \"<what the hand-merged code changed>\"; a re-pin from this branch's pin would not chain from the base's hash",
+                "the pin on '{}' ({}) cannot be recomputed on merge: {e}. Take the merged-in side's version of the record, whose pins are the base's (the next action), `git add` it, then re-pin with a person's reason: urzua fix --rebaseline --apply --ids {} --actor agent --reason \"{MERGED_REASON}\"; a re-pin from this branch's pin would not chain from the base's hash",
                 pin.spelling,
                 pin.site,
                 path.display()

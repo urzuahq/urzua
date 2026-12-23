@@ -1,0 +1,13 @@
+id: a-reason-left-as-the-printed-placeholder-is-refused
+corpus: corpus-az
+bugs: [BUG-308]
+# The command `fix --rebaseline` prints as next_action, run without replacing the word its
+# next_action_inputs names.
+mutation_exempt: "fix is a command, not a rule, so there is no rule to switch off"
+invocation: [fix, --rebaseline, --apply, --ids, docs/milestones/MILE-3-stale-pin.md, --by, acceptance, --actor, agent, --reason, "<what changed in the pinned file>"]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+  - {at: /error_kinds, equals: [usage]}
+expect_stdout_contains:
+  - "is still the placeholder '<what changed in the pinned file>'"

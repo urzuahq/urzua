@@ -1,0 +1,5 @@
+---
+default: patch
+closes: [BUG-307, BUG-308, BUG-309]
+---
+Every command that writes into a record writes a header field on its own header line or not at all. `urzua fix --apply` on `Status: Planned # note` edited a matching body line, left the header as it was and reported `applied`; the comment is now kept, a quoted value with an escaped quote is matched, and the text is read back before it is written, so a header the edit cannot be placed in is a failure and not a false `applied`. The same holds for `--rebaseline`, `--pin`, `--from-commit`, `reverify`, `supersede` and `migrate ids`. A record that still has conflict markers from a merge is refused, naming `urzua fix --conflicts`; other records are still written during the merge. A `--reason`, `--by`, `--name` or title that is still a `<...>` placeholder urzua printed is refused as a usage error. A status or an `embodiment` state name that holds a line break or another control character is refused when the configuration loads: `fix` panicked on it or wrote a header nothing could read.

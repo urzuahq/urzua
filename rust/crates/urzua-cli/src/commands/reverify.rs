@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::{Config, DriftPolicy, RuleLevel};
-use urzua_core::fix::{revision_log_refusal, ActorKind, Attestation, PinRead};
+use urzua_core::fix::{revision_log_refusal, ActorKind, Attestation, PinRead, RecordForm};
 use urzua_core::locator::Locator;
+use urzua_core::placeholders::RENEW_REASON;
 use urzua_core::record::Record;
 use urzua_core::report::{
     census, CouldNotRun, FixStatus, Notice, Outcome, Population, PopulationUnit,
@@ -28,6 +29,7 @@ use crate::commands::fix::{
     into_failures, refuse, refuse_config, refuse_usage, repo_relative_ids, resolve_attestation,
     rule_enabled, usage_of, validate_reason, Refusal, ResolvedAttestation,
 };
+use crate::commands::fix_conflicts::read_for_edit;
 use crate::discovery::{ClaimMeasures, DriftedRecords};
 use crate::emit;
 use crate::session::Session;
@@ -325,7 +327,7 @@ fn check_usage(args: &ReverifyArgs) -> Result<String, Refusal> {
     validate_reason(
         args.apply,
         args.reason.as_deref(),
-        "urzua reverify --apply: pass --reason <what you checked>; a renewal with no reason is a rubber stamp",
+        &format!("urzua reverify --apply: pass --reason {RENEW_REASON}; a renewal with no reason is a rubber stamp"),
     )
     .map_err(environment_of)
 }
@@ -403,6 +405,7 @@ impl ReviewScan<'_> {
         let pins = FirstPin::from_review(&locators.locators);
         let (acknowledged, repins) = self.mode_refusals(record, &pins, &locators, &mut refused);
         self.log_refusals(record, &mut refused);
+        refused.extend(read_for_edit(self.repo_root, &record.path).err());
         let mut commits_since = Vec::new();
         if self.pin_only && !pins.is_empty() {
             commits_since = commits_since_line(self.repo_root, record, &locators, &pins, config);
@@ -671,19 +674,13 @@ impl RenewalWrite<'_> {
             return Err(refusal);
         }
         let full = self.repo_root.join(&review.record);
-        let fresh =
-            urzua_io::read_to_string(&full).map_err(|e| format!("could not re-read: {e}"))?;
+        let fresh = read_for_edit(self.repo_root, &review.record)?;
         let record_type = self
             .records
             .iter()
             .find(|r| r.path == review.record)
             .map(|r| r.record_type.as_str());
-        let log_id = record_type
-            .map(|t| self.config.revision_log_id(t))
-            .unwrap_or_default();
-        let log_shape = record_type
-            .map(|t| self.config.revision_log_shape(t))
-            .unwrap_or_default();
+        let form = RecordForm::of(self.config, record_type.unwrap_or_default());
         let renewal = if self.pin_only {
             None
         } else {
@@ -710,8 +707,7 @@ impl RenewalWrite<'_> {
             &urzua_io::today(),
             attestation,
             self.reason,
-            &log_id,
-            &log_shape,
+            &form,
         )?;
         urzua_io::write_atomic_in(self.repo_root, &full, &new)
             .map_err(|e| format!("could not write: {e}"))

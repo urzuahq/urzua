@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::NewDecl;
+use urzua_core::placeholders::NAME;
 use urzua_core::report::Failure;
 use urzua_core::report::{
     CouldNotRun, NewReport, Notice, NoticeSeverity, PullRefsReport, ReportStatus, SkippedNumber,
@@ -317,10 +318,10 @@ fn chosen_name(
     let Some(existing) = existing else {
         return Ok((name, source));
     };
-    let argv = ["urzua", "new", record_type, title, "--name", "<name>"];
+    let argv = ["urzua", "new", record_type, title, "--name", NAME];
     let next =
         urzua_core::report::NextAction::runs_as_printed(argv, "a name this type does not hold yet")
-            .with_input("<name>", "--name", "a name id this type does not hold yet");
+            .with_input(NAME, "--name", "a name id this type does not hold yet");
     Err(Failure::with_next(
         urzua_core::report::FailureKind::Usage,
         format!(

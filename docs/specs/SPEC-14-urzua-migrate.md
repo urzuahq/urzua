@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5EEDKBJSNGJHTYE0QZ
-Version: '0.31'
+Version: '0.32'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/migrate.rs@sha256:7c3ec1b36d69a01ca50dc094552f6e12761247fb37410ad9a46e97da7e944acc, code:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, code:rust/crates/urzua-cli/src/commands/migrate_filenames.rs@sha256:184b22a32149e301ce89da209ce8b6294f85464cb925406d69e07fb201f522bf, code:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs@sha256:01268b37e162301893b268033444a65ffcf051cf47391ccc7a7fec358a98bed5
+Realized-by: code:rust/crates/urzua-cli/src/commands/migrate.rs@sha256:eaec1f5cc576eb78ae4c09ef3d7f839611821407aa4c3a8f43d57507bc584164, code:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-core/src/migrate.rs@sha256:ac9fa74246432e761c9fc6e84c4863cf5e5021f0ae38cea8240ee3e934098058, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, code:rust/crates/urzua-cli/src/commands/migrate_filenames.rs@sha256:ce8c0e909a0dea7bc108432a0398105e2647c93ba8f4e587aee4c9f532028438, code:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-core/src/migrate_filenames.rs@sha256:654d7f18c094608c4a23efd9ab64a00264fcfffe309757093022c44fb8e28a4e, test:rust/crates/urzua-cli/tests/migrate_filenames_integration.rs@sha256:01268b37e162301893b268033444a65ffcf051cf47391ccc7a7fec358a98bed5
 Author: beauwilliams
 Subject: '`urzua migrate ids`/`urzua migrate filenames`/`urzua migrate schema`/`urzua migrate config` -- backfilling stable IDs, renaming record files to the declared filename convention, previewing schema changes and rewriting a config to the current schema version.'
 Implements: ADR-21, ADR-22, ADR-77
@@ -57,7 +57,8 @@ failure. `status` is `partial-failure` (not `ok`) when any result is `failed`, s
 code agree. `--apply` takes the lock `fix --apply` takes (`.urzua/cache/fix.lock`), re-reads each record
 right before writing and fails that record, writing nothing, if it changed since it was read, and
 replaces each file through a temporary file and a rename, so it cannot overwrite a concurrent edit or
-leave a truncated record. `migrate config` replaces the config the same way.
+leave a truncated record. A record whose header would not read back with the new line (a flow mapping, for one), and
+one that still has conflict markers, is `failed` and left as it is (`SPEC-8`). `migrate config` replaces the config the same way.
 
 `written` counts the records `--apply` wrote (`0` on a dry run), so a run that wrote nothing reads as one
 (`SPEC-1`, no silent no-op). A record of a type declaring `header_shape: none` has no header to hold a
@@ -72,7 +73,8 @@ stays `0` with the reason.
 
 Renames every record file whose name does not match its type's filename convention, and rewrites the
 citations of the renamed paths (`MILE-134`; `RFC-46` was rejected, so a corpus in another shape is
-renamed rather than tolerated, `ADR-36`). Dry-run by default; `--apply` writes, as `migrate ids` does.
+renamed rather than tolerated, `ADR-36`). Dry-run by default; `--apply` writes, as `migrate ids` does. A file with conflict markers among those it would
+rewrite or rename fails the run with nothing written.
 
 - **What the report says it looked at.** `population` (`unit: record`, `eligible`, `examined`, ...) counts the records the plan read, so a run that renames nothing, or skips every record, is told apart from a run over no records.
 - **Which files.** The records `filename.identity-pattern` reports: a file directly in a type's `dir`
@@ -304,3 +306,5 @@ path of a rename or a move; `value` is what an added or changed key now holds; `
 > | 2026-12-12 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 43f6992d4559 -> 8436b9fb4ffb. Reason: Read the diff of check_integration.rs against origin/main: the only change is one arm in the test's per-rule config helper giving document.resolution its required documents option, so the header_none check can load the config that now contains the rule; no assertion changed and the claim still holds. judged_corpus/mod.rs gains the same one arm for the same reason. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 8436b9fb4ffb -> 182990f496fa. Reason: check_integration.rs: the all-rules header-none fixture type gains a Priority field and schedule.priority, require_priority and max_in so the two new schedule rules are examined; table.rs: adds the schedule.priority-missing and schedule.priority-cap rule definitions, default-on entries and Declaration variants; check.rs: declaration_read_by names the two new declarations; catalog.rs: adds the two rule id constants; schedule.rs: Schedule gains require_priority and max_in with load validation; SPEC-3: documents the two keys and bumps Version to 0.212; README.md: rule count 89 to 91 and the schedule family row; SPEC-2: regenerated rule table; no existing behaviour changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/check_integration.rs` 182990f496fa -> 22db17be93b7. Reason: check_integration.rs: the headerless-type fixture declares statuses.superseded so relation.supersession-status has a record to count out of scope; no assertion changed (MILE-440) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.32`. `migrate ids` reads the header back before writing it, and neither `migrate ids` nor `migrate filenames` writes a record with conflict markers. **Why:** `BUG-307` and `BUG-309`: an inserted line could leave a header nothing could read. | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/migrate.rs` 7c3ec1b36d69 -> eaec1f5cc576, `rust/crates/urzua-cli/src/commands/migrate_filenames.rs` 184b22a32149 -> ce8c0e909a0d. Reason: migrate.rs places Stable-Id through the shared header writer, which reads it back, and refuses a record with conflict markers; ordinary records get the same bytes; migrate_filenames.rs refuses the run when a file it would write has conflict markers (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

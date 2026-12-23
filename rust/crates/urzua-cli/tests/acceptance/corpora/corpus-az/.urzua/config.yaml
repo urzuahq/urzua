@@ -1,0 +1,18 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  status.delivery-agreement: error
+record_types:
+  milestone:
+    dir: "docs/milestones"
+    prefix: MILE
+    required_fields: [Status]
+    known_fields: [Realized-by]
+    statuses:
+      values: [Planned, Done]
+      success: [Done]
+      delivery:
+        delivered_tiers: [Implemented, Verified]
+        unevidenced_tiers: []
+        not_done: [Planned]
+        set_status: Done

@@ -5,6 +5,7 @@
 //! `emit()` is the actual print, since printing is I/O and this crate stays
 //! pure (this module only defines the data shapes and `exit_code()`).
 
+use crate::placeholders::{MERGED_REASON, REPIN_REASON, SUPERSEDE_REASON};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -1264,11 +1265,6 @@ pub struct ActionInput {
     pub means: String,
 }
 
-/// The `--reason` placeholder of a re-pin's apply form.
-pub const REPIN_REASON_PLACEHOLDER: &str = "<what changed in the pinned file>";
-/// The `--reason` placeholder of a renewal's apply form.
-pub const RENEW_REASON_PLACEHOLDER: &str = "<what you checked>";
-
 /// The info notice naming the untracked records a run did not examine
 /// (`ADR-92`); its `detail.records` lists them for `check`'s `next_action`.
 pub const NOTICE_UNTRACKED_SKIPPED: &str = "discovery.untracked-skipped";
@@ -2282,7 +2278,7 @@ impl Report for FixReport {
                 Some(attested_apply(
                     &["urzua", "fix", "--rebaseline"],
                     &ids,
-                    REPIN_REASON_PLACEHOLDER,
+                    REPIN_REASON,
                     "one sentence on what changed in each pinned file and why the evidence still holds, after reading its diff",
                     format!(
                         "re-pins {} once you have read the change",
@@ -2332,9 +2328,6 @@ pub fn distinct_ids<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Option<Vec<
     Some(ids)
 }
 
-/// The `--reason` placeholder of a supersession's apply form.
-pub const SUPERSEDE_REASON_PLACEHOLDER: &str = "<who asked for it, in their words>";
-
 /// `urzua supersede`'s report (`ADR-117`).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SupersedeReport {
@@ -2382,14 +2375,7 @@ impl Report for SupersedeReport {
             FixStatus::RepairsAvailable if !self.gated => {
                 let mut words = crate::supersede::preview_argv(&self.old.id, &self.new.id);
                 words.extend(
-                    [
-                        "--apply",
-                        "--actor",
-                        "agent",
-                        "--reason",
-                        SUPERSEDE_REASON_PLACEHOLDER,
-                    ]
-                    .map(String::from),
+                    ["--apply", "--actor", "agent", "--reason", SUPERSEDE_REASON].map(String::from),
                 );
                 Some(
                     NextAction::runs_as_printed(
@@ -2400,7 +2386,7 @@ impl Report for SupersedeReport {
                         ),
                     )
                     .with_input(
-                        SUPERSEDE_REASON_PLACEHOLDER,
+                        SUPERSEDE_REASON,
                         "--reason",
                         "the words in which the person who decides asked for the replacement, on one line",
                     ),
@@ -3190,7 +3176,7 @@ fn take_side_next_action(conflicts: &[Conflict]) -> Option<NextAction> {
     Some(NextAction::runs_as_printed(
         words,
         format!(
-            "{} cannot have its pins recomputed because a pinned file was merged by hand. This takes the merged-in side's version, whose pins are the base's; then `{}`, then re-pin each with a person's reason: `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"<what the hand-merged code changed>\"`",
+            "{} cannot have its pins recomputed because a pinned file was merged by hand. This takes the merged-in side's version, whose pins are the base's; then `{}`, then re-pin each with a person's reason: `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"{MERGED_REASON}\"`",
             if records.len() == 1 { "1 record".to_string() } else { format!("{} records", records.len()) },
             shell_command(&git_add(records.iter().copied())),
             records.join(",")

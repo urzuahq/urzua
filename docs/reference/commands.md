@@ -29,7 +29,8 @@ findings; `next_action_argv` is the same command as an array of words with no qu
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
 `next_action_inputs` lists the `<...>` placeholders the command carries (each single-quoted in the string, and
 `index` the position of its word in `next_action_argv`), and is empty when it runs as
-printed. `new` names `git add -- :/<path>` when untracked records are not examined; a `not-run` report
+printed. A `--reason`, `--by`, `--name` or title that is still one of those placeholders is refused as a `usage` error, with
+nothing written. `new` names `git add -- :/<path>` when untracked records are not examined; a `not-run` report
 names a command when one removes the cause (the nearest rule id for a mistyped one, `git fetch` for
 a `--base` ref of a configured remote that is not here, `git fetch --unshallow` for a shallow clone) and
 `null` when the remedy is an edit or a choice only you can make (an unknown configuration key, a
@@ -181,9 +182,13 @@ findings print this command, `urzua fix --apply --ids <B>`.
   as a failure.
 - `--apply` writes the computed value back. It requires `--ids` (repo-relative record paths) or
   `--force` (every detected repair), and an identity: `--by`, or resolved from `gh`/`git config`.
-  Each write changes only that field's line and appends a structural row to the record's revision
-  log; a record with no revision log is refused, not skipped. The report's `identity` says who was
-  recorded and from which source; a verified `gh` login takes precedence over `--by`, with a notice.
+  Each write changes only that field's line in the header, keeping a comment after the value, and appends a
+  structural row to the record's revision log; a record with no revision log is refused, not skipped. The text is read
+  back first: a field that is not one `Field: value` line urzua can rewrite is a failure to fix by hand.
+- A record that still has the conflict markers a merge left is not written into, by any mode here or by `reverify`,
+  `supersede` or `migrate`; the refusal names `urzua fix --conflicts`. Other records are written during the merge.
+- The report's `identity` says who was recorded and from which source; a verified `gh` login takes precedence over
+  `--by`, with a notice.
 - An `--ids` entry names a record by its repo-relative path; the same path written `./`-prefixed, as an
   absolute path inside the repository or with the OS separator is the same entry, in every mode that
   takes `--ids`, `reverify --ids` included. An entry that names no pending repair, or an absolute path outside the repository, is
@@ -298,8 +303,8 @@ It exits 2, with the reason in `error` and no byte written, when: NEW was reject
 nothing; NEW is retired and OLD would have to move; OLD was never accepted, or its `transitions` do not allow the
 move; the links already say OLD replaced NEW; OLD's type declares no `statuses.superseded`, or computes its status
 from items (`urzua fix` writes those); NEW is a proposal of a type without the key; the configuration does not let
-the two types link; a record is unknown, shares its id with another, or is named twice; or a header value would not
-read back as written.
+the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; or a
+header value would not read back as written.
 
 Output: `status` (`repairs-available`, `applied`, `ok`, `partial-failure` or `not-run`), `mode` (`detect` or
 `apply`), `old` and `new` (each `id`, `record` and the `status` it had), `proposal`, `writes` (each `record`, `id`

@@ -8,14 +8,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::Config;
-use urzua_core::fix::Attestation;
+use urzua_core::conflicts::resolve_action;
+use urzua_core::fix::{Attestation, RecordForm};
+use urzua_core::placeholders::SUPERSEDE_REASON;
 use urzua_core::record::Record;
 use urzua_core::report::{
     CouldNotRun, Failure, FailureKind, FixFailure, FixStatus, Notice, NoticeSeverity,
     SupersedeReport, SupersedeSide,
 };
 use urzua_core::rules::{build_normalized_index, record_id, relation_field_name};
-use urzua_core::supersede::{self, Log, Plan};
+use urzua_core::supersede::{self, Plan};
 use urzua_core::supersession::Supersessions;
 use urzua_core::values::RecordId;
 
@@ -23,6 +25,7 @@ use super::fix::{
     environment_of, identity_notices, refuse_environment, refuse_usage, repo_relative_ids,
     resolve_attestation, usage_of, validate_reason,
 };
+use super::fix_conflicts::{read_for_edit, unmerged_refusal};
 use crate::emit;
 use crate::session::{Session, Workspace};
 
@@ -42,10 +45,10 @@ pub struct SupersedeArgs {
     apply: bool,
     /// Who asked for the replacement, in their words: one line without `|`,
     /// recorded in the revision row of every record written.
-    #[arg(long, requires = "apply")]
+    #[arg(long, requires = "apply", value_parser = crate::filled)]
     reason: Option<String>,
     /// The person the revision rows name; defaults to the gh or git identity.
-    #[arg(long, requires = "apply")]
+    #[arg(long, requires = "apply", value_parser = crate::filled)]
     by: Option<String>,
     /// Who ran the command: `agent` or `human`. The caller's claim, not proof.
     #[arg(long, value_enum, requires = "apply")]
@@ -63,7 +66,7 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
     let reason = validate_reason(
         args.apply,
         args.reason.as_deref(),
-        "urzua supersede --apply: pass --reason <who asked for the replacement, in their words>; one record replacing another is a decision, never a computation",
+        &format!("urzua supersede --apply: pass --reason {SUPERSEDE_REASON}; one record replacing another is a decision, never a computation"),
     )
     .map_err(usage_of)?;
     let workspace = Workspace::open(&[], config_path)?;
@@ -96,6 +99,9 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
     let session = Session::load(workspace, |_, _, _| Ok(()))?.refusing_escaping_records()?;
     let old = named(&session, &args.old)?;
     let new = named(&session, &args.new)?;
+    for record in [old, new] {
+        refuse_unmerged(&session, record)?;
+    }
     let plan = plan_in(&session.config, &session.records, old, new)?;
     let mut report = SupersedeReport {
         status: FixStatus::Ok,
@@ -137,6 +143,23 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
     }
     report.writes = plan.writes;
     Ok(report)
+}
+
+fn refuse_unmerged(session: &Session, record: &Record) -> Result<(), Failure> {
+    let Some(text) = session.full_text.get(&record.path) else {
+        return Ok(());
+    };
+    match unmerged_refusal(&session.repo_root, &record.path, text) {
+        None => Ok(()),
+        Some(why) => Err(Failure::with_next(
+            FailureKind::Environment,
+            format!(
+                "{}: {why}; neither record is changed",
+                record.path.display()
+            ),
+            resolve_action(),
+        )),
+    }
 }
 
 fn plan_in(
@@ -245,19 +268,13 @@ impl Applying<'_> {
         }
         let mut changes = Vec::new();
         for write in &plan.writes {
-            let before = urzua_io::read_to_string(&self.session.repo_root.join(&write.record))
-                .map_err(|e| {
-                    refuse_environment(format!("could not re-read {}: {e}", write.record.display()))
-                })?;
-            let log = Log {
-                id: &config.revision_log_id(&write.record_type),
-                shape: &config.revision_log_shape(&write.record_type),
-                required: config.revision_log_required(&write.record_type),
-            };
+            let before = read_for_edit(&self.session.repo_root, &write.record)
+                .map_err(|e| refuse_environment(format!("{}: {e}", write.record.display())))?;
+            let form = RecordForm::of(config, &write.record_type);
             let after = supersede::apply(
                 &before,
                 write,
-                &log,
+                &form,
                 &urzua_io::today(),
                 self.attestation,
                 self.reason,
@@ -297,7 +314,7 @@ impl Applying<'_> {
         match plan_in(config, &records, old, new) {
             Ok(left) if left.writes.is_empty() => Ok(()),
             _ => Err(refuse_usage(format!(
-                "the edit to {} would not read back as written (a comment after a value, for one): make its status and link fields plain values first; neither record is changed",
+                "the edit to {} would not read back as written: make its status and link fields plain values first; neither record is changed",
                 changes
                     .iter()
                     .map(|c| c.record.display().to_string())

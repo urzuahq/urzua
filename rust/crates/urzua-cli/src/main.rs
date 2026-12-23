@@ -207,9 +207,10 @@ enum Command {
         /// Record type, as configured in .urzua/config.yaml (e.g. adr, rfc, spec).
         record_type: String,
         /// The record's title, written into its heading and filename.
+        #[arg(value_parser = filled)]
         title: Option<String>,
         /// The author named in the record; defaults to the git identity.
-        #[arg(long)]
+        #[arg(long, value_parser = filled)]
         by: Option<String>,
         /// The folder to write the record into: one of the type's directories, or
         /// a folder beneath one when the type is declared `recursive`. Defaults to
@@ -219,7 +220,7 @@ enum Command {
         /// The record's name, for a type whose id is its name (`identity: {from:
         /// name}`): lowercase letters, digits and hyphens. Defaults to a name
         /// derived from the title; agents should always pass it.
-        #[arg(long)]
+        #[arg(long, value_parser = filled)]
         name: Option<String>,
     },
 
@@ -592,7 +593,7 @@ enum Command {
         #[arg(long, value_delimiter = ',')]
         ids: Vec<String>,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long, requires = "apply")]
+        #[arg(long, requires = "apply", value_parser = filled)]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`. Recorded in the revision
         /// row beside the identity source (`ADR-89`); a run without it records
@@ -620,7 +621,7 @@ enum Command {
         conflicts: bool,
         /// Why the evidence still holds, recorded in the revision row.
         /// Required by --rebaseline --apply and --pin --apply.
-        #[arg(long)]
+        #[arg(long, value_parser = filled)]
         reason: Option<String>,
         /// Pin evidence with an attributed row: without --replace or --remove,
         /// give every unpinned `code:` and `test:` locator of the --ids records,
@@ -675,7 +676,7 @@ enum Command {
         #[arg(long)]
         pin_only: bool,
         /// The person the revision row names; defaults to the gh or git identity.
-        #[arg(long, requires = "apply")]
+        #[arg(long, requires = "apply", value_parser = filled)]
         by: Option<String>,
         /// Who ran the command: `agent` or `human`; refused as `agent` where
         /// the period's level is error. The caller's claim, not proof.
@@ -687,7 +688,7 @@ enum Command {
         force: bool,
         /// What you checked, recorded in every row. Required by --apply: one
         /// line, without `|`.
-        #[arg(long, requires = "apply")]
+        #[arg(long, requires = "apply", value_parser = filled)]
         reason: Option<String>,
     },
 
@@ -1384,6 +1385,17 @@ fn usage_message(e: &clap::Error) -> String {
         {
             format!("{} needs a value", named("argument"))
         }
+        ErrorKind::ValueValidation
+            if value
+                .as_deref()
+                .is_some_and(urzua_core::placeholders::is_printed) =>
+        {
+            format!(
+                "{} is still the placeholder {} that urzua prints: put your own words there",
+                named("argument"),
+                quoted(value)
+            )
+        }
         ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
             let expected = ctx(ContextKind::ValidValue)
                 .filter(|v| !v.is_empty())
@@ -1424,6 +1436,15 @@ fn usage_message(e: &clap::Error) -> String {
 
 fn quoted(value: Option<String>) -> String {
     value.map_or_else(|| "(unnamed)".to_string(), |v| format!("'{v}'"))
+}
+
+/// A free-text argument, refused while it is still a placeholder `urzua`
+/// prints: recorded as given it would say nothing (`BUG-308`).
+fn filled(text: &str) -> Result<String, String> {
+    if urzua_core::placeholders::is_printed(text) {
+        return Err("a placeholder urzua prints".to_string());
+    }
+    Ok(text.to_string())
 }
 
 /// Whether the first word of the command line that is not a flag (or a flag's

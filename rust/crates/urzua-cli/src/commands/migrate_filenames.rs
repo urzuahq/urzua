@@ -16,6 +16,7 @@ use urzua_core::report::{
     Report,
 };
 
+use super::fix_conflicts::unmerged_refusal;
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
 
@@ -143,8 +144,13 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
     let results = if apply && !planned.renames.is_empty() {
         let _lock = urzua_io::FixLock::acquire(&session.repo_root)
             .failing(urzua_core::report::FailureKind::Environment)?;
-        gated_plan(session.config.authority.as_ref(), &planned)
-            .unwrap_or_else(|| write_plan(&session.repo_root, &planned, &rewritable))
+        gated_plan(
+            &session.repo_root,
+            session.config.authority.as_ref(),
+            &planned,
+            &rewritable,
+        )
+        .unwrap_or_else(|| write_plan(&session.repo_root, &planned, &rewritable))
     } else {
         Vec::new()
     };
@@ -362,14 +368,21 @@ fn write_plan(
     results
 }
 
-/// The plan's results when a path gate covers a file it would write or rename:
+/// The plan's results when a file it would write or rename is unmerged or under a path gate:
 /// each such file `failed` with the refusal and nothing written, so a migration
-/// never lands half done. `None` when no gate covers any of them.
+/// never lands half done. `None` when none is.
 fn gated_plan(
+    repo_root: &Path,
     authority: Option<&urzua_core::authority::AuthorityDecl>,
     planned: &FilenamePlan,
+    texts: &HashMap<PathBuf, String>,
 ) -> Option<Vec<WriteResult>> {
-    let refuse = |p: &Path| urzua_core::authority::path_gate_refusal(authority, p, None);
+    let refuse = |p: &Path| {
+        texts
+            .get(p)
+            .and_then(|text| unmerged_refusal(repo_root, p, text))
+            .or_else(|| urzua_core::authority::path_gate_refusal(authority, p, None))
+    };
     let mut results = Vec::new();
     for path in planned.new_texts.keys() {
         results.extend(refuse(path).map(|e| result(path, Action::Rewrite, Err(e))));

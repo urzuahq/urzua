@@ -255,14 +255,18 @@ pub(crate) fn with_receipt(
         .get(urzua_core::rules::RULE_DATE_FIELD_VALID)
         .and_then(|s| s.date_fields.clone())
         .unwrap_or_default();
+    if urzua_core::conflicts::has_unquoted_conflict_markers(&text) {
+        return Err("it still has the conflict markers a merge left in it".to_string());
+    }
+    let form = urzua_core::fix::RecordForm::of(config, record_type);
     let mut filled = Vec::new();
     if let Some(decl) = config
         .record_types
         .get(record_type)
         .and_then(|t| t.status_decl())
     {
-        let header = header_values(&text);
-        let value = |f: &str| header.iter().find(|(k, _)| k == f).map(|(_, v)| v.clone());
+        let header = form.header(&text);
+        let value = |f: &str| header.get(f).map(str::to_string);
         let blank = |v: &str| matches!(v.trim(), "" | "null" | "~");
         filled = decl
             .required_for(to, &value)
@@ -272,7 +276,7 @@ pub(crate) fn with_receipt(
             .map(|t| t.field.to_string())
             .collect();
         for field in &filled {
-            text = set_header_field(&text, field, today)?;
+            text = urzua_core::fix::fill_field(&text, &form, field, today)?;
         }
     }
     let log_id = config.revision_log_id(record_type);
@@ -288,63 +292,31 @@ pub(crate) fn with_receipt(
     ))
 }
 
-/// The `key: value` lines of the front matter, as written.
-fn header_values(text: &str) -> Vec<(String, String)> {
-    let mut lines = text.lines();
-    if lines.next().map(str::trim_end) != Some("---") {
-        return Vec::new();
-    }
-    lines
-        .take_while(|l| l.trim_end() != "---")
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-        .collect()
-}
-
-/// `text` with `field: value` in its front matter: a blank existing line is
-/// filled, else the field is added before the closing `---`.
-fn set_header_field(text: &str, field: &str, value: &str) -> Result<String, String> {
-    let mut out: Vec<String> = text.split('\n').map(str::to_string).collect();
-    if out.first().map(|l| l.trim_end()) != Some("---") {
-        return Err(format!(
-            "the record has no front matter to write '{field}:' in"
-        ));
-    }
-    for i in 1..out.len() {
-        let line = out[i].trim_end().to_string();
-        if line == "---" {
-            out.insert(i, format!("{field}: {value}"));
-            return Ok(out.join("\n"));
-        }
-        if let Some(v) = line.strip_prefix(field).and_then(|r| r.strip_prefix(':')) {
-            if matches!(v.trim(), "" | "null" | "~") {
-                out[i] = format!("{field}: {value}");
-                return Ok(out.join("\n"));
-            }
-        }
-    }
-    Err(format!(
-        "the record's front matter is not closed, so '{field}:' cannot be written"
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Verifies: BUG-307, BUG-309
     #[test]
-    fn a_header_field_is_filled_when_blank_and_added_when_absent() {
-        let t = "---\nStatus: Accepted\nAccepted-on: null\n---\n# T\n";
-        assert_eq!(
-            set_header_field(t, "Accepted-on", "2026-11-17").unwrap(),
-            "---\nStatus: Accepted\nAccepted-on: 2026-11-17\n---\n# T\n"
-        );
-        let t = "---\nStatus: Accepted\n---\n# T\n";
-        assert_eq!(
-            set_header_field(t, "Accepted-on", "2026-11-17").unwrap(),
-            "---\nStatus: Accepted\nAccepted-on: 2026-11-17\n---\n# T\n"
-        );
-        assert!(set_header_field("# T\n", "X", "1").is_err());
+    fn a_receipt_fills_the_header_or_is_refused() {
+        let config = urzua_core::config::parse("schema_version: 2\nrules: {date.field-valid: {level: error, date_fields: [On]}}\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [On]\n    statuses: {values: [Open, Taken], success: [Taken], require: [{when: [Taken], fields: [On]}]}\n").unwrap();
+        let record = |header: &str, body: &str| {
+            format!("---\nStatus: Taken\n{header}---\n# T\n\n{body}\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Filed. | **structural** |\n")
+        };
+        let receipt =
+            |text: &str| with_receipt(&config, "adr", text, "Approved", "Taken", "2026-02-02");
+        for (header, want) in [
+            ("", "On: 2026-02-02\n"),
+            ("On:\n", "On: 2026-02-02\n"),
+            ("On: null # when\n", "On: 2026-02-02 # when\n"),
+            ("\"On\": 2026-01-01\n", "\"On\": 2026-01-01\n"),
+        ] {
+            let (text, _) = receipt(&record(header, "On: x")).unwrap();
+            assert!(text.starts_with(&record(want, "On: x")), "{text}");
+        }
+        assert!(receipt(&record("\"On\":\n", "")).is_err());
+        let conflict = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n";
+        assert!(receipt(&record("", conflict)).is_err());
     }
 
     #[test]

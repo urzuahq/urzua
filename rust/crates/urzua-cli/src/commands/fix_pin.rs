@@ -8,9 +8,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use urzua_core::config::Config;
+use urzua_core::conflicts::resolve_first;
 use urzua_core::fix::pin::PinnedEntry;
-use urzua_core::fix::{Attestation, PinRead};
+use urzua_core::fix::{Attestation, PinRead, RecordForm};
 use urzua_core::locator::{parse_locator, Anchor, Locator};
+use urzua_core::placeholders::PIN_REASON;
 use urzua_core::record::Record;
 use urzua_core::report::{AttestationReport, FixFailure, NextAction, Notice, Report};
 use urzua_core::reverify::{apply_reverify, review_locators, FirstPin, ReverifyPlan};
@@ -20,11 +22,10 @@ use super::fix::{
     environment_of, refuse, refuse_environment, refuse_usage, repo_relative_ids,
     resolve_attestation, usage_of, validate_reason, Refusal,
 };
+use super::fix_conflicts::read_for_edit;
 use super::fix_from_commit::add_and_pin;
 use crate::emit;
 use crate::session::Session;
-
-const REASON_PLACEHOLDER: &str = "<why this evidence carries the claim>";
 
 pub(crate) struct PinArgs<'a> {
     pub apply: bool,
@@ -110,13 +111,13 @@ impl Report for PinReport {
                         "--actor",
                         "agent",
                         "--reason",
-                        REASON_PLACEHOLDER,
+                        PIN_REASON,
                     ],
                     "the commit's trailers name records whose evidence lacks its changed files"
                         .to_string(),
                 )
                 .with_input(
-                    REASON_PLACEHOLDER,
+                    PIN_REASON,
                     "--reason",
                     "why the commit's changed files carry the record's claim, one line without '|'",
                 ),
@@ -140,7 +141,7 @@ impl Report for PinReport {
                     "--actor",
                     "agent",
                     "--reason",
-                    REASON_PLACEHOLDER,
+                    PIN_REASON,
                 ],
                 format!(
                     "{} record(s) have unpinned code or test locators",
@@ -148,7 +149,7 @@ impl Report for PinReport {
                 ),
             )
             .with_input(
-                REASON_PLACEHOLDER,
+                PIN_REASON,
                 "--reason",
                 "why the pinned code or test carries the record's claim, one line without '|'",
             ),
@@ -181,7 +182,7 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
     let reason = validate_reason(
         args.apply,
         args.reason,
-        "urzua fix --pin --apply: pass --reason <why this evidence carries the claim>; a pin without a reason attests nothing",
+        &format!("urzua fix --pin --apply: pass --reason {PIN_REASON}; a pin without a reason attests nothing"),
     )
     .map_err(usage_of)?;
     let session = Session::open(config_path).map_err(refuse)?;
@@ -328,12 +329,21 @@ fn planned_outcome(
     write: Option<&Write<'_>>,
     failure_action: &mut Option<NextAction>,
 ) -> PinOutcome {
-    let entry = match dispatch(None) {
-        Ok(Some(entry)) => entry,
-        other => return other,
+    let listed = dispatch(None).and_then(|entry| {
+        entry
+            .map(|entry| Ok((entry, read_for_edit(history.repo_root(), &record.path)?)))
+            .transpose()
+    });
+    let (entry, content) = match listed {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(None),
+        Err(error) => {
+            if let Some(first) = resolve_first([error.as_str()]) {
+                *failure_action = Some(first);
+            }
+            return Err(error);
+        }
     };
-    let content =
-        urzua_io::read_to_string(&history.repo_root().join(&record.path)).unwrap_or_default();
     let plan = evidence_log(
         history,
         config,
@@ -384,8 +394,7 @@ impl Write<'_> {
             return Err(refusal);
         }
         let full = self.session.repo_root.join(&record.path);
-        let fresh =
-            urzua_io::read_to_string(&full).map_err(|e| format!("could not re-read: {e}"))?;
+        let fresh = read_for_edit(&self.session.repo_root, &record.path)?;
         let (fresh, created) = with_evidence_log(
             self.history,
             config,
@@ -404,19 +413,6 @@ impl Write<'_> {
         urzua_io::write_atomic_in(&self.session.repo_root, &full, &new)
             .map_err(|e| format!("could not write: {e}"))
     }
-}
-
-pub(super) fn log_shape(
-    config: &Config,
-    record: &Record,
-) -> (
-    urzua_core::config::RevisionLogId,
-    urzua_core::config::RevisionLogShape,
-) {
-    (
-        config.revision_log_id(&record.record_type),
-        config.revision_log_shape(&record.record_type),
-    )
 }
 
 /// The categories `--pin` gives a first pin: `code`, `test` and every category
@@ -469,7 +465,7 @@ fn first_pins(
         };
     }
     if let Some(w) = write {
-        let (id, shape) = log_shape(config, record);
+        let form = RecordForm::of(config, &record.record_type);
         let plan = ReverifyPlan {
             review: &review,
             pins: &pins,
@@ -477,7 +473,7 @@ fn first_pins(
             renewal: None,
         };
         w.apply(record, |text, (today, att, reason)| {
-            apply_reverify(text, &plan, today, att, reason, &id, &shape)
+            apply_reverify(text, &plan, today, att, reason, &form)
         })?;
     }
     Ok(Some(PinEntryReport {
@@ -579,9 +575,9 @@ fn replace(
         hash,
     };
     if let Some(w) = write {
-        let (id, shape) = log_shape(config, record);
+        let form = RecordForm::of(config, &record.record_type);
         w.apply(record, |text, ctx| {
-            urzua_core::fix::pin::apply_replace(text, &old, &new, ctx, &id, &shape)
+            urzua_core::fix::pin::apply_replace(text, &old, &new, ctx, &form)
         })?;
     }
     Ok(Some(PinEntryReport {
@@ -617,7 +613,7 @@ fn remove(
     );
     let mut removal = None;
     if let Some(w) = write {
-        let (id, shape) = log_shape(config, record);
+        let form = RecordForm::of(config, &record.record_type);
         w.apply(record, |text, ctx| {
             let found = urzua_core::fix::pin::locate_removal(
                 &reread(record, config, text),
@@ -630,8 +626,7 @@ fn remove(
                 &old,
                 (found.span, found.whole_clause.as_deref()),
                 ctx,
-                &id,
-                &shape,
+                &form,
             );
             removal = Some(found);
             edited
