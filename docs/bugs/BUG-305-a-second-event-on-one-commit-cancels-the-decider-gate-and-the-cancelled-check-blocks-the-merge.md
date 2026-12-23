@@ -2,7 +2,7 @@
 Stable-Id: 01MAHY1QHMW8NWDWRNE9N2AQ0Q
 Status: Fixed
 Found-in: 'pull request 920, approved 16 seconds after its decider gate started, on 2026-12-23'
-Realized-by: code:.github/workflows/decider.yml, test:rust/crates/urzua-cli/tests/decider_workflow_integration.rs#no_run_of_the_decider_gate_cancels_another
+Realized-by: code:.github/workflows/decider.yml@sha256:c60f2460cb54fbf206c151a46fcb2e8447835988385aa922e83545a40e1591ff, test:rust/crates/urzua-cli/tests/decider_workflow_integration.rs#no_run_of_the_decider_gate_cancels_another@sha256:5c630993873e5673dd0a8be7f26b4decc3274169ad6e6a1fc3e95b67fe1f2ada
 Implements:
 ---
 # 305 — A second event on one commit cancels the decider gate, and the cancelled check blocks the merge
@@ -40,3 +40,4 @@ run is going leaves a green check beside the red one its dismissal starts, and t
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-23 | Filed `Fixed`, with its test in `Realized-by`. **Why:** pull request 920 stayed blocked for an hour after the maintainer approved it, with every check green. | **structural** |
+> | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 1 file-level, 1 scoped. Evidence: code:.github/workflows/decider.yml@sha256:c60f2460cb54, test:rust/crates/urzua-cli/tests/decider_workflow_integration.rs#no_run_of_the_decider_gate_cancels_another@sha256:5c630993873e Reason: the workflow gives every run its own group; the test fails on the previous workflow **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
