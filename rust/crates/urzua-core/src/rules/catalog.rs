@@ -33,6 +33,7 @@ pub const RULE_EMBODIMENT_LOCATOR_EXISTS: &str = "embodiment.locator-exists";
 pub const RULE_EMBODIMENT_LOCATOR_PROMOTION_CANDIDATE: &str =
     "embodiment.locator-promotion-candidate";
 pub const RULE_RELATION_SUPERSESSION_RECIPROCITY: &str = "relation.supersession-reciprocity";
+pub const RULE_RELATION_SUPERSESSION_STATUS: &str = "relation.supersession-status";
 pub const RULE_RELATION_PAIR_RECIPROCITY: &str = "relation.pair-reciprocity";
 pub const RULE_RELATION_CROSS_TYPE_DISALLOWED: &str = "relation.cross-type-disallowed";
 pub const RULE_SEQUENCE_CYCLE: &str = "sequence.cycle";

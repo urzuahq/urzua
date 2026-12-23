@@ -1,4 +1,5 @@
 use super::*;
+use crate::supersession::{LinkFields, Part, Supersessions};
 
 /// Rule 5 (Phase 6): `Supersedes`/`Superseded-by` reciprocity. Checking only
 /// the forward claim leaves the reverse unguarded -- a record can claim to
@@ -14,23 +15,32 @@ pub fn supersession_reciprocity(
 
     // A record whose filename yields no id is eligible but unexaminable: the
     // reciprocity test is "does the target name *me* back", which needs an id.
-    let slots = declared_slots_for_roles(
-        records,
-        config,
-        &[crate::config::RelationRole::Supersession],
-    );
+    let slots = supersession_slots(records, config);
+    let supersessions = Supersessions::read(records, config, index);
     let check = SupersessionCheck {
         config,
         index,
         untracked,
+        supersessions: &supersessions,
+    };
+    let pair_check = PairReciprocityCheck {
+        config,
+        index,
+        untracked,
+        supersessions: &supersessions,
+        report: &SUPERSESSION_PAIR_REPORT,
     };
 
     let (population, examined_records) = scoped_census_records(
         config,
         PopulationUnit::Field,
         slots,
-        |record| *record,
-        |record| check.judge(record, &mut findings),
+        |slot| slot.record(),
+        |slot| match slot {
+            SupersessionSlot::Role(record) => check.judge(record, &mut findings),
+            SupersessionSlot::Side(side) => pair_check.judge(side, &mut findings),
+            SupersessionSlot::JudgedAsAPair(_) => Outcome::Absent,
+        },
     );
 
     (
@@ -40,6 +50,75 @@ pub fn supersession_reciprocity(
             examined_records,
         ),
         findings,
+    )
+}
+
+enum SupersessionSlot<'a> {
+    /// The type's supersession role field.
+    Role(&'a Record),
+    /// One side of the pair the type links supersessions with (`ADR-117`).
+    Side(PairSlot<'a>),
+    /// A record of such a type whose pair this rule leaves alone: the pair
+    /// needs no echo, or `relation.pair-reciprocity` judges it.
+    JudgedAsAPair(&'a Record),
+}
+
+impl<'a> SupersessionSlot<'a> {
+    fn record(&self) -> &'a Record {
+        match self {
+            SupersessionSlot::Role(record) | SupersessionSlot::JudgedAsAPair(record) => record,
+            SupersessionSlot::Side(side) => side.record,
+        }
+    }
+}
+
+fn supersession_slots<'a>(records: &'a [Record], config: &'a Config) -> Vec<SupersessionSlot<'a>> {
+    let pairs: HashMap<&str, &crate::config::RelationPair> = config
+        .record_types
+        .keys()
+        .filter_map(|t| Some((t.as_str(), crate::supersession::judged_pair(config, t)?)))
+        .collect();
+    let judged_elsewhere = |pair: &crate::config::RelationPair, record_type: &str| {
+        pair.reciprocity != crate::config::PairReciprocity::Required
+            || (effective_level(config, RULE_RELATION_PAIR_RECIPROCITY)
+                != crate::config::RuleLevel::Off
+                && config.rule_judges_type(RULE_RELATION_PAIR_RECIPROCITY, record_type))
+    };
+    let declared_by_type = declared_fields_by_type(config);
+    let mut slots = Vec::new();
+    for record in declared_slots_for_roles(
+        records,
+        config,
+        &[crate::config::RelationRole::Supersession],
+    ) {
+        match pairs.get(record.record_type.as_str()) {
+            None => slots.push(SupersessionSlot::Role(record)),
+            Some(pair) if judged_elsewhere(pair, &record.record_type) => {
+                slots.push(SupersessionSlot::JudgedAsAPair(record));
+            }
+            Some(pair) => slots.extend(
+                [true, false]
+                    .map(|forward| PairSlot {
+                        record,
+                        pair,
+                        forward,
+                    })
+                    .into_iter()
+                    .filter(|side| declared_by_type[&record.record_type].contains(side.own_field()))
+                    .map(SupersessionSlot::Side),
+            ),
+        }
+    }
+    slots
+}
+
+/// Why a one-sided link from a record that was never accepted is only
+/// information, as its message ends (`ADR-117`).
+fn pending_note(record: &Record, config: &Config) -> String {
+    format!(
+        " ({} is '{}': the claim binds nothing unless this record is accepted, and `urzua fix` writes the other side only then)",
+        status_field(record, config),
+        claimant_status(record, config).unwrap_or_default()
     )
 }
 
@@ -96,6 +175,7 @@ struct SupersessionCheck<'a> {
     config: &'a Config,
     index: &'a RecordIndex<'a>,
     untracked: &'a UntrackedRecords,
+    supersessions: &'a Supersessions<'a>,
 }
 
 /// A record claiming a supersession: the record, the field it writes the claim
@@ -191,27 +271,48 @@ impl SupersessionCheck<'_> {
         let target_value = target.header.get(target_field).unwrap_or("");
         let target_names_back = extract_references(target_value)
             .iter()
-            .any(|r| crate::values::RecordId::new(r) == *normalized_id);
-        if !target_names_back {
-            findings.push(Finding::new(
-                RULE_RELATION_SUPERSESSION_RECIPROCITY,
-                FindingSeverity::Error,
-                record.path.clone(),
-                inverse_action(
-                    self.config,
-                    &target.path,
-                    ActionSource::new("supersession-unreciprocated"),
-                    ActionSource::new("supersession-unreciprocated-protected"),
-                )
-                    .file(target.path.clone())
-                    .field(target_field)
-                    .text(id.clone()),
-                format!(
-                    "{field} claims a relation with {reference}, but {reference}'s {target_field} does not reciprocally name {id}{}",
-                    inverse_hint(self.config, &target.path, target_field, id)
-                ),
-            ));
+            .any(|r| crate::values::RecordId::new(r) == *normalized_id)
+            || (self.supersessions.superseded_status(record).is_some()
+                && self
+                    .supersessions
+                    .names_back(target, normalized_id, Part::Either));
+        if target_names_back {
+            return;
         }
+        if self.supersessions.claims_as_a_proposal(record) {
+            findings.push(
+                Finding::new(
+                    RULE_RELATION_SUPERSESSION_RECIPROCITY,
+                    FindingSeverity::Info,
+                    record.path.clone(),
+                    ActionSource::new("supersession-pending"),
+                    format!(
+                        "{field} claims a relation with {reference}, but {reference}'s {target_field} does not reciprocally name {id}{}",
+                        pending_note(record, self.config)
+                    ),
+                )
+                .declared(FindingSeverity::Info),
+            );
+            return;
+        }
+        findings.push(Finding::new(
+            RULE_RELATION_SUPERSESSION_RECIPROCITY,
+            FindingSeverity::Error,
+            record.path.clone(),
+            inverse_action(
+                self.config,
+                &target.path,
+                ActionSource::new("supersession-unreciprocated"),
+                ActionSource::new("supersession-unreciprocated-protected"),
+            )
+                .file(target.path.clone())
+                .field(target_field)
+                .text(id.clone()),
+            format!(
+                "{field} claims a relation with {reference}, but {reference}'s {target_field} does not reciprocally name {id}{}",
+                inverse_hint(self.config, &target.path, target_field, id)
+            ),
+        ));
     }
 }
 
@@ -313,6 +414,15 @@ impl PairSlot<'_> {
             &self.pair.forward
         } else {
             &self.pair.inverse
+        }
+    }
+
+    /// The part a record named in this side plays in a supersession.
+    fn part(&self) -> Part {
+        if self.forward {
+            Part::Replaced
+        } else {
+            Part::Replacement
         }
     }
 
@@ -454,10 +564,13 @@ pub fn relation_pair_reciprocity(
     let slots = pair_slots(records, config, |p| {
         p.reciprocity == crate::config::PairReciprocity::Required
     });
+    let supersessions = Supersessions::read(records, config, index);
     let check = PairReciprocityCheck {
         config,
         index,
         untracked,
+        supersessions: &supersessions,
+        report: &PAIR_REPORT,
     };
 
     let (population, examined_records) = scoped_census_records(
@@ -474,12 +587,40 @@ pub fn relation_pair_reciprocity(
     )
 }
 
-/// What `relation.pair-reciprocity` resolves a claim against.
+/// What `relation.pair-reciprocity` resolves a claim against, and
+/// `relation.supersession-reciprocity` for a supersession linked by a pair.
 struct PairReciprocityCheck<'a> {
     config: &'a Config,
     index: &'a RecordIndex<'a>,
     untracked: &'a UntrackedRecords,
+    supersessions: &'a Supersessions<'a>,
+    report: &'a PairReport,
 }
+
+/// The rule a pair's findings are reported under, and its variants.
+struct PairReport {
+    rule: &'static str,
+    unresolved: (&'static str, &'static str),
+    unreciprocated: (&'static str, &'static str),
+    pending: &'static str,
+}
+
+const PAIR_REPORT: PairReport = PairReport {
+    rule: RULE_RELATION_PAIR_RECIPROCITY,
+    unresolved: ("pair-unresolved", "pair-untracked"),
+    unreciprocated: ("pair-unreciprocated", "pair-unreciprocated-protected"),
+    pending: "pair-pending",
+};
+
+const SUPERSESSION_PAIR_REPORT: PairReport = PairReport {
+    rule: RULE_RELATION_SUPERSESSION_RECIPROCITY,
+    unresolved: ("supersession-unresolved", "supersession-untracked"),
+    unreciprocated: (
+        "supersession-unreciprocated",
+        "supersession-unreciprocated-protected",
+    ),
+    pending: "supersession-pending",
+};
 
 /// How one claim of a slot counts toward the slot's outcome.
 enum ClaimEcho {
@@ -531,15 +672,10 @@ impl PairReciprocityCheck<'_> {
         let id = record_id(record).unwrap_or_default();
         let normalized_id = crate::values::RecordId::new(&id);
         let Some(target) = self.index.get(&crate::values::RecordId::new(reference)) else {
-            let (variant, message) = unresolved_reference(
-                field,
-                reference,
-                self.untracked,
-                ("pair-unresolved", "pair-untracked"),
-                "",
-            );
+            let (variant, message) =
+                unresolved_reference(field, reference, self.untracked, self.report.unresolved, "");
             findings.push(Finding::new(
-                RULE_RELATION_PAIR_RECIPROCITY,
+                self.report.rule,
                 FindingSeverity::Error,
                 record.path.clone(),
                 ActionSource::new(variant).field(field),
@@ -564,9 +700,14 @@ impl PairReciprocityCheck<'_> {
         if !pair_carried_by(slot.pair, &target.record_type) {
             return ClaimEcho::ScopedOut;
         }
+        let supersedes = self.links_supersessions(slot);
         let names_back = extract_references(target.header.get(echo).unwrap_or(""))
             .iter()
-            .any(|r| crate::values::RecordId::new(r) == normalized_id);
+            .any(|r| crate::values::RecordId::new(r) == normalized_id)
+            || (supersedes
+                && self
+                    .supersessions
+                    .names_back(target, &normalized_id, slot.part()));
         if !names_back {
             // A claim from a record not yet at an accepted status is
             // provisional (`MILE-154`): the pair's own level applies
@@ -578,6 +719,10 @@ impl PairReciprocityCheck<'_> {
             if declared_severity.is_some() && acknowledges(slot.pair, target, &normalized_id) {
                 return ClaimEcho::Checked;
             }
+            if supersedes && self.supersessions.claims_as_a_proposal(record) {
+                findings.push(self.pending(slot, reference, declared_severity));
+                return ClaimEcho::Checked;
+            }
             let note = if declared_severity.is_some() {
                 format!(
                     " (provisional: {} is '{}')",
@@ -587,15 +732,16 @@ impl PairReciprocityCheck<'_> {
             } else {
                 String::new()
             };
+            let (open, protected) = self.report.unreciprocated;
             findings.push(Finding::new(
-                RULE_RELATION_PAIR_RECIPROCITY,
+                self.report.rule,
                 declared_severity.unwrap_or(FindingSeverity::Error),
                 record.path.clone(),
                 inverse_action(
                     self.config,
                     &target.path,
-                    ActionSource::new("pair-unreciprocated"),
-                    ActionSource::new("pair-unreciprocated-protected"),
+                    ActionSource::new(open),
+                    ActionSource::new(protected),
                 )
                     .file(target.path.clone())
                     .field(echo)
@@ -609,6 +755,44 @@ impl PairReciprocityCheck<'_> {
             .declared_opt(declared_severity));
         }
         ClaimEcho::Checked
+    }
+}
+
+impl PairReciprocityCheck<'_> {
+    /// The unechoed supersession claim of a record that was never accepted,
+    /// at the pair's declared provisional level when it has one.
+    fn pending(
+        &self,
+        slot: &PairSlot<'_>,
+        reference: &str,
+        declared: Option<FindingSeverity>,
+    ) -> Finding {
+        let severity = declared.unwrap_or(FindingSeverity::Info);
+        Finding::new(
+            self.report.rule,
+            severity,
+            slot.record.path.clone(),
+            ActionSource::new(self.report.pending),
+            format!(
+                "{} claims a relation with {reference} (pair '{}'), but {reference}'s {} does not reciprocally name {}{}",
+                slot.own_field(),
+                slot.pair.name,
+                slot.echo_field(),
+                record_id(slot.record).unwrap_or_default(),
+                pending_note(slot.record, self.config)
+            ),
+        )
+        .declared(severity)
+    }
+
+    /// Whether the slot is a supersession link of a type that declares the
+    /// status that means replaced.
+    fn links_supersessions(&self, slot: &PairSlot<'_>) -> bool {
+        self.supersessions.superseded_status(slot.record).is_some()
+            && matches!(
+                self.supersessions.fields(&slot.record.record_type),
+                LinkFields::Paired(pair) if pair.name == slot.pair.name
+            )
     }
 }
 

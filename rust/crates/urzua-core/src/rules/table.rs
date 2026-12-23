@@ -115,6 +115,8 @@ pub enum Declaration {
     /// A supersession field (default `Supersedes / Superseded-by`) that the type
     /// lists in `required_fields` or `known_fields`.
     SupersessionField,
+    /// `statuses.superseded`, read by `relation.supersession-status`.
+    SupersededStatus,
     /// A locator field (default `Realized-by`) that the type lists in
     /// `required_fields` or `known_fields`.
     LocatorField,
@@ -167,6 +169,7 @@ impl Declaration {
             Declaration::DeclaredFields => "required_fields or known_fields",
             Declaration::PointerOrNarrativeFields => "pointer_fields or narrative_fields",
             Declaration::SupersessionField => "a supersession field in known_fields",
+            Declaration::SupersededStatus => "statuses.superseded",
             Declaration::LocatorField => "a locator field (Realized-by) in known_fields",
             Declaration::RevisionLog => "revision_log",
             Declaration::StatusValues => "statuses.values",
@@ -378,6 +381,10 @@ fn declares_delivery_items(config: &crate::config::Config) -> bool {
     config.declared_status_entries.delivery_items
 }
 
+fn declares_superseded_status(config: &crate::config::Config) -> bool {
+    config.declared_status_entries.superseded
+}
+
 /// Every rule that is on by default. Their executions do not count as a rule
 /// having looked at a corpus the repository chose to govern (`any_rule_looked`):
 /// a configuration that declares no rule still reports `not-run`. The five
@@ -480,6 +487,13 @@ pub const DEFAULT_ON_RULES: &[DefaultOn] = &[
         counts_when_applied: true,
     },
     DefaultOn {
+        id: RULE_RELATION_SUPERSESSION_STATUS,
+        level: crate::config::RuleLevel::Error,
+        under_selection: false,
+        applies: Some(declares_superseded_status),
+        counts_when_applied: true,
+    },
+    DefaultOn {
         id: RULE_FOLDER_ENTRY_MISSING,
         level: crate::config::RuleLevel::Error,
         under_selection: false,
@@ -527,6 +541,8 @@ fn unrenamed(c: &RuleCtx<'_>) -> HashMap<PathBuf, String> {
         .map(|(p, t)| (p.clone(), t.clone()))
         .collect()
 }
+
+const PENDING_LINK: &str = "nothing is to be done yet: the claiming record was never accepted, and `urzua fix` writes the other side once it is";
 
 /// The default-on entry for `id`, if it has one.
 pub fn default_on(id: &str) -> Option<&'static DefaultOn> {
@@ -755,7 +771,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
     },
     RuleDef {
         id: RULE_RELATION_SUPERSESSION_RECIPROCITY,
-        description: "If A supersedes B, B points back; status-aware (a claim only binds once the claiming record is itself terminal-accepted).",
+        description: "If A supersedes B, B points back. On a type that declares `statuses.superseded` (`ADR-117`) the rule reads the claiming record's status: the one-sided link of a record that was never accepted (a proposal, or a rejected one) is `info`, and `urzua fix` does not write the other side until the record is accepted. On such a type whose `relation_fields.supersession` names a side of a `relation_pairs` entry with `reciprocity: required`, the echo is read from the pair's other field, unless `relation.pair-reciprocity` is on for the type, which then judges the pair. On any other type every one-sided link is held to the rule's level.",
         scope: Scope::Records,
         anchor: Anchor::Record,
         judges: Judges::CrossRecord,
@@ -774,10 +790,36 @@ pub const RULE_TABLE: &[RuleDef] = &[
             VariantAction::new("supersession-untracked", ActionDecl::Exempt("the repair is `git add` on the named file, and no action kind addresses git: `run-command` is closed to `urzua` commands and `edit-config` edits configuration")),
             VariantAction::new("supersession-unreciprocated", ActionDecl::RUN_COMMAND),
             VariantAction::new("supersession-unreciprocated-protected", ActionDecl::FIELD_APPEND),
+            VariantAction::new("supersession-pending", ActionDecl::Exempt(PENDING_LINK)),
         ],
         phase: Phase::Main,
         companion: None,
         run: |c| supersession_reciprocity(c.records, c.config, c.index, c.untracked_records),
+    },
+    RuleDef {
+        id: RULE_RELATION_SUPERSESSION_STATUS,
+        description: "On a type that declares `statuses.superseded` (`ADR-117`), a record's status and its supersession links agree. Reports two states. An accepted record (its status is one of the type's `success` ones) that a record replaced, when the replacement is accepted or is itself superseded: it should read superseded. And a superseded record whose links lead to no replacement; a chain is followed through superseded records, and is complete at a record that was accepted (at a `success` status, or one the declared `transitions` reach from them) and is not itself superseded. An accepted record is not reported for a replacement that is a proposal, was rejected or is retired. Links are read from both records and across types where the configuration allows it. With two link fields (`relation_fields.supersession` names a side of a `relation_pairs` entry, whose `forward` field runs from the replacement to the replaced record) the finding is on the old record; with one two-way field, two linked records that are both accepted are one finding, on the record filed first, that gives both possible repairs and does not guess. A linked record whose standing cannot be read (an unreadable header, an undeclared status) does not make a superseded record a finding. On by default at `error` wherever some type declares the key; a type that does not is not judged.",
+        scope: Scope::Records,
+        anchor: Anchor::Record,
+        judges: Judges::CrossRecord,
+        needs_identity_index: true,
+        requires_relation_pairs: false,
+        requires_acyclic_pair: false,
+        requires_override_log: false,
+        requires_authority: false,
+        reads_declaration: Some(Declaration::SupersededStatus),
+        header_none: HeaderNone::OutOfScope,
+        judged_types: judges_superseded_status,
+        options: &[],
+        population: PopulationUnit::Record,
+        actions: &[
+            VariantAction::new("superseded-status-not-moved", ActionDecl::FIELD_SET),
+            VariantAction::new("superseded-side-unknown", ActionDecl::Exempt("a two-way link field does not say which record replaced the other, so there are two possible repairs; the message gives both")),
+            VariantAction::new("superseded-without-replacement", ActionDecl::Exempt("no single correct value exists: the repair is naming the accepted record that replaced this one, or correcting the status and removing the link")),
+        ],
+        phase: Phase::Main,
+        companion: None,
+        run: |c| supersession_status(c.records, c.config, c.index),
     },
     RuleDef {
         id: RULE_RELATION_PAIR_RECIPROCITY,
@@ -800,6 +842,7 @@ pub const RULE_TABLE: &[RuleDef] = &[
             VariantAction::new("pair-untracked", ActionDecl::Exempt("the repair is `git add` on the named file, and no action kind addresses git: `run-command` is closed to `urzua` commands and `edit-config` edits configuration")),
             VariantAction::new("pair-unreciprocated", ActionDecl::RUN_COMMAND),
             VariantAction::new("pair-unreciprocated-protected", ActionDecl::FIELD_APPEND),
+            VariantAction::new("pair-pending", ActionDecl::Exempt(PENDING_LINK)),
         ],
         phase: Phase::Main,
         companion: None,
@@ -3288,6 +3331,10 @@ mod tests {
                 (
                     RULE_RELATION_SUPERSESSION_RECIPROCITY,
                     Declaration::SupersessionField
+                ),
+                (
+                    RULE_RELATION_SUPERSESSION_STATUS,
+                    Declaration::SupersededStatus
                 ),
                 (
                     RULE_SEQUENCE_STATUS_AGREEMENT,

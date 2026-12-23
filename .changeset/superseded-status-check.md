@@ -1,0 +1,5 @@
+---
+default: minor
+closes: [MILE-440]
+---
+A record type can declare which of its statuses means another record replaced this one, with `statuses.superseded`. `urzua check` then reports, under the new rule `relation.supersession-status` (on at `error` wherever a type declares the key), a record that an accepted record replaced and that still reads as accepted, and a superseded record whose links lead to no record that was accepted. A chain of replacements is followed. The type may link the two records with one two-way field, or with two fields when `relation_fields.supersession` names a side of a `relation_pairs` entry; with one field the finding gives both possible repairs. On such a type a proposal that names what it would replace is reported as `info` instead of an error, and `urzua fix` writes the other side only once the proposal is accepted. The key is refused at load when the status is not in `statuses.values` or the type has no supersession link field, and `urzua doctor` suggests it to a type that has a link field without it. A configuration that does not declare the key checks as before; its report lists the new rule as `not-enabled`.

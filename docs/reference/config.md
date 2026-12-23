@@ -293,6 +293,7 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 | `success`, `failure` | Which values are a good or a bad outcome. |
 | `implementable` | Statuses whose records code may legitimately keep citing. |
 | `claim_retained` | Statuses that keep a record's evidence claim even though it is no longer current. |
+| `superseded` | The one status that means another record replaced this one, such as `Superseded` (`ADR-117`). Opt-in, for a type with a supersession link field (below); without the key nothing changes. |
 | `initial` | Statuses a record may be filed in. Declared only with `transitions`; one without the other is a load error. `urzua board` names a type that has statuses between its start and its end but no `statuses.progress` only when `initial` is declared, since without it a start status cannot be told from an in-between one. |
 | `transitions` | `{From: [To, ...]}`: the lawful moves. |
 | `require`, `forbid` | Lists of `{when: [status, ...], when_field: {Field: [value, ...]}, fields: [field, ...]}`: fields that must, or must not (absent or blank), hold a value when the status is one of `when` and each `when_field` field holds one of its values. Declare `when`, `when_field` or both. `status.required-field-missing` is on at `error` wherever some type declares a `require` entry, and `status.forbidden-field-present` wherever one declares a `forbid` entry; a rule you name under `rules:` keeps the level you give, and `urzua doctor` warns of an entry whose rule you turned off. A finding says whether the field is `missing from the header` or `empty`, and names the values the field may hold when the type declares `field_values` for it. |
@@ -301,6 +302,44 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 | `blocked`, `progress` | Statuses read by the derived `blocked` value and `sequence.status-agreement`. |
 | `paused` | Non-terminal statuses a person writes to park work on purpose. A record in one exports `state: paused`, is not `ready`, is left off `urzua roadmap`'s ready list and the board's Ready column, and as a parent does not disagree with finished or started children. Disjoint from `success`, `failure`, `progress` and `blocked`; the export's `state` and `ready` do not read `blocked`. |
 | `delivery` | How a status agrees with delivery evidence, including per-item evidence in a list-form "Done means" section (`items`). See [the checklist page](checklist.md) for a complete block and record, and `SPEC-3`, "Done-means items". |
+
+#### Replaced records: `superseded`
+
+```yaml
+relation_pairs:
+  - {name: supersession, forward: Supersedes, inverse: Superseded-by, reciprocity: required}
+record_types:
+  adr:
+    dir: docs/adr
+    required_fields: [Status]
+    known_fields: [Supersedes, Superseded-by]
+    relation_fields: {supersession: Supersedes}   # a side of the pair above, so the type has two link fields
+    statuses:
+      values: [Proposed, Accepted, Rejected, Superseded]
+      success: [Accepted]
+      failure: [Rejected, Superseded]
+      superseded: Superseded
+      initial: [Proposed]
+      transitions: {Proposed: [Accepted, Rejected], Accepted: [Superseded]}
+```
+
+The link field is the one `relation_fields.supersession` names (default `Supersedes / Superseded-by`). Alone it
+is one two-way field. When it is a side of a `relation_pairs` entry the type carries, the type has two link fields:
+the pair's `forward` field is written on the replacement and names the record it replaces, its `inverse` on the
+replaced record.
+
+With the key declared, `relation.supersession-status` is on at `error` and reports two things:
+
+- an accepted record (at a `success` status) that an accepted or itself superseded record replaced. With two link
+  fields the finding is on the old record. One two-way field does not say which side is old, so two linked records
+  that are both accepted are one finding that gives both possible repairs;
+- a record at the superseded status whose links lead to no record that was accepted. A chain is followed, so a
+  record replaced by one that was itself replaced later is complete when the last one was accepted.
+
+A replacement that is still a proposal, was rejected or was retired leaves the accepted record standing. The
+one-sided link of a proposal is `info` from `relation.supersession-reciprocity`, and `urzua fix` does not write the
+other side until the proposal is accepted. The key is refused at load when the status is not in `values` or the type
+does not declare the link field; `urzua doctor` suggests it to a type that has a link field and not the key.
 
 A vocabulary and a requirement keyed on another field: `Kind` must be one of three values, and a bug must carry a `Severity`.
 

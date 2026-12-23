@@ -1,0 +1,11 @@
+id: a-proposals-one-sided-supersession-is-information
+corpus: corpus-ay
+invocation: [check, docs/]
+expect_exit: 1
+expect_rules_ran:
+  - relation.supersession-reciprocity
+expect_findings:
+  - rule: relation.supersession-reciprocity
+    file: docs/adr/ADR-8-proposal.md
+    severity: info
+    message_contains: "binds nothing unless this record is accepted"

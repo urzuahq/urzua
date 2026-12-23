@@ -28,3 +28,4 @@ On release 0.4.7 an agent replaced one decision record with another: the new rec
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-17 | Initial record, `Status: Planned`. **Why:** Reported on 2026-11-17 by an agent in an adopting repository on release 0.4.7, after it superseded one decision record with another, relayed at the maintainer's request. | **structural** |
+> | 2026-12-23 | The case in the Why is answered by `relation.supersession-status` (`MILE-440`), as `ADR-117` decided: "the rule answers that case in place of the option it proposed". The option itself is not built, so no item here is delivered and `Status` stays `Planned`; whether to waive the items is the maintainer's. **Why:** `ADR-117`, accepted 2026-12-23. | **structural** |

@@ -21,6 +21,11 @@
         "status": "ok"
       },
       {
+        "check": "superseded-status-undeclared",
+        "message": "record type 'adr' links a replaced record and its replacement through 'Supersedes / Superseded-by', and declares no `statuses.superseded`, so `urzua check` does not report a replaced record that still reads as accepted, or a replaced one that names no replacement: set it to the status that means replaced, a status it declares under `statuses.values`, which it does not have yet",
+        "status": "info"
+      },
+      {
         "check": "record-type-dir",
         "message": "record type 'note' -> docs/note exists",
         "status": "ok"

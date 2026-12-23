@@ -101,7 +101,12 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
         if !in_scope(&f.file) && !in_scope(target) {
             continue;
         }
-        let claimant_field = claimant_field(config, source.variant, field);
+        let paired = records
+            .iter()
+            .find(|r| r.path == f.file)
+            .and_then(|r| crate::supersession::judged_pair(config, &r.record_type))
+            .is_some();
+        let claimant_field = claimant_field(config, source.variant, field, paired);
         asks.entry((target.clone(), field.clone()))
             .or_default()
             .push(Ask {
@@ -149,9 +154,10 @@ fn warning(subject: &std::path::Path, message: String) -> Notice {
 }
 
 /// The field the claim is written in: the same combined field for the
-/// supersession rule, the other side of the pair for a declared pair.
-fn claimant_field(config: &Config, variant: &str, echo: &str) -> String {
-    if variant == "supersession-unreciprocated" {
+/// supersession rule, the other side of the pair for a declared pair, the one
+/// a type links supersessions with included (`paired`).
+fn claimant_field(config: &Config, variant: &str, echo: &str, paired: bool) -> String {
+    if variant == "supersession-unreciprocated" && !paired {
         return echo.to_string();
     }
     config
