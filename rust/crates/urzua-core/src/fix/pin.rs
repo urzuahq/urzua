@@ -55,9 +55,9 @@ pub fn apply_replace(
     for field in edit.fields() {
         found |= edit.edit_value(&field, replace)?;
     }
-    let lines: Vec<&str> = content.lines().collect();
-    let log = crate::rules::log_marker_line(&lines, &form.log_id).unwrap_or(lines.len());
-    for at in edit.header_end() + 1..=log {
+    let log = log_rows(content, form);
+    let body = edit.header_end() + 1..=content.lines().count();
+    for at in body.filter(|at| !log.contains(at)) {
         if let Some(line) = edit.doc.line(at).and_then(replace) {
             edit.doc.replace_line(at, line);
             found = true;
@@ -84,6 +84,21 @@ pub fn apply_replace(
         "pin move",
     )?;
     edit.finish()
+}
+
+/// The 1-based lines of the declared log's table, rows a blank line splits off
+/// it included; empty when the record has none that can be read.
+fn log_rows(content: &str, form: &RecordForm) -> std::ops::Range<usize> {
+    let log = crate::rules::find_revision_log_entries(content, &form.log_id, &form.log_shape);
+    let Some(Ok(log)) = log else { return 0..0 };
+    let (Some(first), Some(last)) = (log.first_table_line, log.last_table_line) else {
+        return 0..0;
+    };
+    let more = content.lines().skip(last).take_while(|line| {
+        let line = line.trim_start().trim_start_matches('>').trim();
+        line.is_empty() || line.starts_with('|')
+    });
+    first..last + more.count() + 1
 }
 
 /// Where `--remove` edits, and the Done-means items that still cite the pin.
@@ -295,6 +310,19 @@ pub fn apply_remove(
         label_why(reason)
     );
     let mut edit = HeaderEdit::open(content, form);
+    let still = |value: &str| {
+        without_entry(value, &needle)
+            .split(',')
+            .any(|e| e.trim() == needle)
+    };
+    if in_header
+        && edit
+            .fields()
+            .iter()
+            .any(|f| edit.value(f).is_some_and(still))
+    {
+        return Err(sole());
+    }
     edit.rewrite(&edited, |value| without_entry(value, &needle));
     append_log_rows(
         &mut edit.doc,

@@ -580,12 +580,12 @@ fn a_status_with_a_line_break_or_a_control_character_is_refused_at_load() {
 }
 
 #[test]
-fn a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_copy_above_it() {
+fn a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_other_copy() {
     let pin = |file: &str, hash: &str| format!("code:src/{file}.rs@sha256:{hash}");
     let old = pin("a", STALE);
     let log = LOG.replace("**Revision log**", "**Changelog**");
     let text_of = format!(
-        "---\nStatus: Done\nRealized-by: {old}\n---\n# T\n\nSee the **Revision log** elsewhere.\n\nCited as {old}.\n{log}> | 2026-01-02 | Pinned {old} first. | **structural** |\n"
+        "---\nStatus: Done\nRealized-by: {old}\n---\n# T\n\nSee the **Revision log** elsewhere.\n\nCited as {old}.\n{log}> | 2026-01-02 | Pinned {old} first. | **structural** |\n\n## Later\n\nBelow the log, {old}.\n"
     );
     let dir = repo(&[(MILE, text_of)]);
     let declared = CONFIG.replace(
@@ -614,6 +614,10 @@ fn a_moved_pin_leaves_the_rows_of_the_declared_log_and_moves_every_copy_above_it
     assert!(after.contains(&format!("Realized-by: {moved}")), "{after}");
     assert!(after.contains(&format!("Cited as {moved}.")), "{after}");
     assert!(after.contains(&format!("Pinned {old} first.")), "{after}");
+    assert!(
+        after.contains(&format!("Below the log, {moved}.")),
+        "{after}"
+    );
 }
 
 #[test]
@@ -642,4 +646,28 @@ fn a_pin_is_removed_from_a_value_with_spaces_before_its_commas() {
         !line.contains(&pin) && line.contains("test:src/a.rs"),
         "{line}"
     );
+}
+
+#[test]
+fn a_pin_cited_twice_and_nothing_else_is_not_removed() {
+    let pin = format!("code:src/a.rs@sha256:{STALE}");
+    let text_of = record(&format!("Status: Done\nRealized-by: {pin}, {pin}"), "Body.");
+    let dir = repo(&[(MILE, text_of.clone())]);
+    let args = [
+        "fix",
+        "--pin",
+        "--ids",
+        MILE,
+        "--remove",
+        "src/a.rs",
+        "--reason",
+        "read the cited file",
+    ];
+    let (code, report) = write(&dir, &args);
+    assert_ne!(
+        (code, &report["status"]),
+        (0, &"applied".into()),
+        "{report}"
+    );
+    assert_eq!(text(&dir, MILE), text_of);
 }

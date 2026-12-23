@@ -1,0 +1,12 @@
+id: a-moved-pin-moves-in-the-item-below-a-declared-log
+corpus: corpus-ba
+bugs: [BUG-310]
+# `fix --pin --replace` once stopped at the words of the default marker, here in the body, and left
+# the item's copy of the pin behind, stale.
+setup:
+  - [fix, --pin, --ids, docs/tasks/TASK-1-moved-pin.md, --replace, src/a.rs=src/b.rs, --apply, --by, acceptance, --actor, agent, --reason, the code moved to b]
+invocation: [check, docs/]
+expect_exit: 0
+expect_no_findings:
+  - {rule: embodiment.pin-stale, file: docs/tasks/TASK-1-moved-pin.md}
+expect_rules_ran: [embodiment.pin-stale]
