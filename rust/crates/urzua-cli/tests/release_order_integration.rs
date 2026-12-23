@@ -3,6 +3,8 @@
 //! state in files, so an order or a condition that breaks this fails.
 #![cfg(unix)]
 
+// Verifies: BUG-220
+
 mod common;
 
 use std::collections::BTreeSet;
@@ -14,18 +16,25 @@ use yaml_serde::Value;
 
 /// `release` holds `draft` or `public`; `assets/` the uploaded names; `log`
 /// what was public after each call. `UPLOAD_FAILS` names an archive to refuse,
-/// `UPLOAD_LOST` one to accept and not keep.
+/// `UPLOAD_LOST` one to accept and not keep, `PENDING` one whose state is not
+/// `uploaded`, and `VIEW_FAILS` makes the lookup fail as a network error does.
 const GH: &str = r#"#!/bin/bash
 set -u
 s="$FAKE_GH"
 note() { [ "$(cat "$s/release" 2>/dev/null)" = public ] && ls "$s/assets" | wc -l >> "$s/public"; return 0; }
 case "$1 $2" in
-  "release view") [ -f "$s/release" ] || exit 1; case "$*" in *assets*) ls "$s/assets" ;; esac ;;
+  "release view") [ -z "${VIEW_FAILS:-}" ] || { echo "HTTP 502" >&2; exit 1; }
+    [ -f "$s/release" ] || { echo "release not found" >&2; exit 1; }
+    case "$*" in
+      *isDraft*) [ "$(cat "$s/release")" = draft ] && echo true || echo false ;;
+      *'select(.state == "uploaded")'*) ls "$s/assets" | grep -vx "${PENDING:-}" ;;
+      *) ls "$s/assets" ;;
+    esac ;;
   "release create") [ ! -f "$s/release" ] || exit 1
     case "$*" in *--draft*) echo draft > "$s/release" ;; *) echo public > "$s/release" ;; esac
     while [ $# -gt 0 ]; do case "$1" in --notes-file) cp "$2" "$s/notes" ;; --title) echo "$2" > "$s/title" ;; esac; shift; done
     echo created >> "$s/created" ;;
-  "release upload") n=$(basename "$4"); [ "$n" != "${UPLOAD_FAILS:-}" ] || exit 1
+  "release upload") n=$(basename "$4"); rm -f "$s/assets/$n"; note; [ "$n" != "${UPLOAD_FAILS:-}" ] || exit 1
     [ "$n" = "${UPLOAD_LOST:-}" ] || cp "$4" "$s/assets/$n" ;;
   "release edit") case "$*" in *--draft=false*) echo public > "$s/release" ;; esac
     case "$*" in *--latest=true*) echo true > "$s/latest" ;; *) echo false > "$s/latest" ;; esac ;;
@@ -118,6 +127,11 @@ fn the_jobs_that_can_write_tag_before_the_build_and_publish_after_it() {
         w["permissions"],
         yaml_serde::from_str::<Value>("contents: read").unwrap()
     );
+    let group = w["concurrency"]["group"].as_str().unwrap();
+    assert!(
+        group.contains("head.ref != 'release'"),
+        "only a release run waits in the shared group"
+    );
     for (name, job) in w["jobs"].as_mapping().unwrap() {
         let name = name.as_str().unwrap();
         let writes = !job["permissions"].is_mapping() || job["permissions"]["contents"] == "write";
@@ -132,7 +146,12 @@ fn the_jobs_that_can_write_tag_before_the_build_and_publish_after_it() {
     );
     let checkout = |job: &str| w["jobs"][job]["steps"][0]["with"]["ref"].as_str().unwrap();
     assert!(checkout("tag").contains("merge_commit_sha"));
-    assert!(checkout("build").contains("needs.tag.outputs.tag"));
+    for job in ["build", "publish"] {
+        assert_eq!(checkout(job), "refs/tags/${{ needs.tag.outputs.tag }}");
+    }
+    let download = &w["jobs"]["publish"]["steps"][1]["with"];
+    assert_eq!(download["path"], "dist");
+    assert_eq!(download["merge-multiple"], true);
     let matrix = w["jobs"]["build"]["strategy"]["matrix"]["include"].as_sequence();
     let built = matrix
         .unwrap()
@@ -151,7 +170,8 @@ fn a_release_is_public_only_with_every_archive_and_its_own_notes() {
     assert!(p.job("publish", &[]));
     assert_eq!(p.state("release"), "public\n");
     let count = p.archives().len().to_string();
-    assert!(p.state("public").lines().all(|n| n.trim() == count));
+    let seen = p.state("public");
+    assert!(!seen.is_empty() && seen.lines().all(|n| n.trim() == count));
     assert_eq!(p.state("title"), "1.2.3 (2026-01-02)\n");
     assert_eq!(p.state("notes").trim(), "## Fixes\n\n- New.");
     assert_eq!(p.state("latest"), "true\n");
@@ -186,6 +206,31 @@ fn a_draft_without_every_archive_is_not_published() {
     let last = p.archives().pop().unwrap();
     assert!(!p.job("publish", &[("UPLOAD_LOST", &last)]));
     assert_eq!(p.state("release"), "draft\n");
+    assert!(!p.job("publish", &[("PENDING", &last)]));
+    assert_eq!(p.state("release"), "draft\n");
+}
+
+#[test]
+fn a_re_run_never_touches_a_public_release() {
+    let p = Publish::new("again");
+    p.build_all();
+    assert!(p.job("publish", &[]));
+    let last = p.archives().pop().unwrap();
+    std::fs::write(p.dir.join("dist").join(&last), "rebuilt").unwrap();
+    assert!(p.job("publish", &[("UPLOAD_FAILS", &last)]));
+    assert_eq!(p.state(&format!("assets/{last}")), "x");
+    let count = p.archives().len().to_string();
+    assert!(p.state("public").lines().all(|n| n.trim() == count));
+    std::fs::remove_file(p.dir.join("gh/assets").join(&last)).unwrap();
+    assert!(!p.job("publish", &[]), "an incomplete public release fails");
+}
+
+#[test]
+fn a_failed_lookup_is_not_taken_for_no_release() {
+    let p = Publish::new("lookup");
+    p.build_all();
+    assert!(!p.job("publish", &[("VIEW_FAILS", "1")]));
+    assert!(p.state("created").is_empty());
 }
 
 #[test]
