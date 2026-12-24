@@ -26,8 +26,8 @@ fail=0
 # manifest said 0.4.0 while the newest tag was v0.3.0, and knope then computed
 # every subsequent release from a version that was never published.
 #
-# Only checked while fragments are pending. `publish-release` merges to main
-# before `knope release` tags, so a legitimate window exists where the manifest
+# Only checked while fragments are pending. The release PR merges to main
+# before `publish-release` tags, so a legitimate window exists where the manifest
 # leads the tag -- and that window always has an empty changeset directory.
 pending=$(find "$changeset_dir" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1)

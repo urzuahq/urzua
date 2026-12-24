@@ -36,3 +36,4 @@ existing tag was not tested here and has to be established first.
 >
 > | Date | Change | Class |
 > |---|---|---|
+> | 2026-12-23 | Context: `BUG-220`'s fix replaces the jobs this record names. The stopping points are `verify`, `tag`, `build` and `publish`, and `SPEC-20` 0.37 lists the recovery for each; `Status` and the Done-means items unchanged. **Why:** the items also ask for each recovery to be checked against a real or planted failure, and `verify` and `build` have not been. | **structural** |

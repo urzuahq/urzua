@@ -3,7 +3,8 @@ name: publish release
 
 # Runs when the release PR (opened by prepare-release.yml) merges into main
 # -- the deliberate act in this two-step flow (ADR-0045). Owns the entire
-# publish: tag, GitHub Release, cross-compiled binaries, and their upload.
+# publish: tag, cross-compiled binaries, and a GitHub Release that is public
+# only once it carries them.
 #
 # One workflow rather than two deliberately (BUG-0028). The tag here is
 # pushed with GITHUB_TOKEN, and GitHub never triggers a workflow from a
@@ -15,7 +16,9 @@ on:
     branches: [main]
 
 concurrency:
-  group: publish-release
+  # GitHub keeps one waiting run per group and cancels an older one, so a pull
+  # request that is not the release gets a group of its own.
+  group: publish-release${{ github.event.pull_request.head.ref != 'release' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -30,7 +33,7 @@ jobs:
   # against the tree it is about to release.
   #
   # Pinned to merge_commit_sha: for a squash merge that is the commit created
-  # on main, which is the commit knope tags below. The PR head is a different
+  # on main, which is the commit tagged below. The PR head is a different
   # commit and the default checkout ref is a third -- verifying the released
   # tree means naming it, not inferring it.
   verify:
@@ -47,51 +50,51 @@ jobs:
       ref: ${{ github.event.pull_request.merge_commit_sha }}
       comment: "false"
 
-  release:
+  # The tag comes first and alone: it names the commit the builds check out,
+  # and `main`'s version may lead the newest tag only briefly (BUG-92). No
+  # release exists yet, so a build that fails or finds no runner leaves
+  # nothing for an installer to find (BUG-220).
+  tag:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      # Pushes the release tag and creates the GitHub Release -- narrow and
-      # explicit, not the workflow-level default.
+      # Creates the release tag -- narrow and explicit, not the
+      # workflow-level default.
       contents: write
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
-          fetch-depth: 0
+          persist-credentials: false
           # The commit `verify` tested, not the default ref.
           ref: ${{ github.event.pull_request.merge_commit_sha }}
-
-      # The pin and its checksum live in one place, the platform install-knope unit.
-      - uses: urzuahq/platform/ci/actions/install-knope@21886db0427ea52c580734377df87e3ee8f5cb36 # v0.6.0
-
-      # No local git identity: with knope.toml's [github] table, Release creates the tag through
-      # the Releases API as the token's owner, so a step that tried to commit here would fail.
-      - name: tag and create the GitHub Release (ADR-0045)
-        run: knope release --verbose
+      # The version is read with the same anchored pattern knope.toml bumps.
+      # A re-run finds the tag and only checks that it names this commit.
+      - name: tag the released commit
+        id: tag
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-
-      # The tag knope just created, read from the same file and with the
-      # same anchored pattern knope.toml itself bumps -- never re-derived
-      # from a second source that could disagree with it.
-      - name: resolve the tag knope created
-        id: version
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version=$(grep -m1 -E '^version = "' rust/Cargo.toml | sed 's/^version = "\(.*\)"$/\1/')
-          if [ -z "$version" ]; then
-            echo "::error::could not read the released version from rust/Cargo.toml"
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' rust/Cargo.toml | head -n 1)
+          [ -n "$version" ] || { echo "::error::could not read the released version from rust/Cargo.toml"; exit 1; }
+          tag="v$version"
+          sha=$(git rev-parse HEAD)
+          if ! at=$(gh api "repos/$REPO/commits/refs%2Ftags%2F$tag" --jq .sha 2>/dev/null); then
+            gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" --silent
+            at=$sha
+          fi
+          if [ "$at" != "$sha" ]; then
+            echo "::error::$tag names $at, not the released commit $sha"
             exit 1
           fi
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "resolved tag: v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: release
+    needs: tag
     strategy:
       fail-fast: false
       matrix:
@@ -120,14 +123,14 @@ jobs:
       run:
         working-directory: rust
     steps:
-      # Builds the tag knope created, not the branch head -- they are the
+      # Builds the released tag, not the branch head -- they are the
       # same commit today, but pinning the ref means a push landing on main
       # mid-publish can never produce binaries that disagree with the
       # release they are attached to.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.release.outputs.tag }}
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
       - name: install target
         env:
           TARGET: ${{ matrix.target }}
@@ -182,38 +185,76 @@ jobs:
           path: rust/dist/urzua-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
-  upload:
-    needs: [release, build]
+  # Every step can be re-run: a draft left by an earlier attempt is filled and
+  # published, never duplicated.
+  publish:
+    needs: [tag, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ needs.tag.outputs.tag }}
+      ARCHIVES: urzua-aarch64-apple-darwin.tar.gz urzua-x86_64-unknown-linux-gnu.tar.gz
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           path: dist
+          pattern: urzua-*
           merge-multiple: true
-      # `knope release` above already created this release with real
-      # changelog-sourced notes (ADR-0045) -- upload attaches the archives to
-      # it rather than creating a second, conflicting release object.
-      - name: upload the built archives to the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+      # The notes are the version's own CHANGELOG.md section, which the release
+      # PR showed before it merged (ADR-0045). A re-run finishes the draft it
+      # finds and never touches a public release, whose archives people pin.
+      - name: draft the release with every archive
         run: |
           set -euo pipefail
-          gh release upload "$TAG" dist/*.tar.gz --clobber --repo "${{ github.repository }}"
-      # A release with no attached archive is the defect BUG-0028 records:
-      # it looks published and cannot be installed. Assert rather than trust.
-      - name: verify the release actually carries its archives
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          set -euo pipefail
-          count=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets | length')
-          echo "$TAG carries $count asset(s)"
-          if [ "$count" -lt 2 ]; then
-            echo "::error::expected 2 archives on $TAG, found $count"
+          for name in $ARCHIVES; do
+            [ -s "dist/$name" ] || { echo "::error::$name was not built"; exit 1; }
+          done
+          version=${TAG#v}
+          title=$(awk -v v="$version" '$1 == "##" && $2 == v { sub(/^## /, ""); print; exit }' CHANGELOG.md)
+          awk -v v="$version" '$1 == "##" { if (on) exit; on = ($2 == v); next } on { sub(/^##/, "#"); print }' CHANGELOG.md > notes.md
+          if [ -z "$title" ] || ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no notes for $version"
             exit 1
           fi
+          if draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>lookup.err); then
+            if [ "$draft" != true ]; then exit 0; fi
+          elif grep -q 'release not found' lookup.err; then
+            gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "$title" --notes-file notes.md
+          else
+            cat lookup.err >&2
+            exit 1
+          fi
+          for name in $ARCHIVES; do
+            gh release upload "$TAG" "dist/$name" --clobber --repo "$REPO"
+          done
+      # A release with no attached archive is the defect BUG-0028 records: it
+      # looks published and cannot be installed. Checked while it is a draft.
+      - name: publish it once it carries them
+        run: |
+          set -euo pipefail
+          want=$(printf '%s\n' $ARCHIVES | sort)
+          got=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' | sort)
+          if [ "$got" != "$want" ]; then
+            echo "::error::$TAG should carry: $want; found: ${got:-nothing}"
+            exit 1
+          fi
+          draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)
+          if [ "$draft" = true ]; then
+            # Finishing an old release late must not make it the latest one.
+            newest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+            latest=false
+            if [ "$newest" = "$TAG" ]; then latest=true; fi
+            gh release edit "$TAG" --repo "$REPO" --draft=false --latest="$latest"
+          fi
+          # This endpoint answers only for a published release.
+          public=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name' | sort)
+          [ "$public" = "$want" ] || { echo "::error::$TAG is not public with its archives"; exit 1; }
