@@ -1166,15 +1166,22 @@ fn absent_at_commit(repo_root: &Path, commit: &str, path: &Path) -> Result<Optio
 
 /// Read a file's bytes, as [`read_to_string`] reads its text.
 pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
-    as_committed::note(path, false);
+    as_committed::note(path, as_committed::Use::Text);
     std::fs::read(path)
 }
 
 /// Read a file's content as UTF-8. The only I/O `urzua-core`'s parser needs;
 /// `urzua-core` itself never touches a `Path`.
 pub fn read_to_string(path: &Path) -> std::io::Result<String> {
-    as_committed::note(path, false);
+    as_committed::note(path, as_committed::Use::Text);
     std::fs::read_to_string(path)
+}
+
+/// Reads a file whose content decides whether a gate or a waiver applies, so a run
+/// that judges a pushed commit refuses one the commit does not hold.
+pub fn read_to_decide(path: &Path) -> std::io::Result<Vec<u8>> {
+    as_committed::note(path, as_committed::Use::Decision);
+    std::fs::read(path)
 }
 
 /// Where the evaluation date came from (`ADR-97`, amendment of 2026-11-08).
@@ -2283,7 +2290,7 @@ pub fn now_unix() -> i64 {
 /// not a hash mismatch).
 pub fn sha256_hex_of_file(path: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
-    as_committed::note(path, true);
+    as_committed::note(path, as_committed::Use::Hash);
     let bytes = std::fs::read(path).ok()?;
     let digest = Sha256::digest(bytes);
     Some(digest.iter().map(|b| format!("{b:02x}")).collect())

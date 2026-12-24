@@ -646,7 +646,9 @@ fn load_waivers(
         .repo_root
         .join(".urzua/templates")
         .join(format!("{}.md", suppression_type.name));
-    match urzua_io::read_to_string(&template_path) {
+    let read = urzua_io::read_to_decide(&template_path)
+        .and_then(|b| String::from_utf8(b).map_err(std::io::Error::other));
+    match read {
         Ok(text) => suppression_type = suppression_type.with_template(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => notices.push(Notice {
@@ -842,7 +844,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         (base.as_deref(), selection.as_deref()),
     );
     notices.extend(unmatched);
-    refuse_what_is_not_committed(opened.reads.as_ref(), &session.discovered)?;
+    refuse_what_is_not_committed(opened.reads.as_ref(), session)?;
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
     // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
@@ -877,17 +879,18 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
 /// Asked once, after every reader is done, so it covers whichever of them read it.
 fn refuse_what_is_not_committed(
     reads: Option<&urzua_io::Reads>,
-    discovered: &urzua_io::DiscoveredFiles,
+    session: &Session,
 ) -> Result<(), Failure> {
     let Some(reads) = reads else {
         return Ok(());
     };
+    let discovered = &session.discovered;
     let missing = discovered
         .staged_deletions
         .iter()
         .chain(&discovered.unstaged_deletions);
     let found = reads
-        .not_as_committed(missing)
+        .not_as_committed(missing, session.records.iter().map(|r| &r.path))
         .failing(FailureKind::Environment)?;
     if found.is_empty() {
         return Ok(());
@@ -899,11 +902,11 @@ fn refuse_what_is_not_committed(
     let named = named.join("; ");
     Err(Failure::environment(if reads.pushed() {
         format!(
-            "with --actors or --actors-expected the run judges a pushed commit, so every file it reads has to be as that commit holds it, and an uncommitted edit is refused. Not so here: {named}. Nothing was judged. Commit or undo the edit; where an attribute in .gitattributes makes the difference, take it off and check the files out again"
+            "with --actors or --actors-expected the run judges a pushed commit, so what it reads has to be as that commit holds it, and an uncommitted edit is refused. Not so here: {named}. Nothing was judged. Commit or undo the edit, and commit or remove a file the commit does not hold; where an attribute in .gitattributes makes the difference, take it off and check the files out again"
         )
     } else {
         format!(
-            "a --base run judges what is committed, and it read a file that is not as committed though nobody edited it: {named}. Nothing was judged. Where an attribute in .gitattributes makes the difference, take it off and check the files out again"
+            "a --base run judges what is committed, and it read what is not as committed and is no edit made here: {named}. Nothing was judged. Where an attribute in .gitattributes makes the difference, take it off and check the files out again"
         )
     }))
 }

@@ -40,10 +40,22 @@ enum Real {
     Gone,
 }
 
+/// What a file was read for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Use {
+    Text,
+    /// Only a hash of the whole file.
+    Hash,
+    /// To decide whether a gate or a waiver applies.
+    Decision,
+}
+
 struct Watched {
     id: u64,
     root: PathBuf,
     read: BTreeSet<Read>,
+    /// The names read to decide whether a gate or a waiver applies.
+    decisions: BTreeSet<PathBuf>,
     /// Read only for a hash of the whole file.
     hashed: BTreeSet<Read>,
     /// What a base commit's checkout showed where that was not its blob; `None`
@@ -76,7 +88,7 @@ impl Drop for Reads {
     }
 }
 
-pub(crate) fn note(path: &Path, whole: bool) {
+pub(crate) fn note(path: &Path, used: Use) {
     let mut all = watched();
     if all.is_empty() {
         return;
@@ -100,7 +112,13 @@ pub(crate) fn note(path: &Path, whole: bool) {
         if named.is_none() && !matches!(real, Real::At(_)) {
             continue;
         }
-        let set = if whole { &mut w.hashed } else { &mut w.read };
+        if used == Use::Decision {
+            w.decisions.extend(named.clone());
+        }
+        let set = match used {
+            Use::Hash => &mut w.hashed,
+            Use::Text | Use::Decision => &mut w.read,
+        };
         set.insert(Read { named, real });
     }
 }
@@ -152,6 +170,7 @@ impl Reads {
             id,
             root: root.clone(),
             read: BTreeSet::new(),
+            decisions: BTreeSet::new(),
             hashed: BTreeSet::new(),
             shown,
         });
@@ -172,31 +191,36 @@ impl Reads {
     /// begins.
     pub fn configuration(&mut self, name: &Path) {
         self.configuration.insert(name.to_path_buf());
-        note(&self.root.join(name), false);
+        note(&self.root.join(name), Use::Decision);
     }
 
     /// The files read whose content is not the committed content beyond line
-    /// endings and that nobody edited; in a pushed run also every edit, every file
-    /// the commit does not hold and each of `missing`, which the run took for
-    /// deleted. A file under a `filter` driver and no other of the attributes, of
+    /// endings and that nobody edited; in a pushed run also every edit and each of
+    /// `missing`, which the run took for deleted. A file the commit does not hold is
+    /// one in a pushed run when it is one of `records`, the configuration, or was
+    /// read to decide a gate or a waiver. A file in a submodule is compared with the
+    /// submodule's commit the tree names. A file under a `filter` driver and no other of the attributes, of
     /// which only the hash was taken, is left out: the hash is of what the driver
     /// gave when the pin was made, and a change of it shows as a stale pin.
     pub fn not_as_committed<'a>(
         &self,
         missing: impl IntoIterator<Item = &'a PathBuf>,
+        records: impl IntoIterator<Item = &'a PathBuf>,
     ) -> Result<Vec<NotAsCommitted>, DiscoveryError> {
-        let (read, hashed) = {
+        let (read, hashed, mut decisive) = {
             let all = watched();
             let Some(w) = all.iter().find(|w| w.id == self.id) else {
                 return Ok(Vec::new());
             };
-            (w.read.clone(), w.hashed.clone())
+            (w.read.clone(), w.hashed.clone(), w.decisions.clone())
         };
-        let head = entries_of(&self.root, "HEAD")?;
+        decisive.extend(records.into_iter().cloned());
+        let head = Held::new(entries_of(&self.root, "HEAD")?);
+        let mut submodules = Submodules::default();
         let mut out: BTreeMap<PathBuf, String> = BTreeMap::new();
         if self.pushed {
             for path in missing {
-                if head.contains_key(path) {
+                if head.entries.contains_key(path) {
                     out.insert(path.clone(), GONE.to_string());
                 }
             }
@@ -208,7 +232,7 @@ impl Reads {
             .map(|r| (r, false))
             .chain(hashed.iter().map(|r| (r, true)))
         {
-            match self.placed(one, &head) {
+            match self.placed(one, &head, &decisive, &mut submodules) {
                 Ok(paths) => {
                     if !whole {
                         content.extend(paths.iter().cloned());
@@ -218,8 +242,10 @@ impl Reads {
                 Err((path, why)) => drop(out.insert(path, why)),
             }
         }
-        let differing = differing(&self.root, &head, &compared)?;
-        for (path, why) in self.unexplained(&head, differing, &content)? {
+        let differing = differing(&self.root, &head.entries, &compared)?;
+        let unexplained = self.unexplained(&head.entries, differing, &content)?;
+        for (path, why) in unexplained.into_iter().chain(submodules.differing()?) {
+            let path = path.strip_prefix(&self.root).unwrap_or(&path).to_path_buf();
             out.entry(path).or_insert(why);
         }
         Ok(out
@@ -229,7 +255,14 @@ impl Reads {
     }
 
     /// The entries of `head` one read has to agree with, or why there is none.
-    fn placed(&self, one: &Read, head: &Entries) -> Result<Vec<PathBuf>, (PathBuf, String)> {
+    /// A file in a submodule is left to `submodules`.
+    fn placed(
+        &self,
+        one: &Read,
+        head: &Held,
+        decisive: &BTreeSet<PathBuf>,
+        submodules: &mut Submodules,
+    ) -> Result<Vec<PathBuf>, (PathBuf, String)> {
         let named = one.named.clone();
         let mut out = Vec::new();
         // The name asked for, too: where names differ only by case, two entries
@@ -238,6 +271,7 @@ impl Reads {
             let link = |(mode, _): &(String, String)| mode == LINK;
             let whole = Some(part) == named.as_deref();
             if head
+                .entries
                 .get(part)
                 .is_some_and(|e| whole && !is_submodule(e) || link(e))
             {
@@ -247,6 +281,7 @@ impl Reads {
         let configured = named
             .as_ref()
             .is_some_and(|n| self.configuration.contains(n));
+        let decided = named.as_ref().is_some_and(|n| decisive.contains(n));
         let said = |why: &str| {
             let shown = named.clone().or(match &one.real {
                 Real::At(p) => Some(p.clone()),
@@ -268,6 +303,7 @@ impl Reads {
                 };
             }
             Real::Outside if configured => return Ok(out),
+            Real::Outside if out.is_empty() && !decided => return Ok(out),
             Real::Outside => {
                 return said("it leads out of the repository, so the commit does not hold it")
             }
@@ -281,31 +317,22 @@ impl Reads {
         if in_git(at) || self.root.join(at).is_dir() {
             return Ok(Vec::new());
         }
-        if head.contains_key(at) {
+        if head.entries.contains_key(at) {
             out.push(at.clone());
             return Ok(out);
         }
-        if at
-            .ancestors()
-            .any(|a| head.get(a).is_some_and(is_submodule))
-        {
-            return if configured {
-                Ok(out)
-            } else {
-                said("it is in a submodule, so the commit does not hold it")
+        if head.submodule_above(at).is_some() {
+            return match (configured, submodules.place(&self.root, head, at)) {
+                (false, Err(why)) => said(&why),
+                (false, Ok(false)) if self.pushed && decided => said(NOT_HELD),
+                _ => Ok(out),
             };
         }
-        if self.pushed {
-            return said("the commit does not hold it");
+        if head.under_another_case(&self.root, at) {
+            return said(CASE);
         }
-        let folded = at.to_string_lossy().to_lowercase();
-        let alias = head.keys().any(|p| {
-            p.to_string_lossy().to_lowercase() == folded
-                && std::fs::canonicalize(self.root.join(p)).ok()
-                    == std::fs::canonicalize(self.root.join(at)).ok()
-        });
-        if alias {
-            return said("the commit holds it under a name that differs by case");
+        if self.pushed && decided {
+            return said(NOT_HELD);
         }
         Ok(out)
     }
@@ -397,10 +424,162 @@ impl Reads {
 }
 
 const GONE: &str = "the commit holds it and the checkout does not";
+const NOT_HELD: &str = "the commit does not hold it";
+const CASE: &str = "the commit holds it under a name that differs by case";
 const LINK: &str = "120000";
 
 fn is_submodule((mode, _): &(String, String)) -> bool {
     mode == "160000"
+}
+
+/// A commit's entries, with the names they have when case is folded.
+struct Held {
+    entries: Entries,
+    folded: std::cell::OnceCell<HashMap<String, Vec<PathBuf>>>,
+}
+
+impl Held {
+    fn new(entries: Entries) -> Held {
+        Held {
+            entries,
+            folded: Default::default(),
+        }
+    }
+
+    fn submodule_above(&self, path: &Path) -> Option<(PathBuf, String)> {
+        let held = path.ancestors().find_map(|a| self.entries.get_key_value(a));
+        held.filter(|(_, entry)| is_submodule(entry))
+            .map(|(at, (_, id))| (at.clone(), id.clone()))
+    }
+
+    /// Whether the file at `path`, which is no entry, is that of one.
+    fn under_another_case(&self, root: &Path, path: &Path) -> bool {
+        let folded = self.folded.get_or_init(|| {
+            let mut out: HashMap<String, Vec<PathBuf>> = HashMap::new();
+            for held in self.entries.keys() {
+                let name = held.to_string_lossy().to_lowercase();
+                out.entry(name).or_default().push(held.clone());
+            }
+            out
+        });
+        let real = |p: &Path| std::fs::canonicalize(root.join(p)).ok();
+        folded
+            .get(&path.to_string_lossy().to_lowercase())
+            .is_some_and(|names| names.iter().any(|n| real(n) == real(path)))
+    }
+}
+
+/// The files read in submodules, by the submodule's directory, and what the
+/// commit named for each submodule holds. A submodule's own state is not this
+/// repository's edit, so any difference refuses, whoever made it.
+#[derive(Default)]
+struct Submodules {
+    known: HashMap<PathBuf, Result<Held, String>>,
+    read: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+}
+
+impl Submodules {
+    /// Takes the file at `path` below `root`, which `held` has a submodule above,
+    /// to be compared, or says why it cannot be. `false` when no commit holds it.
+    fn place(&mut self, root: &Path, held: &Held, path: &Path) -> Result<bool, String> {
+        let (mut within, mut path) = (root.to_path_buf(), path.to_path_buf());
+        let mut above = held.submodule_above(&path);
+        while let Some((at, id)) = above {
+            within = within.join(&at);
+            path = path.strip_prefix(&at).unwrap_or(&path).to_path_buf();
+            let known = self
+                .known
+                .entry(within.clone())
+                .or_insert_with(|| submodule_entries(&within, &id));
+            let held = known.as_ref().map_err(String::clone)?;
+            if held.entries.contains_key(&path) {
+                self.read.entry(within).or_default().insert(path);
+                return Ok(true);
+            }
+            above = held.submodule_above(&path);
+            if above.is_none() && held.under_another_case(&within, &path) {
+                return Err(CASE.to_string());
+            }
+        }
+        Ok(false)
+    }
+
+    fn differing(&self) -> Result<Vec<(PathBuf, String)>, DiscoveryError> {
+        let mut out = Vec::new();
+        for (within, paths) in &self.read {
+            let Some(Ok(held)) = self.known.get(within) else {
+                continue;
+            };
+            for (path, differs) in differing(Repo::submodule(within), &held.entries, paths)? {
+                let why = match differs {
+                    Differs::Holds(_) => "it differs from the commit of its submodule".to_string(),
+                    Differs::Unread(why) => format!("it could not be compared ({why})"),
+                };
+                out.push((within.join(path), why));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// What the commit `id` of the submodule checked out at `within` holds.
+fn submodule_entries(within: &Path, id: &str) -> Result<Held, String> {
+    // Without its own `.git` there, git would answer for the repository around it.
+    if std::fs::symlink_metadata(within.join(".git")).is_err() {
+        return Err("it is in a submodule that is not checked out".to_string());
+    }
+    let repo = Repo::submodule(within);
+    let head = output(repo.git(), &["rev-parse", "--verify", "HEAD"], within)
+        .map_err(|e| format!("its submodule could not be read: {e}"))?;
+    if String::from_utf8_lossy(&head).trim() != id {
+        return Err(format!(
+            "its submodule is not at {id}, the commit named for it: run `git submodule update`, or commit the pointer"
+        ));
+    }
+    entries_of(repo, id)
+        .map(Held::new)
+        .map_err(|e| format!("its submodule could not be read: {e}"))
+}
+
+/// The repository git is asked about.
+#[derive(Clone, Copy)]
+struct Repo<'a> {
+    root: &'a Path,
+    /// A submodule: what the environment says of the repository is not about it.
+    submodule: bool,
+}
+
+impl<'a> From<&'a Path> for Repo<'a> {
+    fn from(root: &'a Path) -> Repo<'a> {
+        Repo {
+            root,
+            submodule: false,
+        }
+    }
+}
+
+impl<'a> From<&'a PathBuf> for Repo<'a> {
+    fn from(root: &'a PathBuf) -> Repo<'a> {
+        root.as_path().into()
+    }
+}
+
+impl<'a> Repo<'a> {
+    fn submodule(root: &'a Path) -> Repo<'a> {
+        Repo {
+            root,
+            submodule: true,
+        }
+    }
+
+    fn git(self) -> GitRun {
+        let run = GitRun::judged().cwd(self.root);
+        if self.submodule {
+            run.without_repository_env()
+        } else {
+            run
+        }
+    }
 }
 
 /// Puts back each committed change the list of changes leaves out because the
@@ -500,9 +679,10 @@ fn listed(paths: &[PathBuf]) -> Vec<u8> {
     out
 }
 
-fn entries_of(root: &Path, commit: &str) -> Result<Entries, DiscoveryError> {
+fn entries_of<'a>(repo: impl Into<Repo<'a>>, commit: &str) -> Result<Entries, DiscoveryError> {
+    let repo = repo.into();
     let args = ["ls-tree", "-r", "-z", "--full-tree", commit];
-    let listed = output(GitRun::judged().cwd(root), &args, root)?;
+    let listed = output(repo.git(), &args, repo.root)?;
     let mut out = Entries::new();
     for entry in listed.split(|b| *b == 0).filter(|e| !e.is_empty()) {
         let Some(tab) = entry.iter().position(|b| *b == b'\t') else {
@@ -714,11 +894,13 @@ fn output(run: GitRun, args: &[&str], dir: &Path) -> Result<Vec<u8>, DiscoveryEr
 
 /// The committed content of each of `paths`, asked for by object id, so no name
 /// is one git cannot be asked about.
-fn blobs(
-    root: &Path,
+fn blobs<'a>(
+    repo: impl Into<Repo<'a>>,
     entries: &Entries,
     paths: &[PathBuf],
 ) -> Result<HashMap<PathBuf, Vec<u8>>, DiscoveryError> {
+    let repo = repo.into();
+    let root = repo.root;
     let asked: Vec<(&PathBuf, &String)> = paths
         .iter()
         .filter_map(|p| entries.get(p).map(|(_, id)| (p, id)))
@@ -727,7 +909,7 @@ fn blobs(
     for some in asked.chunks(200) {
         let ids: String = some.iter().map(|(_, id)| format!("{id}\n")).collect();
         let args = ["cat-file", "--batch"];
-        let run = GitRun::judged().cwd(root).stdin(ids.as_bytes());
+        let run = repo.git().stdin(ids.as_bytes());
         let given = output(run, &args, root)?;
         let mut rest = given.as_slice();
         for (path, id) in some {
@@ -762,15 +944,17 @@ enum Differs {
 
 /// Those of `paths` whose content in the checkout is not the committed one beyond
 /// line endings, or cannot be read.
-fn differing(
-    root: &Path,
+fn differing<'a>(
+    repo: impl Into<Repo<'a>>,
     head: &Entries,
     paths: &BTreeSet<PathBuf>,
 ) -> Result<BTreeMap<PathBuf, Differs>, DiscoveryError> {
+    let repo = repo.into();
+    let root = repo.root;
     let paths: Vec<PathBuf> = paths.iter().cloned().collect();
     let mut out = BTreeMap::new();
     for some in paths.chunks(200) {
-        let committed = blobs(root, head, some)?;
+        let committed = blobs(repo, head, some)?;
         for path in some {
             let at = root.join(path);
             let link = head.get(path).is_some_and(|(mode, _)| mode == LINK) && is_link(&at);
@@ -930,11 +1114,11 @@ mod tests {
         assert_eq!(crate::remedy(&three), "refs/remotes/main");
     }
 
-    /// A read of what the commit holds only a pointer or a link to is said, never
-    /// left out.
+    /// What the commit holds only a pointer or a link to is compared or said. What
+    /// it does not hold at all is said where it decides something.
     #[cfg(unix)]
     #[test]
-    fn a_file_the_commit_does_not_hold_cannot_be_compared() {
+    fn a_file_the_commit_does_not_hold_is_said_where_it_decides_something() {
         let scratch = Scratch::new().unwrap();
         let elsewhere = Scratch::new().unwrap();
         let dir = scratch.0.canonicalize().unwrap();
@@ -952,23 +1136,38 @@ mod tests {
         git(&["update-index", "--add", "--cacheinfo", &entry]);
         git(&["commit", "-q", "-m", "c"]);
         std::fs::create_dir(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("sub/b"), "b\n").unwrap();
+        for name in ["sub/b", "generated", "record", "decisive"] {
+            std::fs::write(dir.join(name), "b\n").unwrap();
+        }
+        let records = [PathBuf::from("record")];
         for pushed in [true, false] {
             let mut changes = crate::changed_paths_since(&dir, "HEAD").unwrap();
             let mut reads = Reads::watch(&dir, &mut changes, pushed).unwrap();
-            for name in ["a", "out/b", "sub/b", "none", ".git/HEAD"] {
+            for name in [
+                "a",
+                "out/b",
+                "sub/b",
+                "none",
+                ".git/HEAD",
+                "generated",
+                "record",
+            ] {
                 let _ = crate::read_to_string(&dir.join(name));
             }
-            let found = reads.not_as_committed([]).unwrap();
-            let said: Vec<(&str, bool)> = found
-                .iter()
-                .map(|f| (f.path.to_str().unwrap(), f.why.contains("does not hold it")))
-                .collect();
-            assert_eq!(said, [("out/b", true), ("sub/b", true)], "{found:?}");
+            let _ = crate::read_to_decide(&dir.join("decisive"));
+            let found = reads.not_as_committed([], &records).unwrap();
+            let said: Vec<&str> = found.iter().map(|f| f.path.to_str().unwrap()).collect();
+            let want: &[&str] = if pushed {
+                &["decisive", "out/b", "record", "sub/b"]
+            } else {
+                &["out/b", "sub/b"]
+            };
+            assert_eq!(said, want, "{found:?}");
             // Who vouches for a configuration there is decided elsewhere.
             reads.configuration(Path::new("out/b"));
             reads.configuration(Path::new("sub/b"));
-            assert_eq!(reads.not_as_committed([]).unwrap(), []);
+            let found = reads.not_as_committed([], &records).unwrap();
+            assert_eq!(found.len(), want.len() - 2, "{found:?}");
         }
     }
 }

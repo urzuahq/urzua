@@ -583,3 +583,114 @@ fn the_issue_snapshot_is_compared_too() {
     );
     assert_refused_both_ways(&dir, "snapshot", "refs.json");
 }
+
+fn with_claims(config: &str) -> String {
+    config.replace(
+        "diff.decider-required: error",
+        "diff.decider-required: error, claim.status-agreement: {level: error, claim_paths: [notes], closed_statuses: [Accepted]}",
+    )
+}
+
+/// What an earlier step wrote decides nothing where it is no record, the
+/// configuration or the input of a gate or a waiver, git-ignored or not.
+#[test]
+fn a_file_the_commit_does_not_hold_refuses_only_where_it_decides_something() {
+    let config = with_claims(CONFIG);
+    let files = [
+        (".urzua/config.yaml", &*config),
+        (".gitignore", "docs/adr/index.md\nnode_modules\n"),
+        (ADR, &*record("Proposed")),
+        ("notes/a.md", "x\n"),
+    ];
+    let dir = repo("generated", &files);
+    commit(&dir, &[(ADR, &record("Accepted"))]);
+    for name in [
+        "docs/adr/index.md",
+        "docs/adr/README.md",
+        "docs/adr/ADR-7-draft.md",
+        "notes/node_modules/x/README.md",
+        "notes/generated.md",
+    ] {
+        write(&dir, name, "x\n");
+    }
+    let (code, v) = check(&dir, "alice");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(check(&dir, "mallory").0, 1);
+
+    write(&dir, "docs/adr/ADR-7-draft.md", &record("Proposed"));
+    git(&dir, &["add", "docs/adr/ADR-7-draft.md"]);
+    let (code, v) = check(&dir, "alice");
+    assert_eq!(code, 2, "a staged record: {v}");
+    let error = v["error"].as_str().unwrap();
+    for said in ["ADR-7-draft.md (the commit does not hold it)", "remove"] {
+        assert!(error.contains(said), "{error}");
+    }
+    git(&dir, &["rm", "-q", "-f", "docs/adr/ADR-7-draft.md"]);
+
+    write(&dir, ".urzua/templates/waiver.md", "# T\n");
+    let (code, v) = check(&dir, "alice");
+    assert_eq!(code, 2, "the waiver template: {v}");
+    assert!(v["error"].as_str().unwrap().contains("templates/waiver.md"));
+}
+
+/// A repository whose claims are in the submodule `notes`, and its record
+/// directory `docs/rfc` one too.
+fn with_submodules(name: &str, inner: &[(&str, &str)]) -> (common::TempDir, common::TempDir) {
+    let sub = repo(&format!("{name}-sub"), inner);
+    let config = with_claims(CONFIG).replace(
+        "record_types:\n",
+        "record_types:\n  rfc:\n    dir: docs/rfc\n    required_fields: [Status]\n    statuses: {values: [Proposed, Accepted]}\n",
+    );
+    let files = [
+        (".urzua/config.yaml", &*config),
+        (ADR, &*record("Proposed")),
+    ];
+    let dir = repo(name, &files);
+    for at in ["notes", "docs/rfc"] {
+        let url = sub.path().to_str().unwrap();
+        let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+        git(&dir, &[&add[..], &["add", url, at]].concat());
+    }
+    git(&dir, &["commit", "-q", "-m", "submodules"]);
+    git(&dir, &["tag", "-f", "start"]);
+    write(&dir, ADR, &record("Accepted"));
+    git(&dir, &["commit", "-q", "-a", "-m", "accepted"]);
+    (dir, sub)
+}
+
+#[test]
+fn a_file_in_a_submodule_is_compared_with_the_commit_named_for_it() {
+    let files = [("a.md", "a\n"), ("RFC-1-x.md", &*record("Accepted"))];
+    let (dir, _sub) = with_submodules("submodule", &files);
+    for (who, want) in [("alice", 0), ("mallory", 1)] {
+        let (code, v) = check(&dir, who);
+        assert_eq!(code, want, "{who}: {v}");
+        assert_eq!(v["files_examined"], 1, "no record is read there: {v}");
+    }
+    assert_eq!(check_locally(&dir).0, 0);
+    write(&dir, "notes/generated/README.md", "x\n");
+    write(&dir, "notes/a.md", "a\r\n");
+    let (code, v) = check(&dir, "alice");
+    assert_eq!(code, 0, "neither is another content of the commit: {v}");
+
+    write(&dir, "notes/a.md", "b\n");
+    let said = "notes/a.md (it differs from the commit of its submodule)";
+    assert_refused_both_ways(&dir, "edited", said);
+    git(&dir.join("notes"), &["commit", "-q", "-a", "-m", "b"]);
+    assert_refused_both_ways(&dir, "moved", "git submodule update");
+    git(&dir, &["add", "notes"]);
+    git(&dir, &["commit", "-q", "-m", "moved"]);
+    let (code, v) = check(&dir, "alice");
+    assert_eq!(code, 0, "the pointer names it: {v}");
+
+    let git_file = dir.join("notes/.git");
+    std::fs::remove_file(git_file).unwrap();
+    assert_refused_both_ways(&dir, "no repository", "not checked out");
+}
+
+#[test]
+fn a_submodules_own_attributes_hide_nothing() {
+    let files = [("a.md", "x $Id$\n"), (".gitattributes", "*.md ident\n")];
+    let (dir, _sub) = with_submodules("sub-attributes", &files);
+    assert_refused_both_ways(&dir, "ident", "notes/a.md (it differs");
+}

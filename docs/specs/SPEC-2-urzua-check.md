@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.242'
+Version: '0.243'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:9c2f96e8b4fbf98c3b584f9ee9734d6b4e4370ffad4e142c7d8951a309b9da17, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:ab3c8267eba790d51baf43f496f78241f514ede3eee2c905a00f7a72d8a3c95f, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -260,14 +260,20 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   the file and the reason. Line endings do not count (`\r\n` for `\n`; a `\r` alone is content), so a CRLF checkout is
   judged as before, and a file no reader opened is not compared.
   - With `--actors` or `--actors-expected` the run judges a pushed commit. Any difference refuses, an uncommitted edit
-    included; so does a file `HEAD` does not hold, one that cannot be compared, and a record of `HEAD` missing from the
-    checkout.
+    included; so does one that cannot be compared, and a record of `HEAD` missing from the checkout. A file `HEAD` does
+    not hold refuses where the run took it as a record, the configuration, or the input of a gate or a waiver (the
+    protected-paths judge's content, the waiver type's template). Any other, such as an index a build step wrote into a
+    record directory, ignored or not, does not.
   - Without them an edit is judged as it is. A difference is an edit when git lists the file as changed and its content is
     neither what a checkout of `HEAD` gives nor what an attribute made of the merge base's. git makes both again from the commits
     alone, attributes included. Any other difference refuses, and so does every one under a committed `.gitattributes`
     that is a link or whose own checkout is not its blob.
-  - A file reached inside a submodule or out of the repository has no copy in the commit and refuses in both, but for the
-    configuration, for which `SPEC-3` says when it is judged.
+  - A file in a submodule is compared, in both, with the submodule's commit that `HEAD` names. It refuses when the
+    submodule is checked out at another commit or has no repository of its own there, and when the content differs, an
+    edit included: that is another repository's edit. A file that commit does not hold is treated as one `HEAD` does not
+    hold. No record is read from a submodule.
+  - A file a committed link leads to out of the repository has no copy in the commit and refuses in both. For the
+    configuration, in a submodule or outside, `SPEC-3` says when it is judged.
   - `working-tree-encoding` and `ident` thus refuse where they alter a file that is read; an `ident` file with no `$Id$`
     is not altered. A `filter` driver does too, except for evidence under it and neither of the others of which only the
     hash of the whole file is taken: the pin then holds the hash of what the driver gives, and a different result shows
@@ -2146,3 +2152,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3caa15589caa -> e476f3e1e153. Reason: check.rs: a base run notes what it reads and refuses at the end when a file read is not as committed, and an error resolving the base commit is no longer dropped; both are described in this version **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Bumped to `0.242`. What is judged is what is committed: a run with `--actors` or `--actors-expected` refuses every difference from the commit in a file it read, uncommitted edits included; what a checkout shows is made again by git from the commit; the issue snapshot is compared; what cannot be compared refuses. **Why:** the fifth review of pull request 928; `BUG-319`. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` e476f3e1e153 -> 9c2f96e8b4fb. Reason: check.rs: a base run told of actors refuses every difference from the commit in what it read, any other one still judges edits, and the issue snapshot is read through the noting reader; all three are described in this version **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Bumped to `0.243`. A file the commit does not hold refuses only where the run took it as a record, the configuration or the input of a gate or a waiver; a file in a submodule is compared with the submodule's commit instead of refused. **Why:** the sixth review of pull request 928: a generated file in a record directory, and claims in a submodule, refused runs that passed. `BUG-319`. | **substantive** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 9c2f96e8b4fb -> ab3c8267eba7. Reason: check.rs: a base run told of actors passes its records to the comparison with the commit, the waiver template is read as the input of a waiver, and the refusal's advice names files the commit does not hold; described in this version **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

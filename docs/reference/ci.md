@@ -55,7 +55,7 @@ would judge that one.
 short name that more than one ref answers to, and lists them.
 
 **What is judged is what is committed.** With `--actors` or `--actors-expected`, `check --base` refuses (exit 2) when a
-file it read differs from the commit, is not in it or is missing, and names the file: an earlier step that edits a
+file it read differs from the commit, or a record is missing or not in it, and names the file: an earlier step that edits a
 record, or a `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) on one. Line endings do not count, nor
 does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is what is committed").
 

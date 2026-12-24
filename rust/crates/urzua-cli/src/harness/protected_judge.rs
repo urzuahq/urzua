@@ -120,7 +120,7 @@ pub(crate) fn read_text(root: &Path, rel: &Path) -> Result<Option<String>, Strin
             Err(e) => return Err(format!("{} could not be read ({e})", rel.display())),
         }
     }
-    let bytes = urzua_io::read_bytes(&at)
+    let bytes = urzua_io::read_to_decide(&at)
         .map_err(|e| format!("{} could not be read ({e})", rel.display()))?;
     String::from_utf8(bytes)
         .map(Some)
