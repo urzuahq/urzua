@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::fix::pin::Replaced;
+use crate::placeholders::ATTEST_REASON;
 use crate::report::{census_records, Outcome};
 
 /// One evidence citation: where it sits (the evidence field, or a Done-means
@@ -422,7 +423,9 @@ fn collapsed(base: &[Pin], head: &[Pin], j: usize) -> bool {
 
 /// The command that writes the row a problem lacks, for its message.
 fn remedy(p: &Problem, record: &str) -> String {
-    let tail = "--actor agent --reason \"<why the claim still holds>\"` (`--actor human` when a person runs it)";
+    let tail = format!(
+        "--actor agent --reason \"{ATTEST_REASON}\"` (`--actor human` when a person runs it)"
+    );
     match p.variant {
         "pin-changed-unattested" => format!(
             "put the merge base's pin back, then re-pin with `urzua fix --rebaseline --apply --ids {record} {tail}"

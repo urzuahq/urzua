@@ -24,8 +24,8 @@ The secrets are named exactly `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_K
    - block force pushes and deletions;
    - have an empty bypass list.
 6. Confirm that the `release` branch and `v*` tags are unrestricted. A rule covering `release` blocks the
-   workflow's force-push of that branch, and a rule covering `v*` blocks the tag push that `knope release`
-   makes with `GITHUB_TOKEN` in `publish-release.yml`.
+   workflow's force-push of that branch, and a rule covering `v*` blocks the tag that `publish-release.yml`
+   creates with `GITHUB_TOKEN`.
 7. Let `prepare-release` open the release pull request on the next push to `main` that carries a changeset,
    and check that `ci` runs on it without approval.
 

@@ -660,30 +660,38 @@ fn a_write_that_fails_leaves_neither_record_changed() {
     }
 }
 
-/// An edit the record's own YAML would read otherwise is caught before a byte is
-/// written: here a comment after the value would swallow the added id.
+/// A comment after a value stays; a header no line edit can keep whole is
+/// refused before a byte is written.
 #[test]
-fn an_edit_the_record_would_not_read_back_is_refused() {
+fn a_comment_is_kept_and_an_edit_the_record_would_not_read_back_is_refused() {
+    let files = |fields: &str| {
+        [
+            (OLD, record(1, "Accepted", fields)),
+            (NEW, record(2, "Accepted", "")),
+            (THIRD, record(3, "Accepted", "Replaces: ADR-1\n")),
+        ]
+    };
     let dir = repo(
         "comment",
         &config(TWO, KEY, ""),
-        &[
-            (OLD, record(1, "Accepted", "Replaced-by: ADR-3 # by hand\n")),
-            (NEW, record(2, "Accepted", "")),
-            (THIRD, record(3, "Accepted", "Replaces: ADR-1\n")),
-        ],
+        &files("Replaced-by: ADR-3 # by hand\n"),
     );
-    let before = all(&dir);
     let (code, report) = apply(&dir, "ADR-1", "ADR-2");
-    assert_eq!(code, 2, "{report}");
-    assert!(
-        report["error"]
-            .as_str()
-            .unwrap()
-            .contains("would not read back"),
-        "{report}"
-    );
-    assert_eq!(all(&dir), before);
+    assert_eq!(code, 0, "{report}");
+    assert!(text(&dir, OLD).contains("\nReplaced-by: ADR-3, ADR-2 # by hand\n"));
+
+    for fields in ["\"Replaced-by\": ADR-3\n", "Replaced-by: >-\n  ADR-3\n"] {
+        let dir = repo("refused", &config(TWO, KEY, ""), &files(fields));
+        let before = all(&dir);
+        let (code, report) = apply(&dir, "ADR-1", "ADR-2");
+        assert_eq!(code, 2, "{report}");
+        let error = report["error"].as_str().unwrap();
+        assert!(
+            error.contains("by hand") && error.contains("neither record is changed"),
+            "{report}"
+        );
+        assert_eq!(all(&dir), before);
+    }
 }
 
 /// The arguments alone say which record is old: neither the number nor the type

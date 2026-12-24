@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use urzua_core::config::{Config, RelationRole};
 use urzua_core::fix::evidence_add::add_locators;
-use urzua_core::fix::PinRead;
+use urzua_core::fix::{PinRead, RecordForm};
 use urzua_core::locator::{self, Locator};
 use urzua_core::record::Record;
 use urzua_core::report::{FixFailure, Notice, NoticeSeverity};
@@ -18,7 +18,8 @@ use urzua_core::reverify::{
 };
 use urzua_core::rules::{self, evidence_text, relation_field_name};
 
-use super::fix_pin::{first_pin_categories, log_shape, PinEntryReport, PinOutcome, Write};
+use super::fix_conflicts::read_for_edit;
+use super::fix_pin::{first_pin_categories, PinEntryReport, PinOutcome, Write};
 use crate::session::Session;
 
 /// One record a trailer names and the locators the commit proposes for it.
@@ -207,7 +208,8 @@ fn stage(
     read: &dyn Fn(&Locator) -> PinRead,
 ) -> Result<Staged, String> {
     let field = relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
-    let text = add_locators(content, field, proposed)?;
+    let form = RecordForm::of(config, &record.record_type);
+    let text = add_locators(content, &form, field, proposed)?;
     let edited = crate::discovery::parse_prospective_record(config, &record.path, &text)?;
     let review = review_locators(&edited, config, &first_pin_categories(config), read);
     let pins: Vec<FirstPin> = FirstPin::from_review(&review.locators)
@@ -242,11 +244,10 @@ pub(super) fn add_and_pin(
     if proposed.is_empty() {
         return Ok(Some(entry(Vec::new(), "unchanged")));
     }
-    let content = urzua_io::read_to_string(&repo_root.join(&record.path))
-        .map_err(|e| format!("could not read: {e}"))?;
+    let content = read_for_edit(repo_root, &record.path)?;
     let staged = stage(&content, record, proposed, config, read)?;
     if let Some(w) = write {
-        let (id, shape) = log_shape(config, record);
+        let form = RecordForm::of(config, &record.record_type);
         w.apply(record, |text, (today, att, reason)| {
             let s = stage(text, record, proposed, config, read)?;
             let plan = ReverifyPlan {
@@ -255,7 +256,7 @@ pub(super) fn add_and_pin(
                 repins: &[],
                 renewal: None,
             };
-            apply_reverify(&s.text, &plan, today, att, reason, &id, &shape)
+            apply_reverify(&s.text, &plan, today, att, reason, &form)
         })?;
     }
     let pins = staged
