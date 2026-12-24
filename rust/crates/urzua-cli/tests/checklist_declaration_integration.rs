@@ -297,7 +297,7 @@ fn a_named_requirement_rule_keeps_its_level_and_no_entry_reports_as_before() {
 fn doctor_warns_of_a_declared_requirement_whose_rule_is_off() {
     let dir = repo(
         "doctor-off",
-        &requirement_config("  status.required-field-missing: off\n"),
+        &requirement_config("  status.required-field-missing: off\n  section.required: warn\n"),
         &[],
     );
     let (_, report) = run(&dir, &["doctor"]);
@@ -314,7 +314,11 @@ fn doctor_warns_of_a_declared_requirement_whose_rule_is_off() {
         "{message}"
     );
 
-    let on = repo("doctor-on", &requirement_config(""), &[]);
+    let on = repo(
+        "doctor-on",
+        &requirement_config("  section.required: warn\n"),
+        &[],
+    );
     let (_, report) = run(&on, &["doctor"]);
     assert!(
         !report["checks"]
@@ -324,6 +328,24 @@ fn doctor_warns_of_a_declared_requirement_whose_rule_is_off() {
             .any(|c| c["check"] == "declared-entry-rule-off"),
         "{report}"
     );
+}
+
+#[test]
+fn doctor_warns_of_required_sections_while_their_rule_is_off_or_absent() {
+    for (name, rule, warned) in [
+        ("absent", "", true),
+        ("off", "  section.required: off\n", true),
+        ("info", "  section.required: info\n", false),
+    ] {
+        let dir = repo(&format!("sections-{name}"), &requirement_config(rule), &[]);
+        let (_, report) = run(&dir, &["doctor"]);
+        let said = report["checks"].as_array().unwrap().iter().any(|c| {
+            c["check"] == "declared-entry-rule-off"
+                && c["status"] == "warn"
+                && c["message"].as_str().unwrap().contains("sections.required")
+        });
+        assert_eq!(said, warned, "{name}: {report}");
+    }
 }
 
 // ------------------------------------------------------ evidence clauses
