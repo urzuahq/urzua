@@ -32,8 +32,15 @@ fail() { echo "::error::base authority gate: $1"; exit 2; }
 [ -s "$config" ] || fail "no base configuration at $config"
 git rev-parse --verify --quiet "origin/$base^{commit}" >/dev/null \
   || fail "origin/$base is not in the head checkout (fetch-depth: 0 is required)"
-changed="$(git diff --no-renames --name-only -z "origin/$base...HEAD" | jq -Rsc 'split("\u0000") | map(select(. != ""))')" \
+# Read and compared by the shell, byte for byte: jq takes a list of any length
+# neither as an argument nor as raw text without a limit or a change to it.
+export LC_ALL=C
+tmp="$(mktemp -d)" || fail "no temporary directory"
+trap 'rm -rf "$tmp"' EXIT
+git diff --no-renames --name-only -z "origin/$base...HEAD" >"$tmp/changed" \
   || fail "could not list the paths changed against origin/$base"
+declare -A changed=()
+while IFS= read -r -d '' path; do changed["$path"]=1; done <"$tmp/changed"
 
 args=(--config "$config" check --base "origin/$base" --rules "$rule,$read_rules")
 [ -n "$actors" ] && args+=(--actors "$actors")
@@ -43,7 +50,8 @@ case "$code" in
   0 | 1) ;;
   *) fail "urzua check could not run (exit $code): $(jq -r '[.notices[]?.message] | join("; ")' "$report" 2>/dev/null)" ;;
 esac
-jq -e 'type == "object"' "$report" >/dev/null 2>&1 || fail "the report is not JSON"
+jq -e 'type == "object" and (.findings | type) == "array" and all(.findings[]; type == "object" and (.rule | type) == "string")' \
+  "$report" >/dev/null 2>&1 || fail "the report is not JSON with a list of findings"
 
 for r in $rule ${read_rules//,/ }; do
   status="$(jq -r --arg r "$r" '[.rules_executed[]? | select(.rule == $r)]
@@ -56,15 +64,27 @@ echo "(the configuration loaded is the base revision's, so a notice's \"head tab
 jq -r --arg r "$rule" '.rules_executed[] | select(.rule == $r) | .population
   | "examined \(.examined) gated of \(.eligible) changed path(s)"' "$report"
 
-# A read rule's finding with no file cannot be placed outside the change, so it blocks.
+# Each finding that blocks, or does when its file is one the change touches:
+# its file, then its annotation, each ended by a NUL. A read rule's finding with
+# no file cannot be placed outside the change, so it blocks.
 # shellcheck disable=SC2016 # a jq program, expanded by jq
-blocking='($reads | split(",")) as $reads
-  | [.findings[]? | select(.severity != "info")
-     | select((.rule == $r and (.waived // null) == null)
-       or ((.rule | IN($reads[])) and ((.file // "") as $f | $f == "" or ($changed | index([$f])))))]'
-jq -r --arg r "$rule" --arg reads "$read_rules" --argjson changed "$changed" "$blocking"'[]
-  | "::error file=\(.file // "")::\(.rule): \(.message | gsub("\n"; " "))"' "$report"
-count="$(jq --arg r "$rule" --arg reads "$read_rules" --argjson changed "$changed" "$blocking | length" "$report")"
+jq -j --arg r "$rule" --arg reads "$read_rules" '
+  def data: gsub("\u0000"; "") | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+  def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
+  ($reads | split(",")) as $reads
+  | .findings[] | select(.severity != "info")
+  | (.rule == $r and (.waived // null) == null) as $gate
+  | select($gate or (.rule | IN($reads[])))
+  | (if $gate then "" else (.file // "" | gsub("\u0000"; "")) end), "\u0000",
+    "::error file=\(.file // "" | property)::\(.rule): \(.message // "" | data)", "\u0000"' \
+  "$report" >"$tmp/findings" || fail "the findings could not be read"
+count=0
+while IFS= read -r -d '' path; do
+  IFS= read -r -d '' annotation || fail "the findings could not be read"
+  [ -z "$path" ] || [ -n "${changed["$path"]+x}" ] || continue
+  printf '%s\n' "$annotation"
+  count=$((count + 1))
+done <"$tmp/findings"
 if [ "$count" -gt 0 ]; then
   echo "base authority gate: $count blocking finding(s), judged by the base branch's build"
   exit 1

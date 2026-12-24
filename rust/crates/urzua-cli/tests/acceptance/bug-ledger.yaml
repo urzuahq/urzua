@@ -150,5 +150,7 @@
   reason: "urzua harness record amend-finish refusing a plain-table revision log; it diffs the work tree against HEAD of a git repository and stages the file, which no case invocation (args over a fixed corpus with no commit history) can drive, so lifecycle_commands_integration plants the plain-table record and runs it"
 - bug: BUG-220
   reason: "a release public before its archives are attached; the order of jobs in the release workflow, which release_order_integration.rs runs, not a corpus state"
+- bug: BUG-313
+  reason: "how the decider gate's shell script reads a long list of changed paths; no urzua command runs that script, whose planted cases are the evidence"
 - bug: BUG-305
   reason: "two runs of the decider gate on one commit cancelling each other; GitHub's scheduling of a workflow, which decider_workflow_integration.rs reads, not a corpus state"
