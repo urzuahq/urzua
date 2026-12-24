@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4K2QQFBGS4V1FDFGWW
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-io/src/lib.rs@sha256:09a3c16e0fcc0363ebe1d07e4e19476b191155b359c415aad13e8ef416af4655, test:rust/crates/urzua-io/src/lib.rs@sha256:09a3c16e0fcc0363ebe1d07e4e19476b191155b359c415aad13e8ef416af4655
+Realized-by: code:rust/crates/urzua-io/src/lib.rs@sha256:915ef10a6e0c1ecd0788bcaab00ad4f27a4d30bcb88996031af7c616f2742003, test:rust/crates/urzua-io/src/lib.rs@sha256:915ef10a6e0c1ecd0788bcaab00ad4f27a4d30bcb88996031af7c616f2742003
 Date: 2026-09-06
 Accepted-on: 2026-09-06
 Author: beauwilliams
@@ -168,3 +168,4 @@ surface.
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` 10f753829bd5 -> e2594e08d3f5. Reason: cargo fmt rewrapped index_link_text in urzua-io lib.rs and the type-directory test's argument list; no behavior or assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` e2594e08d3f5 -> b7e81a105464. Reason: lib.rs gains read_at_commit_through_links and its test; no existing function changed (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` b7e81a105464 -> 09a3c16e0fcc. Reason: lib.rs: read_at_commit_through_links takes a path with `..`; no other function changed (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` 09a3c16e0fcc -> 915ef10a6e0c. Reason: lib.rs gains directory_at_commit; no existing function changed (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

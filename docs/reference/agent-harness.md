@@ -313,7 +313,8 @@ harness:
 ```
 
 The person is asked only when all of these hold: an agent's Write, Edit or MultiEdit moves one existing record from one
-status into another that exactly one gate reserves; the path as written is the record's path; the Claude Code permission
+status into another that exactly one gate reserves; the path as written is the record's path; no other gate covers the write under another name (the file a link or
+a hard link leads to); the Claude Code permission
 mode is `default`; the call comes from the main session; no override is named for the call; and the session's name (the
 `gh` login, else `git config user.name`) is a login in the gate's decider group. Anything else is answered exactly as
 without the mode, or refused with what to do (a move more than one gate reserves goes through a pull request).

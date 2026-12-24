@@ -62,12 +62,15 @@ change that did not touch it.
   hide the dangling reference it leaves behind.
 - **References still resolve against the whole tracked corpus**, not just the changed files.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
-- **Who may decide is read from the base, or not at all.** Under `authority.decider_table: base` or `both`,
-  a base whose configuration exists and cannot be read is a `not-run` report (exit 2) that names the cause.
+- **The base's configuration is read from the base, or the run refuses.** When the base has the configuration and it
+  cannot be read, the report is `not-run` (exit 2) and names the cause, whether or not anything is gated. The one
+  exception is a file the repository only links to (outside it, or in a submodule): it is judged as it is, with a
+  warning notice, while the change leaves every link and submodule pointer on the way alone. Text that can be read
+  but does not load refuses only where the head or the base may gate something. `SPEC-3`, "Reading the base's
+  configuration", has every case.
   A base with nothing at the `--config` path is judged by its default configuration beside the head's, where that
   declares `authority`. A base with no configuration, or no `authority`, is judged by the head's table with an info notice, and a
-  `--config` file outside the repository is judged as given with a warning notice (`SPEC-3`, "Reading the
-  base's configuration").
+  `--config` file outside the repository is judged as given with a warning notice.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.
@@ -191,7 +194,8 @@ and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, e
 tree's configuration differs. A gate the head declares and that revision does not is not reported;
 where that revision declares no `authority`, or the configuration is a file outside the repository, the
 rule is `not-applicable`. A `--base` revision whose configuration exists and cannot be read refuses the
-run (exit 2) where a gate or `decider_table: base` is declared; the message says how to repair it.
+run (exit 2), except for a file the repository only links to and the change leaves the way to alone, where the
+rule is `not-applicable` too.
 
 The same revision decides what a record is: its type (by the directories that revision's
 configuration gives each type) and its status field come from that configuration too, so a change

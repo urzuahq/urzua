@@ -909,6 +909,28 @@ pub fn read_at_commit_through_links(
     }
 }
 
+/// Whether `path` led to a directory at `commit`, its links followed. What
+/// cannot be told (a link out of the tree or to nothing in it, a place in a
+/// submodule, a git that does not answer) counts as one.
+pub fn directory_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool {
+    let asked = format!("{commit}:{}\n", path.display());
+    let Ok(out) = GitRun::new()
+        .args(["cat-file", "--batch-check", "--follow-symlinks"])
+        .cwd(repo_root)
+        .stdin(asked.as_bytes())
+        .output()
+    else {
+        return true;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().next().unwrap_or_default();
+    match line.split(' ').collect::<Vec<_>>().as_slice() {
+        ["loop", _] | [_, "blob", _] => false,
+        ["notdir", _] | [.., "missing"] => absent_at_commit(repo_root, commit, path).is_err(),
+        _ => true,
+    }
+}
+
 /// `Ok(None)` when no entry of `commit`'s tree explains why git gave nothing at
 /// `path`: git words a path that was never there, one inside a submodule and a
 /// file whose object is gone the same way.

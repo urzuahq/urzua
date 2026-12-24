@@ -865,10 +865,27 @@ fn gate_denial(
         },
     };
     let mut notes = Vec::new();
-    let denial = names.iter().chain(linked.iter()).find_map(|rel| {
-        gate::judge(repo_root, loaded, rel, content, call, &mut notes)
-            .map(|denial| denied(&denial, &rel.to_string_lossy(), request))
+    let mut denials = names.iter().chain(linked.iter()).filter_map(|rel| {
+        gate::judge(repo_root, loaded, rel, content, call, &mut notes).map(|d| (rel, d))
     });
+    let first = denials.next().map(|(rel, mut denial)| {
+        // A yes answers for one move of one record, so a write that another
+        // gate covers under another name is not put to the person at all.
+        if denial.gated_move.is_some() {
+            if let Some((other, also)) = denials.find(|(other, _)| *other != rel) {
+                denial.gated_move = None;
+                denial.reason = format!(
+                    "{}. The same write also reaches {}, which is gated too: {}",
+                    denial.reason,
+                    other.display(),
+                    also.reason
+                );
+            }
+        }
+        (rel, denial)
+    });
+    drop(denials);
+    let denial = first.map(|(rel, denial)| denied(&denial, &rel.to_string_lossy(), request));
     if denial.is_none() {
         let mut kept = request.judge_notes.borrow_mut();
         for note in notes {

@@ -16,6 +16,7 @@ const CONFIG: &str = ".urzua/config.yaml";
 const ADR: &str = "docs/adr/ADR-1-a.md";
 const GROUP: &str = "status.decider-group-needed";
 const DECIDER: &str = "diff.decider-required";
+const SWAPPED: &str = "a symbolic link on a way to the directory urzua runs in";
 const VOUCHED: &str = "taken as the caller's copy and not the change's own file";
 
 fn git(dir: &Path, args: &[&str]) {
@@ -178,14 +179,21 @@ fn assert_judged_by_the_base(label: &str, (v, code): (serde_json::Value, i32)) {
     assert_eq!(ran["population"]["examined"], 1, "{label}: {ran}");
 }
 
-fn assert_refused(label: &str, (v, code): (serde_json::Value, i32), cause: &str) {
+const REPAIR: &str = "Repair the configuration on the base branch";
+
+fn assert_refused(label: &str, got: (serde_json::Value, i32), cause: &str) {
+    assert_refused_with(label, got, cause, REPAIR);
+}
+
+fn assert_refused_with(label: &str, (v, code): (serde_json::Value, i32), cause: &str, fix: &str) {
     assert_eq!(code, 2, "{label}: {v}");
     assert_eq!(v["status"], "not-run", "{label}: {v}");
     let error = v["error"].as_str().unwrap();
     assert!(error.contains(cause), "{label}: {error}");
     assert!(
-        error.contains("The change's own table is not used")
-            && error.contains("Repair the configuration on the base branch"),
+        error.contains("The change's own configuration is not used in its place")
+            && error.contains(fix)
+            && (fix == REPAIR) == error.contains(REPAIR),
         "{label}: {error}"
     );
 }
@@ -589,11 +597,7 @@ fn a_working_directory_the_change_moved_refuses_a_relative_path() {
     let from = repo.root().join("sub");
     let relative = format!("../{CONFIG}");
     let got = repo.check(&from, Some(&relative), "mallory");
-    assert_refused(
-        "swapped",
-        got,
-        "a symbolic link to the directory urzua runs in",
-    );
+    assert_refused_with("swapped", got, SWAPPED, "Give --config an absolute path");
     let absolute = repo.root().join("sub").join(&relative);
     let got = repo.check(&from, absolute.to_str(), "mallory");
     assert_eq!(got.1, 1, "{}", got.0);
@@ -651,4 +655,144 @@ fn an_agents_edit_is_refused_by_any_name_a_gated_path_has() {
         }
     }
     assert_eq!(judged, 72);
+}
+
+/// A configuration the repository links to and does not hold is the same file
+/// for the base and the head while the change leaves the way to it alone.
+#[test]
+fn an_unchanged_way_to_a_file_the_repository_does_not_hold_is_judged_by_that_file() {
+    let submodule = |r: &Repo, text: &str| {
+        let sub = r.root().join("shared");
+        std::fs::create_dir_all(&sub).unwrap();
+        git(&sub, &["init", "-q"]);
+        std::fs::write(sub.join("config.yaml"), text).unwrap();
+        git(&sub, &["add", "-A"]);
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        git(&sub, &[&who[..], &["commit", "-q", "-m", "s"]].concat());
+    };
+    for (label, text, who, want) in [
+        ("gated", config(BASE_MODE, "Alice"), "mallory", 1),
+        ("decider", config(BASE_MODE, "Alice"), "alice", 0),
+        ("nothing-gated", ungated(), "mallory", 0),
+    ] {
+        let out = Repo::new(&format!("same-out-{label}"), |r| {
+            r.outside("shared.yaml", &text);
+            r.replace_with_link("conf", ".urzua");
+            r.replace_with_link(CONFIG, "../../../shared.yaml");
+        });
+        for config in [None, Some("conf/config.yaml")] {
+            let (v, code) = out.check(&out.root(), config, who);
+            assert_eq!(code, want, "{label}: {v}");
+            assert_eq!(
+                said(&v, "the file is not the change's own"),
+                label != "nothing-gated",
+                "{label}: {v}"
+            );
+        }
+        out.replace_with_link("conf", "tools");
+        out.write("tools/keep", "");
+        out.replace_with_link("tools/config.yaml", "../../../shared.yaml");
+        let got = out.check(&out.root(), Some("conf/config.yaml"), who);
+        assert_refused(label, got, "leads outside");
+
+        let module = Repo::new(&format!("same-module-{label}"), |r| {
+            submodule(r, &text);
+            r.replace_with_link(CONFIG, "../shared/config.yaml");
+        });
+        for config in [None, Some("shared/config.yaml")] {
+            let (v, code) = module.check(&module.root(), config, who);
+            assert_eq!(code, want, "{label}: {v}");
+        }
+        submodule(&module, &format!("{text}# another commit\n"));
+        for config in [None, Some("shared/config.yaml")] {
+            let (v, code) = module.check(&module.root(), config, who);
+            assert_eq!(code, 2, "{label}: {v}");
+        }
+    }
+}
+
+#[test]
+fn a_link_at_a_path_the_base_did_not_have_does_not_refuse_a_relative_path() {
+    let repo = Repo::new("harmless-links", |r| {
+        plain_base(r);
+        r.write("app/sub/keep", "");
+        r.write("vendor/x/keep", "");
+        r.write("tools/keep", "");
+        r.replace_with_link("cur", "tools");
+    });
+    repo.replace_with_link("self", ".");
+    repo.replace_with_link("vendor/x/me", "../..");
+    repo.replace_with_link("app/pk", "sub");
+    git(&repo.root(), &["add", "-A"]);
+    for (cwd, config) in [
+        ("", CONFIG.to_string()),
+        ("app/sub", format!("../../{CONFIG}")),
+        ("vendor/x", format!("../../{CONFIG}")),
+    ] {
+        for (who, want) in [("alice", 0), ("mallory", 1)] {
+            let (v, code) = repo.check(&repo.root().join(cwd), Some(&config), who);
+            assert_eq!(code, want, "{cwd} {who}: {v}");
+        }
+    }
+    // A link the base had, pointed somewhere the caller does not stand.
+    repo.replace_with_link("cur", "docs");
+    git(&repo.root(), &["add", "-A"]);
+    let config = format!("../../{CONFIG}");
+    let (v, code) = repo.check(&repo.root().join("app/sub"), Some(&config), "alice");
+    assert_eq!(code, 0, "{v}");
+}
+
+/// The caller entered `app/web` through a link the base has; the change points
+/// that link at a tree whose own, unchanged link leads to where it put its file.
+#[test]
+fn a_link_moved_above_the_working_directory_refuses_a_relative_path() {
+    let lay = |r: &Repo| {
+        r.write("conf/u.yaml", &config(BASE_MODE, "Alice"));
+        r.write("real/web/keep", "");
+        r.write("deep/in/web/keep", "");
+        r.replace_with_link("app", "real");
+        r.replace_with_link("tree/web", "../deep/in/web");
+    };
+    let relative = "../../conf/u.yaml";
+    let honest = Repo::new("above-honest", |r| {
+        r.write("tree/keep", "");
+        lay(r)
+    });
+    let from = honest.root().join("app/web");
+    let (v, code) = honest.check(&from, Some(relative), "alice");
+    assert_eq!(code, 0, "{v}");
+    let (v, code) = honest.check(&from, Some(relative), "mallory");
+    assert_eq!(code, 1, "{v}");
+
+    for decoy in [false, true] {
+        let repo = Repo::new(&format!("above-{decoy}"), |r| {
+            r.write("tree/keep", "");
+            if decoy {
+                r.write("deep/conf/u.yaml", &ungated());
+            }
+            lay(r)
+        });
+        repo.replace_with_link("app", "tree");
+        repo.write("deep/conf/u.yaml", &config(BASE_MODE, "mallory"));
+        repo.replace_with_link("self", ".");
+        git(&repo.root(), &["add", "-A"]);
+        let got = repo.check(&repo.root().join("app/web"), Some(relative), "mallory");
+        assert_refused_with("above", got, SWAPPED, "run urzua at the repository's root");
+    }
+
+    // The base has nothing at the path, and no link shows how the caller came.
+    let repo = Repo::new("above-elsewhere", |r| {
+        r.write("tree/keep", "");
+        lay(r)
+    });
+    repo.replace_with_link("app", "docs");
+    repo.write("deep/conf/u.yaml", &config(BASE_MODE, "mallory"));
+    git(&repo.root(), &["add", "-A"]);
+    let got = repo.check(&repo.root().join("deep/in/web"), Some(relative), "mallory");
+    assert_refused_with(
+        "nothing there",
+        got,
+        "has nothing at the path given",
+        "run urzua at the repository's root",
+    );
 }

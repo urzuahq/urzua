@@ -364,29 +364,124 @@ pub(crate) fn config_names(root: &Path, path: &Path) -> Vec<PathBuf> {
     config_place(root, path).names
 }
 
-/// A link at or above a path in `changed` that leads to the working directory or
-/// to a directory above it in the repository: whoever entered the working
-/// directory by that link's name stands somewhere else than the merge base would
-/// have put them. Above, because a directory replaced by a link that is not yet
-/// committed shows only as its files deleted.
-pub(crate) fn link_to_working_directory<'a>(
-    root: &Path,
-    changed: impl IntoIterator<Item = &'a PathBuf>,
-) -> Option<&'a Path> {
-    let here = std::env::current_dir().ok()?.canonicalize().ok()?;
-    let root = root.canonicalize().ok()?;
-    let mut seen: HashSet<&Path> = HashSet::new();
-    changed
-        .into_iter()
-        .flat_map(|rel| rel.ancestors())
-        .filter(|rel| !rel.as_os_str().is_empty() && seen.insert(rel))
-        .find(|rel| {
-            let at = root.join(rel);
-            is_link(&at)
-                && at
-                    .canonicalize()
-                    .is_ok_and(|to| to.starts_with(&root) && here.starts_with(&to))
-        })
+/// One place in the repository that the kernel passes on the way to a path.
+pub(crate) struct Passed {
+    pub at: PathBuf,
+    pub link: bool,
+}
+
+/// Everything in the repository that is passed on the way to `path`, links
+/// followed as they are met. `None` when the walk does not end, or passes a
+/// place in the repository that has no name below the root.
+pub(crate) fn trail(root: &Path, path: &Path) -> Option<Vec<Passed>> {
+    let repo = Root::new(root);
+    let mut walk = Walk::new(&absolute(path), HOPS);
+    let mut out = Vec::new();
+    loop {
+        let (at, link) = match walk.step() {
+            Moved::On => (walk.at.clone(), false),
+            Moved::Through(link) => (link, true),
+            Moved::End => return Some(out),
+            Moved::Lost => return None,
+        };
+        let below = if link { at.parent()? } else { &at };
+        if repo.holds(below) {
+            let at = at.strip_prefix(&repo.path).ok()?.to_path_buf();
+            out.push(Passed { at, link });
+        }
+    }
+}
+
+/// The links a change makes where the merge base had a directory, or a link to
+/// one: the paths by which somebody can have entered the working directory and
+/// stand somewhere else than the merge base would have put them. A link at a path
+/// the merge base did not have is not one: nobody can have been told to use it.
+pub(crate) struct MovedLinks {
+    root: PathBuf,
+    here: PathBuf,
+    moved: Vec<PathBuf>,
+    links: Vec<PathBuf>,
+}
+
+impl MovedLinks {
+    pub(crate) fn new(
+        root: &Path,
+        changed: &HashSet<PathBuf>,
+        tracked: &HashSet<PathBuf>,
+        directory_at_base: impl Fn(&Path) -> bool,
+    ) -> MovedLinks {
+        // A directory replaced by a link that is not yet committed shows only as
+        // its files deleted, so what is above a changed path is looked at too.
+        let mut moved: Vec<PathBuf> = changed
+            .iter()
+            .flat_map(|rel| rel.ancestors())
+            .filter(|rel| !rel.as_os_str().is_empty())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|rel| is_link(&root.join(rel)) && directory_at_base(rel))
+            .map(Path::to_path_buf)
+            .collect();
+        moved.sort();
+        let links = moved.iter().chain(tracked).cloned().collect();
+        MovedLinks {
+            root: root.to_path_buf(),
+            here: absolute(Path::new("")),
+            moved,
+            links,
+        }
+    }
+
+    /// A moved link from which the working directory can be reached, through any
+    /// other links on the way.
+    pub(crate) fn to_working_directory(&self) -> Option<&Path> {
+        if self.moved.is_empty() {
+            return None;
+        }
+        let above = |dir: &Path| -> Vec<PathBuf> {
+            dir.ancestors()
+                .take_while(|a| a.starts_with(&self.root))
+                .map(Path::to_path_buf)
+                .collect()
+        };
+        let leads: Vec<(&PathBuf, PathBuf, PathBuf)> = self
+            .links
+            .iter()
+            .filter_map(|rel| {
+                let at = self.root.join(rel);
+                Some((
+                    rel,
+                    at.canonicalize().ok()?,
+                    at.parent()?.canonicalize().ok()?,
+                ))
+            })
+            .collect();
+        let mut on_the_way: HashSet<PathBuf> = above(&self.here).into_iter().collect();
+        loop {
+            let before = on_the_way.len();
+            for (_, to, from) in &leads {
+                if on_the_way.contains(to) {
+                    on_the_way.extend(above(from));
+                }
+            }
+            if on_the_way.len() == before {
+                break;
+            }
+        }
+        self.moved
+            .iter()
+            .find(|rel| {
+                leads
+                    .iter()
+                    .any(|(link, to, _)| link == rel && on_the_way.contains(to))
+            })
+            .map(PathBuf::as_path)
+    }
+
+    /// Any moved link, when the working directory is below the root.
+    pub(crate) fn any_below_the_root(&self) -> Option<&Path> {
+        let below = self.here != self.root && self.here.starts_with(&self.root);
+        self.moved.first().filter(|_| below).map(PathBuf::as_path)
+    }
 }
 
 #[cfg(all(test, unix))]

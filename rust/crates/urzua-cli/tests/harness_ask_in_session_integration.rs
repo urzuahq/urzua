@@ -1001,3 +1001,48 @@ fn a_crlf_record_keeps_its_line_endings() {
         .unwrap();
     assert!(!c.replace("\r\n", "").contains('\n'), "{c:?}");
 }
+
+/// BUG-314: the person answers for one record, so a write that lands on, or is
+/// hard-linked to, something another gate covers is refused and never asked.
+#[cfg(unix)]
+#[test]
+fn a_write_another_gate_covers_under_another_name_is_not_put_to_the_person() {
+    use std::os::unix::fs::symlink;
+    let gated = config(ASK).replace(
+        "[\".urzua/config.yaml\"]",
+        "[\".urzua/config.yaml\", \"ci\"]",
+    );
+    let dir = repo("two-names", &gated);
+    std::fs::create_dir_all(dir.join("ci/in")).unwrap();
+    std::fs::create_dir_all(dir.join("plain")).unwrap();
+    let six = PROPOSED.replace("ADR-1", "ADR-6");
+    std::fs::write(dir.join("ci/x.md"), &six).unwrap();
+    symlink("../../ci/x.md", dir.join("docs/adr/ADR-6-c.md")).unwrap();
+    symlink("ci/in", dir.join("sub")).unwrap();
+    std::fs::write(dir.join("ci/hard.md"), PROPOSED.replace("ADR-1", "ADR-7")).unwrap();
+    std::fs::hard_link(dir.join("ci/hard.md"), dir.join("docs/adr/ADR-7-d.md")).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "links"]);
+    let ask = |rel: &str, text: &str| {
+        let mut p = payload(&dir, "Write", Some("default"), serde_json::json!({}));
+        p["tool_input"]["file_path"] = serde_json::json!(format!("{}/{rel}", dir.display()));
+        p["tool_input"]["content"] = serde_json::json!(accepted(text));
+        hook(&dir, "edit", &p, "Alice")
+    };
+    // `sub/..` is `ci` to the kernel, so this write creates ci/docs/adr/ADR-1-a.md.
+    std::fs::create_dir_all(dir.join("ci/docs/adr")).unwrap();
+    for (rel, text) in [
+        ("docs/adr/ADR-6-c.md", six.as_str()),
+        ("docs/adr/ADR-7-d.md", &PROPOSED.replace("ADR-1", "ADR-7")),
+        ("sub/../docs/adr/ADR-1-a.md", PROPOSED),
+    ] {
+        let v = ask(rel, text);
+        let (what, why) = decision(&v);
+        assert_eq!(what, "deny", "{rel}: {v}");
+        assert!(why.contains("is a protected path"), "{rel}: {why}");
+    }
+    for rel in ["docs/adr/ADR-1-a.md", "plain/../docs/adr/ADR-1-a.md"] {
+        let v = ask(rel, PROPOSED);
+        assert_eq!(decision(&v).0, "ask", "{rel}: {v}");
+    }
+}

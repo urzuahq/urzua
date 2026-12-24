@@ -27,7 +27,7 @@ use urzua_core::report::{
 };
 use urzua_core::rules;
 
-use crate::base_config::BaseConfig;
+use crate::base_config::{BaseConfig, Refusal, REPAIR};
 use crate::discovery::{
     path_is_inside_repo, read_claim_files, read_index_artifacts, scope_to_requested_paths,
 };
@@ -995,13 +995,14 @@ fn base_pin_level(
         session.config_path.clone(),
     ];
     let undeclared = rules::default_on(rule).map_or(RuleLevel::Off, |d| d.level);
-    let found = files
-        .iter()
-        .find_map(|file| match crate::base_config::read(root, file, changes) {
-            BaseConfig::At(text) | BaseConfig::Instead(text) => Some(Some(text)),
-            BaseConfig::Unreadable(_) => Some(None),
-            BaseConfig::Absent | BaseConfig::Outside | BaseConfig::LedOut(_) => None,
-        });
+    let found =
+        files.iter().find_map(
+            |file| match crate::base_config::read(session, file, changes) {
+                BaseConfig::At(text) | BaseConfig::Instead(text) => Some(Some(text)),
+                BaseConfig::Unreadable(_) | BaseConfig::Unchanged => Some(None),
+                BaseConfig::Absent | BaseConfig::Outside | BaseConfig::LedOut(_) => None,
+            },
+        );
     let Some(text) = found else {
         let mut candidates: Vec<PathBuf> = Vec::new();
         for name in files
@@ -2584,7 +2585,7 @@ fn base_judge_config(
     let root = &session.repo_root;
     let default = crate::discovery::default_config_path(root);
     let names = |file: &Path| crate::repo_path::config_names(root, file);
-    match crate::base_config::read(root, &session.config_path, changes) {
+    match crate::base_config::read(session, &session.config_path, changes) {
         BaseConfig::At(text) => Some((
             names(&session.config_path),
             urzua_core::config::parse(&text).ok()?,
@@ -2595,7 +2596,10 @@ fn base_judge_config(
             Some((both, urzua_core::config::parse(&text).ok()?))
         }
         BaseConfig::Outside => Some((names(&default), session.config.clone())),
-        BaseConfig::Absent | BaseConfig::LedOut(_) | BaseConfig::Unreadable(_) => None,
+        BaseConfig::Absent
+        | BaseConfig::Unchanged
+        | BaseConfig::LedOut(_)
+        | BaseConfig::Unreadable(_) => None,
     }
 }
 
@@ -2799,8 +2803,9 @@ fn load_base_gate(
         }
     };
     let head_wants = head.is_some_and(|a| a.needs_base());
-    let (why, wanted) =
-        match crate::base_config::read(&session.repo_root, &session.config_path, changes)
+    let does_not_load = |why| Refusal { why, fix: REPAIR };
+    let (Refusal { why, fix }, wanted) =
+        match crate::base_config::read(session, &session.config_path, changes)
         {
             BaseConfig::Absent => return BaseGate::from_config_text(None, rule),
             BaseConfig::Outside => {
@@ -2812,11 +2817,20 @@ fn load_base_gate(
                     ),
                 ))
             }
-            BaseConfig::LedOut(why) => (why, head_wants),
-            BaseConfig::Unreadable(why) => (why, true),
+            BaseConfig::Unchanged => {
+                return Ok(without_table(
+                    BaseAuthority::Outside,
+                    format!(
+                        "the configuration {} leads to a file outside this repository's tracked files, and the change leaves every link and submodule on the way as the base revision has it, so the file is not the change's own: a gated change is judged by the table in it, the head table of this run. Whoever keeps that file vouches for it",
+                        session.config_path.display()
+                    ),
+                ))
+            }
+            BaseConfig::LedOut(refusal) => (refusal, head_wants),
+            BaseConfig::Unreadable(refusal) => (refusal, true),
             BaseConfig::At(text) => match BaseGate::from_config_text(Some(&text), rule) {
                 Ok(gate) => return Ok(gate),
-                Err(why) => (why, head_wants || declares_authority(&text)),
+                Err(why) => (does_not_load(why), head_wants || declares_authority(&text)),
             },
             BaseConfig::Instead(text) => match BaseGate::from_config_text(Some(&text), rule) {
                 Ok(mut gate) => {
@@ -2825,12 +2839,12 @@ fn load_base_gate(
                     }
                     return Ok(gate);
                 }
-                Err(why) => (why, head_wants || declares_authority(&text)),
+                Err(why) => (does_not_load(why), head_wants || declares_authority(&text)),
             },
         };
     if wanted && judges_by_the_base(scope, selection) {
         return Err(format!(
-            "who may decide a gated change is read from the base revision (authority.decider_table), and it cannot be read there: {why}. The change's own table is not used in its place, so nothing was judged. Repair the configuration on the base branch, or pass --config a copy of the base branch's working configuration kept outside the checkout"
+            "the configuration a change is judged by is read from the base revision, and it cannot be: {why}. The change's own configuration is not used in its place, so nothing was judged. {fix}"
         ));
     }
     Ok(without_table(
@@ -2857,7 +2871,7 @@ fn load_base_record_types(
     notices: &mut Vec<Notice>,
     (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
-    let base = crate::base_config::read(&session.repo_root, &session.config_path, changes);
+    let base = crate::base_config::read(session, &session.config_path, changes);
     let (BaseConfig::At(text) | BaseConfig::Instead(text)) = base else {
         return None;
     };
