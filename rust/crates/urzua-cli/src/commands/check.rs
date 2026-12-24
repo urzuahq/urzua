@@ -995,13 +995,13 @@ fn base_pin_level(
         session.config_path.clone(),
     ];
     let undeclared = rules::default_on(rule).map_or(RuleLevel::Off, |d| d.level);
-    let found = files.iter().find_map(|file| {
-        match crate::base_config::read(root, file, &changes.merge_base) {
-            BaseConfig::At(text) => Some(Some(text)),
+    let found = files
+        .iter()
+        .find_map(|file| match crate::base_config::read(root, file, changes) {
+            BaseConfig::At(text) | BaseConfig::Instead(text) => Some(Some(text)),
             BaseConfig::Unreadable(_) => Some(None),
-            BaseConfig::Absent | BaseConfig::Outside => None,
-        }
-    });
+            BaseConfig::Absent | BaseConfig::Outside | BaseConfig::LedOut(_) => None,
+        });
     let Some(text) = found else {
         let mut candidates: Vec<PathBuf> = Vec::new();
         for name in files
@@ -2582,17 +2582,20 @@ fn base_judge_config(
     changes: &urzua_io::GitChanges,
 ) -> Option<(Vec<PathBuf>, Config)> {
     let root = &session.repo_root;
+    let default = crate::discovery::default_config_path(root);
     let names = |file: &Path| crate::repo_path::config_names(root, file);
-    match crate::base_config::read(root, &session.config_path, &changes.merge_base) {
+    match crate::base_config::read(root, &session.config_path, changes) {
         BaseConfig::At(text) => Some((
             names(&session.config_path),
             urzua_core::config::parse(&text).ok()?,
         )),
-        BaseConfig::Outside => Some((
-            names(&crate::discovery::default_config_path(root)),
-            session.config.clone(),
-        )),
-        BaseConfig::Absent | BaseConfig::Unreadable(_) => None,
+        BaseConfig::Instead(text) => {
+            let mut both = names(&session.config_path);
+            both.extend(names(&default));
+            Some((both, urzua_core::config::parse(&text).ok()?))
+        }
+        BaseConfig::Outside => Some((names(&default), session.config.clone())),
+        BaseConfig::Absent | BaseConfig::LedOut(_) | BaseConfig::Unreadable(_) => None,
     }
 }
 
@@ -2763,16 +2766,18 @@ fn judges_by_the_base(scope: &ReportScope, selection: Option<&[String]>) -> bool
 /// all from the same config text. Read on every run with a diff, whatever the
 /// head declares, because a pull request can drop the head's `authority`, turn
 /// the rule off or lower `fail_on`. A config the base does not have is
-/// `Absent`. One that exists and cannot be read or loaded refuses the run
-/// (BUG-312) where the run judges by it and either side may want the base's table:
-/// the head's would be the change judging itself.
+/// `Absent`. One that exists and cannot be read refuses a run that judges by it
+/// (BUG-312), whatever the head declares: only the base could say that nothing
+/// is gated. One that can be read and does not load refuses where either side
+/// names an `authority`. One found in place of the caller's is judged beside the
+/// head's table, never instead of it.
 fn load_base_gate(
     session: &Session,
     changes: Option<&urzua_io::GitChanges>,
     (scope, selection): (&ReportScope, Option<&[String]>),
     notices: &mut Vec<Notice>,
 ) -> Result<urzua_core::authority::BaseGate, String> {
-    use urzua_core::authority::{declares_authority, BaseAuthority, BaseGate};
+    use urzua_core::authority::{declares_authority, BaseAuthority, BaseGate, DeciderTable};
     let rule = rules::RULE_DIFF_DECIDER_REQUIRED;
     let Some(changes) = changes else {
         return Ok(BaseGate::absent());
@@ -2793,8 +2798,9 @@ fn load_base_gate(
             ..BaseGate::absent()
         }
     };
-    let (why, base_declares) =
-        match crate::base_config::read(&session.repo_root, &session.config_path, &changes.merge_base)
+    let head_wants = head.is_some_and(|a| a.needs_base());
+    let (why, wanted) =
+        match crate::base_config::read(&session.repo_root, &session.config_path, changes)
         {
             BaseConfig::Absent => return BaseGate::from_config_text(None, rule),
             BaseConfig::Outside => {
@@ -2806,13 +2812,22 @@ fn load_base_gate(
                     ),
                 ))
             }
-            BaseConfig::Unreadable(why) => (why, false),
+            BaseConfig::LedOut(why) => (why, head_wants),
+            BaseConfig::Unreadable(why) => (why, true),
             BaseConfig::At(text) => match BaseGate::from_config_text(Some(&text), rule) {
                 Ok(gate) => return Ok(gate),
-                Err(why) => (why, declares_authority(&text)),
+                Err(why) => (why, head_wants || declares_authority(&text)),
+            },
+            BaseConfig::Instead(text) => match BaseGate::from_config_text(Some(&text), rule) {
+                Ok(mut gate) => {
+                    if let BaseAuthority::Declared(table) = &mut gate.authority {
+                        table.decider_table = Some(DeciderTable::Both);
+                    }
+                    return Ok(gate);
+                }
+                Err(why) => (why, head_wants || declares_authority(&text)),
             },
         };
-    let wanted = base_declares || head.is_some_and(|a| a.needs_base());
     if wanted && judges_by_the_base(scope, selection) {
         return Err(format!(
             "who may decide a gated change is read from the base revision (authority.decider_table), and it cannot be read there: {why}. The change's own table is not used in its place, so nothing was judged. Repair the configuration on the base branch, or pass --config a copy of the base branch's working configuration kept outside the checkout"
@@ -2842,11 +2857,8 @@ fn load_base_record_types(
     notices: &mut Vec<Notice>,
     (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
-    let BaseConfig::At(text) = crate::base_config::read(
-        &session.repo_root,
-        &session.config_path,
-        &changes.merge_base,
-    ) else {
+    let base = crate::base_config::read(&session.repo_root, &session.config_path, changes);
+    let (BaseConfig::At(text) | BaseConfig::Instead(text)) = base else {
         return None;
     };
     match urzua_core::config::parse(&text) {

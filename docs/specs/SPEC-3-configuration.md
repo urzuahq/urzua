@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.223'
+Version: '0.224'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:2d69e326f51707cde48e6dc62c4dcf71e2e9a20dc3646e5060df91c32806f9b0, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1571,30 +1571,40 @@ authority:
   doctor` warns (`authority-decider-table`) when gates are declared and the key is not. Any other value is a
   load error.
   Stale base: when the base revision has no `authority` (for example a branch made before the gates were introduced), the head table is judged; a pull request whose head `authority` names its own author as a decider then passes, because that is indistinguishable from the first introduction of `authority`. Branch protection that requires an up-to-date branch, or a merge queue, removes this route by making the base current. (accepted by the maintainer on 2026-11-09)
-  **Reading the base's configuration** (`BUG-312`). The file `check` was given is placed in the repository with
-  symbolic links resolved, on both sides of the comparison: a symlinked parent or temporary directory, a link to
-  the file, and a `..` name the same file as its plain path. It is then read at the merge base under the path as
-  written, through the links the merge base itself holds, and under the path it resolves to where the base has
-  nothing at the first. A change that puts a link where the configuration was is therefore judged by the file the
-  base had there. One of three things follows:
-  1. *The base has no such file, or its file has no `authority` section.* The head table is judged, with the
-     `info` notice, as above.
-  2. *The configuration is in the repository and the base's copy cannot be read*: it does not parse, its
-     `authority`, `fail_on` or `diff.decider-required` entry does not load, or it is a link that leaves the
-     repository, dangles or loops. The same holds for a configuration that a link inside the repository leads
-     out of it, where the base has no file of its own at that path. `check --base` refuses: a `not-run` report,
-     exit 2, that names the cause and the two ways out, repairing the configuration on the base branch or
-     passing `--config` a copy of the base branch's working one kept outside the checkout. It refuses when the
-     head declares `base` or `both`, when the head declares any gate (the base's own mode cannot be known, and
-     it could be the stricter), and when the base's text declares `authority`, whatever the head says. It does
-     not refuse a run that judges no change by the table: a `--rules` selection without `diff.decider-required`
-     and `status.decider-group-needed`, and a `--stdin-path` proposal, which keep the warning notice.
-     Only the entries named here have to load; a base configuration an older build wrote need not load whole.
-  3. *The configuration is outside the repository* and no link inside it leads there. It is taken as the
-     caller's copy, not the change's own file, and judged as the head table; a warning notice says exactly that.
-     **The caller has to guarantee two things**: that the file holds the base branch's configuration, and that
-     nothing the change controls wrote it or chose its path (a step that runs the change's code before the
-     check, a path read from a file in the checkout). urzua can check neither.
+  **Reading the base's configuration** (`BUG-312`). What the caller wrote is asked of the merge base's own tree, not
+  of the checkout: links on the way to the repository are followed, and from the repository's root on the path is
+  taken as written, first with each `..` and link meaning what it means in that tree, then with each `..` taken off
+  the text. A link the change adds or moves therefore cannot send the question to another file. One of four things
+  follows:
+  1. *The merge base has the file.* Its `authority` is the base table; with no `authority` section the head table is
+     judged, with the `info` notice, as above.
+  2. *The merge base has nothing there.* Its default `.urzua/config.yaml` is asked next, and, where that does not
+     declare `authority`, the file the checkout's links lead to. What is found is judged beside the head's table (as
+     `both`), never in place of it. Only when none is found has the base no configuration, and the head table is
+     judged, with the `info` notice.
+  3. *The merge base has the file and it cannot be read, or what the path means is the change's to decide.*
+     `check --base` refuses: a `not-run` report, exit 2, that names the cause and the two ways out, repairing the
+     configuration on the base branch or passing `--config` a copy of the base branch's working one kept outside
+     the checkout. It refuses whatever the head declares when the base's file is a link that leaves the repository,
+     dangles or loops, is in a submodule, is not UTF-8 or cannot be given by git; when a link in the checkout
+     decides what a `..` in the path means and 2 found nothing; and when the path is relative and the
+     change makes a link to the working directory or to one above it, so the caller may stand elsewhere than the
+     base would have put them. It refuses when the text can be read and does not parse, or its `authority`,
+     `fail_on` or `diff.decider-required` entry does not load, and either side may gate something: the head
+     declares `base` or `both` or any gate, or the base's text names `authority`. (With neither, the run is judged:
+     a repository that gates nothing can repair its own broken file.) It refuses on the head's declaration alone
+     when the base has nothing at the path and a link in the checkout leads it outside the repository.
+     A run that judges no change by the table is not refused and keeps the warning notice: a `--rules` selection
+     without `diff.decider-required` and `status.decider-group-needed`, and a `--stdin-path` proposal. Only the
+     entries named here have to load; a base configuration an older build wrote need not load whole.
+  4. *The configuration is outside the repository*, by its text and as the checkout walks it, and no link inside
+     the repository is on the way. It is taken as the caller's copy, not the change's own file, and judged as the
+     head table; a warning notice says exactly that.
+  **What the caller has to guarantee**, since urzua can check none of it: that a file outside the repository holds
+  the base branch's configuration; that nothing the change controls wrote it or chose the path given (a step that
+  runs the change's code before the check, a path read from a file in the checkout); and that urzua runs in a
+  directory of the checkout it means to check, best its root, since a change can turn a subdirectory into a link
+  out of the repository.
   A shallow checkout with no visible merge base stops earlier, as any `--base` run does, with the `git fetch`
   that fixes it.
 - **`waivable`** says whether a waiver record may silence `diff.decider-required` (`ADR-89`, amendment of
@@ -3734,3 +3744,4 @@ proves this configuration produces the three findings.
 > | 2026-12-23 | Bumped to `0.221`. `statuses.superseded`: enable reciprocity with it, a shared pair is read by direction once either type declares it, a two-way claim gets no guessed field, two accepted records are reported only when both types declare it, a move `transitions` forbids is not suggested, and the editor hook lets the replacement be accepted first. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
 > | 2026-12-23 | Bumped to `0.222`. `statuses.superseded` names the command that writes a supersession, `urzua supersede`. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
 > | 2026-12-24 | Bumped to `0.223`. `authority.decider_table`: how the base's configuration is read. The path is placed in the repository with symbolic links resolved and read at the merge base through the base's own links; a base copy that exists and cannot be read refuses the run (exit 2) where a warning and the head table stood; a file outside the repository is judged as the caller's copy, with what the caller has to guarantee. **Why:** `BUG-312`: a configuration named through a symlink was read as outside the repository, so the pull request's own table said who may decide. The refusal changes a sentence of `ADR-89`'s amendment of 2026-11-09, whose own amendment waits for the maintainer. | **substantive** |
+> | 2026-12-24 | Bumped to `0.224`. Reading the base's configuration: the caller's path is asked of the merge base's tree, not the checkout's; a base with nothing at the path is not a base with no configuration while its default file declares `authority`; a base copy that is present and cannot be read refuses whatever the head declares; the caller's guarantees gain the working directory. **Why:** the security review of pull request 928: a `..` through a link the change controls, and a head with no `authority`, passed. `BUG-312`. | **substantive** |

@@ -38,9 +38,12 @@ pinned at an earlier commit, it runs no `--base` check in a queue. A queue run h
 comment and writes no actors file.
 
 **Who may decide is read from the base branch.** Under `authority.decider_table: base` the gate reads the
-configuration as the merge base has it, whatever path or symbolic link names the file. When the base's copy
-exists and cannot be read, the run is `not-run` (exit 2) and the gate fails with the cause: repair the
-configuration on the base branch. A job that hands `check` a copy of the base branch's configuration with
+configuration from the merge base's own tree: the path given is looked up there, not through the links of the
+checkout. When the base has nothing at that path, its default `.urzua/config.yaml` is judged beside the pull
+request's configuration if it declares `authority`. When the base's copy exists and cannot be read, or a link in
+the checkout decides what the path means, the run is `not-run` (exit 2) and the gate fails with the cause:
+repair the configuration on the base branch, or name the file by a plain path. Run urzua at the checkout's root:
+a pull request can turn a subdirectory into a link, and a relative path means something else from there. A job that hands `check` a copy of the base branch's configuration with
 `--config`, kept outside the checkout, is judged by that copy, and a warning notice says so. Such a job must
 take the copy from the base branch, and before any step runs the pull request's own code; urzua cannot check
 either.

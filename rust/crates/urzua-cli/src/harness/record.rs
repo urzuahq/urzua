@@ -198,7 +198,8 @@ fn snapshots(root: &Path) -> PathBuf {
 /// Keyed by the repository-relative path: folder records share one entry file name.
 fn scaffold_of(root: &Path, path: &str) -> PathBuf {
     let given = Path::new(path);
-    let relative = crate::repo_path::enter(root, given).unwrap_or_else(|| given.to_path_buf());
+    let relative =
+        crate::discovery::relative_to_root(root, given).unwrap_or_else(|_| given.to_path_buf());
     let mut key: PathBuf = relative
         .components()
         .filter(|c| matches!(c, std::path::Component::Normal(_)))

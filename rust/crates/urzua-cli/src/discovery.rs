@@ -605,13 +605,14 @@ pub(crate) fn parse_prospective_record(
 }
 
 /// `p` (absolute, or relative to the working directory) as a repo-relative
-/// path, without requiring that it exist. A link on the way to the repository
-/// is followed; one inside it is kept as written (`repo_path::enter`).
+/// path, without requiring that it exist: with `..` taken off the text, or,
+/// where that leaves the repository, as the kernel walks it
+/// (`repo_path::name`).
 pub(crate) fn relative_to_root(
     repo_root: &std::path::Path,
     p: &std::path::Path,
 ) -> Result<PathBuf, String> {
-    crate::repo_path::enter(repo_root, p)
+    crate::repo_path::name(repo_root, p)
         .ok_or_else(|| format!("{} is outside the repository", p.display()))
 }
 

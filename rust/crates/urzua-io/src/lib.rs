@@ -859,7 +859,8 @@ pub fn read_at_commit_if_present(
 /// dangles or loops, a path inside a submodule, a directory, a copy that is not
 /// UTF-8 and an object git cannot give are errors saying so, never `None`:
 /// [`read_at_commit_if_present`] would hand back a link's target text as if it
-/// were the file.
+/// were the file. A `..` in `path` is applied as the commit's tree has it, after
+/// any link before it; such a path is `None` whatever stopped it.
 pub fn read_at_commit_through_links(
     repo_root: &Path,
     commit: &str,
@@ -896,6 +897,13 @@ pub fn read_at_commit_through_links(
                 .map_err(|_| "it is not valid UTF-8".to_string())
         }
         [_, "tree", _] => Err("it is a directory there".to_string()),
+        ["notdir", _] | [.., "missing"]
+            if path
+                .components()
+                .any(|c| c == std::path::Component::ParentDir) =>
+        {
+            Ok(None)
+        }
         ["notdir", _] | [.., "missing"] => absent_at_commit(repo_root, commit, path),
         _ => Err(format!("git answered '{line}'")),
     }
@@ -2127,10 +2135,21 @@ mod tests {
         }
         fs::write(dir.join("real/a.yaml"), "a: 2\n").unwrap();
         let read = |p: &str| read_at_commit_through_links(&dir, "HEAD", Path::new(p));
-        for p in ["real/a.yaml", "file", "dir/a.yaml"] {
+        for p in [
+            "real/a.yaml",
+            "file",
+            "dir/a.yaml",
+            "dir/../real/a.yaml",
+            "real/sub/../a.yaml",
+        ] {
             assert_eq!(read(p), Ok(Some("a: 1\n".to_string())), "{p}");
         }
-        for p in ["nothing", "real/nothing", "real/a.yaml/below"] {
+        for p in [
+            "nothing",
+            "real/nothing",
+            "real/a.yaml/below",
+            "gone/../real/a.yaml",
+        ] {
             assert_eq!(read(p), Ok(None), "{p}");
         }
         for p in [

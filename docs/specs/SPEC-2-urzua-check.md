@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.236'
+Version: '0.237'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:530457cbbe088dcb6e21fec1804f7a5d3dc516c3bb558d046c62573e6a7ff697, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:8fc9c431085dab28d4199375a8ad11dcd23dc3c9611f08cdcb6ace1f19bec2e3, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -835,7 +835,8 @@ an agent from the maintainer. Which revision's table is read is the `authority.d
 file at the merge base, so a pull request cannot widen its own approvers; `both` each gated change under both
 tables. Under `base` and `both` the finding's gate names the table it comes from, a base with no `authority`
 is judged against the head table with an `info` notice, a base whose configuration exists and cannot be read
-refuses the run (`not-run`, exit 2; `SPEC-3`, "Reading the base's configuration"; `BUG-312`), a configuration
+refuses the run (`not-run`, exit 2; `SPEC-3`, "Reading the base's configuration"; `BUG-312`), one that has nothing
+at the caller's path is judged by its default configuration beside the head's where that declares `authority`, a configuration
 outside the repository is judged as the caller's own copy with a warning notice, and the rule's level, options and `fail_on` are the
 stricter of the base's and the head's. Whether a waiver may silence the rule is the `authority.waivable`
 option (`SPEC-3`, `ADR-89` amendment of 2026-11-09, gate waivers): `any` (undeclared) counts any active
@@ -2099,3 +2100,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-23 | Bumped to `0.235`. Specifies `urzua supersede <OLD> --with <NEW>`: what it writes, how, its gates and its refusals. `relation.supersession-status` offers that command: `superseded-status-not-moved` is now a `run-command` with the preview, `superseded-status-not-moved-gated` covers a move an `authority` gate reserves, as the edit for its decider, and `superseded-status-not-reachable` every state the command would refuse, with its reason. `check`'s `next_action` gains the preview, last. The action table is regenerated. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
 > | 2026-12-24 | Bumped to `0.236`. `check --base` reads the decider table, the pin rule's level and the group rule's table from the base's configuration whatever symbolic link names the file, and refuses (`not-run`, exit 2) when the base's copy exists and cannot be read. A finding on the configuration keeps its repository-relative name through such a link. **Why:** `BUG-312`. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` f14eb6e13e31 -> 530457cbbe08. Reason: check.rs reads the base's configuration through symbolic links, refuses when the base's decider table exists and cannot be read, and names the configuration in a finding by its repository path through a link (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Bumped to `0.237`. A `--config` path the merge base has nothing at is judged by the base's default configuration beside the head's, where that declares `authority`. **Why:** the security review of pull request 928; `BUG-312`. | **substantive** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 530457cbbe08 -> 8fc9c431085d. Reason: check.rs passes the whole change to the base-configuration read, judges a configuration found in place of the caller's beside the head's, and refuses a present and unreadable one whatever the head declares (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

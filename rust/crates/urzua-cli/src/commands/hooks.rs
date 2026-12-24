@@ -186,7 +186,7 @@ pub(crate) fn detect(repo_root: &Path) -> Result<Layout, String> {
         .to_string();
     if configured.status.success() && !value.is_empty() {
         let dir = absolute(repo_root, &value);
-        let rel = crate::repo_path::enter(repo_root, &dir);
+        let rel = crate::discovery::relative_to_root(repo_root, &dir).ok();
         if let Some(rel) = rel.filter(|r| r.starts_with(".husky")) {
             let husky = repo_root.join(".husky");
             return Ok(Layout::Files {

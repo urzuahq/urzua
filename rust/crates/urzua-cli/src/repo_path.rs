@@ -3,13 +3,18 @@
 //! The repository root is canonical, and a path a caller names need not be: it
 //! may reach the repository through a symlinked parent or temporary directory.
 //! Comparing the two as text then says "outside the repository" of a file that
-//! is in it. [`enter`] follows links until the path is in the repository and
-//! keeps the rest as written, because a link inside the repository is judged as
-//! itself (`identity.record-symlink-escapes`, the path gates); a caller that
-//! needs the file at the end of the links asks for that too
-//! ([`config_place`], [`follow`]).
+//! is in it.
+//!
+//! One path can have several names in the repository, and none stands for the
+//! others. [`lexical`] takes `..` off the text, so no link in the checkout can
+//! change what it says. [`enter`] walks as the kernel does, `..` after a link
+//! included, and keeps the links after that as written, because a link inside
+//! the repository is judged as itself (`identity.record-symlink-escapes`, the
+//! path gates). [`follow`] goes to the end of every link. A guard that refuses
+//! a path asks about all of them; whoever wrote the checkout chose what the last
+//! two say.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
@@ -191,6 +196,30 @@ impl Root {
         }
     }
 
+    /// `abs` below the root with every `..` kept, as far as no link of the
+    /// repository has been followed: the caller's own words, for a tree other
+    /// than the checkout to give a meaning to.
+    fn spelled(&self, abs: &Path) -> Option<PathBuf> {
+        let mut walk = Walk::new(abs, HOPS);
+        loop {
+            if self.is(&walk.at) {
+                let left = walk.queue.iter().map(|step| match step {
+                    Step::Name(name) => Component::Normal(name),
+                    Step::Parent | Step::Reset(_) => Component::ParentDir,
+                });
+                let raw: PathBuf = left.collect();
+                if without_dots(&raw).is_some() {
+                    return Some(raw);
+                }
+            }
+            match walk.step() {
+                Moved::On => {}
+                Moved::Through(link) if !self.holds(link.parent()?) => {}
+                Moved::Through(_) | Moved::End | Moved::Lost => return None,
+            }
+        }
+    }
+
     /// The first link inside the repository that `abs` is reached through.
     fn first_link(&self, abs: &Path) -> Option<PathBuf> {
         let mut walk = Walk::new(abs, HOPS);
@@ -207,6 +236,24 @@ impl Root {
     }
 }
 
+/// `path` with each `..` taking off the name before it, or `None` when one has
+/// nothing left to take off.
+fn without_dots(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if out.file_name().is_some() => {
+                out.pop();
+            }
+            Component::ParentDir if out.has_root() => {}
+            Component::ParentDir => return None,
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
 fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();
@@ -218,7 +265,32 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 /// `path` (absolute, or relative to the working directory) as the repository
-/// names it, or `None` when it is not in the repository. It need not exist.
+/// names it once `..` is taken off its text, or `None` when that is outside.
+/// Links on the way to the repository are followed; it need not exist.
+pub(crate) fn lexical(root: &Path, path: &Path) -> Option<PathBuf> {
+    textual(root, path).or_else(|| {
+        Root::new(root)
+            .spelled(&absolute(path))
+            .and_then(|raw| without_dots(&raw))
+    })
+}
+
+/// [`lexical`] with no link followed at all: `None` for a path that reaches the
+/// repository only through one.
+pub(crate) fn textual(root: &Path, path: &Path) -> Option<PathBuf> {
+    let plain = without_dots(&absolute(path))?;
+    plain.strip_prefix(root).ok().map(Path::to_path_buf)
+}
+
+/// The one name to use for `path`: its text, or, where that says nothing of the
+/// repository, the place the kernel walks to. A text that says one thing while
+/// the walk ends elsewhere is not believed on the strength of a link.
+pub(crate) fn name(root: &Path, path: &Path) -> Option<PathBuf> {
+    textual(root, path).or_else(|| enter(root, path))
+}
+
+/// `path` as the repository names it when it is walked as the kernel walks it,
+/// or `None` when it does not lead into the repository. It need not exist.
 pub(crate) fn enter(root: &Path, path: &Path) -> Option<PathBuf> {
     let abs = absolute(path);
     if !abs.components().any(|c| c == Component::ParentDir) {
@@ -229,41 +301,92 @@ pub(crate) fn enter(root: &Path, path: &Path) -> Option<PathBuf> {
     Root::new(root).enter(&abs)
 }
 
+/// Every name `path` has in the repository before its last links are followed:
+/// [`lexical`], then [`enter`], once each.
+pub(crate) fn names(root: &Path, path: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = lexical(root, path).into_iter().collect();
+    out.extend(enter(root, path).filter(|e| out.first() != Some(e)));
+    out
+}
+
 /// An absolute `path` as a report names it: repository-relative where the file
 /// is in the repository. A relative one is kept as the caller wrote it.
 pub(crate) fn shown(root: &Path, path: &Path) -> PathBuf {
     if !path.is_absolute() {
         return path.to_path_buf();
     }
-    enter(root, path).unwrap_or_else(|| path.to_path_buf())
+    name(root, path).unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Where a configuration file is, seen from the repository.
 pub(crate) struct ConfigPlace {
-    /// Its repository-relative names: as the caller's path enters the
-    /// repository, then as every link resolves, once each. Empty when it has
-    /// none.
+    /// What the caller wrote, below the root, that no link of the checkout has
+    /// a say in: with `..` kept, for the merge base's own links to be applied
+    /// to, then with `..` taken off the text.
+    pub spelled: Vec<PathBuf>,
+    /// Its names in the checkout: with `..` taken off the text, as the kernel
+    /// walks it, and as every link resolves, once each.
     pub names: Vec<PathBuf>,
-    /// The link inside the repository that leads to a file outside it: such a
-    /// file is the change's choice, although it is not in the repository.
+    /// A link of the checkout decides what the caller's `..` means.
+    pub dots_through_link: bool,
+    /// The link inside the repository that leads to a file outside it.
     pub leaves_by: Option<PathBuf>,
 }
 
 pub(crate) fn config_place(root: &Path, path: &Path) -> ConfigPlace {
     let abs = absolute(path);
-    let mut names: Vec<PathBuf> = enter(root, &abs).into_iter().collect();
+    let repo = Root::new(root);
+    let (plain, entered) = (lexical(root, &abs), enter(root, &abs));
     let inside = abs.canonicalize().ok().and_then(|r| enter(root, &r));
     let leaves_by = match inside {
         Some(_) => None,
-        None => Root::new(root).first_link(&abs),
+        None => repo.first_link(&abs),
     };
-    names.extend(inside.filter(|r| names.first() != Some(r)));
-    ConfigPlace { names, leaves_by }
+    let once = |all: Vec<Option<PathBuf>>| {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for name in all.into_iter().flatten() {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    };
+    ConfigPlace {
+        dots_through_link: plain != entered,
+        spelled: once(vec![repo.spelled(&abs), plain.clone()]),
+        names: once(vec![plain, entered, inside]),
+        leaves_by,
+    }
 }
 
 /// The repository-relative names of the configuration file ([`ConfigPlace`]).
 pub(crate) fn config_names(root: &Path, path: &Path) -> Vec<PathBuf> {
     config_place(root, path).names
+}
+
+/// A link at or above a path in `changed` that leads to the working directory or
+/// to a directory above it in the repository: whoever entered the working
+/// directory by that link's name stands somewhere else than the merge base would
+/// have put them. Above, because a directory replaced by a link that is not yet
+/// committed shows only as its files deleted.
+pub(crate) fn link_to_working_directory<'a>(
+    root: &Path,
+    changed: impl IntoIterator<Item = &'a PathBuf>,
+) -> Option<&'a Path> {
+    let here = std::env::current_dir().ok()?.canonicalize().ok()?;
+    let root = root.canonicalize().ok()?;
+    let mut seen: HashSet<&Path> = HashSet::new();
+    changed
+        .into_iter()
+        .flat_map(|rel| rel.ancestors())
+        .filter(|rel| !rel.as_os_str().is_empty() && seen.insert(rel))
+        .find(|rel| {
+            let at = root.join(rel);
+            is_link(&at)
+                && at
+                    .canonicalize()
+                    .is_ok_and(|to| to.starts_with(&root) && here.starts_with(&to))
+        })
 }
 
 #[cfg(all(test, unix))]
@@ -329,6 +452,30 @@ mod tests {
                 "{path} from the linked root"
             );
         }
+    }
+
+    #[test]
+    fn the_text_of_a_path_keeps_its_name_whatever_a_link_makes_of_its_dots() {
+        let d = laid("text");
+        let root = d.0.join("real/repo");
+        for (path, text, walked) in [
+            ("real/repo/inner/../a.md", Some("a.md"), Some("docs/a.md")),
+            ("link/repo/inner/../a.md", Some("a.md"), Some("docs/a.md")),
+            ("real/repo/inner/../../x", None, Some("x")),
+            ("real/repo/../../x.yaml", None, None),
+            ("link/repo/docs/../n.md", Some("n.md"), Some("n.md")),
+        ] {
+            let at = d.0.join(path);
+            assert_eq!(lexical(&root, &at), text.map(PathBuf::from), "{path}");
+            assert_eq!(enter(&root, &at), walked.map(PathBuf::from), "{path}");
+            let place = config_place(&root, &at);
+            assert_eq!(place.dots_through_link, text != walked, "{path}");
+        }
+        let place = config_place(&root, &d.0.join("link/repo/inner/../a.md"));
+        assert_eq!(
+            place.spelled,
+            [PathBuf::from("inner/../a.md"), PathBuf::from("a.md")]
+        );
     }
 
     #[test]

@@ -332,16 +332,14 @@ impl BaseGate {
 }
 
 /// Whether a configuration that may not load says it has an `authority` section:
-/// the key, or, where the text is not YAML, a line that starts with it.
+/// the key, or, where the text is not YAML, the word anywhere in it.
 pub fn declares_authority(text: &str) -> bool {
     let text = crate::config::strip_bom(text);
     match yaml_serde::from_str::<yaml_serde::Value>(text) {
         Ok(value) => value
             .as_mapping()
             .is_some_and(|m| m.get("authority").is_some()),
-        Err(_) => text
-            .lines()
-            .any(|l| l.trim_start_matches(['"', '\'']).starts_with("authority")),
+        Err(_) => text.contains("authority"),
     }
 }
 

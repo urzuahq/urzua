@@ -64,7 +64,8 @@ change that did not touch it.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
 - **Who may decide is read from the base, or not at all.** Under `authority.decider_table: base` or `both`,
   a base whose configuration exists and cannot be read is a `not-run` report (exit 2) that names the cause.
-  A base with no configuration, or no `authority`, is judged by the head's table with an info notice, and a
+  A base with nothing at the `--config` path is judged by its default configuration beside the head's, where that
+  declares `authority`. A base with no configuration, or no `authority`, is judged by the head's table with an info notice, and a
   `--config` file outside the repository is judged as given with a warning notice (`SPEC-3`, "Reading the
   base's configuration").
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.

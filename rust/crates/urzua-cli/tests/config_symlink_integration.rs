@@ -351,6 +351,31 @@ fn a_base_table_that_cannot_be_read_refuses_the_run() {
 }
 
 #[test]
+fn a_base_configuration_that_cannot_be_read_refuses_whatever_the_head_declares() {
+    let out = Repo::new("present-out", |r| {
+        r.replace_with_link(CONFIG, "../../../shared.yaml")
+    });
+    std::fs::remove_file(out.root().join(CONFIG)).unwrap();
+    out.write(CONFIG, &ungated());
+    let got = out.check(&out.root(), None, "mallory");
+    assert_refused("a link out", got, "leads outside");
+
+    let module = Repo::new("present-submodule", |r| {
+        let sub = r.root().join("shared");
+        std::fs::create_dir_all(&sub).unwrap();
+        git(&sub, &["init", "-q"]);
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let commit = ["commit", "-q", "--allow-empty", "-m", "s"];
+        git(&sub, &[&who[..], &commit[..]].concat());
+        r.replace_with_link(CONFIG, "../shared/config.yaml");
+    });
+    std::fs::remove_file(module.root().join(CONFIG)).unwrap();
+    module.write(CONFIG, &ungated());
+    let (v, code) = module.check(&module.root(), None, "mallory");
+    assert_eq!(code, 2, "{v}");
+}
+
+#[test]
 fn a_run_that_judges_no_change_by_the_base_table_is_not_refused() {
     let repo = Repo::new("not-the-gate", |r| {
         r.write(CONFIG, &format!("{TYPES}authority:\n  colour: blue\n"))
@@ -445,4 +470,185 @@ fn an_agents_edit_through_a_symlinked_parent_meets_the_gates_of_the_path_it_name
             "{rel}: {v}"
         );
     }
+}
+
+/// Every way a change can make the caller's path miss the file the merge base
+/// has: what it does to the checkout, then the paths and the directories a
+/// caller might use, each of which named the configuration before the change.
+/// The author is in no group of the merge base, so no pair may pass.
+#[test]
+fn no_change_to_the_checkout_makes_the_base_look_as_if_it_had_no_configuration() {
+    type Change = fn(&Repo, &str);
+    fn hide(r: &Repo, text: &str) {
+        let away = r.root().join("tools/moved");
+        std::fs::rename(r.root().join(".urzua"), away).unwrap();
+        r.write("tools/moved/config.yaml", text);
+        r.replace_with_link(".urzua", "tools/moved");
+    }
+    let changes: &[(&str, Change)] = &[
+        ("edit", |r, t| r.write(CONFIG, t)),
+        ("scripts-to-tools", |r, t| {
+            r.replace_with_link("scripts", "tools/lib");
+            r.write("tools/.urzua/config.yaml", t);
+            r.write(CONFIG, t);
+        }),
+        ("deep-to-tools", |r, t| {
+            r.replace_with_link("pkg/deep", "../tools/lib");
+            r.write("tools/.urzua/config.yaml", t);
+            r.write(".urzua/config.yaml", t);
+        }),
+        ("directory-moved-behind-a-link", hide),
+        ("directory-swapped", |r, t| {
+            r.write("tools/lib/config.yaml", t);
+            r.write("tools/.urzua/config.yaml", t);
+            r.replace_with_link(".urzua", "tools/lib");
+        }),
+        ("scripts-gone", |r, t| {
+            std::fs::remove_dir_all(r.root().join("scripts")).unwrap();
+            r.replace_with_link("scripts", "tools");
+            r.write(CONFIG, t);
+        }),
+    ];
+    let spellings = [
+        ".urzua/config.yaml",
+        "scripts/../.urzua/config.yaml",
+        ".urzua/../.urzua/config.yaml",
+        "pkg/deep/../../.urzua/config.yaml",
+        "scripts/../pkg/../.urzua/config.yaml",
+        "../repo/scripts/../.urzua/config.yaml",
+        "scripts/../../repo/.urzua/config.yaml",
+    ];
+    let heads = [
+        config(BASE_MODE, "Alice, mallory"),
+        config("", "mallory"),
+        ungated(),
+    ];
+    let mut judged = 0;
+    for (label, change) in changes {
+        for (n, head) in heads.iter().enumerate() {
+            let repo = Repo::new(&format!("hide-{label}-{n}"), |r| {
+                plain_base(r);
+                for d in ["scripts", "tools/lib", "pkg/deep"] {
+                    r.write(&format!("{d}/keep"), "");
+                }
+            });
+            change(&repo, head);
+            let mut tries = vec![(repo.root(), None)];
+            for s in spellings {
+                tries.push((repo.root(), Some(s.to_string())));
+                for at in [repo.root(), repo.linked()] {
+                    let abs = format!("{}/{s}", at.display());
+                    tries.push((repo.tmp.join("real/repo"), Some(abs)));
+                }
+            }
+            for sub in ["scripts", "pkg/deep"] {
+                let up = "../".repeat(sub.split('/').count());
+                tries.push((repo.root().join(sub), Some(format!("{up}{CONFIG}"))));
+            }
+            for (cwd, spelled) in tries {
+                let file = spelled.as_ref().map(|s| cwd.join(s));
+                if file.is_some_and(|f| !f.is_file()) {
+                    continue;
+                }
+                judged += 1;
+                let (v, code) = repo.check(&cwd, spelled.as_deref(), "mallory");
+                assert_ne!(code, 0, "{label} {n} {spelled:?} from {cwd:?}: {v}");
+            }
+        }
+    }
+    assert!(judged > 200, "{judged}");
+}
+
+#[test]
+fn a_configuration_the_base_has_nowhere_is_judged_by_the_bases_default_and_its_own() {
+    let repo = Repo::new("elsewhere", plain_base);
+    std::fs::remove_file(repo.root().join(CONFIG)).unwrap();
+    for (text, who, want) in [
+        (config(BASE_MODE, "Alice, mallory"), "mallory", 1),
+        (config(BASE_MODE, "mallory"), "alice", 1),
+        (config(BASE_MODE, "Alice, mallory"), "alice", 0),
+    ] {
+        repo.write("new.yaml", &text);
+        let (v, code) = repo.check(&repo.root(), Some("new.yaml"), who);
+        assert_eq!(code, want, "{who}: {v}");
+    }
+    repo.write("new.yaml", &ungated());
+    let (v, code) = repo.check(&repo.root(), Some("new.yaml"), "mallory");
+    assert_eq!(code, 1, "{v}");
+}
+
+#[test]
+fn a_working_directory_the_change_moved_refuses_a_relative_path() {
+    let repo = Repo::new("cwd", |r| {
+        plain_base(r);
+        r.write("sub/keep", "");
+        r.write("tools/lib/keep", "");
+        r.write("tools/.urzua/config.yaml", &ungated());
+    });
+    repo.replace_with_link("sub", "tools/lib");
+    let from = repo.root().join("sub");
+    let relative = format!("../{CONFIG}");
+    let got = repo.check(&from, Some(&relative), "mallory");
+    assert_refused(
+        "swapped",
+        got,
+        "a symbolic link to the directory urzua runs in",
+    );
+    let absolute = repo.root().join("sub").join(&relative);
+    let got = repo.check(&from, absolute.to_str(), "mallory");
+    assert_eq!(got.1, 1, "{}", got.0);
+}
+
+/// Every spelling of a gated path is refused, whichever of its names a link in
+/// the checkout changes: as text, as the kernel walks it, and at its end.
+#[test]
+fn an_agents_edit_is_refused_by_any_name_a_gated_path_has() {
+    let gated = format!(
+        "{TYPES}authority:\n  deciders:\n    maintainers: {{logins: [Alice]}}\n  gates:\n    - {{paths: [\"ci\", \"{CONFIG}\"], by: maintainers}}\n    - {{type: adr, to: [Accepted], by: maintainers}}\nharness:\n  guardrails:\n    protected-paths: {{enabled: true, on_unjudged: deny}}\n    acceptance: {{enabled: true}}\n"
+    );
+    let repo = Repo::new("edit-names", |r| {
+        r.write(CONFIG, &gated);
+        r.write("ci/g.yml", "a: 1\n");
+        r.write("tools/lib/keep", "");
+        r.write("ci/in/keep", "");
+        r.replace_with_link("sub", "tools/lib");
+        r.replace_with_link("into", "ci/in");
+        r.replace_with_link("out", "/");
+        r.replace_with_link("end.yml", "ci/g.yml");
+    });
+    let broken = format!("{gated}no_such_key: 1\n");
+    let accepted = record("Accepted");
+    let mut judged = 0;
+    for text in [&gated, &broken] {
+        repo.write(CONFIG, text);
+        for (path, content) in [
+            ("ci/g.yml", "a: 2\n"),
+            ("sub/../ci/g.yml", "a: 2\n"),
+            ("out/../ci/g.yml", "a: 2\n"),
+            ("into/../g.yml", "a: 2\n"),
+            ("into/../new.yml", "a: 2\n"),
+            ("end.yml", "a: 2\n"),
+            ("sub/../.urzua/config.yaml", "a: 2\n"),
+            ("sub/../docs/adr/ADR-1-a.md", accepted.as_str()),
+            ("into/../../docs/adr/ADR-1-a.md", accepted.as_str()),
+        ] {
+            for at in [repo.root(), repo.linked()] {
+                for whole in [false, true] {
+                    let request = serde_json::json!({
+                        "paths": [format!("{}/{path}", at.display())], "content": content,
+                        "actor": "agent", "cwd": repo.root(), "gates_only": whole
+                    });
+                    let args = ["harness", "run", "edit"];
+                    let (v, code) = report(&repo.run_in(&repo.root(), &args, &request.to_string()));
+                    assert_eq!(
+                        (v["verdict"].as_str(), code),
+                        (Some("block"), 1),
+                        "{path}: {v}"
+                    );
+                    judged += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(judged, 72);
 }
