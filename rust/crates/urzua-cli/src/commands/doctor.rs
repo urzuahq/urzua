@@ -432,6 +432,7 @@ fn config_shape_checks(
             }
         }
         declared_entry_checks(config, name, cfg, checks);
+        checks.extend(superseded_status_suggestion(config, name, cfg));
         if cfg.required_fields.is_empty() {
             checks.push(DoctorCheck::new(
                 "record-type-required-fields",
@@ -569,7 +570,8 @@ fn declared_entry_checks(
     checks: &mut Vec<DoctorCheck>,
 ) {
     use urzua_core::rules::{
-        effective_level, RULE_STATUS_FORBIDDEN_FIELD_PRESENT, RULE_STATUS_REQUIRED_FIELD_MISSING,
+        effective_level, RULE_RELATION_SUPERSESSION_STATUS, RULE_STATUS_FORBIDDEN_FIELD_PRESENT,
+        RULE_STATUS_REQUIRED_FIELD_MISSING,
     };
     let Some(decl) = cfg.status_decl() else {
         return;
@@ -585,6 +587,11 @@ fn declared_entry_checks(
             !decl.forbid.is_empty(),
             RULE_STATUS_FORBIDDEN_FIELD_PRESENT,
         ),
+        (
+            "statuses.superseded",
+            decl.superseded.is_some(),
+            RULE_RELATION_SUPERSESSION_STATUS,
+        ),
     ];
     for (key, declared, rule) in entries {
         if declared && effective_level(config, rule) == urzua_core::config::RuleLevel::Off {
@@ -597,6 +604,46 @@ fn declared_entry_checks(
             ));
         }
     }
+}
+
+/// A type whose records can name what replaced them, and that does not say
+/// which status means replaced (`ADR-117`): advice, since the key is opt-in.
+fn superseded_status_suggestion(
+    config: &urzua_core::config::Config,
+    name: &str,
+    cfg: &urzua_core::config::RecordTypeConfig,
+) -> Option<DoctorCheck> {
+    use urzua_core::supersession::{link_fields, LinkFields};
+    let fields = match link_fields(config, name) {
+        LinkFields::Undeclared => return None,
+        LinkFields::TwoWay(field) => format!("'{field}'"),
+        LinkFields::Paired(pair) => format!("'{}' and '{}'", pair.forward, pair.inverse),
+    };
+    let decl = cfg.status_decl();
+    if decl.as_ref().is_some_and(|d| d.superseded.is_some()) {
+        return None;
+    }
+    let values = match decl.filter(|d| !d.values.is_empty()) {
+        Some(d) => format!("one of its `statuses.values` ({})", d.values.join(", ")),
+        None => {
+            "a status it declares under `statuses.values`, which it does not have yet".to_string()
+        }
+    };
+    let rule = urzua_core::rules::RULE_RELATION_SUPERSESSION_RECIPROCITY;
+    let beside = if urzua_core::rules::effective_level(config, rule)
+        == urzua_core::config::RuleLevel::Off
+    {
+        format!("; enable `{rule}` under `rules:` with it, since the key turns on only `relation.supersession-status`, and a link written on one side only is reported by `{rule}`")
+    } else {
+        String::new()
+    };
+    Some(DoctorCheck::new(
+        "superseded-status-undeclared",
+        DoctorStatus::Info,
+        format!(
+            "record type '{name}' links a replaced record and its replacement through {fields}, and declares no `statuses.superseded`, so `urzua check` does not report a replaced record that still reads as accepted, or a replaced one that names no replacement: set it to the status that means replaced, {values}{beside}"
+        ),
+    ))
 }
 
 /// One check per record type that declares required sections (`MILE-6`): the

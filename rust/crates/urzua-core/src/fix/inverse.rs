@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::{field_line, is_empty_yaml_value, InverseOf, Repair};
+use super::{field_line, InverseOf, Repair};
 use crate::config::{Config, RuleLevel};
 use crate::record::Record;
 use crate::report::{Finding, Notice, NoticeSeverity};
@@ -18,7 +18,12 @@ use crate::rules::{
 /// The finding variants an inverse repair answers, and those whose target
 /// does not exist.
 pub const UNRECIPROCATED: [&str; 2] = ["supersession-unreciprocated", "pair-unreciprocated"];
-/// The same claims when the counterpart is a protected path.
+/// A claim whose other half has two possible fields, one for each direction,
+/// which `fix` does not choose between.
+pub const DIRECTION_UNKNOWN: &str = "supersession-direction-unknown";
+/// The same when the counterpart is a protected path.
+pub const DIRECTION_UNKNOWN_PROTECTED: &str = "supersession-direction-unknown-protected";
+/// The unreciprocated claims when the counterpart is a protected path.
 pub const UNRECIPROCATED_PROTECTED: [&str; 2] = [
     "supersession-unreciprocated-protected",
     "pair-unreciprocated-protected",
@@ -41,7 +46,7 @@ pub fn any_enabled(config: &Config) -> bool {
 /// The text of the `Status` note every inverse repair carries.
 pub fn status_note(status_field: &str) -> String {
     format!(
-        "{status_field} is not changed: if this relation means the record's {status_field} should move (to Superseded, say), that is a separate step, and gated where the authority table names the status"
+        "{status_field} is not changed: if this relation means the record's {status_field} should move (to Superseded, say), that is a separate step (`urzua supersede`, where the type declares `statuses.superseded`), and gated where the authority table names the status"
     )
 }
 
@@ -88,6 +93,12 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
             ));
             continue;
         }
+        if [DIRECTION_UNKNOWN, DIRECTION_UNKNOWN_PROTECTED].contains(&source.variant)
+            && in_scope(&f.file)
+        {
+            notices.push(warning(&f.file, f.message.clone()));
+            continue;
+        }
         if !UNRECIPROCATED.contains(&source.variant)
             && !UNRECIPROCATED_PROTECTED.contains(&source.variant)
         {
@@ -101,7 +112,10 @@ pub fn detect(records: &[Record], scope: &[Record], config: &Config) -> (Vec<Rep
         if !in_scope(&f.file) && !in_scope(target) {
             continue;
         }
-        let claimant_field = claimant_field(config, source.variant, field);
+        let claimant = records.iter().find(|r| r.path == f.file);
+        let claimant_field = claimant
+            .and_then(|r| paired_claim_field(config, r, target, records, field))
+            .unwrap_or_else(|| claimant_field(config, source.variant, field));
         asks.entry((target.clone(), field.clone()))
             .or_default()
             .push(Ask {
@@ -169,6 +183,46 @@ fn claimant_field(config: &Config, variant: &str, echo: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The side of its supersession pair in which `claimant` names `target`, when
+/// either record's type declares the status that means replaced.
+fn paired_claim_field(
+    config: &Config,
+    claimant: &Record,
+    target: &std::path::Path,
+    records: &[Record],
+    echo: &str,
+) -> Option<String> {
+    let crate::supersession::LinkFields::Paired(pair) =
+        crate::supersession::link_fields(config, &claimant.record_type)
+    else {
+        return None;
+    };
+    let target = records.iter().find(|r| r.path == target)?;
+    let declares = |r: &Record| {
+        config
+            .record_types
+            .get(&r.record_type)
+            .and_then(|t| t.status_decl())
+            .is_some_and(|d| d.superseded.is_some())
+    };
+    if !declares(claimant) && !declares(target) {
+        return None;
+    }
+    let id = crate::values::RecordId::new(&crate::rules::record_id(target)?);
+    // A record that names the target in both fields claims in the one the echo
+    // is not written in.
+    let mut sides = [&pair.forward, &pair.inverse];
+    sides.sort_by_key(|side| side.as_str() == echo);
+    sides
+        .into_iter()
+        .find(|field| {
+            extract_references(claimant.header.get(field).unwrap_or(""))
+                .iter()
+                .any(|r| crate::values::RecordId::new(r) == id)
+        })
+        .cloned()
+}
+
 fn repair_for(
     record: &Record,
     field: &str,
@@ -203,18 +257,12 @@ fn repair_for(
         }
     }
     let stated = current.unwrap_or("").trim().to_string();
-    let computed = if is_empty_yaml_value(&stated) || crate::values::is_no_value_sentinel(&stated) {
-        ids.join(", ")
-    } else if extract_references(&stated).is_empty() {
-        return Err(format!(
+    let computed = super::value_with_ids(&stated, &ids).ok_or_else(|| {
+        format!(
             "{field} holds '{stated}', which names no record, and {claimants} asks it to name {}: the existing value is not overwritten; correct one of the two records by hand",
             ids.join(", ")
-        ));
-    } else if let Some(inner) = stated.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        format!("[{}, {}]", inner.trim(), ids.join(", "))
-    } else {
-        format!("{stated}, {}", ids.join(", "))
-    };
+        )
+    })?;
     let status_field = crate::rules::relation_field_name(
         config,
         &record.record_type,

@@ -1,0 +1,16 @@
+id: a-superseded-record-with-no-replacement-is-reported
+corpus: corpus-ay
+# ADR-3 names nothing. ADR-4 is replaced by ADR-5, itself replaced by the accepted ADR-6.
+invocation: [check, docs/]
+expect_exit: 1
+expect_rules_ran:
+  - relation.supersession-status
+expect_findings:
+  - rule: relation.supersession-status
+    file: docs/adr/ADR-3-superseded-by-nothing.md
+    severity: error
+    message_contains: "no link names a record that replaced it"
+expect_no_findings:
+  - {rule: relation.supersession-status, file: docs/adr/ADR-4-first-of-a-chain.md}
+  - {rule: relation.supersession-status, file: docs/adr/ADR-5-middle-of-a-chain.md}
+  - {rule: relation.supersession-status, file: docs/adr/ADR-6-end-of-a-chain.md}

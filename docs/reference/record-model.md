@@ -73,7 +73,10 @@ be present once a record is in given statuses, such as a `Deciders` field requir
 
 A field named in `pointer_fields` holds record ids, comma separated. `pointer.resolution` reports an
 id that matches no record. `Supersedes` and `Superseded-by` are checked for reciprocity by
-`relation.supersession-reciprocity` where the type declares them under `relation_fields`.
+`relation.supersession-reciprocity` where the type declares them under `relation_fields`. A type that also
+declares which status means replaced (`statuses.superseded`) has its links and its statuses held to each other by
+`relation.supersession-status`, and `urzua supersede` writes them together; see
+[config](config.md#replaced-records-superseded).
 
 The relationships form a graph. `urzua graph` prints every edge, each tagged `kind` (`pointer` or
 `narrative`) and `dangling`. Which fields count as edges is declared, so a different organization can

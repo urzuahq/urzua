@@ -17,8 +17,8 @@ record_types:
     prefix: WORK
     header_shape: yaml-frontmatter
     required_fields: [Status, Stable-Id]
-    known_fields: [Kind, Embodiment, Realized-by, Depends-on, Blocks, Note, Opened, Due, Size, Rank]
-    relation_fields: {date: Opened}
+    known_fields: [Kind, Embodiment, Realized-by, Depends-on, Blocks, Note, Opened, Due, Size, Rank, Follows-on]
+    relation_fields: {date: Opened, supersession: Follows-on}
     companion_fields:
       - [embodiment_state, embodiment_locator]
     field_values:
@@ -42,6 +42,7 @@ record_types:
       paused: [Paused]
       pending: [pending]
       placeholders: [tbd]
+      superseded: Dropped
       initial: [Planned]
       transitions:
         Planned: [Doing, Dropped]

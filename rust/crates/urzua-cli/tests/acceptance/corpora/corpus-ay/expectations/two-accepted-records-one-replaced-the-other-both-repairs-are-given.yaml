@@ -1,0 +1,14 @@
+id: two-accepted-records-one-replaced-the-other-both-repairs-are-given
+corpus: corpus-ay
+# One two-way field: nothing says which of the two is old, so one finding gives both repairs.
+invocation: [check, docs/]
+expect_exit: 1
+expect_rules_ran:
+  - relation.supersession-status
+expect_findings:
+  - rule: relation.supersession-status
+    file: docs/notes/NOTE-1-first.md
+    severity: error
+    message_contains: "If NOTE-1 replaced NOTE-2: `urzua supersede NOTE-2 --with NOTE-1`"
+expect_no_findings:
+  - {rule: relation.supersession-status, file: docs/notes/NOTE-2-second.md}

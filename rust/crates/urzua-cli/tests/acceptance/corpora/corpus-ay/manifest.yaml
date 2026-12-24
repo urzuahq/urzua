@@ -1,0 +1,25 @@
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; both types declare statuses.superseded, adr with two link fields and note with one two-way field; not a record.
+  - path: .urzua/unlinked.yaml
+    irregularity: an alternate config whose type declares statuses.superseded and no link field; read only by the case that asserts it is refused.
+  - path: docs/adr/ADR-1-replaced-and-still-accepted.md
+    irregularity: the replaced side of a complete link that still reads Accepted.
+  - path: docs/adr/ADR-2-replacement.md
+    irregularity: none -- the accepted replacement of ADR-1.
+  - path: docs/adr/ADR-3-superseded-by-nothing.md
+    irregularity: reads Superseded and names no replacement.
+  - path: docs/adr/ADR-4-first-of-a-chain.md
+    irregularity: none -- the first of a chain that ends at an accepted record.
+  - path: docs/adr/ADR-5-middle-of-a-chain.md
+    irregularity: none -- the middle of the chain.
+  - path: docs/adr/ADR-6-end-of-a-chain.md
+    irregularity: none -- the accepted end of the chain.
+  - path: docs/adr/ADR-7-standing.md
+    irregularity: none -- accepted, and named by the proposal ADR-8 only.
+  - path: docs/adr/ADR-8-proposal.md
+    irregularity: a proposal that names what it would replace, which does not name it back.
+  - path: docs/notes/NOTE-1-first.md
+    irregularity: one of two accepted records linked by a field that does not say which is old.
+  - path: docs/notes/NOTE-2-second.md
+    irregularity: the other of the two.

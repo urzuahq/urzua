@@ -1,0 +1,9 @@
+id: a-superseded-status-on-a-type-with-no-link-field-is-refused
+corpus: corpus-ay
+invocation: [--config, .urzua/unlinked.yaml, check]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "`superseded` is declared, but the type has no supersession link field"
+mutation_exempt: a config error exit; no rule runs, so there is no rule to switch off.

@@ -1,0 +1,12 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+record_types:
+  adr:
+    dir: "docs/adr"
+    prefix: ADR
+    required_fields: [Status]
+    statuses:
+      values: [Accepted, Superseded]
+      success: [Accepted]
+      superseded: Superseded
