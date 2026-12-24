@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.28'
+Version: '0.29'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:455eee13210d08ff7f91b02be619410ec445ae5431239d47d00de6c918122372, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
+Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:d6e12ca68d0164a62177a8bd32b7457d1837334d768df3b5993c6a5a710edcfe, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
 Author: beauwilliams
 Subject: 'The corpus acceptance suite -- documented bug classes `check` must reproduce against real corpora.'
 Parent: SPEC-1
@@ -200,7 +200,8 @@ built, and where it differs from the sketch:
 - A case's `invocation` runs with the corpus copied into a throwaway git repo as its working directory,
   so paths are relative to the corpus root and the configuration is whatever the corpus holds. Pass an
   alternate config with the global `--config` flag. Optional `setup` is a list of invocations run first
-  (e.g. `init`).
+  (e.g. `init`). Optional `stdin` is what the invocation reads on standard input, for a command that takes a
+  request or a proposal there (`urzua harness run edit`, `check --stdin-path`).
 - `corpus: "@repo"` runs in place against this repository (corpus zero); nothing is copied.
 - Expectations: `expect_exit`, `expect_stdout_contains`, `expect_json` (`at` is a JSON pointer, with
   `equals` or `gt`), `expect_findings` / `expect_no_findings` (match on `rule`, `file` as a path suffix, `severity` and `message_contains`; also `suggested_action`, a subset the finding's action must contain, `no_suggested_action` and `unwaived`, which skips a finding a waiver suppresses).
@@ -376,7 +377,8 @@ Failing cases for rules that had only a clean run or no case, each with a mutati
   record blocked by an unfinished dependency (`sequence.status-agreement`).
 - **`corpus-n` (version bump).** Two specs each gain a substantive revision row after the base commit;
   only the one that leaves `Version` alone is reported (`revision-log.version-bump-required`).
-- **`corpus-o` (who decides).** A move to `Accepted` authored outside the deciders group, read from an
+- **`corpus-o` (who decides).** (One case writes a configuration with the `acceptance` and `protected-paths` guardrails
+  and gives `harness run edit` a write to a record that is a link to a protected file.) A move to `Accepted` authored outside the deciders group, read from an
   actors file in the corpus, is reported, and the same move authored by a decider is not
   (`diff.decider-required`).
 - **`corpus-p` (override log).** An override row with no reviewer is reported on the log
@@ -504,3 +506,5 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-11-20 | Bumped to `0.27`. A case's `merge` is an error unless git lists an unmerged file afterwards (not any non-zero exit), and is refused beside `shallow`. **Why:** review of the pull request: a merge that failed for another reason would have passed as the expected conflict. | **structural** |
 > | 2026-11-20 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 64fb50b17a24 -> 455eee13210d. Reason: acceptance.rs: a case's merge now errors unless git ls-files -u lists an unmerged file afterwards (it accepted any failed merge), and a case with both merge and shallow errors; how a case is run, mutation-proven, sharded or gated is otherwise unchanged, so the claim still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-10 | Bumped to `0.28`. The reciprocity bug-class row names `corpus-b/check-reports-one-sided-supersession` and says `check` answers the bare-number variant with rename guidance; the own-corpus evaluation-date test is named in `check_rules_selection_integration.rs`; the `corpus-a`/`corpus-b` bullet says `check`, not `audit`, gives the rename guidance. **Why:** `MILE-227` removes `audit`; the acceptance case it ran now runs `check` and the test file that held the date guard is renamed. | **substantive** |
+> | 2026-12-24 | Bumped to `0.29`. A case may give its invocation standard input (`stdin`). **Why:** `BUG-314`: the edit gate reads its request there, so no case could show a defect of it, and the bug would have grown the ledger. | **substantive** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 455eee13210d -> d6e12ca68d01. Reason: acceptance.rs lets a case give its invocation standard input; a case without it runs as before (BUG-314). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

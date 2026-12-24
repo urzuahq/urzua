@@ -34,6 +34,7 @@ and hard links run without the mode, where stopping at the first denial changes 
 ## References
 
 - The test named in `Realized-by`: the three shapes above, and two plain spellings that are still asked about.
+- Acceptance case `a-gated-move-written-through-a-link-to-a-protected-file-is-refused-not-asked`.
 - `ADR-102`, amendment of 2026-11-17, for the mode; `BUG-312` for the names of a path.
 
 > **Revision log**
