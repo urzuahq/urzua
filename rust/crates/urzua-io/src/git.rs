@@ -55,6 +55,18 @@ impl GitRun {
         Self::default()
     }
 
+    /// A run whose output urzua judges by: what a repository's own settings or
+    /// refs could make it say otherwise is pinned.
+    pub fn judged() -> Self {
+        Self::new().args([
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "diff.orderFile=/dev/null",
+        ])
+    }
+
     /// Appends one argument.
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
         self.args.push(arg.as_ref().to_os_string());
@@ -386,7 +398,7 @@ pub fn stderr_text(output: &Output) -> String {
 /// stdout of `git -C <repo_root> <args>`: `could not run git: <error>` when git
 /// does not start, `git <first argument> failed: <stderr>` on a non-zero exit.
 pub fn stdout_in(repo_root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = GitRun::new()
+    let out = GitRun::judged()
         .dash_c(repo_root)
         .args(args)
         .output()

@@ -1280,6 +1280,35 @@ The amendment of 2026-12-09 says `protected-paths` changes to `on_unjudged: allo
 repository opts in to refusal with `on_unjudged: deny`. `ADR-114`'s second amendment of 2026-12-15 records why:
 decision 3813, superseding decision 3778 and the amendment above (the maintainer in chat, 2026-12-15: "Yeah, I think we should have permissive by default, and they can opt in for more strictness.").
 
+## Amendment (2026-12-24): when the base's table cannot be read, the run refuses
+
+Status of this amendment: written by the agent that owns the engine. The maintainer accepted
+the change on 2026-12-24, answering yes to "If urzua can't read the real approver list, stop the check? (changes
+ADR-89)" (decision 5232), in chat: "I agree with, uh, the two questions I say yes to both of those." It
+changes one sentence of the amendment of 2026-11-09 (decider table); the rest
+of that amendment is unchanged.
+
+**What it changes.** That amendment says: "A base whose config cannot be read, or whose `authority` section
+does not load, is said in a warning notice and the head table is used for that run." Under `base` and `both`
+the head table is the one the pull request wrote, so the fallback let a change be judged by its own table with
+only a notice (`BUG-312`).
+
+**The decision.** Under `base` and `both`, a base table that urzua cannot read is not replaced by the head's.
+Where the base revision has a configuration and urzua cannot read or load what it needs from it, or where what the
+change contains decides which file that is, a `--base` run whose rules include one that reads the decider table
+refuses, with a `not-run` report and exit 2 that names the cause and what to do. `SPEC-3` lists the cases where
+the run is judged instead of refused: by the base's file, by another file the change cannot have written, or by the
+head's table when the head declares no gate and asks for neither `base` nor `both`, and the base's text names no
+`authority`, so that a repository that gates nothing can repair its own broken file.
+
+**What it does not change.** A base revision that has no configuration, or whose configuration has no `authority`
+section, is still judged as the amendment of 2026-11-09 says. A configuration the caller passes from outside the
+repository is the caller's own and is judged as given; the caller answers for where it comes from.
+
+`SPEC-3` lists which cases refuse and which are judged, how the base's file is found, and what the caller must
+guarantee. It is corrected there as cases are found; a correction that let the change choose its own table again
+would need another amendment.
+
 ## References
 
 - `ADR-69`, `ADR-70`, `ADR-71`: the hook, drafting commands and layered gate this extends; `ADR-70` gains an
@@ -1353,3 +1382,4 @@ decision 3813, superseding decision 3778 and the amendment above (the maintainer
 > | 2026-12-11 | Added an `## Amendment (2026-12-11): the maintainer's decisions on the symlink refusal, and coverage of linked record folders`: the hook policy ("the editor hook reports; CI refuses") and the gate on this repository's `.urzua/config.yaml` recorded as the maintainer's decisions of 2026-12-10 ("Yes to both."); the narrowing of the amendment of 2026-11-07 for governed paths stated; coverage of a link beneath a `recursive` or `layout: folder` type's directory, and `doctor` matching gates as CI does. The Decision is unchanged. **Why:** the review of pull request 836 found the recursive-folder gap, the case-folding mismatch and asked for the narrowing to be explicit; the maintainer decided both open points on 2026-12-10, relayed by the central session. | **substantive** |
 > | 2026-12-15 | Added the amendment of 2026-12-15: `protected-paths` keeps `on_unjudged: deny` by default (`ADR-114`). Decision text and the amendment of 2026-12-09 unchanged. **Why:** decision 3778, answer a ("Fine, let's default a deny, and then you can override that in the config."); `BUG-289`. | **substantive** |
 > | 2026-12-15 | Added a second amendment of 2026-12-15, superseding the first: `protected-paths` defaults to `on_unjudged: allow` (`ADR-114`). Decision text and the amendment of 2026-12-09 unchanged. **Why:** decision 3813 ("Yeah, I think we should have permissive by default, and they can opt in for more strictness."), superseding decision 3778; `BUG-289`. | **substantive** |
+> | 2026-12-24 | Added an `## Amendment (2026-12-24): when the base's table cannot be read, the run refuses`. It changes the sentence of the amendment of 2026-11-09 (decider table) that fell back to the head table with a warning; the Decision text is unchanged. **Why:** `BUG-312`; the maintainer's yes to decision 5232 (2026-12-24), in chat: "I agree with, uh, the two questions I say yes to both of those." | **substantive** |

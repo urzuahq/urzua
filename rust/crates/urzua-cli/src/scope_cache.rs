@@ -276,9 +276,8 @@ mod tests {
         }
     }
 
-    /// Writers keep replacing a large index until a reader has parsed it
-    /// `READS` times while they ran: every read is a whole file, one writer's
-    /// or another's.
+    /// Writers keep replacing a large index until a reader has read it `READS`
+    /// times: every read is one writer's whole text.
     #[test]
     fn a_reader_racing_writers_only_ever_sees_a_whole_index() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -309,14 +308,12 @@ mod tests {
             .collect();
         write_replacing(&path, &texts[0]).unwrap();
         let done = AtomicBool::new(false);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let torn = std::thread::scope(|s| {
             let writers: Vec<_> = texts
                 .iter()
                 .map(|t| {
                     s.spawn(|| {
-                        while !done.load(Ordering::Relaxed) && std::time::Instant::now() < deadline
-                        {
+                        while !done.load(Ordering::Relaxed) {
                             write_replacing(&path, t).unwrap();
                         }
                     })
@@ -325,19 +322,14 @@ mod tests {
             let mut torn = 0usize;
             for _ in 0..READS {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
-                if serde_json::from_str::<Stored>(&text).is_err() {
+                if !texts.contains(&text) {
                     torn += 1;
                 }
             }
-            let in_time = std::time::Instant::now() < deadline;
             done.store(true, Ordering::Relaxed);
             for w in writers {
                 w.join().unwrap();
             }
-            assert!(
-                in_time,
-                "the writers stopped before {READS} reads were made"
-            );
             torn
         });
         assert_eq!(torn, 0, "{torn} of {READS} reads saw a partial index");

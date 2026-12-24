@@ -531,9 +531,16 @@ fn decider_status(v: &serde_json::Value) -> String {
 }
 
 fn check_base(dir: &Path, extra: &[&str]) -> (i32, serde_json::Value) {
-    let mut args = vec!["check", "--base", "HEAD"];
-    args.extend_from_slice(extra);
-    let out = urzua(dir, &args).output().unwrap();
+    let run = |base: &str| {
+        let mut args = vec!["check", "--base", base];
+        args.extend_from_slice(extra);
+        urzua(dir, &args).output().unwrap()
+    };
+    let out = if extra.is_empty() {
+        run("HEAD")
+    } else {
+        common::pushed(dir, run)
+    };
     (out.status.code().unwrap(), json(&out))
 }
 
@@ -1043,7 +1050,8 @@ fn merge_ref_with_resolved_conflict(
     merged: &str,
     extra: impl Fn(&Path),
 ) -> (i32, serde_json::Value) {
-    let dir = fixture(name, &config());
+    // The merge is not committed, so nobody pushed it: no actors file.
+    let dir = fixture(name, &expected_config("true"));
     git(&dir, &["branch", "-M", "main"]);
     git(&dir, &["checkout", "-q", "-b", "side"]);
     std::fs::write(dir.join(".claude/settings.json"), "{\"a\": 1}\n").unwrap();
@@ -1068,13 +1076,7 @@ fn merge_ref_with_resolved_conflict(
     };
     extra(&dir);
     git(&dir, &["add", "-A"]);
-    let actors = write_actors(
-        &dir,
-        serde_json::json!({"schema": 1, "pr_author": "mallory"}),
-    );
-    let out = urzua(&dir, &["check", "--base", base, "--actors", &actors])
-        .output()
-        .unwrap();
+    let out = urzua(&dir, &["check", "--base", base]).output().unwrap();
     (out.status.code().unwrap(), json(&out))
 }
 

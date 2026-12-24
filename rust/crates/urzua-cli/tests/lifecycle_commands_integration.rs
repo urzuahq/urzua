@@ -507,6 +507,32 @@ fn amend_accepts_an_added_dated_section_and_a_row_and_refuses_a_changed_decision
     refusal(&out);
 }
 
+/// BUG-315: what git is told about showing a file does not change what the
+/// amendment is compared with.
+#[test]
+fn amend_compares_the_record_as_text_whatever_git_is_told_about_showing_it() {
+    for (name, attribute, key, value) in [
+        ("binary", "*.md -diff\n", "color.ui", "auto"),
+        ("coloured", "", "color.ui", "always"),
+        ("external", "", "diff.external", "true"),
+        ("textconv", "*.md diff=x\n", "diff.x.textconv", "true"),
+    ] {
+        let dir = note_repo(&format!("amend-shown-{name}"));
+        std::fs::write(dir.join(".gitattributes"), attribute).unwrap();
+        git(&dir, &["config", key, value]);
+        let changed = DECIDED.replace("We do it this way.", "We do it another way.").replace(
+            "\n> **Revision log**",
+            "\n## Amendment (2026-11-06): a correction\n\nThe wording was wrong.\n\n> **Revision log**",
+        ) + "> | 2026-11-06 | Amendment added: a correction. | **substantive** |\n";
+        std::fs::write(dir.join("docs/notes/NOTE-1-n.md"), changed).unwrap();
+        let out = amend_finish(&dir);
+        assert!(
+            refusal(&out).contains("an amendment only adds lines"),
+            "{name}: {out:?}"
+        );
+    }
+}
+
 /// BUG-299: a type whose revision log is a plain `## Revision log` section with
 /// an unquoted table, and whose dated amendment form is declared by
 /// `section.amendment-dated`, not the literal `## Amendment (`.

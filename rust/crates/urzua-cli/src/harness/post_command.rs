@@ -406,11 +406,13 @@ fn own_files(top: &Path, last: &str, head: &str) -> Option<HashSet<String>> {
             "--cc",
             "--name-only",
             "--no-commit-id",
+            "-z",
+            urzua_io::EVERY_SUBMODULE,
             commit,
         ])?;
         files.extend(
             changed
-                .lines()
+                .split('\0')
                 .filter(|l| !l.is_empty())
                 .map(str::to_string),
         );
@@ -796,9 +798,7 @@ fn rule_change(
         ),
     };
     Some(GateEvent {
-        path: config_path
-            .strip_prefix(repo_root)
-            .unwrap_or(config_path)
+        path: crate::repo_path::shown(repo_root, config_path)
             .display()
             .to_string(),
         guardrail: "post-command",
@@ -842,11 +842,16 @@ fn base_gates(
     (gated, protected, start): (Vec<GateEvent>, Vec<GateEvent>, &str),
 ) -> Gates {
     let harness = loaded.harness.as_ref();
-    let config_rel = config_path
-        .strip_prefix(repo_root)
-        .unwrap_or(config_path)
-        .to_string_lossy()
-        .to_string();
+    // A configuration that is a link changes at the file it leads to.
+    let config_rel = crate::repo_path::config_names(repo_root, config_path)
+        .into_iter()
+        .map(|name| name.to_string_lossy().to_string())
+        .find(|name| paths.contains_key(name))
+        .unwrap_or_else(|| {
+            crate::repo_path::shown(repo_root, config_path)
+                .to_string_lossy()
+                .to_string()
+        });
     let config_changed = paths.contains_key(&config_rel)
         || prior.is_some_and(|p| {
             urzua_io::sha256_hex_of_file(config_path).is_some_and(|sig| sig != p.config_sig)
@@ -877,15 +882,16 @@ fn base_gates(
     }
     let rewritten = history_rewritten(repo_root);
     let truncated = shallow_problem(repo_root, start, prior);
-    let matched = if base_ref.is_empty() || rewritten || truncated.is_some() {
-        None
-    } else {
+    let named = named_base(repo_root, &base_ref);
+    let matched = if let (Ok(base), false, None) = (&named, rewritten, &truncated) {
         let deleted: HashSet<String> = paths
             .iter()
             .filter(|(_, d)| **d)
             .map(|(p, _)| p.clone())
             .collect();
-        matching_base(repo_root, (&base_ref, start), &event_paths, &deleted)
+        matching_base(repo_root, (&base.commit, start), &event_paths, &deleted)
+    } else {
+        None
     };
     let compared = matched.is_some();
     let mut matched = matched.unwrap_or_default();
@@ -893,7 +899,11 @@ fn base_gates(
     if rule_changed || (config_changed && !matched.contains(&config_rel)) {
         matched.clear();
     }
-    let (base, remote) = describe_base(repo_root, &base_ref);
+    let (base, remote) = describe_base(
+        repo_root,
+        &base_ref,
+        named.as_ref().ok().and_then(|r| r.full_ref.as_deref()),
+    );
     Gates {
         moves: gated,
         protected,
@@ -903,19 +913,37 @@ fn base_gates(
         // lowers nothing.
         local: compared && !remote,
         rule_changed,
-        level: if remote { level } else { FindingSeverity::Error },
+        level: if remote {
+            level
+        } else {
+            FindingSeverity::Error
+        },
         unresolved: (!compared).then(|| {
             if rewritten {
-                "replace refs or grafts are present, so nothing was compared with the base".to_string()
+                "replace refs or grafts are present, so nothing was compared with the base"
+                    .to_string()
             } else if let Some(why) = truncated {
                 format!("{why}, so nothing was compared with the base")
-            } else if base_ref.is_empty() {
-                "no base ref to compare with: the command changed the configuration and the comparison rule it had before is not known".to_string()
+            } else if let Err(why) = &named {
+                format!("no base ref to compare with: {why}")
             } else {
                 format!("no base ref to compare with: '{base_ref}' does not resolve")
             }
         }),
     }
+}
+
+/// The commit the configured base names, or why there is none.
+fn named_base(repo_root: &Path, base_ref: &str) -> Result<urzua_io::Revision, String> {
+    if base_ref.is_empty() {
+        return Err("the command changed the configuration and the comparison rule it had before is not known".to_string());
+    }
+    urzua_io::resolve_revision(repo_root, base_ref).map_err(|why| match why {
+        urzua_io::RevisionError::Unknown => format!("'{base_ref}' does not resolve"),
+        _ => urzua_io::resolve_commit(repo_root, base_ref)
+            .err()
+            .unwrap_or_default(),
+    })
 }
 
 /// The gated changes of one command, and which of them hold exactly the
@@ -1263,6 +1291,7 @@ fn committed_state(
                 "--format=",
                 "--name-only",
                 "-z",
+                urzua_io::EVERY_SUBMODULE,
             ]
             .map(String::from),
         );
@@ -1284,7 +1313,7 @@ fn committed_state(
 /// names another (`origin/HEAD`) adds the branch it points at; anything else
 /// (a local branch, `HEAD`, a commit) is called a local ref, since it says
 /// nothing about the default branch.
-fn describe_base(repo_root: &Path, base: &str) -> (String, bool) {
+fn describe_base(repo_root: &Path, base: &str, full: Option<&str>) -> (String, bool) {
     let git = |args: &[&str]| {
         git_run()
             .cwd(repo_root)
@@ -1299,19 +1328,10 @@ fn describe_base(repo_root: &Path, base: &str) -> (String, bool) {
     if base.is_empty() {
         return ("no base".to_string(), false);
     }
-    let full = git(&[
-        "--no-optional-locks",
-        "rev-parse",
-        "--symbolic-full-name",
-        base,
-    ]);
-    if !full
-        .as_deref()
-        .is_some_and(|f| f.starts_with("refs/remotes/"))
-    {
+    let Some(full) = full.filter(|f| f.starts_with("refs/remotes/")) else {
         return (format!("the local ref {base}"), false);
-    }
-    let name = match git(&["--no-optional-locks", "rev-parse", "--abbrev-ref", base]) {
+    };
+    let name = match git(&["--no-optional-locks", "rev-parse", "--abbrev-ref", full]) {
         Some(short) if short != base => format!("{base} ({short})"),
         _ => base.to_string(),
     };
@@ -1737,25 +1757,10 @@ fn top_and_head() -> (Option<PathBuf>, Option<String>) {
 /// or `None` when git cannot compare them (a commit that is gone after a
 /// rewrite): the working tree is judged against `HEAD` then.
 fn committed_since(last: &str, head: &str) -> Option<Vec<String>> {
-    let out = git_run()
-        .args([
-            "--no-optional-locks",
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            last,
-            head,
-        ])
-        .output()
-        .ok()?;
-    out.status.success().then(|| {
-        out.stdout
-            .split(|b| *b == 0)
-            .filter(|n| !n.is_empty())
-            .map(|n| String::from_utf8_lossy(n).to_string())
-            .collect()
-    })
+    let here = std::env::current_dir().ok()?;
+    let changes = urzua_io::committed_changes(&here, last, head).ok()?;
+    let name = |c: urzua_io::TreeChange| c.path.to_string_lossy().to_string();
+    Some(changes.into_iter().map(name).collect())
 }
 
 fn read_head(top: &Path) -> Option<String> {
@@ -1893,7 +1898,7 @@ fn shrunk_entries(old: Option<&ProtectedState>, entries: &[String]) -> Vec<Strin
 }
 
 fn shrink_line(root: &Path, config_path: &Path, shrunk: &[String]) -> GateEvent {
-    let rel = config_path.strip_prefix(root).unwrap_or(config_path);
+    let rel = crate::repo_path::shown(root, config_path);
     GateEvent {
         path: rel.display().to_string(),
         guardrail: "protected-paths",
@@ -1906,7 +1911,7 @@ fn shrink_line(root: &Path, config_path: &Path, shrunk: &[String]) -> GateEvent 
 }
 
 fn status_shrink_line(root: &Path, config_path: &Path, lost: &[String]) -> GateEvent {
-    let rel = config_path.strip_prefix(root).unwrap_or(config_path);
+    let rel = crate::repo_path::shown(root, config_path);
     GateEvent {
         path: rel.display().to_string(),
         guardrail: "acceptance",
@@ -2077,7 +2082,7 @@ fn compare_baseline(
         }
     }
     if !same_config {
-        if let Ok(rel) = config_path.strip_prefix(root) {
+        for rel in crate::repo_path::config_names(root, config_path) {
             scan.changes
                 .push((rel.to_string_lossy().replace('\\', "/"), false));
         }

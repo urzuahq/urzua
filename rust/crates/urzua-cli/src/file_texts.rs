@@ -74,7 +74,7 @@ impl FileTexts {
         let read = match self
             .confined(path)
             .ok()
-            .map(|_| std::fs::read(self.root.join(path)))
+            .map(|_| urzua_io::read_bytes(&self.root.join(path)))
         {
             Some(Ok(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => FileText::Text(text.into()),

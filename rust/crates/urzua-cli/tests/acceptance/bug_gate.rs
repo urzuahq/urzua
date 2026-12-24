@@ -16,7 +16,7 @@
 //!
 //! The lists cannot grow. Alongside the checks above, the gate compares the
 //! gap files, the ceiling and the ledger with the merge base's copies (`HEAD`
-//! against `URZUA_BUG_GATE_BASE`, default `origin/main`) and fails on any entry
+//! against `URZUA_BUG_GATE_BASE`, default `refs/remotes/origin/main`) and fails on any entry
 //! the change adds: a gap file cannot take a bug it did not hold, nor the ceiling
 //! a line, nor the ledger a bug, without an explicit override
 //! (`URZUA_BUG_LISTS_MAY_GROW=1`, which CI sets for a pull request carrying the

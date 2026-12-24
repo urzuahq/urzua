@@ -1,0 +1,10 @@
+id: doctor-says-required-sections-are-not-checked-while-the-rule-is-off
+corpus: corpus-ba
+bugs: [BUG-316]
+# The type requires a section and no `rules:` entry turns `section.required` on, so `check` reports
+# nothing of a record without it.
+mutation_exempt: "doctor is a command, not a rule, so there is no rule to switch off"
+invocation: [doctor]
+expect_exit: 0
+expect_stdout_contains:
+  - "record type 'task' declares `sections.required`, but `section.required` is off"

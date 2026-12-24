@@ -322,16 +322,21 @@ fn symlink_refusal_gate_check(
     if level == urzua_core::config::RuleLevel::Error {
         return None;
     }
-    let rel = crate::discovery::relative_to_root(repo_root, config_path)
-        .unwrap_or_else(|_| config_path.to_path_buf());
-    let shown = rel.display();
+    let mut names = crate::repo_path::config_names(repo_root, config_path);
+    if names.is_empty() {
+        names.push(config_path.to_path_buf());
+    }
+    let shown = names[0].display();
     // CI's matcher (`diff.decider-required`), not the editor hook's case-folding
     // one: only a gate CI enforces makes lowering the refusal need a decider.
+    // A configuration that is a link is changed at either end of it.
     let gated = config.authority.as_ref().is_some_and(|a| {
-        a.gates.iter().filter(|g| g.is_path_gate()).any(|g| {
-            g.paths
-                .iter()
-                .any(|e| urzua_core::rules::path_matches_entry(&rel, e))
+        names.iter().all(|name| {
+            a.gates.iter().filter(|g| g.is_path_gate()).any(|g| {
+                g.paths
+                    .iter()
+                    .any(|e| urzua_core::rules::path_matches_entry(name, e))
+            })
         })
     });
     Some(if gated {
@@ -433,6 +438,7 @@ fn config_shape_checks(
         }
         declared_entry_checks(config, name, cfg, checks);
         checks.extend(superseded_status_suggestion(config, name, cfg));
+        checks.extend(unchecked_sections(config, name, cfg));
         if cfg.required_fields.is_empty() {
             checks.push(DoctorCheck::new(
                 "record-type-required-fields",
@@ -604,6 +610,29 @@ fn declared_entry_checks(
             ));
         }
     }
+}
+
+/// Required sections of a type while `section.required` is off, as it is until
+/// a configuration names it (`BUG-316`).
+fn unchecked_sections(
+    config: &urzua_core::config::Config,
+    name: &str,
+    cfg: &urzua_core::config::RecordTypeConfig,
+) -> Option<DoctorCheck> {
+    use urzua_core::rules::{effective_level, RULE_SECTION_REQUIRED as RULE};
+    let sections = urzua_core::document_model::declared_model(name, cfg)
+        .ok()??
+        .sections?;
+    let off = effective_level(config, RULE) == urzua_core::config::RuleLevel::Off;
+    (off && !sections.required.is_empty()).then(|| {
+        DoctorCheck::new(
+            "declared-entry-rule-off",
+            DoctorStatus::Warn,
+            format!(
+                "record type '{name}' declares `sections.required`, but `{RULE}` is off, so a record that lacks one of the sections is not reported: give `{RULE}` a level under `rules:`"
+            ),
+        )
+    })
 }
 
 /// A type whose records can name what replaced them, and that does not say

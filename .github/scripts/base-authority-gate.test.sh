@@ -67,7 +67,7 @@ case_ "output that is not JSON fails" 2 0 'not json'
 case_ "a base ref missing from the checkout fails" 2 0 "$(report ran '[]')" no-such-branch
 
 case_ "the actors file and the base config are passed" 0 0 "$(report ran '[]')" main "$tmp/actors.json"
-if grep -qx -- "--config $tmp/config.yaml check --base origin/main --rules diff.decider-required,$reads --actors $tmp/actors.json" "$tmp/args"; then
+if grep -qx -- "--config $tmp/config.yaml check --base refs/remotes/origin/main --rules diff.decider-required,$reads --actors $tmp/actors.json" "$tmp/args"; then
   echo "ok   the command line"
 else
   echo "FAIL the command line: $(cat "$tmp/args")" >&2; fails=$((fails + 1))

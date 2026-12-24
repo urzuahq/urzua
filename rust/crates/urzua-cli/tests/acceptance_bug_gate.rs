@@ -90,7 +90,8 @@ fn the_lists_do_not_grow_against_the_merge_base() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let base = std::env::var("URZUA_BUG_GATE_BASE").unwrap_or_else(|_| "origin/main".to_string());
+    let base = std::env::var("URZUA_BUG_GATE_BASE")
+        .unwrap_or_else(|_| "refs/remotes/origin/main".to_string());
     match base_lists(&root, &base) {
         Ok(Some(was)) => {
             let v = growth(&was, &Lists::current().unwrap());
