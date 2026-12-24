@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.236'
+Version: '0.237'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:f14eb6e13e31ef41ee8d68c63ba4968ac1763551feea9a030c8c7a2ce443b067, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -391,7 +391,7 @@ declares `statuses.superseded`. A configuration that declared `require` or `forb
 
 What changes for a repository that upgrades: one that declares `delivery.items` and named only `status.delivery-agreement` now also gets `status.done-items-shape` at `error` and `status.waived-item-stale` at `warn`; one that declares a `require` or `forbid` entry and named neither rule now gets `status.required-field-missing` or `status.forbidden-field-present` at `error`. `urzua init` proposes none of these five in either mode, as before: `init --types` writes `statuses:` blocks, but none with `require`, `forbid` or `items`, and adopt mode writes no `statuses` at all, so an entry added later reports without a `rules:` entry.
 `urzua doctor` warns of a `require`, `forbid` or `superseded` entry whose rule the configuration turns off (the check
-`declared-entry-rule-off`).
+`declared-entry-rule-off`; it says the same of `sections.required` while `section.required` is off, by default or by an entry).
 
 A rule normally runs only when the repository declares it under `rules:`. A rule listed in `DEFAULT_ON_RULES`
 (`urzua_core::rules`) runs for every configuration at its default level whether or not it is declared; a declared
@@ -2100,3 +2100,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-23 | Bumped to `0.234`. `relation.supersession-status` says a move the declared `transitions` do not allow is not possible as configured and offers no edit, says where two accepted records are not reported, and no longer says the finding is on the record filed first: the number says nothing about order. `relation.supersession-reciprocity` reads a shared pair by direction when either type declares the key, and gives both fields, with no action, for a two-way claim on a type with two. The tables are regenerated. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
 > | 2026-12-23 | Bumped to `0.235`. Specifies `urzua supersede <OLD> --with <NEW>`: what it writes, how, its gates and its refusals. `relation.supersession-status` offers that command: `superseded-status-not-moved` is now a `run-command` with the preview, `superseded-status-not-moved-gated` covers a move an `authority` gate reserves, as the edit for its decider, and `superseded-status-not-reachable` every state the command would refuse, with its reason. `check`'s `next_action` gains the preview, last. The action table is regenerated. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
 > | 2026-12-23 | Bumped to `0.236`. A free-text argument that is still a printed placeholder is a usage error (`BUG-308`); `urzua supersede` refuses a record with conflict markers (`BUG-309`) and keeps a comment after a value (`BUG-307`). **Why:** a command run as printed recorded its placeholder as the reason, and a record could be written into in the middle of a merge. | **substantive** |
+> | 2026-12-24 | Bumped to `0.237`. `doctor`'s `declared-entry-rule-off` also covers `sections.required`. **Why:** `BUG-316`: a declared list of sections was not applied and nothing said so. | **substantive** |

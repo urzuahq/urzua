@@ -154,3 +154,5 @@
   reason: "how the decider gate's shell script reads a long list of changed paths; no urzua command runs that script, whose planted cases are the evidence"
 - bug: BUG-305
   reason: "two runs of the decider gate on one commit cancelling each other; GitHub's scheduling of a workflow, which decider_workflow_integration.rs reads, not a corpus state"
+- bug: BUG-317
+  reason: "a unit test limited by the clock; test hygiene, which no corpus run shows"
