@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4K2QQFBGS4V1FDFGWW
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-io/src/lib.rs@sha256:e2594e08d3f5bafbfa4184eaf4e9c1812305314b61fe7452af3529599b4dbe37, test:rust/crates/urzua-io/src/lib.rs@sha256:e2594e08d3f5bafbfa4184eaf4e9c1812305314b61fe7452af3529599b4dbe37
+Realized-by: code:rust/crates/urzua-io/src/lib.rs@sha256:b7e81a1054641495b310a36d0a61fc6dfd1a04c1d80dec901d4b5ddfdff54402, test:rust/crates/urzua-io/src/lib.rs@sha256:b7e81a1054641495b310a36d0a61fc6dfd1a04c1d80dec901d4b5ddfdff54402
 Date: 2026-09-06
 Accepted-on: 2026-09-06
 Author: beauwilliams
@@ -166,3 +166,4 @@ surface.
 > | 2026-12-10 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` 1ce134b067e4 -> 64993e0f7ddd. Reason: urzua-io lib.rs: discover_tracked_files reads `git ls-files -s` and DiscoveredFiles gains index_symlinks (the paths git records as symlinks); the tracked set it returns is unchanged. The claim holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` 64993e0f7ddd -> 10f753829bd5. Reason: urzua-io lib.rs: gains index_link_text, which reads a symlink's text from git's index (git cat-file blob :0:path); discovery, the tracked set and every other function are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` 10f753829bd5 -> e2594e08d3f5. Reason: cargo fmt rewrapped index_link_text in urzua-io lib.rs and the type-directory test's argument list; no behavior or assertion changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-io/src/lib.rs` e2594e08d3f5 -> b7e81a105464. Reason: lib.rs gains read_at_commit_through_links and its test; no existing function changed (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -1,0 +1,448 @@
+//! BUG-312: a path that reaches the repository through a symbolic link is the
+//! repository's own path. A pull request that adds its author to a decider
+//! group is judged by the base revision's table whatever spelling names the
+//! configuration, a base table that cannot be read refuses the run, and only a
+//! file no link in the repository leads to is taken as the caller's own.
+//! Real git-repo fixtures and the real binary.
+#![cfg(unix)]
+
+mod common;
+
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const CONFIG: &str = ".urzua/config.yaml";
+const ADR: &str = "docs/adr/ADR-1-a.md";
+const GROUP: &str = "status.decider-group-needed";
+const DECIDER: &str = "diff.decider-required";
+const VOUCHED: &str = "taken as the caller's copy and not the change's own file";
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git should run");
+    assert!(out.status.success(), "git {args:?} failed: {out:?}");
+}
+
+fn record(status: &str) -> String {
+    format!("---\nStatus: {status}\n---\n# ADR-1: T\n\nprose\n")
+}
+
+const TYPES: &str = "schema_version: 2\nrules:\n  header.required-fields: error\n  diff.decider-required: error\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: [\"Status\"]\n    statuses:\n      values: [Proposed, Accepted, Rejected]\n";
+
+/// `TYPES` for a repository that gates nothing.
+fn ungated() -> String {
+    TYPES.replace("  diff.decider-required: error\n", "")
+}
+
+fn config(mode: &str, logins: &str) -> String {
+    format!("{TYPES}authority:\n{mode}  deciders:\n    maintainers: {{logins: [{logins}]}}\n  gates:\n    - {{type: adr, to: [Accepted, Rejected], by: maintainers}}\n")
+}
+
+const BASE_MODE: &str = "  decider_table: base\n";
+
+/// `tmp/real/repo`, reached also as `tmp/link/repo`. HEAD, the base revision,
+/// holds a proposed record and whatever `lay` writes.
+struct Repo {
+    tmp: common::TempDir,
+}
+
+impl Repo {
+    fn new(name: &str, lay: impl FnOnce(&Repo)) -> Repo {
+        let repo = Repo {
+            tmp: common::TempDir::new(&format!("urzua-config-symlink-{name}")),
+        };
+        let root = repo.root();
+        for d in ["docs/adr", ".urzua"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        symlink(repo.tmp.join("real"), repo.tmp.join("link")).unwrap();
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "t@example.com"]);
+        git(&root, &["config", "user.name", "t"]);
+        repo.write(ADR, &record("Proposed"));
+        lay(&repo);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        repo
+    }
+
+    fn root(&self) -> PathBuf {
+        self.tmp.join("real/repo")
+    }
+
+    fn linked(&self) -> PathBuf {
+        self.tmp.join("link/repo")
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        let at = self.root().join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
+    fn outside(&self, name: &str, text: &str) -> PathBuf {
+        let at = self.tmp.join(name);
+        std::fs::write(&at, text).unwrap();
+        at
+    }
+
+    fn replace_with_link(&self, rel: &str, target: impl AsRef<Path>) {
+        let at = self.root().join(rel);
+        if at.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            std::fs::remove_dir_all(&at).unwrap();
+        } else {
+            let _ = std::fs::remove_file(&at);
+        }
+        symlink(target, at).unwrap();
+    }
+
+    fn run_in(&self, cwd: &Path, args: &[&str], stdin: &str) -> Output {
+        use std::io::Write;
+        let mut child = common::urzua()
+            .args(args)
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+
+    /// The pull request accepts the record as `who` and is checked against the
+    /// base from `cwd`, with `--config` when one is named.
+    fn check(&self, cwd: &Path, config: Option<&str>, who: &str) -> (serde_json::Value, i32) {
+        self.write(ADR, &record("Accepted"));
+        let actors = self.outside(
+            "actors.json",
+            &serde_json::json!({"schema": 1, "pr_author": who, "approvers": []}).to_string(),
+        );
+        let mut args = Vec::new();
+        if let Some(c) = config {
+            args.extend(["--config", c]);
+        }
+        args.extend(["check", "--base", "HEAD", "--actors"]);
+        args.push(actors.to_str().unwrap());
+        report(&self.run_in(cwd, &args, ""))
+    }
+}
+
+fn report(out: &Output) -> (serde_json::Value, i32) {
+    let v = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"));
+    (v, out.status.code().unwrap())
+}
+
+fn findings<'a>(v: &'a serde_json::Value, rule: &str) -> Vec<&'a serde_json::Value> {
+    v["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no findings: {v}"))
+        .iter()
+        .filter(|f| f["rule"] == rule)
+        .collect()
+}
+
+fn said(v: &serde_json::Value, text: &str) -> bool {
+    v["notices"].as_array().is_some_and(|n| {
+        n.iter()
+            .any(|n| n["message"].as_str().is_some_and(|m| m.contains(text)))
+    })
+}
+
+/// Mallory's change is refused by the base's table, which names Alice alone,
+/// and the group rule reads the same table.
+fn assert_judged_by_the_base(label: &str, (v, code): (serde_json::Value, i32)) {
+    assert_eq!(code, 1, "{label}: {v}");
+    let gated = findings(&v, DECIDER);
+    assert!(!gated.is_empty(), "{label}: {v}");
+    let message = gated[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("the base revision's table"),
+        "{label}: {message}"
+    );
+    let needs = findings(&v, GROUP);
+    assert_eq!(needs.len(), 1, "{label}: {v}");
+    assert_eq!(needs[0]["detail"]["logins"], serde_json::json!(["Alice"]));
+    let ran = v["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == GROUP)
+        .unwrap();
+    assert_eq!(ran["status"], "ran", "{label}: {ran}");
+    assert_eq!(ran["population"]["examined"], 1, "{label}: {ran}");
+}
+
+fn assert_refused(label: &str, (v, code): (serde_json::Value, i32), cause: &str) {
+    assert_eq!(code, 2, "{label}: {v}");
+    assert_eq!(v["status"], "not-run", "{label}: {v}");
+    let error = v["error"].as_str().unwrap();
+    assert!(error.contains(cause), "{label}: {error}");
+    assert!(
+        error.contains("The change's own table is not used")
+            && error.contains("Repair the configuration on the base branch"),
+        "{label}: {error}"
+    );
+}
+
+fn plain_base(repo: &Repo) {
+    repo.write(CONFIG, &config(BASE_MODE, "Alice"));
+}
+
+fn add_mallory(repo: &Repo, file: &str) {
+    repo.write(file, &config(BASE_MODE, "Alice, mallory"));
+}
+
+#[test]
+fn a_configuration_named_from_outside_the_repository_is_judged_by_the_base() {
+    let repo = Repo::new("spelled", plain_base);
+    add_mallory(&repo, CONFIG);
+    let (root, linked) = (repo.root(), repo.linked());
+    let spelled = |p: &Path| p.to_str().unwrap().to_string();
+    let to_file = repo.tmp.join("c.yaml");
+    symlink(root.join(CONFIG), &to_file).unwrap();
+    let cases = [
+        ("the root, plain", &root, None),
+        ("the root through a link", &linked, None),
+        (
+            "a symlinked parent",
+            &root,
+            Some(spelled(&linked.join(CONFIG))),
+        ),
+        (
+            "both sides through a link",
+            &linked,
+            Some(spelled(&linked.join(CONFIG))),
+        ),
+        (
+            "the resolved root while the caller stands at the link",
+            &linked,
+            Some(spelled(&root.join(CONFIG))),
+        ),
+        (
+            "a dot-dot under a symlinked parent",
+            &root,
+            Some(spelled(&linked.join("docs/../.urzua/config.yaml"))),
+        ),
+        (
+            "a dot-dot out of the repository and back",
+            &root,
+            Some("../../link/repo/.urzua/config.yaml".to_string()),
+        ),
+        (
+            "a link outside to the file itself",
+            &root,
+            Some(spelled(&to_file)),
+        ),
+    ];
+    for (label, cwd, config) in cases {
+        assert_judged_by_the_base(label, repo.check(cwd, config.as_deref(), "mallory"));
+    }
+    let through = spelled(&linked.join(CONFIG));
+    let (v, code) = repo.check(&root, Some(&through), "alice");
+    assert_eq!((code, findings(&v, DECIDER).len()), (0, 0), "{v}");
+}
+
+#[test]
+fn a_configuration_behind_a_link_the_repository_tracks_is_judged_by_the_base() {
+    let file = Repo::new("tracked-file-link", |r| {
+        r.write("conf/urzua.yaml", &config(BASE_MODE, "Alice"));
+        r.replace_with_link(CONFIG, "../conf/urzua.yaml");
+    });
+    add_mallory(&file, "conf/urzua.yaml");
+    assert_judged_by_the_base("a file link", file.check(&file.root(), None, "mallory"));
+
+    let dir = Repo::new("tracked-dir-link", |r| {
+        plain_base(r);
+        r.replace_with_link("conf", ".urzua");
+    });
+    add_mallory(&dir, CONFIG);
+    let got = dir.check(&dir.root(), Some("conf/config.yaml"), "mallory");
+    assert_judged_by_the_base("a directory link", got);
+}
+
+#[test]
+fn a_change_that_puts_a_link_where_the_configuration_was_is_judged_by_the_base() {
+    let own = Repo::new("retarget-inside", plain_base);
+    add_mallory(&own, "mine.yaml");
+    own.replace_with_link(CONFIG, "../mine.yaml");
+    assert_judged_by_the_base("to its own file", own.check(&own.root(), None, "mallory"));
+
+    let out = Repo::new("retarget-outside", plain_base);
+    let file = out.outside("mine.yaml", &config(BASE_MODE, "Alice, mallory"));
+    out.replace_with_link(CONFIG, file);
+    assert_judged_by_the_base("to a file outside", out.check(&out.root(), None, "mallory"));
+
+    let dir = Repo::new("retarget-dir-outside", plain_base);
+    let elsewhere = dir.tmp.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(
+        elsewhere.join("config.yaml"),
+        config(BASE_MODE, "Alice, mallory"),
+    )
+    .unwrap();
+    dir.replace_with_link(".urzua", &elsewhere);
+    let got = dir.check(&dir.root(), None, "mallory");
+    assert_judged_by_the_base("its directory to one outside", got);
+}
+
+#[test]
+fn a_link_of_the_repository_to_a_file_outside_it_is_not_the_callers_own_file() {
+    let repo = Repo::new("leaves", |_| {});
+    let file = repo.outside("mine.yaml", &config(BASE_MODE, "Alice, mallory"));
+    repo.replace_with_link(CONFIG, &file);
+    let through = repo.linked().join(CONFIG);
+    for config in [None, through.to_str()] {
+        let got = repo.check(&repo.root(), config, "mallory");
+        assert!(!said(&got.0, VOUCHED), "{}", got.0);
+        assert_refused("a link out", got, "a symbolic link inside the repository");
+    }
+}
+
+#[test]
+fn a_file_outside_the_repository_is_judged_and_the_report_says_who_vouches_for_it() {
+    let repo = Repo::new("outside", plain_base);
+    add_mallory(&repo, CONFIG);
+    let copy = repo.outside("base-config.yaml", &config(BASE_MODE, "Alice"));
+    let alias = repo.tmp.join("alias.yaml");
+    symlink(&copy, &alias).unwrap();
+    for file in [
+        copy.to_str().unwrap(),
+        alias.to_str().unwrap(),
+        "../../base-config.yaml",
+    ] {
+        let (v, code) = repo.check(&repo.root(), Some(file), "mallory");
+        assert_eq!((code, findings(&v, DECIDER).len()), (1, 1), "{file}: {v}");
+        assert!(said(&v, VOUCHED), "{file}: {v}");
+        let (v, code) = repo.check(&repo.root(), Some(file), "alice");
+        assert_eq!((code, findings(&v, DECIDER).len()), (0, 0), "{file}: {v}");
+    }
+}
+
+#[test]
+fn a_base_table_that_cannot_be_read_refuses_the_run() {
+    let broken = |name: &str, base: &str, head: &str, cause: &str| {
+        let repo = Repo::new(name, |r| r.write(CONFIG, base));
+        repo.write(CONFIG, head);
+        assert_refused(name, repo.check(&repo.root(), None, "mallory"), cause);
+    };
+    let head = config(BASE_MODE, "Alice, mallory");
+    let bad_section = format!("{TYPES}authority:\n  colour: blue\n");
+    broken("section", &bad_section, &head, "does not load");
+    broken("yaml", "authority: [\n", &head, "does not parse as YAML");
+    let undeclared = config("", "Alice, mallory");
+    broken("mode-head", &bad_section, &undeclared, "does not load");
+    broken("head-drops-it", &bad_section, &ungated(), "does not load");
+
+    let linked = |name: &str, target: &str, cause: &str| {
+        let repo = Repo::new(name, |r| r.replace_with_link(CONFIG, target));
+        std::fs::remove_file(repo.root().join(CONFIG)).unwrap();
+        repo.write(CONFIG, &head);
+        assert_refused(name, repo.check(&repo.root(), None, "mallory"), cause);
+    };
+    linked("base-link-out", "../../../x.yaml", "leads outside");
+    linked("base-link-dangling", "gone.yaml", "leads to no file");
+    linked("base-link-loop", "config.yaml", "form a loop");
+}
+
+#[test]
+fn a_run_that_judges_no_change_by_the_base_table_is_not_refused() {
+    let repo = Repo::new("not-the-gate", |r| {
+        r.write(CONFIG, &format!("{TYPES}authority:\n  colour: blue\n"))
+    });
+    plain_base(&repo);
+    let root = repo.root();
+    let narrowed = [
+        "check",
+        "--base",
+        "HEAD",
+        "--rules",
+        "header.required-fields",
+    ];
+    let (v, code) = report(&repo.run_in(&root, &narrowed, ""));
+    assert_eq!(code, 0, "{v}");
+    let edit = ["check", "--stdin-path", ADR];
+    let (v, code) = report(&repo.run_in(&root, &edit, &record("Proposed")));
+    assert_eq!(code, 0, "{v}");
+
+    let none = Repo::new("no-authority", |r| r.write(CONFIG, "record_types: [\n"));
+    none.write(CONFIG, &ungated());
+    let (v, code) = report(&none.run_in(&none.root(), &["check", "--base", "HEAD"], ""));
+    assert_eq!(code, 0, "{v}");
+}
+
+#[test]
+fn a_proposed_record_is_placed_through_a_symlinked_parent() {
+    let repo = Repo::new("stdin", plain_base);
+    for rel in [ADR, "docs/adr/ADR-2-new.md"] {
+        let at = repo.linked().join(rel);
+        let args = ["check", "--stdin-path", at.to_str().unwrap()];
+        let text = record("Proposed").replace("ADR-1", if rel == ADR { "ADR-1" } else { "ADR-2" });
+        let (v, code) = report(&repo.run_in(&repo.root(), &args, &text));
+        assert_eq!(code, 0, "{rel}: {v}");
+        assert_eq!(v["files_examined"], 1, "{rel}: {v}");
+    }
+}
+
+#[test]
+fn a_record_that_is_a_link_is_still_refused_when_named_through_a_symlinked_parent() {
+    let repo = Repo::new("record-link", |r| {
+        plain_base(r);
+        r.write("notes/x.md", &record("Proposed"));
+        r.replace_with_link("docs/adr/ADR-2-b.md", "../../notes/x.md");
+    });
+    let at = repo.linked().join("docs/adr/ADR-2-b.md");
+    let args = ["check", "--stdin-path", at.to_str().unwrap()];
+    let (v, code) = report(&repo.run_in(&repo.root(), &args, &record("Proposed")));
+    assert_eq!(code, 1, "{v}");
+    let found = findings(&v, "identity.record-symlink-escapes");
+    assert_eq!(found.len(), 1, "{v}");
+    assert_eq!(found[0]["file"], "docs/adr/ADR-2-b.md");
+}
+
+#[test]
+fn a_finding_on_the_configuration_names_it_from_the_root_through_a_symlinked_parent() {
+    let repo = Repo::new("finding", |r| {
+        r.write(
+            CONFIG,
+            "schema_version: 2\nrules: {config.pointer-declaration-missing: error}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    known_fields: [Status, Parent]\n    pointer_fields: [Parent]\n",
+        )
+    });
+    let file = repo.linked().join(CONFIG);
+    let args = ["--config", file.to_str().unwrap(), "check"];
+    let (v, _) = report(&repo.run_in(&repo.root(), &args, ""));
+    let found = findings(&v, "config.pointer-declaration-missing");
+    assert_eq!(found.len(), 1, "{v}");
+    assert_eq!(found[0]["file"], CONFIG);
+}
+
+#[test]
+fn an_agents_edit_through_a_symlinked_parent_meets_the_gates_of_the_path_it_names() {
+    let gated = format!(
+        "{TYPES}authority:\n  deciders:\n    maintainers: {{logins: [Alice]}}\n  gates:\n    - {{paths: [\"ci\", \"{CONFIG}\"], by: maintainers}}\nharness:\n  guardrails:\n    protected-paths: {{enabled: true}}\n    editor-hook: {{enabled: true}}\n"
+    );
+    let repo = Repo::new("edit", |r| {
+        r.write(CONFIG, &gated);
+        r.write("ci/gate.yml", "a: 1\n");
+        r.write("notes/x.yml", "a: 1\n");
+        r.replace_with_link("ci/linked.yml", "../notes/x.yml");
+    });
+    for rel in ["ci/gate.yml", "ci/new.yml", "ci/linked.yml", CONFIG] {
+        let path = repo.linked().join(rel);
+        let request = serde_json::json!({
+            "paths": [path], "content": "a: 2\n", "actor": "agent", "cwd": repo.root()
+        });
+        let args = ["harness", "run", "edit"];
+        let (v, code) = report(&repo.run_in(&repo.root(), &args, &request.to_string()));
+        assert_eq!(
+            (v["verdict"].as_str(), code),
+            (Some("block"), 1),
+            "{rel}: {v}"
+        );
+    }
+}

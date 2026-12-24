@@ -37,6 +37,14 @@ itself, so the same `base-ref` line works on both events. That needs the action 
 pinned at an earlier commit, it runs no `--base` check in a queue. A queue run has no pull request number, so it posts no
 comment and writes no actors file.
 
+**Who may decide is read from the base branch.** Under `authority.decider_table: base` the gate reads the
+configuration as the merge base has it, whatever path or symbolic link names the file. When the base's copy
+exists and cannot be read, the run is `not-run` (exit 2) and the gate fails with the cause: repair the
+configuration on the base branch. A job that hands `check` a copy of the base branch's configuration with
+`--config`, kept outside the checkout, is judged by that copy, and a warning notice says so. Such a job must
+take the copy from the base branch, and before any step runs the pull request's own code; urzua cannot check
+either.
+
 **Failing closed when the actors file is missing.** With `actors: "true"`, a GitHub API failure while
 writing the actors file leaves a pull-request run without one. Under `diff.decider-required`'s
 `require_evidence`:

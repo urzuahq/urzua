@@ -796,9 +796,7 @@ fn rule_change(
         ),
     };
     Some(GateEvent {
-        path: config_path
-            .strip_prefix(repo_root)
-            .unwrap_or(config_path)
+        path: crate::repo_path::shown(repo_root, config_path)
             .display()
             .to_string(),
         guardrail: "post-command",
@@ -842,11 +840,16 @@ fn base_gates(
     (gated, protected, start): (Vec<GateEvent>, Vec<GateEvent>, &str),
 ) -> Gates {
     let harness = loaded.harness.as_ref();
-    let config_rel = config_path
-        .strip_prefix(repo_root)
-        .unwrap_or(config_path)
-        .to_string_lossy()
-        .to_string();
+    // A configuration that is a link changes at the file it leads to.
+    let config_rel = crate::repo_path::config_names(repo_root, config_path)
+        .into_iter()
+        .map(|name| name.to_string_lossy().to_string())
+        .find(|name| paths.contains_key(name))
+        .unwrap_or_else(|| {
+            crate::repo_path::shown(repo_root, config_path)
+                .to_string_lossy()
+                .to_string()
+        });
     let config_changed = paths.contains_key(&config_rel)
         || prior.is_some_and(|p| {
             urzua_io::sha256_hex_of_file(config_path).is_some_and(|sig| sig != p.config_sig)
@@ -1893,7 +1896,7 @@ fn shrunk_entries(old: Option<&ProtectedState>, entries: &[String]) -> Vec<Strin
 }
 
 fn shrink_line(root: &Path, config_path: &Path, shrunk: &[String]) -> GateEvent {
-    let rel = config_path.strip_prefix(root).unwrap_or(config_path);
+    let rel = crate::repo_path::shown(root, config_path);
     GateEvent {
         path: rel.display().to_string(),
         guardrail: "protected-paths",
@@ -1906,7 +1909,7 @@ fn shrink_line(root: &Path, config_path: &Path, shrunk: &[String]) -> GateEvent 
 }
 
 fn status_shrink_line(root: &Path, config_path: &Path, lost: &[String]) -> GateEvent {
-    let rel = config_path.strip_prefix(root).unwrap_or(config_path);
+    let rel = crate::repo_path::shown(root, config_path);
     GateEvent {
         path: rel.display().to_string(),
         guardrail: "acceptance",
@@ -2077,7 +2080,7 @@ fn compare_baseline(
         }
     }
     if !same_config {
-        if let Ok(rel) = config_path.strip_prefix(root) {
+        for rel in crate::repo_path::config_names(root, config_path) {
             scan.changes
                 .push((rel.to_string_lossy().replace('\\', "/"), false));
         }

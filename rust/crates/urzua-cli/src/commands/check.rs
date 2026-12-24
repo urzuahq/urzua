@@ -27,6 +27,7 @@ use urzua_core::report::{
 };
 use urzua_core::rules;
 
+use crate::base_config::BaseConfig;
 use crate::discovery::{
     path_is_inside_repo, read_claim_files, read_index_artifacts, scope_to_requested_paths,
 };
@@ -979,6 +980,7 @@ fn base_pin_level(
     changes: Option<&urzua_io::GitChanges>,
     notices: &mut Vec<Notice>,
 ) -> RuleLevel {
+    use urzua_core::authority::BaseGate;
     let rule = rules::RULE_DIFF_PIN_CHANGED_UNATTESTED;
     let head = rules::effective_level(&session.config, rule);
     let Some(changes) = changes else {
@@ -987,18 +989,29 @@ fn base_pin_level(
     // The base's configuration at the path the base used: the default path,
     // else the `--config` path if the base had a file there, so moving the
     // file in the pull request does not lift the base's level.
-    let mut candidates = vec![PathBuf::from(".urzua/config.yaml")];
-    if let Ok(rel) = crate::discovery::relative_to_root(&session.repo_root, &session.config_path) {
-        if !candidates.contains(&rel) {
-            candidates.push(rel);
+    let root = &session.repo_root;
+    let files = [
+        crate::discovery::default_config_path(root),
+        session.config_path.clone(),
+    ];
+    let undeclared = rules::default_on(rule).map_or(RuleLevel::Off, |d| d.level);
+    let found = files.iter().find_map(|file| {
+        match crate::base_config::read(root, file, &changes.merge_base) {
+            BaseConfig::At(text) => Some(Some(text)),
+            BaseConfig::Unreadable(_) => Some(None),
+            BaseConfig::Absent | BaseConfig::Outside => None,
         }
-    }
-    let found = candidates.iter().find_map(|rel| {
-        urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, rel)
-            .ok()
-            .flatten()
     });
     let Some(text) = found else {
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        for name in files
+            .iter()
+            .flat_map(|file| crate::repo_path::config_names(root, file))
+        {
+            if !candidates.contains(&name) {
+                candidates.push(name);
+            }
+        }
         notices.push(Notice {
             severity: NoticeSeverity::Info,
             subject: rule.to_string(),
@@ -1014,12 +1027,11 @@ fn base_pin_level(
         });
         return head;
     };
-    let base = match urzua_core::authority::BaseGate::from_config_text(Some(&text), rule) {
-        Ok(gate) => gate
-            .rule
-            .map(|s| s.level)
-            .unwrap_or_else(|| rules::default_on(rule).map_or(RuleLevel::Off, |d| d.level)),
-        Err(_) => return head,
+    // A base that has a configuration it cannot show is held to the default.
+    let base = match text.map(|t| BaseGate::from_config_text(Some(&t), rule)) {
+        None => undeclared,
+        Some(Ok(gate)) => gate.rule.map_or(undeclared, |s| s.level),
+        Some(Err(_)) => return head,
     };
     if base > head {
         notices.push(Notice {
@@ -2428,7 +2440,7 @@ fn read_diff_inputs(
     let template_texts = load_template_texts(repo_root, config)?;
     // The diff rules judge the changed set itself; `None` without `--base`.
     let changed_paths = changes.map(|c| c.changed.iter().cloned().collect());
-    let base_gate = load_base_gate(session, changes, notices);
+    let base_gate = load_base_gate(session, changes, (scope, selection), notices)?;
     let base_authority = base_gate.authority.clone();
     let base_authority_rev = changes
         .filter(|_| base_authority.declared().is_some())
@@ -2512,7 +2524,7 @@ fn load_path_judgements(
     let changes = changes?;
     enabled_setting(rule_config, rules::RULE_DIFF_DECIDER_REQUIRED)?;
     let head_table = rule_config.authority.as_ref()?;
-    let (config_rel, base) = base_judge_config(session, changes)?;
+    let (config_names, base) = base_judge_config(session, changes)?;
     let decl = base.harness.as_ref()?.protected_judge()?.clone();
     let tables = rules::tables_in_force(head_table, base_authority);
     let mut changed: Vec<&PathBuf> = changes.changed.iter().collect();
@@ -2537,7 +2549,7 @@ fn load_path_judgements(
         let ctx = PathJudging {
             root: &session.repo_root,
             changes,
-            config_rel: &config_rel,
+            config_names: &config_names,
             base: &base,
             decl: &decl,
         };
@@ -2561,33 +2573,33 @@ fn judged_diff<'a>(
         .filter(|_| selection_wants(selection, &[rules::RULE_DIFF_DECIDER_REQUIRED]))
 }
 
-/// The configuration file's repository path and the base revision's
+/// The configuration file's repository paths and the base revision's
 /// configuration. A configuration outside the repository is a trusted copy of
 /// the base revision's (the base authority job passes one): it is the base's,
 /// and the file it was copied from is the default configuration path.
 fn base_judge_config(
     session: &Session,
     changes: &urzua_io::GitChanges,
-) -> Option<(PathBuf, Config)> {
+) -> Option<(Vec<PathBuf>, Config)> {
     let root = &session.repo_root;
-    match crate::discovery::relative_to_root(root, &session.config_path) {
-        Ok(rel) => {
-            let text =
-                urzua_io::read_at_commit_if_present(root, &changes.merge_base, &rel).ok()??;
-            Some((rel, urzua_core::config::parse(&text).ok()?))
-        }
-        Err(_) => Some((
-            crate::discovery::relative_to_root(root, &crate::discovery::default_config_path(root))
-                .ok()?,
+    let names = |file: &Path| crate::repo_path::config_names(root, file);
+    match crate::base_config::read(root, &session.config_path, &changes.merge_base) {
+        BaseConfig::At(text) => Some((
+            names(&session.config_path),
+            urzua_core::config::parse(&text).ok()?,
+        )),
+        BaseConfig::Outside => Some((
+            names(&crate::discovery::default_config_path(root)),
             session.config.clone(),
         )),
+        BaseConfig::Absent | BaseConfig::Unreadable(_) => None,
     }
 }
 
 struct PathJudging<'a> {
     root: &'a Path,
     changes: &'a urzua_io::GitChanges,
-    config_rel: &'a Path,
+    config_names: &'a [PathBuf],
     base: &'a Config,
     decl: &'a urzua_core::harness::JudgeDecl,
 }
@@ -2623,7 +2635,7 @@ fn judge_changed_path(
         Ok(text) => text,
         Err(why) => return not_asked(format!("the checkout's copy cannot be judged: {why}")),
     };
-    if rel == ctx.config_rel
+    if ctx.config_names.contains(rel)
         && protected_judge::config_blocks_differ(before.as_deref(), after.as_deref())
     {
         return still("the base revision's protected-paths judge is not asked about a change to the configuration's harness or authority block".into());
@@ -2735,64 +2747,81 @@ fn restrict_decider_waivers(
     kept
 }
 
+/// Whether the run judges a real `--base` diff with a rule that reads the base
+/// revision's decider table.
+fn judges_by_the_base(scope: &ReportScope, selection: Option<&[String]>) -> bool {
+    let readers = [
+        rules::RULE_DIFF_DECIDER_REQUIRED,
+        rules::RULE_STATUS_DECIDER_GROUP_NEEDED,
+    ];
+    scope.changed.is_some() && selection_wants(selection, &readers)
+}
+
 /// What the base revision's config says about the decider gate
 /// (`authority.decider_table`, `ADR-89` amendment of 2026-11-09): its
 /// `authority` table, its `diff.decider-required` setting and its `fail_on`,
 /// all from the same config text. Read on every run with a diff, whatever the
 /// head declares, because a pull request can drop the head's `authority`, turn
 /// the rule off or lower `fail_on`. A config the base does not have is
-/// `Absent`; one that cannot be read or loaded is said in a warning notice
-/// (only when the head declares the gate) and the head table is used.
+/// `Absent`. One that exists and cannot be read or loaded refuses the run
+/// (BUG-312) where the run judges by it and either side may want the base's table:
+/// the head's would be the change judging itself.
 fn load_base_gate(
     session: &Session,
     changes: Option<&urzua_io::GitChanges>,
+    (scope, selection): (&ReportScope, Option<&[String]>),
     notices: &mut Vec<Notice>,
-) -> urzua_core::authority::BaseGate {
-    use urzua_core::authority::{BaseAuthority, BaseGate};
+) -> Result<urzua_core::authority::BaseGate, String> {
+    use urzua_core::authority::{declares_authority, BaseAuthority, BaseGate};
     let rule = rules::RULE_DIFF_DECIDER_REQUIRED;
     let Some(changes) = changes else {
-        return BaseGate::absent();
+        return Ok(BaseGate::absent());
     };
-    let head_declares =
-        session.config.authority.is_some() || enabled_setting(&session.config, rule).is_some();
-    let unreadable = |why: String, notices: &mut Vec<Notice>| {
+    let head = session.config.authority.as_ref();
+    let head_declares = head.is_some() || enabled_setting(&session.config, rule).is_some();
+    let mut without_table = |authority: BaseAuthority, message: String| {
         if head_declares {
             notices.push(Notice {
                 severity: NoticeSeverity::Warning,
                 subject: rule.to_string(),
-                message: format!("{why}, so authority.decider_table cannot read the base table and the head table is used"),
+                message,
                 detail: None,
             });
         }
         BaseGate {
-            authority: BaseAuthority::Unreadable,
+            authority,
             ..BaseGate::absent()
         }
     };
-    let rel = match crate::discovery::relative_to_root(&session.repo_root, &session.config_path) {
-        Ok(rel) => rel,
-        Err(e) => {
-            return unreadable(
-                format!("the config path is not inside the repository ({e})"),
-                notices,
-            )
-        }
-    };
-    let text =
-        match urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, &rel) {
-            Ok(text) => text,
-            Err(e) => {
-                return unreadable(
+    let (why, base_declares) =
+        match crate::base_config::read(&session.repo_root, &session.config_path, &changes.merge_base)
+        {
+            BaseConfig::Absent => return BaseGate::from_config_text(None, rule),
+            BaseConfig::Outside => {
+                return Ok(without_table(
+                    BaseAuthority::Outside,
                     format!(
-                        "{} could not be read at the merge base ({e})",
-                        rel.display()
+                        "the configuration {} is outside the repository and no link in the repository leads to it, so it is taken as the caller's copy and not the change's own file: a gated change is judged by the table in it, the head table of this run, and no base revision is read. Whoever passed --config vouches that it is the base branch's",
+                        session.config_path.display()
                     ),
-                    notices,
-                )
+                ))
             }
+            BaseConfig::Unreadable(why) => (why, false),
+            BaseConfig::At(text) => match BaseGate::from_config_text(Some(&text), rule) {
+                Ok(gate) => return Ok(gate),
+                Err(why) => (why, declares_authority(&text)),
+            },
         };
-    urzua_core::authority::BaseGate::from_config_text(text.as_deref(), rule)
-        .unwrap_or_else(|why| unreadable(why, notices))
+    let wanted = base_declares || head.is_some_and(|a| a.needs_base());
+    if wanted && judges_by_the_base(scope, selection) {
+        return Err(format!(
+            "who may decide a gated change is read from the base revision (authority.decider_table), and it cannot be read there: {why}. The change's own table is not used in its place, so nothing was judged. Repair the configuration on the base branch, or pass --config a copy of the base branch's working configuration kept outside the checkout"
+        ));
+    }
+    Ok(without_table(
+        BaseAuthority::Unreadable,
+        format!("{why}, so authority.decider_table cannot read the base table and the head table is used"),
+    ))
 }
 
 /// The mode in force: the stricter of the head's `authority.decider_table`
@@ -2813,9 +2842,13 @@ fn load_base_record_types(
     notices: &mut Vec<Notice>,
     (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
-    let rel = crate::discovery::relative_to_root(&session.repo_root, &session.config_path).ok()?;
-    let text = urzua_io::read_at_commit_if_present(&session.repo_root, &changes.merge_base, &rel)
-        .ok()??;
+    let BaseConfig::At(text) = crate::base_config::read(
+        &session.repo_root,
+        &session.config_path,
+        &changes.merge_base,
+    ) else {
+        return None;
+    };
     match urzua_core::config::parse(&text) {
         Ok(base) => Some(base.record_types),
         Err(e) => {
@@ -3539,18 +3572,15 @@ fn scope_findings(session: &Session, scope: &ReportScope, findings: &mut Vec<Fin
     // above compare against the loaded path, and before waivers match on it.
     // A suggested edit to the configuration names the same file, so it is
     // relativized with the finding (`ADR-73`: `file` is repository-relative).
+    let shown = crate::repo_path::shown(&session.repo_root, &session.config_path);
     for f in findings.iter_mut() {
         if f.file == session.config_path.as_path() {
-            if let Ok(rel) = f.file.strip_prefix(&session.repo_root) {
-                f.file = rel.to_path_buf();
-            }
+            f.file = shown.clone();
         }
         if let Some(action) = f.suggested_action.as_mut() {
             if let Some(file) = action.target.file.as_mut() {
                 if file == session.config_path.as_path() {
-                    if let Ok(rel) = file.strip_prefix(&session.repo_root) {
-                        *file = rel.to_path_buf();
-                    }
+                    *file = shown.clone();
                 }
             }
         }

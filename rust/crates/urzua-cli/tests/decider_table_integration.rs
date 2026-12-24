@@ -286,22 +286,18 @@ fn a_stale_base_with_a_config_but_no_authority_is_judged_against_the_head_table(
 }
 
 #[test]
-fn a_base_whose_authority_does_not_load_falls_back_to_the_head_table_and_says_so() {
-    let head = config(BASE, "Alice", GATES);
+fn a_base_whose_authority_does_not_load_refuses_the_run_and_never_judges_by_the_head() {
+    let head = config(BASE, "Alice, mallory", GATES);
     let broken = format!("{TYPES}authority:\n  colour: blue\n");
     let dir = fixture("broken-base", Some(&broken));
-    let v = check_pr(&dir, &head, "mallory", &[]);
-    assert_eq!(files(&v), [CONFIG, PATH_1], "{v}");
-    let notices = v["notices"].as_array().unwrap();
+    let (v, code) = check_pr_exit(&dir, &head, "mallory");
+    assert_eq!(code, Some(2), "{v}");
+    assert_eq!(v["status"], "not-run", "{v}");
+    let error = v["error"].as_str().unwrap();
     assert!(
-        notices
-            .iter()
-            .any(|n| n["subject"] == "diff.decider-required"
-                && n["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("head table is used")),
-        "{v}"
+        error.contains("the base revision's authority section does not load")
+            && error.contains("Repair the configuration on the base branch"),
+        "{error}"
     );
 }
 

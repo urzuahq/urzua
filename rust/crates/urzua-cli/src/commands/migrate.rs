@@ -389,10 +389,7 @@ fn run_config_inner(config_path: Option<PathBuf>) -> Result<ExitCode, Failure> {
         .and_then(yaml_serde::Value::as_u64)
         .ok_or_else(|| "the config declares no integer `schema_version`".to_string())
         .failing(urzua_core::report::FailureKind::Config)?;
-    let file = path
-        .strip_prefix(&repo_root)
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| path.clone());
+    let file = crate::repo_path::shown(&repo_root, &path);
 
     let current = urzua_core::config::CURRENT_SCHEMA_VERSION;
     if found == u64::from(current) {

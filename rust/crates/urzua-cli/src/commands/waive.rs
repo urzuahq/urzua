@@ -363,9 +363,7 @@ fn filters(repo_root: &Path, rules: Vec<String>, paths: &[PathBuf]) -> Result<Fi
         }
     }
     for p in paths {
-        let rel: PathBuf = p
-            .strip_prefix(repo_root)
-            .unwrap_or(p)
+        let rel: PathBuf = crate::repo_path::shown(repo_root, p)
             .components()
             .filter(|c| !matches!(c, Component::CurDir))
             .collect();

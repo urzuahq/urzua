@@ -123,7 +123,11 @@ mod tests {
     }
 
     pub(crate) fn build(label: &str, rule_options: &str) -> Corpus {
-        let dir = std::env::temp_dir().join(format!("urzua-{label}-{}", std::process::id()));
+        build_under(&std::env::temp_dir(), label, rule_options)
+    }
+
+    fn build_under(parent: &Path, label: &str, rule_options: &str) -> Corpus {
+        let dir = parent.join(format!("urzua-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".urzua")).unwrap();
         git(&dir, &["init", "-q"]);
@@ -323,7 +327,30 @@ mod tests {
     /// the records it reported examining (`RuleExecution::examined_records`).
     #[test]
     fn every_rule_judges_exactly_the_types_whose_records_it_examines() {
-        let corpus = build("judged-types", &rule_options());
+        assert_judges_what_it_examines(&build("judged-types", &rule_options()));
+    }
+
+    /// The same under a temporary directory that is a symlink, as macOS's is:
+    /// the configuration and the repository root are then spelled differently
+    /// (BUG-312).
+    #[cfg(unix)]
+    #[test]
+    fn every_rule_judges_the_same_types_under_a_symlinked_temporary_directory() {
+        let real = Corpus {
+            dir: std::env::temp_dir().join(format!("urzua-judged-real-{}", std::process::id())),
+        };
+        let link = Corpus {
+            dir: std::env::temp_dir().join(format!("urzua-judged-link-{}", std::process::id())),
+        };
+        std::fs::create_dir_all(&real.dir).unwrap();
+        let _ = std::fs::remove_file(&link.dir);
+        std::os::unix::fs::symlink(&real.dir, &link.dir).unwrap();
+        let corpus = build_under(&link.dir, "judged-types", &rule_options());
+        assert_judges_what_it_examines(&corpus);
+        std::fs::remove_file(&link.dir).unwrap();
+    }
+
+    fn assert_judges_what_it_examines(corpus: &Corpus) {
         let plain = examined_by_rule(&corpus.dir, None);
         let base = examined_by_rule(&corpus.dir, Some("HEAD~1"));
         let config = urzua_core::config::parse(

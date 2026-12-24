@@ -402,6 +402,17 @@ fn rule_and_path_filters_narrow_and_unmatched_filters_are_listed() {
     assert_eq!(by_dir["drafts"].as_array().unwrap().len(), 3, "{by_dir}");
     assert_eq!(by_dir["unmatched_filters"].as_array().unwrap().len(), 0);
 
+    #[cfg(unix)]
+    {
+        let outer = common::TempDir::new("urzua-waive-filters-link");
+        let link = outer.join("repo");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        let through = link.join("docs/adr");
+        let through = through.to_str().unwrap();
+        let (_, by_link) = waive(&dir, &["--path", through, "--rule", "field.quality"]);
+        assert_eq!(by_link["drafts"].as_array().unwrap().len(), 3, "{by_link}");
+    }
+
     let (code, none) = waive(
         &dir,
         &[

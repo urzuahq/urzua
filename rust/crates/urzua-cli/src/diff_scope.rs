@@ -518,16 +518,7 @@ fn changed_config_path(
     config_path: &Path,
     changes: &urzua_io::GitChanges,
 ) -> Option<PathBuf> {
-    let mut config_rels: Vec<PathBuf> = Vec::new();
-    if let Ok(rel) = config_path.strip_prefix(repo_root) {
-        config_rels.push(rel.to_path_buf());
-    }
-    if let (Ok(c), Ok(r)) = (config_path.canonicalize(), repo_root.canonicalize()) {
-        if let Ok(rel) = c.strip_prefix(r) {
-            config_rels.push(rel.to_path_buf());
-        }
-    }
-    config_rels
+    crate::repo_path::config_names(repo_root, config_path)
         .into_iter()
         .find(|rel| changes.changed.contains(rel))
 }

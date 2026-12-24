@@ -62,6 +62,11 @@ change that did not touch it.
   hide the dangling reference it leaves behind.
 - **References still resolve against the whole tracked corpus**, not just the changed files.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
+- **Who may decide is read from the base, or not at all.** Under `authority.decider_table: base` or `both`,
+  a base whose configuration exists and cannot be read is a `not-run` report (exit 2) that names the cause.
+  A base with no configuration, or no `authority`, is judged by the head's table with an info notice, and a
+  `--config` file outside the repository is judged as given with a warning notice (`SPEC-3`, "Reading the
+  base's configuration").
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.
@@ -183,7 +188,9 @@ The group's logins are read from a committed `authority` table, never from the c
 judged: under `--base` from the base revision, under `--stdin-path` from the commit `--at` names,
 and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, even when the work
 tree's configuration differs. A gate the head declares and that revision does not is not reported;
-where that revision declares no `authority` or could not be read, the rule is `not-applicable`.
+where that revision declares no `authority`, or the configuration is a file outside the repository, the
+rule is `not-applicable`. A `--base` revision whose configuration exists and cannot be read refuses the
+run (exit 2) where a gate or `decider_table: base` is declared; the message says how to repair it.
 
 The same revision decides what a record is: its type (by the directories that revision's
 configuration gives each type) and its status field come from that configuration too, so a change

@@ -854,6 +854,83 @@ pub fn read_at_commit_if_present(
     read_at_commit(repo_root, commit, path).map(Some)
 }
 
+/// A file as `commit` has it, with the commit's own symbolic links followed.
+/// `None` when the commit has nothing at `path`. A link that leaves the tree,
+/// dangles or loops, a path inside a submodule, a directory, a copy that is not
+/// UTF-8 and an object git cannot give are errors saying so, never `None`:
+/// [`read_at_commit_if_present`] would hand back a link's target text as if it
+/// were the file.
+pub fn read_at_commit_through_links(
+    repo_root: &Path,
+    commit: &str,
+    path: &Path,
+) -> Result<Option<String>, String> {
+    let shown = path.display().to_string();
+    if shown.contains('\n') {
+        return Err("its name holds a line break".to_string());
+    }
+    let out = GitRun::new()
+        .args(["cat-file", "--batch", "--follow-symlinks"])
+        .cwd(repo_root)
+        .stdin(format!("{commit}:{shown}\n").as_bytes())
+        .output()
+        .map_err(|e| format!("could not run git: {}", e.into_io()))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let end = out.stdout.iter().position(|b| *b == b'\n');
+    let (line, body) = out.stdout.split_at(end.unwrap_or(out.stdout.len()));
+    let line = String::from_utf8_lossy(line);
+    let words: Vec<&str> = line.split(' ').collect();
+    match words.as_slice() {
+        ["symlink", _] => Err("a symbolic link there leads outside the repository".to_string()),
+        ["dangling", _] => Err("a symbolic link there leads to no file".to_string()),
+        ["loop", _] => Err("the symbolic links there form a loop".to_string()),
+        [_, "blob", size] => {
+            let size: usize = size.parse().map_err(|_| format!("git answered '{line}'"))?;
+            let text = body
+                .get(1..=size)
+                .ok_or_else(|| "git gave less than the whole file".to_string())?;
+            String::from_utf8(text.to_vec())
+                .map(Some)
+                .map_err(|_| "it is not valid UTF-8".to_string())
+        }
+        [_, "tree", _] => Err("it is a directory there".to_string()),
+        ["notdir", _] | [.., "missing"] => absent_at_commit(repo_root, commit, path),
+        _ => Err(format!("git answered '{line}'")),
+    }
+}
+
+/// `Ok(None)` when no entry of `commit`'s tree explains why git gave nothing at
+/// `path`: git words a path that was never there, one inside a submodule and a
+/// file whose object is gone the same way.
+fn absent_at_commit(repo_root: &Path, commit: &str, path: &Path) -> Result<Option<String>, String> {
+    let mut args = vec![
+        "ls-tree".to_string(),
+        "-z".into(),
+        commit.into(),
+        "--".into(),
+    ];
+    let prefixes: Vec<String> = path
+        .ancestors()
+        .filter(|a| !a.as_os_str().is_empty())
+        .map(|a| a.display().to_string())
+        .collect();
+    args.extend(prefixes.iter().cloned());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let listed = run_git(repo_root, &args).map_err(|e| e.to_string())?;
+    for entry in listed.split('\0').filter(|e| !e.is_empty()) {
+        let (meta, name) = entry.split_once('\t').unwrap_or((entry, ""));
+        if meta.starts_with("160000 ") {
+            return Err(format!("{name} is a submodule there"));
+        }
+        if meta.starts_with("120000 ") || Some(name) == prefixes.first().map(String::as_str) {
+            return Err("git lists it and cannot give its content".to_string());
+        }
+    }
+    Ok(None)
+}
+
 /// Read a file's content as UTF-8. The only I/O `urzua-core`'s parser needs;
 /// `urzua-core` itself never touches a `Path`.
 pub fn read_to_string(path: &Path) -> std::io::Result<String> {
@@ -2011,6 +2088,73 @@ mod tests {
     /// Serializes PATH-stubbing tests -- `std::env::set_var("PATH", ...)` is
     /// process-wide and Rust runs tests in parallel threads.
     static PATH_MUTEX: Mutex<()> = Mutex::new(());
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_read_at_a_commit_through_the_commits_own_links() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("urzua-io-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("real/sub")).unwrap();
+        fs::write(dir.join("real/a.yaml"), "a: 1\n").unwrap();
+        fs::write(dir.join("real/bytes"), [0xff, 0xfe]).unwrap();
+        fs::write(dir.join("real/sub/x"), "x").unwrap();
+        for (target, name) in [
+            ("real/a.yaml", "file"),
+            ("real", "dir"),
+            ("../out.yaml", "out"),
+            ("/abs.yaml", "abs"),
+            ("gone", "dangling"),
+            ("loop", "loop"),
+        ] {
+            symlink(target, dir.join(name)).unwrap();
+        }
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "c",
+            ],
+        ] {
+            run_git(&dir, args).unwrap();
+        }
+        fs::write(dir.join("real/a.yaml"), "a: 2\n").unwrap();
+        let read = |p: &str| read_at_commit_through_links(&dir, "HEAD", Path::new(p));
+        for p in ["real/a.yaml", "file", "dir/a.yaml"] {
+            assert_eq!(read(p), Ok(Some("a: 1\n".to_string())), "{p}");
+        }
+        for p in ["nothing", "real/nothing", "real/a.yaml/below"] {
+            assert_eq!(read(p), Ok(None), "{p}");
+        }
+        for p in [
+            "out",
+            "abs",
+            "dangling",
+            "loop",
+            "dir/nothing",
+            "real/sub",
+            "real/bytes",
+        ] {
+            assert!(read(p).is_err(), "{p}: {:?}", read(p));
+        }
+        let object = run_git(&dir, &["rev-parse", "HEAD:real/a.yaml"]).unwrap();
+        let object = object.trim();
+        let at = dir
+            .join(".git/objects")
+            .join(&object[..2])
+            .join(&object[2..]);
+        fs::remove_file(at).unwrap();
+        assert!(read("real/a.yaml").is_err());
+        assert!(read("file").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// Runs only inside the child process `today_is_the_utc_date_in_every_time_zone`
     /// starts, where `TZ` is set before the process reads the clock.
