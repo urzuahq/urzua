@@ -1,0 +1,15 @@
+id: a-record-checked-out-as-other-than-its-commit-is-refused
+corpus: corpus-o
+bugs: [BUG-319]
+# git commits the record without the id the checkout shows, and calls it unmodified.
+commits:
+  - write:
+      .gitattributes: "docs/adr/ADR-9-x.md ident\n"
+      docs/adr/ADR-9-x.md: "---\nStatus: Proposed\n---\n# ADR-9: X\n\n$Id: 1234 $\n"
+invocation: [check, --base, base, --actors, actors-decider.json]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "docs/adr/ADR-9-x.md (ident)"
+mutation_exempt: the run is refused whatever its rules found, so there is no rule to switch off.

@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.240'
+Version: '0.241'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:3caa15589caae318b50f10979ca15724bb601b04413fd104f61b0979b6b5845b, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:e476f3e1e1538e77d6bb73262242a32ff3844892da2e7fedae3973ba81677aac, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -248,6 +248,27 @@ record, writing nothing; it is the call the editor hook relays.
 **`git-diff` scope** (`MILE-123`) is selected by `urzua check --base <ref>`. It is a reporting scope,
 not a reading scope, exactly as a path argument is (`BUG-60`):
 
+- **Which commit `<ref>` is** (`BUG-318`). A full ref (`refs/...`) is that ref and nothing else, a whole commit id is
+  that commit whatever refs are called, and `HEAD` and git's other own names are git's. Any other name has to answer to
+  one thing: when more than one of the refs git would look it up as exists, or a ref and an abbreviated commit id, the
+  run is `not-run` (exit 2) wherever they point, and the error lists them and the full name to pass. A suffix (`~1`,
+  `^{commit}`) applies to what the name resolves to. Every command that takes a revision from its caller or from the
+  configuration resolves it this way (`--base`, `--ref`, `--at`, `--from-commit`, `harness.post_command.base`).
+- **What is judged is what is committed** (`BUG-319`). A git attribute can make the checkout of a file hold other
+  content than its commit, and git still calls it unmodified. When a `--base` run ends, every file it read from the
+  checkout (records, the configuration, pinned evidence) is compared with `HEAD`; one that differs though nobody
+  edited it makes the run `not-run`, naming the file and its attributes.
+  - Line endings do not count, so a checkout with CRLF is judged as before. An uncommitted edit is judged as before.
+    A file no reader opened is not compared.
+  - `working-tree-encoding` and `ident` refuse when the file read is changed by them. An `ident` file with no `$Id$`
+    in it is not changed.
+  - A `filter` driver refuses in the same way, except for evidence of which only the hash of the whole file is taken:
+    the pin then holds the hash of what the driver gives, and a different result shows as a stale pin. So evidence kept
+    in LFS works as long as it is checked out as it was when it was pinned.
+  - A change of attributes is a change of the files whose checkout it alters, so a gate on such a file applies, and the
+    file is compared with what the base's checkout showed. Under a `filter` driver that is not known, since urzua runs
+    no driver to find out: a status gate treats the old status as missing, and removing or renaming the record in the
+    same change refuses.
 - The changed set is every path that differs between the merge base of `<ref>` and `HEAD` and the
   working tree, so a branch is not charged for what its base gained since the fork, and staged and
   unstaged edits to tracked files count. Untracked files do not (the tracked-only guarantee
@@ -2114,3 +2135,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 8fc9c431085d -> 3caa15589caa. Reason: check.rs hands the session to the base-configuration read, judges a file the repository only links to while the way to it is unchanged, and words the refusal with the fix for its cause (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.239 by this merge, the next number above the higher side's 0.238, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.238 and 0.236, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
 > | 2026-12-24 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.240 by this merge, the next number above the higher side's 0.239, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.239 and 0.237, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-24 | Bumped to `0.241`. `--base` and every other revision a caller names has to mean one thing; a `--base` run that read a file whose checkout is not its committed content is `not-run`, and a change of git attributes is a change of the files whose checkout it alters. **Why:** the fourth review of pull request 928; `BUG-318`, `BUG-319`. | **substantive** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3caa15589caa -> e476f3e1e153. Reason: check.rs: a base run notes what it reads and refuses at the end when a file read is not as committed, and an error resolving the base commit is no longer dropped; both are described in this version **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

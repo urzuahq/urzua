@@ -882,15 +882,16 @@ fn base_gates(
     }
     let rewritten = history_rewritten(repo_root);
     let truncated = shallow_problem(repo_root, start, prior);
-    let matched = if base_ref.is_empty() || rewritten || truncated.is_some() {
-        None
-    } else {
+    let named = named_base(repo_root, &base_ref);
+    let matched = if let (Ok(base), false, None) = (&named, rewritten, &truncated) {
         let deleted: HashSet<String> = paths
             .iter()
             .filter(|(_, d)| **d)
             .map(|(p, _)| p.clone())
             .collect();
-        matching_base(repo_root, (&base_ref, start), &event_paths, &deleted)
+        matching_base(repo_root, (&base.commit, start), &event_paths, &deleted)
+    } else {
+        None
     };
     let compared = matched.is_some();
     let mut matched = matched.unwrap_or_default();
@@ -898,7 +899,11 @@ fn base_gates(
     if rule_changed || (config_changed && !matched.contains(&config_rel)) {
         matched.clear();
     }
-    let (base, remote) = describe_base(repo_root, &base_ref);
+    let (base, remote) = describe_base(
+        repo_root,
+        &base_ref,
+        named.as_ref().ok().and_then(|r| r.full_ref.as_deref()),
+    );
     Gates {
         moves: gated,
         protected,
@@ -908,19 +913,37 @@ fn base_gates(
         // lowers nothing.
         local: compared && !remote,
         rule_changed,
-        level: if remote { level } else { FindingSeverity::Error },
+        level: if remote {
+            level
+        } else {
+            FindingSeverity::Error
+        },
         unresolved: (!compared).then(|| {
             if rewritten {
-                "replace refs or grafts are present, so nothing was compared with the base".to_string()
+                "replace refs or grafts are present, so nothing was compared with the base"
+                    .to_string()
             } else if let Some(why) = truncated {
                 format!("{why}, so nothing was compared with the base")
-            } else if base_ref.is_empty() {
-                "no base ref to compare with: the command changed the configuration and the comparison rule it had before is not known".to_string()
+            } else if let Err(why) = &named {
+                format!("no base ref to compare with: {why}")
             } else {
                 format!("no base ref to compare with: '{base_ref}' does not resolve")
             }
         }),
     }
+}
+
+/// The commit the configured base names, or why there is none.
+fn named_base(repo_root: &Path, base_ref: &str) -> Result<urzua_io::Revision, String> {
+    if base_ref.is_empty() {
+        return Err("the command changed the configuration and the comparison rule it had before is not known".to_string());
+    }
+    urzua_io::resolve_revision(repo_root, base_ref).map_err(|why| match why {
+        urzua_io::RevisionError::Unknown => format!("'{base_ref}' does not resolve"),
+        _ => urzua_io::resolve_commit(repo_root, base_ref)
+            .err()
+            .unwrap_or_default(),
+    })
 }
 
 /// The gated changes of one command, and which of them hold exactly the
@@ -1290,7 +1313,7 @@ fn committed_state(
 /// names another (`origin/HEAD`) adds the branch it points at; anything else
 /// (a local branch, `HEAD`, a commit) is called a local ref, since it says
 /// nothing about the default branch.
-fn describe_base(repo_root: &Path, base: &str) -> (String, bool) {
+fn describe_base(repo_root: &Path, base: &str, full: Option<&str>) -> (String, bool) {
     let git = |args: &[&str]| {
         git_run()
             .cwd(repo_root)
@@ -1305,19 +1328,10 @@ fn describe_base(repo_root: &Path, base: &str) -> (String, bool) {
     if base.is_empty() {
         return ("no base".to_string(), false);
     }
-    let full = git(&[
-        "--no-optional-locks",
-        "rev-parse",
-        "--symbolic-full-name",
-        base,
-    ]);
-    if !full
-        .as_deref()
-        .is_some_and(|f| f.starts_with("refs/remotes/"))
-    {
+    let Some(full) = full.filter(|f| f.starts_with("refs/remotes/")) else {
         return (format!("the local ref {base}"), false);
-    }
-    let name = match git(&["--no-optional-locks", "rev-parse", "--abbrev-ref", base]) {
+    };
+    let name = match git(&["--no-optional-locks", "rev-parse", "--abbrev-ref", full]) {
         Some(short) if short != base => format!("{base} ({short})"),
         _ => base.to_string(),
     };

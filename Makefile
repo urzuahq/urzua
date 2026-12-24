@@ -127,9 +127,9 @@ records: rust-build ## Validate this repo's own governance records and the insta
 # a skip: a check that did not run is not a pass. identity.open-pr-collision
 # reads pull-request head refs that `check` never fetches, so they are fetched
 # first, as the gate's workflow does; offline, the refs already present are used.
-BASE ?= origin/main
+BASE ?= refs/remotes/origin/main
 
-records-base: rust-build ## urzua check --base $(BASE) (default origin/main): the diff rules CI runs on a pull request
+records-base: rust-build ## urzua check --base $(BASE) (default refs/remotes/origin/main): the diff rules CI runs on a pull request
 	@git rev-parse --verify --quiet "$(BASE)" >/dev/null || { echo "records-base: $(BASE) not found; run 'git fetch origin main' or pass BASE=<ref>" >&2; exit 1; }
 	@git fetch --no-tags --quiet origin '+refs/pull/*/head:refs/urzua/pr/origin/*' \
 	  || echo "records-base: could not fetch pull request refs; identity.open-pr-collision judges the refs already present" >&2

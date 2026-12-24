@@ -51,7 +51,20 @@ impl<'a> LogHistory<'a> {
     /// no commit is refused.
     pub(crate) fn resolve(repo_root: &'a Path, base: Option<&str>) -> Result<Self, String> {
         let name = base.unwrap_or(DEFAULT_BASE);
-        let Some(tip) = urzua_io::resolve_commit(repo_root, name).ok() else {
+        let resolved = match urzua_io::resolve_revision(repo_root, name) {
+            Ok(revision) => Some(revision),
+            Err(urzua_io::RevisionError::Ambiguous(_)) => {
+                return Err(urzua_io::resolve_commit(repo_root, name)
+                    .err()
+                    .map_or(String::new(), |why| format!("--base: {why}")))
+            }
+            Err(_) => None,
+        };
+        let Some(urzua_io::Revision {
+            commit: tip,
+            full_ref,
+        }) = resolved
+        else {
             if base.is_some() {
                 return Err(format!("--base '{name}' names no commit"));
             }
@@ -63,9 +76,8 @@ impl<'a> LogHistory<'a> {
                 "no --base given and {DEFAULT_BASE} does not resolve, so a revision log deleted before HEAD is looked for only in the last {LOG_HISTORY_DEPTH} commits that changed its identity line; pass --base <ref>"
             ))));
         };
-        let remote = urzua_io::symbolic_full_name(repo_root, name)
-            .is_some_and(|r| r.starts_with("refs/remotes/"));
-        let (commit, caveat) = match urzua_io::merge_base_with_head(repo_root, name) {
+        let remote = full_ref.is_some_and(|r| r.starts_with("refs/remotes/"));
+        let (commit, caveat) = match urzua_io::merge_base_with_head(repo_root, &tip) {
             Some(mb) if urzua_io::resolve_commit(repo_root, "HEAD").ok().as_ref() == Some(&mb) => {
                 let caveat = format!(
                     "the merge base of {name} and HEAD is HEAD itself, so its copies cannot show a revision log deleted on this branch; the record's recent history is read too"

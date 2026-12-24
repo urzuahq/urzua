@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.227'
+Version: '0.228'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:2d69e326f51707cde48e6dc62c4dcf71e2e9a20dc3646e5060df91c32806f9b0, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1599,10 +1599,11 @@ authority:
        otherwise, whatever the head declares. Text that is not UTF-8 stops the run in either case.
   3. *A file outside the repository*, by its text and as the checkout walks it, with no link inside the repository on
      the way: judged as the caller's own copy, as the head table.
-  4. *A relative path below the root, with nothing there at the merge base.* Refuses when the change moves any place.
+  4. *A relative path with nothing there at the merge base.* Refuses when the change moves a place on the way to the
+     file, or any place when the way cannot be walked. A place moved elsewhere in the repository does not count.
   5. *The merge base's default `.urzua/config.yaml`*, when it declares `authority`, is judged beside the head's table
-     (as `both`), so moving a configuration does not hide it. One that cannot be read is read where it is when it is
-     untouched, and refuses otherwise.
+     (as `both`), so moving a configuration does not hide it. One that cannot be read at the merge base is
+     read where it is when it is untouched, and refuses otherwise; refuses too when it cannot be read there.
   6. *The file the checkout's links lead to*, when the merge base has one there, is judged in the same way, beside the
      head's table; when it declares no `authority`, the head table is judged alone.
   7. *A link in the checkout decides what the path means*: refuses when a `..` in the path means another place by the
@@ -1620,7 +1621,8 @@ authority:
   base branch's configuration; that nothing the change controls wrote it or chose the path given (a step that runs the
   change's code before the check, a path read from a file in the checkout, a path built from the working directory);
   and that urzua runs in the repository it is meant to. Give `--config` an absolute path, written out from the
-  repository's root. For a relative one, steps 1 and 4 do not see every way a change can move the caller: not a link
+  repository's root, and run urzua at that root: an absolute path does not help a run that starts in a subdirectory the
+  change made lead to another repository. For a relative one, steps 1 and 4 do not see every way a change can move the caller: not a link
   inside a submodule that leads out of it, and not a working directory given with a `..` after a link, when the base has
   another configuration at the path; and not a subdirectory turned into a link out of the repository or into a
   submodule, where urzua finds another repository or none.
@@ -3768,3 +3770,4 @@ proves this configuration produces the three findings.
 > | 2026-12-24 | Bumped to `0.226`. Reading the base's configuration refuses less: a file the repository links to and does not hold is judged as it is while the change leaves the way to it alone, and a link at a path the base did not have does not make a relative path suspect. It refuses one thing more: a link the change moves above the directory urzua runs in. The caller's guarantee about the working directory covers a link to anywhere. `acceptance.in_session: ask` refuses a write another gate covers under another name of its path. **Why:** the second security review of pull request 928. `BUG-312`, `BUG-314`. | **substantive** |
 > | 2026-12-24 | Bumped to `0.227`. Reading the base's configuration is written as the steps urzua takes, in order, and says what a relative path is not protected from; an untouched default outside the repository is judged; a link that passes a moved place is followed step by step; the notices say when they appear; an absolute path is the only remedy named for a moved working directory. **Why:** the third security review of pull request 928. `BUG-312`, `BUG-315`. | **substantive** |
 > | 2026-12-24 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.227 by this merge, the next number above the higher side's 0.226, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.226 and 0.223, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-24 | Bumped to `0.228`. Reading the base's configuration: with nothing at a relative path, only a moved place on the way to the file refuses; an untouched default that cannot be read refuses; the caller has to run urzua at the repository's root as well as give an absolute path. **Why:** the fourth review of pull request 928. `BUG-312`. | **substantive** |

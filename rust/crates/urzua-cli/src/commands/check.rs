@@ -40,6 +40,8 @@ struct Opened {
     session: Session,
     requested_scopes: Vec<PathBuf>,
     changed: Option<urzua_io::GitChanges>,
+    /// What a `--base` run reads from the checkout, noted as it is read.
+    reads: Option<urzua_io::Reads>,
     prospective: Option<Prospective>,
 }
 
@@ -731,6 +733,7 @@ pub(crate) fn execute_on(session: Session) -> Result<CheckReport, Failure> {
         session,
         requested_scopes: Vec::new(),
         changed: None,
+        reads: None,
         prospective: None,
     };
     run_opened(opened, CheckArgs::default())
@@ -836,6 +839,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         (base.as_deref(), selection.as_deref()),
     );
     notices.extend(unmatched);
+    refuse_what_is_not_committed(opened.reads.as_ref())?;
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
     // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
@@ -864,6 +868,31 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         notices,
         fail_on,
     })
+}
+
+/// Stops a `--base` run that read a file whose checkout is not its committed
+/// content (BUG-319): it would judge the change by text nobody committed. Asked
+/// once, after every reader is done, so it covers whichever of them read it.
+fn refuse_what_is_not_committed(reads: Option<&urzua_io::Reads>) -> Result<(), Failure> {
+    let Some(reads) = reads else {
+        return Ok(());
+    };
+    let found = reads.not_as_committed().failing(FailureKind::Environment)?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<String> = found
+        .iter()
+        .map(|f| match f.attributes.as_slice() {
+            [] => f.path.display().to_string(),
+            set => format!("{} ({})", f.path.display(), set.join(", ")),
+        })
+        .collect();
+    Err(Failure::environment(format!(
+        "a --base run judges what is committed, and the checkout of {} holds other content than the commit, though nobody edited it: {}. Nothing was judged. Take the attribute off in .gitattributes and check the files out again",
+        if found.len() == 1 { "this file" } else { "these files" },
+        named.join("; ")
+    )))
 }
 
 /// The notices a run raises from its session, scope and context before any rule
@@ -1447,6 +1476,8 @@ fn base_failure(repo_root: &Path, e: urzua_io::DiscoveryError) -> Failure {
         urzua_io::DiscoveryError::UnresolvedRef { base } => {
             let remotes = urzua_io::git_remotes(repo_root);
             match base
+                .strip_prefix("refs/remotes/")
+                .unwrap_or(base)
                 .split_once('/')
                 .filter(|(r, b)| !b.is_empty() && remotes.iter().any(|x| x == r))
             {
@@ -1484,7 +1515,10 @@ fn open_session(
 ) -> Result<Opened, Failure> {
     let mut requested_scopes = Vec::new();
     let mut changed = None;
+    let mut reads = None;
+    let named = config_path.clone();
     let session = Session::open_with(root_hint, config_path, |repo_root, _config, discovered| {
+        let config_file = named.unwrap_or_else(|| crate::discovery::default_config_path(repo_root));
         requested_scopes = crate::discovery::relative_scopes(repo_root, paths)
             .failing(urzua_core::report::FailureKind::Usage)?;
         if !requested_scopes.is_empty() {
@@ -1528,6 +1562,12 @@ fn open_session(
             // by definition, so the diff rules judge it as an addition
             // (`ADR-92` clause 6).
             changes.add_untracked(&discovered.untracked_included);
+            let watch = urzua_io::Reads::watch(repo_root, &mut changes)
+                .failing(FailureKind::Environment)?;
+            for name in crate::repo_path::config_names(repo_root, &config_file) {
+                watch.include(&repo_root.join(name));
+            }
+            reads = Some(watch);
             changed = Some(changes);
             discovered.source = urzua_io::DiscoverySource::GitDiff;
         }
@@ -1547,6 +1587,7 @@ fn open_session(
         session,
         requested_scopes,
         changed,
+        reads,
         prospective,
     })
 }
@@ -2445,7 +2486,8 @@ fn read_diff_inputs(
     let base_authority = base_gate.authority.clone();
     let base_authority_rev = changes
         .filter(|_| base_authority.declared().is_some())
-        .and_then(|c| urzua_io::resolve_commit(repo_root, &c.merge_base).ok());
+        .map(|c| urzua_io::resolve_commit(repo_root, &c.merge_base))
+        .transpose()?;
     let base_record_types = committed_record_types(session, changes, &base_authority_rev, notices);
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);

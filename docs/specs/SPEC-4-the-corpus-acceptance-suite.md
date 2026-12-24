@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.30'
+Version: '0.31'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
@@ -266,7 +266,7 @@ built, and where it differs from the sketch:
   The gate also fails when a case tags an unknown bug or one that is not Fixed, when a bug is both
   tagged and listed, and when an entry has no reason. **The lists cannot grow.** The gate compares the
   gap files, the ceiling and the ledger with the merge base's copies (`HEAD` against
-  `URZUA_BUG_GATE_BASE`, default `origin/main`) and fails on any entry the change adds. The override
+  `URZUA_BUG_GATE_BASE`, default `refs/remotes/origin/main`) and fails on any entry the change adds. The override
   is explicit: `URZUA_BUG_LISTS_MAY_GROW=1`, which CI sets for a pull request carrying the
   `bug-lists-grow` label. A base that has none of the files is the change that introduces them. In CI
   (`CI` set) a base that cannot be read fails the gate rather than skipping it.
@@ -511,3 +511,4 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 455eee13210d -> d6e12ca68d01. Reason: acceptance.rs lets a case give its invocation standard input; a case without it runs as before (BUG-314). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Bumped to `0.30`. A case's commit may add a submodule's pointer (`submodule`). **Why:** `BUG-315`, which no corpus without one can show. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` d6e12ca68d01 -> 513beade0457. Reason: acceptance.rs lets a case commit a submodule's pointer; a case without one runs as before (BUG-315). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Bumped to `0.31`. `URZUA_BUG_GATE_BASE` defaults to the full ref. **Why:** `BUG-318`: a short name can mean another ref. | **substantive** |

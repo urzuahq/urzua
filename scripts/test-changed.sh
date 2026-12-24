@@ -16,7 +16,7 @@
 #                                        in a temporary detached worktree sharing this
 #                                        tree's cargo target directory; HEAD runs in place
 #
-#   URZUA_TEST_BASE            the base ref (default origin/main); the diff is taken
+#   URZUA_TEST_BASE            the base ref (default refs/remotes/origin/main); the diff is taken
 #                              from its merge-base with the tip
 #   URZUA_TEST_CHANGED_FILES   a newline-separated file list used instead of git
 #   URZUA_TEST_DELETED_FILES   with the list above, the ones it holds that were deleted
@@ -78,7 +78,7 @@ if [ -n "${URZUA_TEST_CHANGED_FILES+x}" ]; then
   fi
 else
   [ -n "$tip" ] || tip=HEAD
-  if base="$(git merge-base "${URZUA_TEST_BASE:-origin/main}" "$tip" 2>/dev/null)"; then
+  if base="$(git merge-base "${URZUA_TEST_BASE:-refs/remotes/origin/main}" "$tip" 2>/dev/null)"; then
     changed="$(git diff --no-renames --name-only "$base" "$tip")"
     live="$(git diff --no-renames --diff-filter=d --name-only "$base" "$tip")"
     if [ -z "$changed" ]; then
@@ -86,7 +86,7 @@ else
       exit 0
     fi
   else
-    fallback="cannot find a merge-base of ${URZUA_TEST_BASE:-origin/main} and $tip (a shallow clone, or the base was not fetched)"
+    fallback="cannot find a merge-base of ${URZUA_TEST_BASE:-refs/remotes/origin/main} and $tip (a shallow clone, or the base was not fetched)"
   fi
 fi
 

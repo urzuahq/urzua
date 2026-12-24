@@ -7,11 +7,15 @@
 
 #![forbid(unsafe_code)]
 
+mod as_committed;
 mod commit_checkout;
 mod date;
 pub mod git;
+mod revision;
 
+pub use as_committed::{Converted, Reads};
 pub use commit_checkout::CommitCheckout;
+pub use revision::{remedy, resolve_revision, Revision, RevisionError};
 
 use date::{Date, ParseError};
 use git::GitRun;
@@ -40,10 +44,14 @@ pub enum DiscoveryError {
     InvalidRef { base: String },
     #[error("--base {base:?} names no commit in this repository: it is not a branch, tag or commit here (fetch it first, e.g. `git fetch origin <branch>`, or name an existing ref)")]
     UnresolvedRef { base: String },
+    #[error("--base: {}", crate::revision::words(.base, .matches))]
+    AmbiguousRef { base: String, matches: Vec<String> },
     #[error("there is no merge base between {base:?} and HEAD: the histories are unrelated")]
     NoMergeBase { base: String },
     #[error("there is no merge base between {base:?} and HEAD because this is a shallow clone and the history that joins them is not fetched: fetch full history (e.g. `git fetch --unshallow`, or `fetch-depth: 0` in CI)")]
     ShallowClone { base: String },
+    #[error("what a checkout of {commit} held at {path} is not known: a git attribute there (a `filter` driver, or an encoding) made it other than the committed content, and urzua does not run a driver. Take the attribute off in a change of its own first, then change the file")]
+    CheckoutNotKnown { commit: String, path: PathBuf },
     #[error("`git {args}` output was not valid UTF-8")]
     InvalidUtf8 { args: String },
 }
@@ -312,12 +320,28 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
             base: base.to_string(),
         });
     }
-    let probe = format!("{base}^{{commit}}");
-    if run_git(repo_root, &["rev-parse", "--verify", "--quiet", &probe]).is_err() {
-        return Err(DiscoveryError::UnresolvedRef {
-            base: base.to_string(),
-        });
-    }
+    let named = base;
+    let base = &match resolve_revision(repo_root, base) {
+        Ok(revision) => revision.commit,
+        Err(RevisionError::Ambiguous(matches)) => {
+            return Err(DiscoveryError::AmbiguousRef {
+                base: base.to_string(),
+                matches,
+            })
+        }
+        Err(RevisionError::Unknown) => {
+            return Err(DiscoveryError::UnresolvedRef {
+                base: base.to_string(),
+            })
+        }
+        Err(RevisionError::Git(why)) => {
+            return Err(DiscoveryError::Spawn {
+                args: "rev-parse".to_string(),
+                dir: repo_root.to_path_buf(),
+                source: std::io::Error::other(why),
+            })
+        }
+    };
     // `merge-base` exits 1 with nothing on stderr when the two commits share
     // no history; every other failure keeps git's own message.
     let merge_base = match run_merge_base(repo_root, base) {
@@ -329,11 +353,11 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
             // that, not unrelated histories, is the usual cause in CI.
             if is_shallow_repository(repo_root).unwrap_or(false) {
                 return Err(DiscoveryError::ShallowClone {
-                    base: base.to_string(),
+                    base: named.to_string(),
                 });
             }
             return Err(DiscoveryError::NoMergeBase {
-                base: base.to_string(),
+                base: named.to_string(),
             });
         }
         Err(e) => return Err(e),
@@ -351,7 +375,7 @@ pub fn changed_paths_since(repo_root: &Path, base: &str) -> Result<GitChanges, D
         changed.insert(change.path);
     }
     let mut unnarrowed = None;
-    if let Some(parents) = pending_merge_parents(repo_root, &probe) {
+    if let Some(parents) = pending_merge_parents(repo_root, base) {
         unnarrowed = Some(Box::new(GitChanges {
             merge_base: merge_base.clone(),
             changed: changed.clone(),
@@ -429,27 +453,17 @@ pub struct TreeChange {
     pub status: char,
 }
 
-/// What a repository's own settings could otherwise change in a listing.
-const LISTING: &[&str] = &[
-    "--no-replace-objects",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "diff.orderFile=/dev/null",
-];
-
 /// The variables that hand git another way to show a difference.
 const DIFF_ENV: &[&str] = &["GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"];
 
-/// `git <LISTING> <command> --raw ...`, read as entries. Raw output gives each
+/// `git <command> --raw ...`, read as entries. Raw output gives each
 /// entry's mode and object id and applies no attribute, driver or rename.
 fn raw_changes(
     repo_root: &Path,
     command: &[&str],
     revisions: &[&str],
 ) -> Result<Vec<TreeChange>, DiscoveryError> {
-    let mut args: Vec<&str> = LISTING.to_vec();
-    args.extend(command);
+    let mut args: Vec<&str> = command.to_vec();
     args.extend([
         "--raw",
         "-z",
@@ -463,7 +477,7 @@ fn raw_changes(
     args.push("--");
     let run = DIFF_ENV
         .iter()
-        .fold(GitRun::new(), |run, key| run.env_remove(key));
+        .fold(GitRun::judged(), |run, key| run.env_remove(key));
     let listed = finish_git(run.args(&args).cwd(repo_root), repo_root, &args)?;
     // `:<mode> <mode> <id> <id> <status>`, then the path.
     let mut fields = listed.split('\0').filter(|f| !f.is_empty());
@@ -479,6 +493,14 @@ fn raw_changes(
         });
     }
     Ok(out)
+}
+
+/// Every path the working tree or the index holds otherwise than `HEAD`.
+fn uncommitted_paths(
+    repo_root: &Path,
+) -> Result<std::collections::HashSet<PathBuf>, DiscoveryError> {
+    let listed = raw_changes(repo_root, &["diff", OPENED_SUBMODULES], &["HEAD"])?;
+    Ok(listed.into_iter().map(|c| c.path).collect())
 }
 
 /// Every entry that differs between two commits' trees: a file, its executable
@@ -547,7 +569,7 @@ fn restored(repo_root: &Path, commit: &str, path: &Path) -> bool {
         _ => None,
     };
     content.is_some_and(|bytes| {
-        GitRun::new()
+        GitRun::judged()
             .args(["hash-object", "--stdin"])
             .cwd(repo_root)
             .stdin(&bytes)
@@ -566,7 +588,7 @@ pub fn entries_at_commit(
     paths: &[&Path],
 ) -> Result<std::collections::BTreeMap<PathBuf, String>, DiscoveryError> {
     let shown: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-    let mut args = vec!["--no-replace-objects", "ls-tree", "-z", commit, "--"];
+    let mut args = vec!["ls-tree", "-z", commit, "--"];
     args.extend(shown.iter().map(String::as_str));
     let listed = run_git(repo_root, &args)?;
     Ok(listed
@@ -711,7 +733,7 @@ fn cat_file_batch(
     mode: &str,
     input: String,
 ) -> Result<std::process::Output, String> {
-    let out = GitRun::new()
+    let out = GitRun::judged()
         .dash_c(repo_root)
         .args(["cat-file", mode])
         .stdin(input.as_bytes())
@@ -909,18 +931,6 @@ pub fn commit_changed_files(repo_root: &Path, rev: &str) -> Result<Vec<PathBuf>,
         .collect())
 }
 
-/// The full ref name `rev` resolves to (`refs/remotes/origin/main`), or
-/// `None` when it names no ref (a commit id, an unknown name).
-pub fn symbolic_full_name(repo_root: &Path, rev: &str) -> Option<String> {
-    if rev.starts_with('-') {
-        return None;
-    }
-    run_git(repo_root, &["rev-parse", "--symbolic-full-name", rev])
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| s.starts_with("refs/"))
-}
-
 /// The merge base of `base` and what `HEAD` is becoming. Mid-merge that is the
 /// pending merge commit, whose parents are `HEAD` and every line of `MERGE_HEAD`: `git merge-base
 /// <base> HEAD <merge heads...>` is the merge base of `base` and that merge, so `--base MERGE_HEAD`
@@ -986,6 +996,12 @@ pub fn read_at_commit(
     commit: &str,
     path: &Path,
 ) -> Result<String, DiscoveryError> {
+    if let Some(shown) = as_committed::shown_at(repo_root, commit, path) {
+        return shown.ok_or_else(|| DiscoveryError::CheckoutNotKnown {
+            commit: commit.to_string(),
+            path: path.to_path_buf(),
+        });
+    }
     let spec = format!("{commit}:{}", path.display());
     run_git(repo_root, &["show", &spec])
 }
@@ -1051,13 +1067,8 @@ fn through_links(repo_root: &Path, commit: &str, path: &Path) -> Result<Option<S
     if shown.contains('\n') {
         return Err("its name holds a line break".to_string());
     }
-    let out = GitRun::new()
-        .args([
-            "--no-replace-objects",
-            "cat-file",
-            "--batch",
-            "--follow-symlinks",
-        ])
+    let out = GitRun::judged()
+        .args(["cat-file", "--batch", "--follow-symlinks"])
         .cwd(repo_root)
         .stdin(format!("{commit}:{shown}\n").as_bytes())
         .output()
@@ -1106,13 +1117,8 @@ pub fn submodule_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool 
 /// submodule, a git that does not answer) counts as one.
 pub fn directory_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool {
     let asked = format!("{commit}:{}\n", path.display());
-    let Ok(out) = GitRun::new()
-        .args([
-            "--no-replace-objects",
-            "cat-file",
-            "--batch-check",
-            "--follow-symlinks",
-        ])
+    let Ok(out) = GitRun::judged()
+        .args(["cat-file", "--batch-check", "--follow-symlinks"])
         .cwd(repo_root)
         .stdin(asked.as_bytes())
         .output()
@@ -1158,9 +1164,16 @@ fn absent_at_commit(repo_root: &Path, commit: &str, path: &Path) -> Result<Optio
     Ok(None)
 }
 
+/// Read a file's bytes, as [`read_to_string`] reads its text.
+pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    as_committed::note(path, false);
+    std::fs::read(path)
+}
+
 /// Read a file's content as UTF-8. The only I/O `urzua-core`'s parser needs;
 /// `urzua-core` itself never touches a `Path`.
 pub fn read_to_string(path: &Path) -> std::io::Result<String> {
+    as_committed::note(path, false);
     std::fs::read_to_string(path)
 }
 
@@ -1437,7 +1450,7 @@ fn resolve_identity_unchecked(
 }
 
 fn git_config_name(repo_root: &Path) -> Result<String, String> {
-    if let Ok(output) = GitRun::new()
+    if let Ok(output) = GitRun::judged()
         .args(["config", "user.name"])
         .cwd(repo_root)
         .output()
@@ -1665,7 +1678,7 @@ pub fn commit_for_line_in(
     line: usize,
     contents: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let mut run = GitRun::new().args([
+    let mut run = GitRun::judged().args([
         "blame",
         NO_IGNORED_REVISIONS,
         "-L",
@@ -1709,7 +1722,7 @@ pub fn commit_for_line_at_rev(
     path: &Path,
     line: usize,
 ) -> Result<Option<String>, String> {
-    let run = GitRun::new()
+    let run = GitRun::judged()
         .args([
             "blame",
             NO_IGNORED_REVISIONS,
@@ -1914,7 +1927,7 @@ fn blame_lines(
     if lines.contains(&0) {
         return each();
     }
-    let mut run = GitRun::new().args(["blame", NO_IGNORED_REVISIONS, "--porcelain"]);
+    let mut run = GitRun::judged().args(["blame", NO_IGNORED_REVISIONS, "--porcelain"]);
     for line in lines {
         run = run.args(["-L", &format!("{line},{line}")]);
     }
@@ -1988,7 +2001,7 @@ pub fn commits_touching_since(
     since: &str,
     path: &str,
 ) -> Result<Vec<String>, String> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args([
             "--literal-pathspecs",
             "log",
@@ -2016,7 +2029,7 @@ pub fn commits_touching_since(
 /// The commit that last touched a whole file -- used for locator paths,
 /// which (unlike a header field) aren't a single line (ADR-0032).
 pub fn last_commit_for_path(repo_root: &Path, path: &Path) -> Result<Option<String>, String> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["--literal-pathspecs", "log", "-1", "--format=%H", "--"])
         .arg(path)
         .cwd(repo_root)
@@ -2055,7 +2068,7 @@ pub fn last_commit_for_paths(
 ) -> Result<Option<String>, String> {
     let mut shas: Vec<String> = Vec::new();
     for batch in paths.chunks(400) {
-        let output = GitRun::new()
+        let output = GitRun::judged()
             .args(["--literal-pathspecs", "log", "-1", "--format=%H", "--"])
             .args(batch)
             .cwd(repo_root)
@@ -2076,7 +2089,7 @@ pub fn last_commit_for_paths(
     if shas.len() <= 1 {
         return Ok(shas.pop());
     }
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["log", "--no-walk=sorted", "-n", "1", "--format=%H"])
         .args(&shas)
         .cwd(repo_root)
@@ -2105,7 +2118,7 @@ pub fn commit_strictly_before(
     if ancestor == descendant {
         return Ok(false);
     }
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["merge-base", "--is-ancestor", ancestor, descendant])
         .cwd(repo_root)
         .output()
@@ -2126,23 +2139,19 @@ pub fn commit_strictly_before(
 /// baseline (`MILE-49`). `Err` says why git could not resolve it, which a
 /// shallow clone that lacks the commit is one cause of.
 pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, String> {
-    let output = GitRun::new()
-        .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
-        .arg(format!("{rev}^{{commit}}"))
-        .cwd(repo_root)
-        .output()
-        .map_err(|e| format!("could not run git rev-parse: {}", e.into_io()))?;
-    let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if output.status.success() && !sha.is_empty() {
-        Ok(sha)
-    } else {
-        Err(format!("'{rev}' does not name a commit in this repository"))
+    match resolve_revision(repo_root, rev) {
+        Ok(revision) => Ok(revision.commit),
+        Err(RevisionError::Ambiguous(matches)) => Err(revision::words(rev, &matches)),
+        Err(RevisionError::Unknown) => {
+            Err(format!("'{rev}' does not name a commit in this repository"))
+        }
+        Err(RevisionError::Git(why)) => Err(why),
     }
 }
 
 /// Whether git has the ref `full` (`refs/tags/v1`, `refs/heads/main`).
 fn ref_exists(repo_root: &Path, full: &str) -> Result<bool, String> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["show-ref", "--verify", "--quiet", "--end-of-options"])
         .arg(full)
         .cwd(repo_root)
@@ -2194,7 +2203,7 @@ pub fn resolve_baseline_commit(repo_root: &Path, rev: &str) -> Result<String, St
 /// Whether the repository is a shallow clone, which hides the history the
 /// drift computation reads (`MILE-159`). `Err` when git cannot say.
 pub fn is_shallow_repository(repo_root: &Path) -> Result<bool, String> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["rev-parse", "--is-shallow-repository"])
         .cwd(repo_root)
         .output()
@@ -2237,7 +2246,7 @@ pub fn commit_author_unix_time(repo_root: &Path, commit: &str) -> Option<i64> {
 /// or git cannot say. Amend and fixup keep an author time, so this is the
 /// earliest day any commit of the branch was written.
 pub fn branch_first_author_unix_time(repo_root: &Path, merge_base: &str) -> Option<i64> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["log", "--format=%at", &format!("{merge_base}..HEAD")])
         .cwd(repo_root)
         .output()
@@ -2252,7 +2261,7 @@ pub fn branch_first_author_unix_time(repo_root: &Path, merge_base: &str) -> Opti
 }
 
 fn commit_time(repo_root: &Path, commit: &str, format: &str) -> Option<i64> {
-    let output = GitRun::new()
+    let output = GitRun::judged()
         .args(["show", "-s", &format!("--format={format}"), commit])
         .cwd(repo_root)
         .output()
@@ -2274,6 +2283,7 @@ pub fn now_unix() -> i64 {
 /// not a hash mismatch).
 pub fn sha256_hex_of_file(path: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
+    as_committed::note(path, true);
     let bytes = std::fs::read(path).ok()?;
     let digest = Sha256::digest(bytes);
     Some(digest.iter().map(|b| format!("{b:02x}")).collect())
@@ -2308,7 +2318,7 @@ const OPENED_SUBMODULES: &str = "--ignore-submodules=untracked";
 const NO_IGNORED_REVISIONS: &str = "--ignore-revs-file=";
 
 fn run_git(dir: &Path, args: &[&str]) -> Result<String, DiscoveryError> {
-    finish_git(GitRun::new().args(args).cwd(dir), dir, args)
+    finish_git(GitRun::judged().args(args).cwd(dir), dir, args)
 }
 
 fn finish_git(run: GitRun, dir: &Path, args: &[&str]) -> Result<String, DiscoveryError> {
@@ -2340,6 +2350,48 @@ mod tests {
     /// Serializes PATH-stubbing tests -- `std::env::set_var("PATH", ...)` is
     /// process-wide and Rust runs tests in parallel threads.
     static PATH_MUTEX: Mutex<()> = Mutex::new(());
+
+    /// A local replace ref shows git another object under an id; what urzua judges
+    /// is the object itself, whichever function reads it.
+    #[test]
+    fn no_read_of_a_commit_follows_a_replace_ref() {
+        let dir = std::env::temp_dir().join(format!("urzua-io-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "-q"]);
+        for (text, tag) in [("one\n", "one"), ("two\n", "two"), ("three\n", "three")] {
+            fs::write(dir.join("a"), text).unwrap();
+            git(&["add", "a"]);
+            git(&["commit", "-q", "-m", tag]);
+            git(&["tag", tag]);
+        }
+        let one = git(&["rev-parse", "one"]);
+        let (old, new) = (git(&["rev-parse", "one:a"]), git(&["rev-parse", "two:a"]));
+        git(&["replace", &old, &new]);
+        // `two` without its parent, so that it and `one` would share no history.
+        let tree = git(&["rev-parse", "two^{tree}"]);
+        let alone = git(&["commit-tree", &tree, "-m", "alone"]);
+        git(&["replace", "two", &alone]);
+        let a = Path::new("a");
+        assert_eq!(read_at_commit(&dir, &one, a).unwrap(), "one\n");
+        let present = read_at_commit_if_present(&dir, &one, a).unwrap();
+        assert_eq!(present.as_deref(), Some("one\n"));
+        let through = read_at_commit_through_links(&dir, &one, a);
+        assert_eq!(through, Ok(Some("one\n".to_string())));
+        assert_eq!(merge_base_with_head(&dir, "one"), Some(one.clone()));
+        assert_eq!(changed_paths_since(&dir, "one").unwrap().merge_base, one);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// What is committed is read from the two trees, so each kind of entry is a
     /// change and no attribute or setting takes one out; an edit since then that

@@ -120,8 +120,8 @@ pub(crate) fn read_text(root: &Path, rel: &Path) -> Result<Option<String>, Strin
             Err(e) => return Err(format!("{} could not be read ({e})", rel.display())),
         }
     }
-    let bytes =
-        std::fs::read(&at).map_err(|e| format!("{} could not be read ({e})", rel.display()))?;
+    let bytes = urzua_io::read_bytes(&at)
+        .map_err(|e| format!("{} could not be read ({e})", rel.display()))?;
     String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| format!("{} is not valid UTF-8", rel.display()))

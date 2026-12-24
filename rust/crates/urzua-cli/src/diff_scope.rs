@@ -87,15 +87,22 @@ fn touched_waiver_scopes(
             .collect::<Vec<_>>(),
         &suppression_type,
     );
+    let mut unread = Vec::new();
     if let Some(type_config) = config.record_types.get(type_name) {
         for path in &changes.changed {
             if !type_config.governs_path(path) {
                 continue;
             }
-            // An added waiver has no old version: the read fails and there is
-            // nothing to un-waive.
-            let Ok(content) = urzua_io::read_at_commit(repo_root, &changes.merge_base, path) else {
-                continue;
+            let old = urzua_io::read_at_commit_if_present(repo_root, &changes.merge_base, path);
+            let content = match old {
+                Ok(Some(content)) => content,
+                // An added waiver has no old version, so nothing to un-waive.
+                Ok(None) => continue,
+                // What it covered is not known, so it may have been anything.
+                Err(_) => {
+                    unread.push("*".to_string());
+                    continue;
+                }
             };
             let record = Record::parse_declared(config, path.clone(), type_name, &content);
             waivers.extend(urzua_core::waiver::load_suppressions(
@@ -104,7 +111,7 @@ fn touched_waiver_scopes(
             ));
         }
     }
-    Ok(waivers.into_iter().map(|w| w.scope).collect())
+    Ok(waivers.into_iter().map(|w| w.scope).chain(unread).collect())
 }
 
 /// A record's pairing identity ([`rules::rename_identity`]).

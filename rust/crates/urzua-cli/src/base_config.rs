@@ -40,7 +40,8 @@ pub(crate) struct Refusal {
 }
 
 pub(crate) const REPAIR: &str = "Repair the configuration on the base branch, or pass --config a copy of the base branch's working configuration kept outside the checkout";
-const STAND_ELSEWHERE: &str = "Give --config an absolute path, written out from the repository's root and not from the working directory";
+const STAND_ELSEWHERE: &str = "Give --config an absolute path, written out from the repository's root and not from the working directory, and run urzua at that root";
+const MAKE_READABLE: &str = "Make the file it leads to readable where urzua runs, or pass --config a copy of the base branch's working configuration kept outside the checkout";
 const NOT_THERE: &str = "Name the new file by its own path instead of the link's, or pass --config a copy of the base branch's working configuration kept outside the checkout";
 const NAME_IT_PLAINLY: &str =
     "Give --config a path in which no `..` follows a symbolic link of the repository";
@@ -90,10 +91,11 @@ fn find(
         urzua_io::read_at_commit_through_links(root, commit, name)
             .map_err(|why| not_read(root, commit, name, why))
     };
-    // A file the change cannot have written is read where it is.
+    // A file the change cannot have written is read where it is, and one that
+    // cannot be read there is not one that is not there.
     let of_the_base = |name: &Path| match at_base(name) {
         Err(_) if untouched(root, &root.join(name), changes) => {
-            Ok(std::fs::read_to_string(root.join(name)).ok())
+            read_where_it_is(root, name).map(Some)
         }
         read => read,
     };
@@ -108,7 +110,7 @@ fn find(
     if place.spelled.is_empty() && !place.dots_through_link && place.leaves_by.is_none() {
         return Ok(BaseConfig::Outside);
     }
-    if let Some(at) = moved.as_ref().and_then(|m| m.any_below_the_root()) {
+    if let Some(at) = moved.as_ref().and_then(|m| m.on_the_way_to(config_path)) {
         return Err(stands_elsewhere(
             at,
             "the merge base has nothing at the path given",
@@ -146,6 +148,16 @@ fn find(
         return Err(refusal);
     }
     Ok(BaseConfig::LedOut(refusal))
+}
+
+fn read_where_it_is(root: &Path, name: &Path) -> Result<String, Refusal> {
+    std::fs::read_to_string(root.join(name)).map_err(|e| Refusal {
+        why: format!(
+            "{}, which the merge base only links to, could not be read ({e})",
+            name.display()
+        ),
+        fix: MAKE_READABLE,
+    })
 }
 
 fn not_read(root: &Path, commit: &str, name: &Path, why: urzua_io::NotRead) -> Refusal {

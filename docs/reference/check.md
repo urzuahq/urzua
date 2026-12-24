@@ -7,7 +7,7 @@ It never writes.
 urzua check                      # every tracked record
 urzua check docs/adr             # only the records below a directory
 urzua check docs/adr/ADR-3-x.md  # one file
-urzua check --base origin/main   # only what changed since the merge base with a ref
+urzua check --base refs/remotes/origin/main   # only what changed since the merge base with a ref
 ```
 
 ## What is examined
@@ -70,8 +70,14 @@ change that did not touch it.
   `authority`. A base with no configuration, or no `authority`, is judged by the head's table, and a `--config` file
   outside the repository is judged as given. The notices that say so appear only when the head's configuration
   declares `authority` or enables `diff.decider-required`. `SPEC-3`, "Reading the base's configuration", has every step.
-- **Give `--config` an absolute path.** A relative one is refused when the change may have moved the directory urzua
-  runs in, and not every such change can be seen.
+- **Run at the repository's root and give `--config` an absolute path.** A relative one is refused when the change may
+  have moved the directory urzua runs in or a place on the way to the file, and not every such change can be seen.
+- **A base name has to mean one thing.** A short name such as `origin/main` that more than one ref answers to, or a ref
+  and a commit id, is refused (exit 2) with the matches listed. A full ref (`refs/remotes/origin/main`) and a whole
+  commit id always mean what they say; use one of them in scripts.
+- **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
+  than its commit, though nobody edited it, because of a git attribute. The error names the file and the attribute.
+  Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.

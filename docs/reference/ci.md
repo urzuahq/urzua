@@ -45,10 +45,19 @@ in the path means, the run is `not-run` (exit 2). So is a run whose base has the
 unless the repository only links to that file and the pull request leaves the way to it alone. The gate then fails
 with the cause and what to do.
 
-Give `--config` an absolute path, written out from the checkout's root, or leave it out. A pull request can turn a
+Run urzua at the checkout's root, and give `--config` an absolute path, written out from that root, or leave it out. A pull request can turn a
 subdirectory into a link, and a relative path means something else from there. urzua refuses a relative path when it
 sees that the directory it runs in may have been moved; it does not see every case (`SPEC-3`, "What the caller has to
-guarantee").
+guarantee"). An absolute path is not enough by itself: from a subdirectory that now leads to another repository, urzua
+would judge that one.
+
+**Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`: a tag or a branch can carry
+the short name too. urzua refuses (exit 2) a short name that more than one ref answers to, and lists them.
+
+**What is judged is what is committed.** A `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) can
+make a checked-out file differ from the commit. `check --base` refuses when it read such a file and names the file and
+the attribute, except for line endings and for evidence under a filter driver such as LFS (`SPEC-2`, "What is judged
+is what is committed").
 
 A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
 judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before

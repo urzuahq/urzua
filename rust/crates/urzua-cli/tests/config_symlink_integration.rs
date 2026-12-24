@@ -818,21 +818,17 @@ fn a_link_moved_above_the_working_directory_refuses_a_relative_path() {
         assert_refused_with("above", got, SWAPPED, "Give --config an absolute path");
     }
 
-    // The base has nothing at the path, and no link shows how the caller came.
+    // A link or a pointer moved somewhere else is on no way here.
     let repo = Repo::new("above-elsewhere", |r| {
         r.write("tree/keep", "");
         lay(r)
     });
     repo.replace_with_link("app", "docs");
-    repo.write("deep/conf/u.yaml", &config(BASE_MODE, "mallory"));
+    repo.write("deep/conf/u.yaml", &config(BASE_MODE, "Alice"));
     git(&repo.root(), &["add", "-A"]);
-    let got = repo.check(&repo.root().join("deep/in/web"), Some(relative), "mallory");
-    assert_refused_with(
-        "nothing there",
-        got,
-        "the merge base has nothing at the path given",
-        "Give --config an absolute path",
-    );
+    let from = repo.root().join("deep/in/web");
+    let (v, code) = repo.check(&from, Some(relative), "alice");
+    assert_eq!(code, 0, "{v}");
 }
 
 /// The base's default is a file the repository only links to: untouched, it is
@@ -919,4 +915,48 @@ fn an_absolute_path_is_judged_where_a_moved_link_refuses_a_relative_one() {
         let (v, code) = repo.check(&from, absolute.to_str(), who);
         assert_eq!(code, want, "{who}: {v}");
     }
+}
+
+/// The base's default is a file it only links to, untouched by the change: when
+/// it cannot be read, the run says so instead of taking it for a base with none.
+#[test]
+fn an_untouched_default_that_cannot_be_read_refuses() {
+    let repo = Repo::new("default-unreadable", |r| {
+        std::fs::create_dir_all(r.tmp.join("shared.yaml")).unwrap();
+        r.replace_with_link(CONFIG, "../../../shared.yaml");
+    });
+    repo.write("n/u.yaml", &config(BASE_MODE, "Alice, mallory"));
+    git(&repo.root(), &["add", "-A"]);
+    let got = repo.check(&repo.root(), Some("n/u.yaml"), "mallory");
+    assert_refused_with(
+        "unreadable",
+        got,
+        "could not be read",
+        "Make the file it leads to readable",
+    );
+}
+
+/// A submodule pointer that moves elsewhere says nothing about where a caller in
+/// another directory stands.
+#[test]
+fn a_moved_submodule_pointer_elsewhere_does_not_refuse_a_new_relative_path() {
+    let point = |r: &Repo, id: &str| {
+        std::fs::create_dir_all(r.root().join("vendor/dep")).unwrap();
+        let entry = format!("160000,{},vendor/dep", id.repeat(40));
+        git(&r.root(), &["update-index", "--add", "--cacheinfo", &entry]);
+    };
+    let repo = Repo::new("pointer-elsewhere", |r| {
+        plain_base(r);
+        r.write("pkg/keep", "");
+    });
+    point(&repo, "1");
+    git(&repo.root(), &["commit", "-q", "-m", "pointer"]);
+    git(&repo.root(), &["branch", "-f", "start"]);
+    point(&repo, "2");
+    repo.write("pkg/u.yaml", &config(BASE_MODE, "Alice"));
+    let pkg = repo.root().join("pkg");
+    let (v, code) = repo.check(&pkg, Some("u.yaml"), "alice");
+    assert_eq!(code, 0, "{v}");
+    let (v, code) = repo.check(&pkg, Some("u.yaml"), "mallory");
+    assert_eq!(code, 1, "{v}");
 }

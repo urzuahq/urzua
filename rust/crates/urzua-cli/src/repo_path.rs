@@ -494,13 +494,7 @@ impl MovedPlaces {
         }
         // A link can pass a moved place and leave it by a `..`, which only its
         // steps show, not its end.
-        let passes = |lead: &Lead| -> Option<&Path> {
-            let steps = trail(&self.root, &self.root.join(lead.link))?;
-            self.places
-                .iter()
-                .find(|place| steps.iter().any(|step| step.at == **place))
-                .map(PathBuf::as_path)
-        };
+        let passes = |lead: &Lead| self.on_the_way_to(&self.root.join(lead.link));
         leads
             .iter()
             .filter(|lead| on_the_way.contains(&lead.to) && !self.added.contains(lead.link))
@@ -513,10 +507,17 @@ impl MovedPlaces {
             })
     }
 
-    /// Any moved place, when the working directory is below the root.
-    pub(crate) fn any_below_the_root(&self) -> Option<&Path> {
-        let below = self.here != self.root && self.here.starts_with(&self.root);
-        self.places.first().filter(|_| below).map(PathBuf::as_path)
+    /// A moved place that is passed on the way to `path`; any of them when the
+    /// way cannot be walked, since then none can be ruled out.
+    pub(crate) fn on_the_way_to(&self, path: &Path) -> Option<&Path> {
+        let steps = trail(&self.root, path);
+        self.places
+            .iter()
+            .find(|place| match &steps {
+                Some(steps) => steps.iter().any(|step| step.at == **place),
+                None => true,
+            })
+            .map(PathBuf::as_path)
     }
 }
 
