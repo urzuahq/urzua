@@ -13,7 +13,7 @@ mod date;
 pub mod git;
 mod revision;
 
-pub use as_committed::{Converted, Reads};
+pub use as_committed::{NotAsCommitted, Reads};
 pub use commit_checkout::CommitCheckout;
 pub use revision::{remedy, resolve_revision, Revision, RevisionError};
 

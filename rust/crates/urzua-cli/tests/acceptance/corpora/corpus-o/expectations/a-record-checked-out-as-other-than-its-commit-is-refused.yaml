@@ -11,5 +11,5 @@ expect_exit: 2
 expect_json:
   - {at: /status, equals: not-run}
 expect_stdout_contains:
-  - "docs/adr/ADR-9-x.md (ident)"
+  - "docs/adr/ADR-9-x.md (it differs from the commit, under the attribute ident)"
 mutation_exempt: the run is refused whatever its rules found, so there is no rule to switch off.

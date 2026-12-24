@@ -127,9 +127,12 @@ impl Repo {
         if let Some(c) = config {
             args.extend(["--config", c]);
         }
-        args.extend(["check", "--base", "HEAD", "--actors"]);
-        args.push(actors.to_str().unwrap());
-        report(&self.run_in(cwd, &args, ""))
+        let actors = actors.to_str().unwrap();
+        common::pushed(&self.root(), |base| {
+            let mut args = args.clone();
+            args.extend(["check", "--base", base, "--actors", actors]);
+            report(&self.run_in(cwd, &args, ""))
+        })
     }
 }
 

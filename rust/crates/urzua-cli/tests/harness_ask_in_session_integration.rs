@@ -131,12 +131,19 @@ fn decision(v: &serde_json::Value) -> (&str, &str) {
 }
 
 fn check_base(dir: &Path, extra: &[&str]) -> (i32, String) {
-    let out = common::urzua()
-        .args(["check", "--base", "HEAD"])
-        .args(extra)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let run = |base: &str| {
+        common::urzua()
+            .args(["check", "--base", base])
+            .args(extra)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    let out = if extra.is_empty() {
+        run("HEAD")
+    } else {
+        common::pushed(dir, run)
+    };
     (
         out.status.code().unwrap(),
         String::from_utf8_lossy(&out.stdout).to_string(),

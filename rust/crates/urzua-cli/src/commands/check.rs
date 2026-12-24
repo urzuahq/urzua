@@ -683,7 +683,10 @@ pub(crate) fn execute(
     let opened = open_session(
         (&args.paths, &root_hint),
         config_path,
-        args.base.as_deref(),
+        (
+            args.base.as_deref(),
+            args.actors.is_some() || args.actors_expected,
+        ),
         args.stdin_path.as_deref(),
         args.proposed.take(),
     )?;
@@ -839,7 +842,7 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
         (base.as_deref(), selection.as_deref()),
     );
     notices.extend(unmatched);
-    refuse_what_is_not_committed(opened.reads.as_ref())?;
+    refuse_what_is_not_committed(opened.reads.as_ref(), &session.discovered)?;
     let fail_on = fail_on.unwrap_or(context.fail_on);
     let blocking = gate_blocking(&findings, fail_on);
     // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
@@ -870,29 +873,39 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     })
 }
 
-/// Stops a `--base` run that read a file whose checkout is not its committed
-/// content (BUG-319): it would judge the change by text nobody committed. Asked
-/// once, after every reader is done, so it covers whichever of them read it.
-fn refuse_what_is_not_committed(reads: Option<&urzua_io::Reads>) -> Result<(), Failure> {
+/// Stops a `--base` run that read a file that is not as committed (BUG-319).
+/// Asked once, after every reader is done, so it covers whichever of them read it.
+fn refuse_what_is_not_committed(
+    reads: Option<&urzua_io::Reads>,
+    discovered: &urzua_io::DiscoveredFiles,
+) -> Result<(), Failure> {
     let Some(reads) = reads else {
         return Ok(());
     };
-    let found = reads.not_as_committed().failing(FailureKind::Environment)?;
+    let missing = discovered
+        .staged_deletions
+        .iter()
+        .chain(&discovered.unstaged_deletions);
+    let found = reads
+        .not_as_committed(missing)
+        .failing(FailureKind::Environment)?;
     if found.is_empty() {
         return Ok(());
     }
     let named: Vec<String> = found
         .iter()
-        .map(|f| match f.attributes.as_slice() {
-            [] => f.path.display().to_string(),
-            set => format!("{} ({})", f.path.display(), set.join(", ")),
-        })
+        .map(|f| format!("{} ({})", f.path.display(), f.why))
         .collect();
-    Err(Failure::environment(format!(
-        "a --base run judges what is committed, and the checkout of {} holds other content than the commit, though nobody edited it: {}. Nothing was judged. Take the attribute off in .gitattributes and check the files out again",
-        if found.len() == 1 { "this file" } else { "these files" },
-        named.join("; ")
-    )))
+    let named = named.join("; ");
+    Err(Failure::environment(if reads.pushed() {
+        format!(
+            "with --actors or --actors-expected the run judges a pushed commit, so every file it reads has to be as that commit holds it, and an uncommitted edit is refused. Not so here: {named}. Nothing was judged. Commit or undo the edit; where an attribute in .gitattributes makes the difference, take it off and check the files out again"
+        )
+    } else {
+        format!(
+            "a --base run judges what is committed, and it read a file that is not as committed though nobody edited it: {named}. Nothing was judged. Where an attribute in .gitattributes makes the difference, take it off and check the files out again"
+        )
+    }))
 }
 
 /// The notices a run raises from its session, scope and context before any rule
@@ -1509,7 +1522,7 @@ fn base_failure(repo_root: &Path, e: urzua_io::DiscoveryError) -> Failure {
 fn open_session(
     (paths, root_hint): (&[PathBuf], &[PathBuf]),
     config_path: Option<PathBuf>,
-    base: Option<&str>,
+    (base, pushed): (Option<&str>, bool),
     stdin_path: Option<&Path>,
     proposed: Option<String>,
 ) -> Result<Opened, Failure> {
@@ -1562,10 +1575,10 @@ fn open_session(
             // by definition, so the diff rules judge it as an addition
             // (`ADR-92` clause 6).
             changes.add_untracked(&discovered.untracked_included);
-            let watch = urzua_io::Reads::watch(repo_root, &mut changes)
+            let mut watch = urzua_io::Reads::watch(repo_root, &mut changes, pushed)
                 .failing(FailureKind::Environment)?;
             for name in crate::repo_path::config_names(repo_root, &config_file) {
-                watch.include(&repo_root.join(name));
+                watch.configuration(&name);
             }
             reads = Some(watch);
             changed = Some(changes);
@@ -3984,7 +3997,7 @@ fn load_refs_snapshot(
     };
     let path = repo_root.join(&refs.snapshot);
     urzua_io::confine_to_root(repo_root, &path)?;
-    let text = std::fs::read_to_string(&path).map_err(|e| {
+    let text = urzua_io::read_to_string(&path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             format!("{} does not exist", refs.snapshot)
         } else {

@@ -1,7 +1,5 @@
 //! The one place a revision a person or a workflow names becomes a commit
-//! (BUG-318). git resolves a short name to the first of several refs that carry
-//! it, a tag or a local branch before a remote branch, so a name alone does not
-//! say which was meant.
+//! (BUG-318). A name has to mean one thing.
 
 use std::path::Path;
 
@@ -165,12 +163,12 @@ fn abbreviated_commit(repo_root: &Path, name: &str) -> Result<Option<String>, Re
     Ok(None)
 }
 
-/// The full ref to pass for `rev` when `matches` all answer to it: the remote
-/// branch where there is one, since that is what a base usually is.
+/// The full ref to pass when `matches` all answer to one name: the remote branch
+/// where there is one, then the branch, since that is what a base usually is.
 pub fn remedy(matches: &[String]) -> &str {
-    matches
+    ["refs/remotes/", "refs/heads/"]
         .iter()
-        .find(|m| m.starts_with("refs/remotes/"))
+        .find_map(|place| matches.iter().find(|m| m.starts_with(place)))
         .or(matches.first())
         .map_or("", |m| m.trim_start_matches("commit "))
 }

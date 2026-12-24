@@ -2,6 +2,11 @@
 default: minor
 closes: [BUG-319]
 ---
-Security: `urzua check --base` judges what is committed. A git attribute (`working-tree-encoding`, `ident`, a `filter` driver) can make a checked-out file differ from its commit while git calls it unmodified, and urzua then judged the checkout. A run that read such a file is now `not-run` (exit 2) and names the file and the attribute: take the attribute off records, configuration and pinned evidence. A change of attributes counts as a change of the files whose checkout it alters, so gates on them apply.
+Security: a `check --base` run that read a file whose checkout differs from its commit is now refused (exit 2). The error names the file and the reason.
 
-Line endings do not count, uncommitted edits are judged as before, and files urzua does not read are not affected. Evidence under a filter driver such as LFS keeps working when only the whole file's hash is pinned.
+**Who gets a new exit 2.**
+
+- A repository that sets `ident`, `working-tree-encoding` or a `filter` driver in `.gitattributes` on records, the configuration, the issue snapshot or pinned evidence, where it alters the file. Take the attribute off those files and check them out again. Evidence under a filter driver alone, such as LFS, keeps working when only the whole file's hash is pinned.
+- A run with `--actors` or `--actors-expected` over a checkout with uncommitted edits to a file it reads, or with a record nobody committed or that is missing. Such a run judges a pushed commit: commit the edit, or leave both flags out for a local run, which judges edits as before.
+
+Line endings do not count, and files urzua does not read are not affected.

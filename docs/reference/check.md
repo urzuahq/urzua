@@ -76,8 +76,10 @@ change that did not touch it.
   and a commit id, is refused (exit 2) with the matches listed. A full ref (`refs/remotes/origin/main`) and a whole
   commit id always mean what they say; use one of them in scripts.
 - **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
-  than its commit, though nobody edited it, because of a git attribute. The error names the file and the attribute.
+  than its commit, though nobody edited it, because of a git attribute. The error names the file and the reason.
   Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
+  With `--actors` or `--actors-expected` the run judges a pushed commit, so an uncommitted edit to a file it reads is
+  refused too; leave both out to judge edits.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.

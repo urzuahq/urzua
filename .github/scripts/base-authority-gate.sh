@@ -30,7 +30,7 @@ fail() { echo "::error::base authority gate: $1"; exit 2; }
 
 [ -x "$bin" ] || fail "no base build at $bin"
 [ -s "$config" ] || fail "no base configuration at $config"
-# The full name: git reads a short one as a tag or a branch of that name first.
+# The full name, which means this ref and no other.
 base_ref="refs/remotes/origin/$base"
 git rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null \
   || fail "origin/$base is not in the head checkout (fetch-depth: 0 is required)"

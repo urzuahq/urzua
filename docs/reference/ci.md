@@ -51,13 +51,13 @@ sees that the directory it runs in may have been moved; it does not see every ca
 guarantee"). An absolute path is not enough by itself: from a subdirectory that now leads to another repository, urzua
 would judge that one.
 
-**Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`: a tag or a branch can carry
-the short name too. urzua refuses (exit 2) a short name that more than one ref answers to, and lists them.
+**Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`. urzua refuses (exit 2) a
+short name that more than one ref answers to, and lists them.
 
-**What is judged is what is committed.** A `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) can
-make a checked-out file differ from the commit. `check --base` refuses when it read such a file and names the file and
-the attribute, except for line endings and for evidence under a filter driver such as LFS (`SPEC-2`, "What is judged
-is what is committed").
+**What is judged is what is committed.** With `--actors` or `--actors-expected`, `check --base` refuses (exit 2) when a
+file it read differs from the commit, is not in it or is missing, and names the file: an earlier step that edits a
+record, or a `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) on one. Line endings do not count, nor
+does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is what is committed").
 
 A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
 judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before

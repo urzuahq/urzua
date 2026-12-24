@@ -94,12 +94,14 @@ fn run_check(dir: &Path, author: &str) -> (Vec<serde_json::Value>, Vec<String>) 
         serde_json::json!({"schema": 1, "pr_author": author, "approvers": []}).to_string(),
     )
     .unwrap();
-    let out = common::urzua()
-        .args(["check", "--base", "HEAD", "--actors"])
-        .arg(&actors)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out = common::pushed(dir, |base| {
+        common::urzua()
+            .args(["check", "--base", base, "--actors"])
+            .arg(&actors)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    });
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("json: {e}: {out:?}"));
     let exec = v["rules_executed"]

@@ -1,17 +1,15 @@
 ---
 Stable-Id: 01MAM9FKHAD2ZHKW9HSJ20N6YV
 Status: Fixed
-Found-in: "the fourth review of pull request 928; also in 0.5.1"
+Found-in: "the fourth review of pull request 928"
 Realized-by: test:rust/crates/urzua-cli/tests/base_name_integration.rs#a_short_base_that_names_two_refs_is_refused_wherever_they_point@sha256:4e9b545392a484dd07dfc14cdbad1a14691bf22ec1de147315fbe32efc124a16, test:rust/crates/urzua-cli/tests/base_name_integration.rs#a_full_ref_and_a_commit_id_mean_what_they_say_whatever_refs_are_called@sha256:569c065f53951b36e18cb1d43e48b57297f8b3bff2534ccd590cd6a8fcef9c7e, test:rust/crates/urzua-cli/tests/base_name_integration.rs#every_command_that_takes_a_revision_refuses_an_ambiguous_one@sha256:97a76e4cb09160553749b91b3e1876aec612aaf8b97280f44c7b259408199f87
 Implements:
 ---
-# 318 — A short base name that a tag or another branch also carries can mean the wrong commit
+# 318 — A short base name can mean another commit than intended
 
 ## What was wrong
 
-git takes a short name such as `origin/main` as a tag or a local branch of that name before the remote branch. urzua
-handed the name to git as it was given, so `--base` could mean another commit than the branch it was meant for, and
-the run then judged less than the change.
+A short base name could mean another commit than intended.
 
 **The fix.** One function turns a revision into a commit, and every command and hook that takes one uses it. A short
 name has to answer to one thing: when more than one ref carries it, or a ref and an abbreviated commit id, the run is

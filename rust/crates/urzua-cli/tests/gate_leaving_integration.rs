@@ -43,12 +43,14 @@ fn check(dir: &Path, who: &str) -> serde_json::Value {
     let path = dir.join("actors.json");
     let body = serde_json::json!({"schema": 1, "pr_author": who, "approvers": []});
     std::fs::write(&path, body.to_string()).unwrap();
-    let out: Output = common::urzua()
-        .args(["check", "--base", "HEAD", "--actors"])
-        .arg(&path)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out: Output = common::pushed(dir, |base| {
+        common::urzua()
+            .args(["check", "--base", base, "--actors"])
+            .arg(&path)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    });
     serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"))
 }
