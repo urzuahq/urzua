@@ -4,6 +4,42 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.2 (2026-12-24)
+
+### Features
+
+#### Security: a base name has to mean one thing. A short name that more than one ref answers to, or a ref and an abbreviated commit id, is refused (exit 2); the error lists them and the full name to pass. This holds for every command and hook that takes a revision.
+
+A full ref (`refs/remotes/origin/main`) and a whole commit id always mean what they say. Use one of them in scripts and workflows.
+
+#### Security: `urzua check --base` reads who may decide from the base revision even when the configuration is named through a symbolic link. Before, a symlinked parent directory, a symlinked temporary directory or a link to the file made urzua treat the configuration as outside the repository, and `authority.decider_table: base` then judged a pull request by the decider table in that pull request, so it could add its own author to a decider group and pass; `status.decider-group-needed` examined nothing in the same runs.
+
+**Who gets a new exit 2.** Four kinds of `check --base` run that used to pass or to report findings are now refused with a `not-run` report that names the cause and what to do. Everybody else is judged.
+
+- The base branch's configuration is a tracked link that leads outside the repository, into a submodule or to nothing, or is in a submodule, and the pull request adds, changes or removes a link or the submodule pointer on the way to it. This holds whether or not you gate anything. A pull request that leaves the way alone is judged by the file, as before. The run is refused too when that file cannot be read where urzua runs. To move such a link, pass `--config` a copy of the base branch's configuration kept outside the checkout.
+- The base branch's configuration is not UTF-8 text, whether or not you gate anything; or it does not parse, or its `authority`, `fail_on` or `diff.decider-required` entry does not load, and either side declares `authority` gates or `decider_table`. Before, the pull request's own table was used with a warning. Repair the configuration on the base branch.
+- You pass `--config` a relative path, and the pull request puts a link, or another directory or submodule pointer, where the base branch had a directory, a link or a submodule, and the directory you run in can be reached through it. When the base branch has nothing at that path, such a change on the way to the file is enough. Pass an absolute path, written out from the repository's root, and run urzua at that root.
+- You pass `--config` a path the base branch has nothing at, its default `.urzua/config.yaml` declares no `authority`, and a link in the pull request leads it outside the repository while the configuration gates something, or decides what a `..` in the path means.
+
+A base branch with nothing at the `--config` path is judged by its default `.urzua/config.yaml` beside the pull request's own, when that declares `authority`, so moving the file or putting a link in the path does not hide it. A `--config` file outside the repository is still judged as given, and its warning now says who vouches for it: the caller must take it from the base branch and before the pull request's code runs. A base with no configuration or no `authority` is judged as before. Every other path a command or an agent hook takes (`--stdin-path`, `--path`, `--in`, the edited file) may also go through a symbolic link to the repository, and an agent's edit is judged by every name its path has there; a record that is itself a link is still refused.
+
+#### Security: a `check --base` run that read a file whose checkout differs from its commit is now refused (exit 2). The error names the file and the reason.
+
+**Who gets a new exit 2.**
+
+- A repository that sets `ident`, `working-tree-encoding` or a `filter` driver in `.gitattributes` on records, the configuration, the issue snapshot or pinned evidence, where it alters the file. Take the attribute off those files and check them out again. Evidence under a filter driver alone, such as LFS, keeps working when only the whole file's hash is pinned.
+- A run with `--actors` or `--actors-expected` over a checkout with uncommitted edits to a file it reads, with a record, configuration or waiver template the commit does not hold, or with a record missing. Another file nobody committed, such as an index a build step wrote, is not refused. Such a run judges a pushed commit: commit the edit, or leave both flags out for a local run, which judges edits as before.
+- A run that reads a file in a submodule, for example a claim, when the submodule is not at the commit the repository names or the file differs from that commit. Run `git submodule update`, or commit there and commit the pointer.
+
+Line endings do not count, and files urzua does not read are not affected.
+
+### Fixes
+
+- With `acceptance.in_session: ask`, the person is asked about an agent's gated move only when the write has no other gated name. Before, a record that is a link, or a hard link, to a protected file or to another gated record asked about the first alone, and a yes wrote the other. Such an edit is now refused, and the refusal names both.
+- `urzua doctor` warns when a record type lists `sections.required` while `section.required` is off, as it is until `rules:` names it: `urzua check` then reports nothing of a record without a required section, and nothing said so. The rule's default is unchanged.
+- Every command that writes into a record writes a header field on its own header line or not at all. `urzua fix --apply` on `Status: Planned # note` edited a matching body line, left the header as it was and reported `applied`; the comment is now kept, a quoted value with an escaped quote is matched, and the text is read back before it is written, so a header the edit cannot be placed in is a failure and not a false `applied`. The same holds for `--rebaseline`, `--pin`, `--from-commit`, `reverify`, `supersede` and `migrate ids`. A record that still has conflict markers from a merge is refused, naming `urzua fix --conflicts`; other records are still written during the merge. A `fix` listing that has a repair pending on such a record exits 1. `urzua fix --pin --replace` moves every copy of a pin except those in the rows of the revision log the type declares: it looked for the words "Revision log", so it could rewrite old rows of a log with another name and miss evidence below a log. `--pin --remove` refuses a pin that would still be there after the edit. A `--reason`, `--by`, `--name` or title that is still a `<...>` placeholder urzua printed is refused as a usage error. A status or an `embodiment` state name that holds a line break or another control character is refused when the configuration loads: `fix` panicked on it or wrote a header nothing could read.
+- Submodule pointers are read whatever `.gitmodules` or the repository's git configuration says about showing the submodule, so a path gate and every `check --base` rule sees a moved pointer. Other git settings that alter what urzua reads (`diff.relative`, `diff.renames`, `core.quotePath`, `blame.ignoreRevsFile`, and diff attributes and drivers in the amendment check) no longer change the result.
+
 ## 0.5.1 (2026-12-24)
 
 ### Features
