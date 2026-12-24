@@ -45,7 +45,7 @@ pub struct WaiveArgs {
     #[arg(long)]
     path: Vec<PathBuf>,
     /// Author named in each draft's revision log; defaults to the git identity.
-    #[arg(long)]
+    #[arg(long, value_parser = crate::filled)]
     by: Option<String>,
     /// Write the drafts. Without it nothing is written.
     #[arg(long, conflicts_with = "as_of")]

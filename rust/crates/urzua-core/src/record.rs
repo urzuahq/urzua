@@ -151,16 +151,7 @@ impl Record {
         type_prefix: String,
         model: &RecordModel,
     ) -> Self {
-        let header = match model.fields {
-            Some(FieldsSource::PrefixLines) => header::parse_prefix_lines(content),
-            Some(source) => header::parse_with_shape(
-                content,
-                source
-                    .header_shape()
-                    .expect("every other source has a shape"),
-            ),
-            None => header::parse_with_shape(content, shape),
-        };
+        let header = read_header(content, shape, model.fields);
         let folder = model
             .folder
             .then(|| path.parent().map(PathBuf::from))
@@ -198,6 +189,25 @@ impl Record {
                     .unwrap_or(name)
             }),
         })
+    }
+}
+
+/// The header of `content`, read from where the type declares its fields
+/// (`fields`, else `shape`).
+pub(crate) fn read_header(
+    content: &str,
+    shape: HeaderShape,
+    fields: Option<FieldsSource>,
+) -> Header {
+    match fields {
+        Some(FieldsSource::PrefixLines) => header::parse_prefix_lines(content),
+        Some(source) => header::parse_with_shape(
+            content,
+            source
+                .header_shape()
+                .expect("every other source has a shape"),
+        ),
+        None => header::parse_with_shape(content, shape),
     }
 }
 

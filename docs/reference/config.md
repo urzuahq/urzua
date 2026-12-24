@@ -289,7 +289,7 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 
 | Key | What it does |
 |---|---|
-| `values` | The allowed statuses. |
+| `values` | The allowed statuses. Each is one line: a line break or another control character is refused. |
 | `success`, `failure` | Which values are a good or a bad outcome. |
 | `implementable` | Statuses whose records code may legitimately keep citing. |
 | `claim_retained` | Statuses that keep a record's evidence claim even though it is no longer current. |

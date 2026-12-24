@@ -8,13 +8,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::header::HeaderShape;
 use urzua_core::record::Record;
 use urzua_core::report::FailingAs;
 use urzua_core::report::{
     Failure, MigrateSchemaReport, Notice, NoticeSeverity, Report, ReportStatus,
 };
 
+use super::fix_conflicts::read_for_edit;
 use crate::discovery::{default_config_path, find_repo_root};
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
@@ -211,7 +211,7 @@ fn backfill_stable_id(
             )),
         });
     }
-    let Some(region) = r.header.region else {
+    if r.header.is_unreadable() {
         return Some(MigrateIdsResult {
             record: r.path.clone(),
             outcome: MigrateIdsOutcome::Skipped,
@@ -223,34 +223,10 @@ fn backfill_stable_id(
                     .unwrap_or_else(|| "no header-shaped region found".to_string()),
             ),
         });
-    };
+    }
     let content = full_text.get(&r.path)?;
 
     let id = urzua_id::StableId::generate();
-    let header_shape = config
-        .record_types
-        .get(&r.record_type)
-        .map(|cfg| cfg.header_shape)
-        .unwrap_or_default();
-    let new_line = match header_shape {
-        HeaderShape::YamlFrontmatter => format!("Stable-Id: {}", id.as_str()),
-        // `none` parses to `region: None` unconditionally (`ADR-50`), and
-        // the `let Some(region) = ... else { Skipped }` guard above
-        // already returned for exactly that case -- reaching here with
-        // `region: Some(_)` and `header_shape: None` would mean that
-        // invariant broke.
-        HeaderShape::None => {
-            unreachable!("a `none`-shaped record has no region to insert into")
-        }
-    };
-    // region.0 is the 1-indexed first header line (the opening `---`
-    // for yaml-frontmatter); inserting after it places the new field
-    // right below, valid for the one shape with a header. Every other byte of the
-    // file, line endings and trailing newline included, is left as is.
-    let mut doc = urzua_core::line_edit::LineDoc::parse(content);
-    doc.insert_after(region.0, new_line);
-    let new_content = doc.to_string();
-
     let full_path = repo_root.join(&r.path);
     let failed = |error: String| {
         Some(MigrateIdsResult {
@@ -262,7 +238,7 @@ fn backfill_stable_id(
     // Re-read right before writing (as `fix` does): the id was placed from
     // the text read at session start, and a record edited since would be
     // overwritten by it.
-    match urzua_io::read_to_string(&full_path) {
+    match read_for_edit(repo_root, &r.path) {
         Ok(on_disk) if on_disk == *content => {}
         Ok(_) => {
             return failed(
@@ -270,8 +246,14 @@ fn backfill_stable_id(
                     .to_string(),
             )
         }
-        Err(e) => return failed(format!("could not re-read: {e}")),
+        Err(e) => return failed(e),
     }
+    let form = urzua_core::fix::RecordForm::of(config, &r.record_type);
+    let new_content =
+        match urzua_core::fix::add_first_field(content, &form, "Stable-Id", id.as_str()) {
+            Ok(text) => text,
+            Err(e) => return failed(e),
+        };
     if let Some(refusal) =
         urzua_core::authority::path_gate_refusal(config.authority.as_ref(), &r.path, None)
     {

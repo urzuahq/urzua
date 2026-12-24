@@ -39,10 +39,6 @@ impl LineDoc {
         self.lines.get(n.checked_sub(1)?).map(|(b, _)| b.as_str())
     }
 
-    pub fn find_line(&self, pred: impl Fn(&str) -> bool) -> Option<usize> {
-        self.lines.iter().position(|(b, _)| pred(b)).map(|i| i + 1)
-    }
-
     /// The terminator this file uses for new lines: the first one present,
     /// `"\n"` for a file with none.
     fn dominant_eol(&self) -> String {

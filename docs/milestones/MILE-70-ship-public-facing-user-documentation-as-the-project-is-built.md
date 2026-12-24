@@ -5,6 +5,7 @@ Phase: '1'
 Track: user-docs
 Blocked-on: —
 Priority: P2
+Target: 2027-01-08
 ---
 # 70 — Ship public-facing user documentation as the project is built
 
@@ -43,3 +44,4 @@ ships.
 > | 2026-11-04 | Done means added. **Why:** maintainer decision of 2026-11-04: every milestone, open or closed, states its Done means, and `section.required` enforces it. Derived from this record's What and Why; `Status` unchanged. | **structural** |
 > | 2026-11-07 | Done means rewritten into ADR-96 items with per-item evidence (MILE-215). | **structural** |
 > | 2026-11-13 | InProgress: the user documentation exists under `docs/reference/` (start at its README, linked from the project README) and covers install, `init` and adoption, the config file, `check`, `check --base` and its JSON output, every shipped command, CI (the gate action and the stale-pin step), the agent harness, waivers and drift. Evidence is attached to the three items it satisfies. Two items stay open: no check reports a shipped command that has no reference page, and the format and hosting decision has no ADR yet, which needs the maintainer's decision. Pages chosen as plain markdown under `docs/reference/` follow the existing directory; that is not a hosting decision. **Why:** the milestone is partly delivered, so it is not `Done`. | **substantive** |
+> | 2026-12-24 | `Target` set to 2027-01-08, release R3; `Status` unchanged. Left: a check for a command with no reference page, and the ADR on format and hosting. **Why:** the maintainer agreed to "Mark R2 as shipped on your site, with the leftovers moved to 8 January" with "Yes to all" (decision 5171, 2026-12-24, in chat). | **structural** |

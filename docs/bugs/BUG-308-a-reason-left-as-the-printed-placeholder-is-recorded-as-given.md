@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01MAJ4YFF6W4JQCPJKS8E2FN7J
-Status: Open
+Status: Fixed
 Found-in: '`urzua supersede --apply`, run exactly as `next_action` prints it'
-Realized-by:
+Realized-by: test:rust/crates/urzua-cli/tests/record_writes_integration.rs#a_command_run_with_its_placeholder_left_in_is_refused@sha256:a8541a6dcfab5beda1f660a627a81c9a067abd4d9988cdc328f13d687c92cfc3
 Implements:
 ---
 # 308 — A reason left as the printed placeholder is recorded as given
@@ -29,3 +29,5 @@ placeholder left in.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-23 | Filed `Open`. **Why:** found by the independent review of pull request 924. | **structural** |
+> | 2026-12-23 | Set `Fixed`. The printed placeholders come from one list, and a `--reason`, `--by`, `--name` or title that is still one of them is a usage error. **Why:** the reason is the only trace that a person asked. | **structural** |
+> | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 1 locators pinned, 0 file-level, 1 scoped. Evidence: test:rust/crates/urzua-cli/tests/record_writes_integration.rs#a_command_run_with_its_placeholder_left_in_is_refused@sha256:a8541a6dcfab Reason: Each test failed against main's binary and passes with the fix; it covers every command that writes into a record **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |

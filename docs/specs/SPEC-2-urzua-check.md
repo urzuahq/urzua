@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.238'
+Version: '0.239'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:3caa15589caae318b50f10979ca15724bb601b04413fd104f61b0979b6b5845b, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -1078,6 +1078,10 @@ it where they differ.
   and what to put there. A `<...>` word not listed there is a defect. No rule's `suggested_action`
   `argv` carries a placeholder: a write that needs a reason is offered as its listing, and the
   listing's report names the apply form with its placeholder.
+- **A placeholder left in is refused** (`BUG-308`): a `--reason`, `--by` or `--name`, or the title of `new`, that is,
+  whole, a word urzua prints for the caller to replace is a `usage` error, exit 2, before anything is read or
+  written. The words are the ones in `placeholders.rs`, which every printed command takes them from; any other text
+  with `<` or `>` in it is taken as given.
 - **Every printed apply carries `--actor agent`** (`urzua fix --apply --ids <records> --actor agent`):
   under a `gh`-verified identity `fix --apply` is `not-run` without `--actor`, and the consumers are
   agents. A person passes `--actor human`.
@@ -1586,8 +1590,8 @@ configuration's `attestation`, as `fix --rebaseline` and `reverify` do, and refu
 written gains one row in its log, of the type's `tool_class`, naming the attestation, the other record with its
 status, each edit and the reason. A type that requires a revision log refuses a record without one; one declared
 `revision_log: {required: false}` takes the edits alone (`SPEC-8`). The records are read under the write lock, both
-new texts are computed and planned again before either file is touched (an edit YAML would read otherwise is
-refused), and NEW is written before OLD. When a write fails the other is put back; one that cannot be put back is
+new texts are computed, read back and planned again before either file is touched (an edit YAML would read otherwise
+is refused; a comment after a value is kept), and NEW is written before OLD. When a write fails the other is put back; one that cannot be put back is
 `partial-failure`, exit 1, and named in `failed`.
 
 **Gates.** A status gate on the superseded status, or a path gate on either file, is met as a path gate is met by
@@ -1611,6 +1615,7 @@ this command does for the decider, because the move is their decision and not a 
 | The two are one record, a record is unknown or its id is shared, its header cannot be read, or its status is not declared | `usage` |
 | A link field holds text that names no record, or an edit would not read back | `usage` |
 | An `authority` gate reserves the write (`--apply` only) | `usage` |
+| Either record still has the conflict markers a merge left in it; `next_action` is `urzua fix --conflicts` | `environment` |
 
 ## Exit codes
 
@@ -2099,9 +2104,11 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 3600b3c13981 -> f14eb6e13e31, `rust/crates/urzua-core/src/rules.rs` c9637eddee2a -> 53b60c882665, `rust/crates/urzua-cli/tests/check_integration.rs` 182990f496fa -> 22db17be93b7. Reason: check.rs: declaration_read_by names statuses.superseded for relation.supersession-status; nothing else changed; check_integration.rs: the headerless-type fixture declares statuses.superseded so relation.supersession-status has a record to count out of scope; no assertion changed; rules.rs: declares and re-exports the new supersession_status module (MILE-440) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Bumped to `0.234`. `relation.supersession-status` says a move the declared `transitions` do not allow is not possible as configured and offers no edit, says where two accepted records are not reported, and no longer says the finding is on the record filed first: the number says nothing about order. `relation.supersession-reciprocity` reads a shared pair by direction when either type declares the key, and gives both fields, with no action, for a two-way claim on a type with two. The tables are regenerated. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
 > | 2026-12-23 | Bumped to `0.235`. Specifies `urzua supersede <OLD> --with <NEW>`: what it writes, how, its gates and its refusals. `relation.supersession-status` offers that command: `superseded-status-not-moved` is now a `run-command` with the preview, `superseded-status-not-moved-gated` covers a move an `authority` gate reserves, as the edit for its decider, and `superseded-status-not-reachable` every state the command would refuse, with its reason. `check`'s `next_action` gains the preview, last. The action table is regenerated. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
-> | 2026-12-24 | Bumped to `0.236`. `check --base` reads the decider table, the pin rule's level and the group rule's table from the base's configuration whatever symbolic link names the file, and refuses (`not-run`, exit 2) when the base's copy exists and cannot be read. A finding on the configuration keeps its repository-relative name through such a link. **Why:** `BUG-312`. | **substantive** |
+> | 2026-12-23 | Bumped to `0.236`. A free-text argument that is still a printed placeholder is a usage error (`BUG-308`); `urzua supersede` refuses a record with conflict markers (`BUG-309`) and keeps a comment after a value (`BUG-307`). **Why:** a command run as printed recorded its placeholder as the reason, and a record could be written into in the middle of a merge. | **substantive** |
+> | 2026-12-24 | Bumped to `0.237`. `check --base` reads the decider table, the pin rule's level and the group rule's table from the base's configuration whatever symbolic link names the file, and refuses (`not-run`, exit 2) when the base's copy exists and cannot be read. A finding on the configuration keeps its repository-relative name through such a link. **Why:** `BUG-312`. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` f14eb6e13e31 -> 530457cbbe08. Reason: check.rs reads the base's configuration through symbolic links, refuses when the base's decider table exists and cannot be read, and names the configuration in a finding by its repository path through a link (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
-> | 2026-12-24 | Bumped to `0.237`. A `--config` path the merge base has nothing at is judged by the base's default configuration beside the head's, where that declares `authority`. **Why:** the security review of pull request 928; `BUG-312`. | **substantive** |
+> | 2026-12-24 | Bumped to `0.238`. A `--config` path the merge base has nothing at is judged by the base's default configuration beside the head's, where that declares `authority`. **Why:** the security review of pull request 928; `BUG-312`. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 530457cbbe08 -> 8fc9c431085d. Reason: check.rs passes the whole change to the base-configuration read, judges a configuration found in place of the caller's beside the head's, and refuses a present and unreadable one whatever the head declares (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
-> | 2026-12-24 | Bumped to `0.238`. A configuration the repository only links to is judged, not refused, while the change leaves every link and submodule pointer on the way as the base has it. **Why:** the second security review of pull request 928; `BUG-312`. | **substantive** |
+> | 2026-12-24 | Bumped to `0.239`. A configuration the repository only links to is judged, not refused, while the change leaves every link and submodule pointer on the way as the base has it. **Why:** the second security review of pull request 928; `BUG-312`. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 8fc9c431085d -> 3caa15589caa. Reason: check.rs hands the session to the base-configuration read, judges a file the repository only links to while the way to it is unchanged, and words the refusal with the fix for its cause (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.239 by this merge, the next number above the higher side's 0.238, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.238 and 0.236, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
