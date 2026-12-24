@@ -249,6 +249,7 @@ mod tests {
             declared_severity: None,
             suggested_action: None,
             detail: None,
+            needs: None,
             action_source: ActionSource::default(),
         }
     }

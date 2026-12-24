@@ -13,7 +13,7 @@
 use super::*;
 use crate::authority::{Actors, AuthorityDecl, BaseAuthority, DeciderTable, EvidenceKind, Gate};
 use crate::config::RelationRole;
-use crate::report::{census_paths, Outcome};
+use crate::report::{census_paths, Needs, Outcome};
 
 /// What the actors file says, in words, for the kinds of evidence the table
 /// accepts.
@@ -361,6 +361,29 @@ fn leaving_gated<'a>(
 struct Judged<'a> {
     table: &'a AuthorityDecl,
     label: Option<&'static str>,
+    /// The commit that holds the table, `None` when none is known to.
+    commit: Option<&'a str>,
+}
+
+/// The base revision's table, and the commits that hold it and the head's. A
+/// commit is `None` where none is known to hold the table that is judged, and
+/// on a run that is not a `--base` one.
+#[derive(Debug, Clone, Copy)]
+pub struct CommittedTables<'a> {
+    pub base: &'a BaseAuthority,
+    pub base_commit: Option<&'a str>,
+    pub head_commit: Option<&'a str>,
+}
+
+impl<'a> CommittedTables<'a> {
+    /// The base's table with no commit named for either.
+    pub fn of(base: &'a BaseAuthority) -> Self {
+        CommittedTables {
+            base,
+            base_commit: None,
+            head_commit: None,
+        }
+    }
 }
 
 /// The tables `mode` judges against. A base with no config or no `authority`
@@ -372,24 +395,26 @@ struct Judged<'a> {
 fn judged_tables<'a>(
     mode: DeciderTable,
     head: &'a AuthorityDecl,
-    base: &'a BaseAuthority,
+    tables: CommittedTables<'a>,
 ) -> Vec<Judged<'a>> {
-    let head_j = |label| Judged { table: head, label };
-    match (mode, base) {
+    let head_j = |label| Judged {
+        table: head,
+        label,
+        commit: tables.head_commit,
+    };
+    let base_j = |table| Judged {
+        table,
+        label: Some("the base revision's table"),
+        commit: tables.base_commit,
+    };
+    match (mode, tables.base) {
         (DeciderTable::Head, _) => vec![head_j(None)],
         (_, BaseAuthority::Absent) => vec![head_j(Some("the head's table"))],
         (_, BaseAuthority::Outside | BaseAuthority::Unreadable) => vec![head_j(None)],
-        (DeciderTable::Base, BaseAuthority::Declared(table)) => vec![Judged {
-            table,
-            label: Some("the base revision's table"),
-        }],
-        (DeciderTable::Both, BaseAuthority::Declared(table)) => vec![
-            head_j(Some("the head's table")),
-            Judged {
-                table,
-                label: Some("the base revision's table"),
-            },
-        ],
+        (DeciderTable::Base, BaseAuthority::Declared(table)) => vec![base_j(table)],
+        (DeciderTable::Both, BaseAuthority::Declared(table)) => {
+            vec![head_j(Some("the head's table")), base_j(table)]
+        }
     }
 }
 
@@ -399,7 +424,7 @@ pub fn tables_in_force<'a>(
     head: &'a AuthorityDecl,
     base: &'a BaseAuthority,
 ) -> Vec<&'a AuthorityDecl> {
-    judged_tables(head.effective_table(base), head, base)
+    judged_tables(head.effective_table(base), head, CommittedTables::of(base))
         .into_iter()
         .map(|j| j.table)
         .collect()
@@ -454,16 +479,18 @@ fn finding_for(
             (!required).then_some(FindingSeverity::Info),
         ),
     };
-    Some(
-        Finding::new(
-            RULE_DIFF_DECIDER_REQUIRED,
-            FindingSeverity::Error,
-            g.path.to_path_buf(),
-            ActionSource::new(g.variant),
-            message,
-        )
-        .declared_opt(declared_severity),
+    let mut finding = Finding::new(
+        RULE_DIFF_DECIDER_REQUIRED,
+        FindingSeverity::Error,
+        g.path.to_path_buf(),
+        ActionSource::new(g.variant),
+        message,
     )
+    .declared_opt(declared_severity);
+    finding.needs = judged
+        .commit
+        .and_then(|commit| Needs::resolved(group, judged.table.logins(g.gate), commit));
+    Some(finding)
 }
 
 /// A gated move or protected-path change whose author or current approvers are
@@ -484,7 +511,7 @@ pub fn decider_required(
     config: &Config,
     history: &BaseHistory<'_>,
     evidence: DeciderEvidence<'_>,
-    base: &BaseAuthority,
+    tables: CommittedTables<'_>,
     opts: &DeciderRequiredOpts,
 ) -> (RuleExecution, Vec<Finding>) {
     let DeciderEvidence {
@@ -503,11 +530,11 @@ pub fn decider_required(
     let mut paths: Vec<&PathBuf> = changed.iter().collect();
     paths.sort();
     paths.dedup();
-    let mode = head.effective_table(base);
+    let mode = head.effective_table(tables.base);
     let mut findings = Vec::new();
     let mut gated_paths: HashSet<&Path> = HashSet::new();
     let mut notes = Vec::new();
-    for judged in judged_tables(mode, head, base) {
+    for judged in judged_tables(mode, head, tables) {
         let gated = gated_changes(&paths, records, config, judged.table, history);
         notes.extend(creation_gate_notes(
             &paths, records, &judged, &gated, history,
@@ -609,7 +636,7 @@ mod tests {
                 actors_expected: false,
                 judged: None,
             },
-            &BaseAuthority::Absent,
+            CommittedTables::of(&BaseAuthority::Absent),
             &DeciderRequiredOpts {
                 require_evidence: if require {
                     crate::config::RequireEvidence::Always
@@ -634,7 +661,7 @@ mod tests {
                 deleted: &[],
             },
             DeciderEvidence::default(),
-            &BaseAuthority::Absent,
+            CommittedTables::of(&BaseAuthority::Absent),
             &DeciderRequiredOpts::default(),
         );
         assert_eq!(exec.status, RuleStatus::NotApplicable);
@@ -771,7 +798,7 @@ mod tests {
                 actors_expected,
                 judged: None,
             },
-            &BaseAuthority::Absent,
+            CommittedTables::of(&BaseAuthority::Absent),
             &DeciderRequiredOpts { require_evidence },
         )
         .1
@@ -828,7 +855,7 @@ mod tests {
                 actors_expected: false,
                 judged: None,
             },
-            &BaseAuthority::Absent,
+            CommittedTables::of(&BaseAuthority::Absent),
             &DeciderRequiredOpts::default(),
         )
         .1
@@ -882,7 +909,7 @@ mod tests {
                     actors_expected: false,
                     judged: None,
                 },
-                &BaseAuthority::Absent,
+                CommittedTables::of(&BaseAuthority::Absent),
                 &DeciderRequiredOpts::default(),
             )
         };

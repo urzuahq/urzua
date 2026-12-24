@@ -69,11 +69,7 @@ pub fn decider_group_needed(
             _ => None,
         };
         for gate in table.status_gates(record_type, to) {
-            let logins = table
-                .deciders
-                .get(&gate.by)
-                .map(|g| g.logins.clone())
-                .unwrap_or_default();
+            let logins = table.logins(gate).to_vec();
             let moved = match from {
                 Some(old) => format!("{field} moved from '{old}' to '{to}'"),
                 None => format!("{field} is '{to}' and has no committed value to move from"),

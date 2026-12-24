@@ -848,11 +848,14 @@ impl AuthorityDecl {
         self.deciders.get(&gate.by)
     }
 
+    /// The logins of the group a gate names.
+    pub fn logins(&self, gate: &Gate) -> &[String] {
+        self.group(gate).map_or(&[], |g| g.logins.as_slice())
+    }
+
     /// The logins of the group a gate names, for a message.
     fn logins_of(&self, gate: &Gate) -> String {
-        self.group(gate)
-            .map(|g| g.logins.join(", "))
-            .unwrap_or_default()
+        self.logins(gate).join(", ")
     }
 
     /// Whether `login` belongs to the group `gate` names (case-insensitive).

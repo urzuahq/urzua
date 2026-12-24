@@ -123,6 +123,8 @@ struct Context<'a> {
     base_authority: urzua_core::authority::BaseAuthority,
     /// The full commit id `base_authority` was read from.
     base_authority_rev: Option<String>,
+    /// The commits that hold the tables a `--base` diff is judged by.
+    table_commits: TableCommits,
     /// The base revision's protected-paths judge's answers (`MILE-439`).
     path_judgements: Option<rules::PathJudgements>,
     base_record_types:
@@ -419,6 +421,8 @@ impl<'a> Context<'a> {
             actors_expected: self.actors_expected,
             base_authority: &self.base_authority,
             base_authority_rev: self.base_authority_rev.as_deref(),
+            base_table_commit: self.table_commits.base.as_deref(),
+            head_table_commit: self.table_commits.head.as_deref(),
             path_judgements: self.path_judgements.as_ref(),
             base_record_types: self.base_record_types.as_ref(),
             refs_snapshot: &self.refs_snapshot,
@@ -1043,7 +1047,7 @@ fn base_pin_level(
     let found =
         files.iter().find_map(
             |file| match crate::base_config::read(session, file, changes) {
-                BaseConfig::At(text) | BaseConfig::Instead(text) => Some(Some(text)),
+                BaseConfig::At(text) | BaseConfig::Instead { text, .. } => Some(Some(text)),
                 BaseConfig::Unreadable(_) | BaseConfig::Unchanged => Some(None),
                 BaseConfig::Absent | BaseConfig::Outside | BaseConfig::LedOut(_) => None,
             },
@@ -2252,6 +2256,7 @@ struct DiffInputs {
     deleted_records: Vec<rules::DeletedRecord>,
     base_authority: urzua_core::authority::BaseAuthority,
     base_authority_rev: Option<String>,
+    table_commits: TableCommits,
     path_judgements: Option<rules::PathJudgements>,
     base_record_types:
         Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>>,
@@ -2462,6 +2467,12 @@ fn load_deleted_records(
     )
 }
 
+fn sorted_added(changes: &urzua_io::GitChanges) -> Vec<PathBuf> {
+    let mut added: Vec<PathBuf> = changes.added.iter().cloned().collect();
+    added.sort();
+    added
+}
+
 /// Stage 2c: read what the diff rules judge a change against.
 fn read_diff_inputs(
     session: &Session,
@@ -2487,11 +2498,7 @@ fn read_diff_inputs(
     }
     let base_drift = load_base_drift(session, changes, &base_text);
     let added_row_days = load_added_row_days(session, changes, &base_text);
-    let added_paths: Option<Vec<PathBuf>> = changes.map(|c| {
-        let mut added: Vec<PathBuf> = c.added.iter().cloned().collect();
-        added.sort();
-        added
-    });
+    let added_paths = changes.map(sorted_added);
     let pull_ref_claims = load_pull_ref_claims(session, added_paths.as_deref(), notices);
     let renamed_paths = load_renamed_paths(session, changes, notices);
     let templates = load_templates(repo_root, config, notices)?;
@@ -2504,18 +2511,15 @@ fn read_diff_inputs(
         .filter(|_| base_authority.declared().is_some())
         .map(|c| urzua_io::resolve_commit(repo_root, &c.merge_base))
         .transpose()?;
+    let judged = judged_diff(scope, selection);
+    let table_commits = table_commits(session, judged, base_authority_rev.as_deref());
     let base_record_types = committed_record_types(session, changes, &base_authority_rev, notices);
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);
     let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
     let rule_config = gate_config.as_ref().unwrap_or(&session.config);
     let gated_types = gated_type_names(rule_config, &base_authority);
-    let path_judgements = load_path_judgements(
-        session,
-        judged_diff(scope, selection),
-        rule_config,
-        &base_authority,
-    );
+    let path_judgements = load_path_judgements(session, judged, rule_config, &base_authority);
     // One warning per unreadable deleted base copy, whichever reader reaches it
     // first; the deletion judging goes first so the decider rule owns it.
     let mut warned = HashSet::new();
@@ -2557,10 +2561,43 @@ fn read_diff_inputs(
         path_judgements,
         base_authority,
         base_authority_rev,
+        table_commits,
         base_record_types,
         gate_config,
         fail_on,
     })
+}
+
+/// The full ids of the commits that hold the head's and the base's `authority`
+/// tables; `None` for a table no commit is known to hold.
+#[derive(Default)]
+struct TableCommits {
+    head: Option<String>,
+    base: Option<String>,
+}
+
+fn table_commits(
+    session: &Session,
+    changes: Option<&urzua_io::GitChanges>,
+    base_authority_rev: Option<&str>,
+) -> TableCommits {
+    let Some(changes) = changes else {
+        return TableCommits::default();
+    };
+    let committed_at_base =
+        || match crate::base_config::read(session, &session.config_path, changes) {
+            BaseConfig::At(_) => true,
+            BaseConfig::Instead { committed, .. } => committed,
+            _ => false,
+        };
+    TableCommits {
+        head: urzua_io::resolve_commit(&session.repo_root, "HEAD")
+            .ok()
+            .filter(|head| crate::base_config::holds_the_table(session, head)),
+        base: base_authority_rev
+            .filter(|_| committed_at_base())
+            .map(str::to_string),
+    }
 }
 
 /// The base revision's protected-paths judge's answer for each changed path a
@@ -2648,7 +2685,7 @@ fn base_judge_config(
             names(&session.config_path),
             urzua_core::config::parse(&text).ok()?,
         )),
-        BaseConfig::Instead(text) => {
+        BaseConfig::Instead { text, .. } => {
             let mut both = names(&session.config_path);
             both.extend(names(&default));
             Some((both, urzua_core::config::parse(&text).ok()?))
@@ -2890,7 +2927,7 @@ fn load_base_gate(
                 Ok(gate) => return Ok(gate),
                 Err(why) => (does_not_load(why), head_wants || declares_authority(&text)),
             },
-            BaseConfig::Instead(text) => match BaseGate::from_config_text(Some(&text), rule) {
+            BaseConfig::Instead { text, .. } => match BaseGate::from_config_text(Some(&text), rule) {
                 Ok(mut gate) => {
                     if let BaseAuthority::Declared(table) = &mut gate.authority {
                         table.decider_table = Some(DeciderTable::Both);
@@ -2930,7 +2967,7 @@ fn load_base_record_types(
     (subject, consequence): (&str, &str),
 ) -> Option<std::collections::BTreeMap<String, urzua_core::config::RecordTypeConfig>> {
     let base = crate::base_config::read(session, &session.config_path, changes);
-    let (BaseConfig::At(text) | BaseConfig::Instead(text)) = base else {
+    let (BaseConfig::At(text) | BaseConfig::Instead { text, .. }) = base else {
         return None;
     };
     match urzua_core::config::parse(&text) {
@@ -3220,6 +3257,7 @@ fn load_context<'a>(
             actors_expected: false,
             base_authority: diff.base_authority,
             base_authority_rev: diff.base_authority_rev,
+            table_commits: diff.table_commits,
             path_judgements: diff.path_judgements,
             base_record_types: diff.base_record_types,
             gate_config: diff.gate_config,

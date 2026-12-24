@@ -15,7 +15,12 @@ pub(crate) enum BaseConfig {
     /// default configuration, or the file the checkout's links lead to. The
     /// change may have made the caller's path miss, so it is judged by this and
     /// by its own table both.
-    Instead(String),
+    Instead {
+        text: String,
+        /// `text` is what the merge base's own tree holds, and not a file
+        /// outside it that its links lead to.
+        committed: bool,
+    },
     /// The merge base has no such file, no default configuration that declares
     /// `authority`, and nothing where the checkout's links lead.
     Absent,
@@ -95,9 +100,9 @@ fn find(
     // cannot be read there is not one that is not there.
     let of_the_base = |name: &Path| match at_base(name) {
         Err(_) if untouched(root, &root.join(name), changes) => {
-            read_where_it_is(root, name).map(Some)
+            read_where_it_is(root, name).map(|text| Some((text, false)))
         }
-        read => read,
+        read => read.map(|text| text.map(|text| (text, true))),
     };
     for name in &place.spelled {
         match at_base(name) {
@@ -117,12 +122,12 @@ fn find(
         ));
     }
     let default = of_the_base(Path::new(".urzua/config.yaml"))?;
-    if let Some(text) = default.filter(|t| declares_authority(t)) {
-        return Ok(BaseConfig::Instead(text));
+    if let Some((text, committed)) = default.filter(|(t, _)| declares_authority(t)) {
+        return Ok(BaseConfig::Instead { text, committed });
     }
     for name in &place.names {
-        if let Some(text) = of_the_base(name)? {
-            return Ok(BaseConfig::Instead(text));
+        if let Some((text, committed)) = of_the_base(name)? {
+            return Ok(BaseConfig::Instead { text, committed });
         }
     }
     if place.dots_through_link {
@@ -148,6 +153,23 @@ fn find(
         return Err(refusal);
     }
     Ok(BaseConfig::LedOut(refusal))
+}
+
+/// Whether `commit` holds the `authority` table this run read from
+/// `config_path`: under one of the file's names, links applied as the commit has
+/// them. An edit elsewhere in the file leaves the table the commit's own.
+pub(crate) fn holds_the_table(session: &Session, commit: &str) -> bool {
+    let root = &session.repo_root;
+    session.config.authority.is_some()
+        && crate::repo_path::config_names(root, &session.config_path)
+            .iter()
+            .filter_map(|name| {
+                urzua_io::read_at_commit_through_links(root, commit, name)
+                    .ok()
+                    .flatten()
+            })
+            .filter_map(|text| urzua_core::config::parse(&text).ok())
+            .any(|held| held.authority == session.config.authority)
 }
 
 fn read_where_it_is(root: &Path, name: &Path) -> Result<String, Refusal> {

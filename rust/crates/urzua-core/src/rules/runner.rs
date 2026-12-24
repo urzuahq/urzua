@@ -179,6 +179,10 @@ pub struct RuleCtx<'a> {
     /// The full commit id `base_authority` was read from; `None` on a run with
     /// no committed revision.
     pub base_authority_rev: Option<&'a str>,
+    /// The commits `diff.decider-required` names as holding the tables it
+    /// judges by; both `None` on a run that is not a `--base` one.
+    pub base_table_commit: Option<&'a str>,
+    pub head_table_commit: Option<&'a str>,
     /// The base revision's protected-paths judge's answers for the changed
     /// protected paths (`MILE-439`); `None` where none ran.
     pub path_judgements: Option<&'a crate::rules::PathJudgements>,
@@ -463,6 +467,7 @@ mod tests {
             declared_severity: declared,
             suggested_action: None,
             detail: None,
+            needs: None,
             action_source: ActionSource::default(),
             message: String::new(),
         }
