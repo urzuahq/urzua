@@ -7,6 +7,7 @@
 
 use crate::fix::Attestation;
 use crate::line_edit::LineDoc;
+use crate::report::NextAction;
 
 const PIN_MARK: &str = "@sha256:URZUA-MERGED-PIN";
 /// Stands for a pinned locator in an item's comparison text: a side that
@@ -573,9 +574,10 @@ fn normalise(content: &str, shape: &Shape<'_>) -> Result<Normalised, String> {
     for n in 2..header.max(1) {
         let line = doc.line(n).unwrap_or_default().to_string();
         if let Some(value) = version_key.as_deref().and_then(|k| line.strip_prefix(k)) {
-            let kept = line.len() - value.trim_start().len();
-            version = Some(value.trim().to_string());
-            doc.replace_line(n, format!("{}{VERSION_MARK}", &line[..kept]));
+            let (start, end) = crate::fix::value_range(&line, line.len() - value.len());
+            version = Some(line[start..end].to_string());
+            let after = line[end..].trim_end();
+            doc.replace_line(n, format!("{}{VERSION_MARK}{after}", &line[..start]));
         }
     }
     let items = mask_items(&mut doc, content, header, shape, &mut pins);
@@ -1112,6 +1114,32 @@ pub fn first_conflict_line(merged: &str) -> Option<String> {
 pub fn has_conflict_markers(content: &str) -> bool {
     content.lines().any(|l| l.starts_with("<<<<<<< "))
         && content.lines().any(|l| l.starts_with(">>>>>>> "))
+}
+
+/// How a refusal to write into an unmerged record begins.
+pub const UNMERGED_REFUSAL: &str = "the record still has the conflict markers a merge left in it";
+
+/// The command to run first when one of `errors` is that refusal.
+pub fn resolve_first<'e>(errors: impl IntoIterator<Item = &'e str>) -> Option<NextAction> {
+    errors
+        .into_iter()
+        .any(|e| e.contains(UNMERGED_REFUSAL))
+        .then(resolve_action)
+}
+
+pub fn resolve_action() -> NextAction {
+    NextAction::runs_as_printed(
+        ["urzua", "fix", "--conflicts"],
+        "lists which unmerged records it can resolve",
+    )
+}
+
+/// Whether `content` holds conflict markers outside a fenced code block, where
+/// they are not a quotation.
+pub fn has_unquoted_conflict_markers(content: &str) -> bool {
+    let mut fences = crate::rules::Fences::default();
+    let prose: Vec<&str> = content.lines().filter(|l| fences.is_prose(l)).collect();
+    has_conflict_markers(&prose.join("\n"))
 }
 
 #[cfg(test)]

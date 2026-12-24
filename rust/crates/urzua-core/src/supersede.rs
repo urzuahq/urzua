@@ -4,9 +4,8 @@
 //! `relation.supersession-status` reads too; the command
 //! (`urzua-cli`) reads and writes the files.
 
-use crate::config::{Config, RelationRole, RevisionLogId, RevisionLogShape};
-use crate::fix::Attestation;
-use crate::line_edit::LineDoc;
+use crate::config::{Config, RelationRole};
+use crate::fix::{Attestation, HeaderEdit, RecordForm};
 use crate::record::Record;
 use crate::report::{Failure, FailureKind, NextAction};
 use crate::rules::{record_id, relation_field_name};
@@ -381,39 +380,26 @@ pub fn gate_refusal(
     })
 }
 
-/// Where a write's revision row goes, by its record's type.
-pub struct Log<'a> {
-    pub id: &'a RevisionLogId,
-    pub shape: &'a RevisionLogShape,
-    pub required: bool,
-}
-
 /// `content` with `write` applied and its revision row appended. A type that
 /// requires no revision log takes the edits alone, as `urzua fix` applies a
 /// repair to one.
 pub fn apply(
     content: &str,
     write: &Write,
-    log: &Log<'_>,
+    form: &RecordForm,
     today: &str,
     attestation: &Attestation,
     reason: &str,
 ) -> Result<String, String> {
-    let mut doc = LineDoc::parse(content);
+    let mut header = HeaderEdit::open(content, form);
     for edit in &write.edits {
         match &edit.kind {
-            EditKind::Status => {
-                crate::fix::replace_stated(&mut doc, &edit.field, &edit.current_value, &edit.value)?
-            }
-            EditKind::AddField => {
-                crate::fix::insert_header_field(&mut doc, &edit.field, &edit.value)?
-            }
-            EditKind::AppendId(id) => {
-                crate::fix::append_ids(&mut doc, &edit.field, std::slice::from_ref(id))?
-            }
+            EditKind::Status => header.set(&edit.field, &edit.current_value, &edit.value)?,
+            EditKind::AddField => header.add(&edit.field, &edit.value)?,
+            EditKind::AppendId(id) => header.append_ids(&edit.field, std::slice::from_ref(id))?,
         }
     }
-    if log.required {
+    if form.log_required {
         let wrote: Vec<String> = write
             .edits
             .iter()
@@ -431,15 +417,15 @@ pub fn apply(
             wrote.join(", ")
         );
         crate::fix::append_log_rows(
-            &mut doc,
-            log.id,
-            log.shape,
+            &mut header.doc,
+            &form.log_id,
+            &form.log_shape,
             today,
             &[row],
             "record a supersession",
         )?;
     }
-    Ok(doc.to_string())
+    header.finish()
 }
 
 #[cfg(test)]
@@ -525,12 +511,8 @@ mod tests {
         let by = Attestation::new("t", IdentitySource::Asserted, ActorKind::Agent);
         for write in &plan.writes {
             let f = files.iter_mut().find(|f| f.id == write.id).unwrap();
-            let log = Log {
-                id: &config.revision_log_id(&write.record_type),
-                shape: &config.revision_log_shape(&write.record_type),
-                required: true,
-            };
-            f.text = apply(&f.text, write, &log, "2026-02-02", &by, "asked").unwrap();
+            let form = RecordForm::of(config, &write.record_type);
+            f.text = apply(&f.text, write, &form, "2026-02-02", &by, "asked").unwrap();
         }
         Ok(plan.writes.into_iter().map(|w| w.id).collect())
     }

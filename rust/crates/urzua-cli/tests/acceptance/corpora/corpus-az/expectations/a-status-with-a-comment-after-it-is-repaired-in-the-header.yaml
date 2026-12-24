@@ -1,0 +1,14 @@
+id: a-status-with-a-comment-after-it-is-repaired-in-the-header
+corpus: corpus-az
+bugs: [BUG-307]
+# The body holds a line that reads `Status: Planned`; the header line has a comment. `fix` once
+# wrote the body line and left the header, so `check` still reported the status.
+setup:
+  - [fix, --apply, --ids, docs/milestones/MILE-1-commented-status.md, --by, acceptance, --actor, agent]
+invocation: [check, docs/]
+expect_exit: 1
+expect_findings:
+  - {rule: status.delivery-agreement, file: docs/milestones/MILE-2-conflicted.md, severity: error}
+expect_no_findings:
+  - {rule: status.delivery-agreement, file: docs/milestones/MILE-1-commented-status.md}
+proves: [status.delivery-agreement]

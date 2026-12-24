@@ -6,7 +6,7 @@ Track: status
 Implements: —
 Blocked-on: —
 Depends-on: MILE-412
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix_from_commit.rs@sha256:41d4a9bdb9e0146b33af834b4e96aa3ed27021412730579b838bc4a2c2a11117, code:rust/crates/urzua-core/src/fix/evidence_add.rs@sha256:98006c436fd31132daad24e5d79ba0317eb5431a19e6dffe8268013f3b2ebf5f
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix_from_commit.rs@sha256:38c09a5ecde31f7f2a0f4dc8e5630987a844862000b5b933de9c6bf66f51321e, code:rust/crates/urzua-core/src/fix/evidence_add.rs@sha256:cd9b5d8c49d4d11102a94246ab62e45f5d6a8728dacdac61c0ddecbb79efa7ae
 ---
 # 413 — urzua fix --from-commit writes the evidence a closing trailer implies
 
@@ -34,3 +34,4 @@ The maintainer asked why milestone statuses go stale when the engine is configur
 > | 2026-12-09 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (3 of 3 items resolved) computes to Verified` -- stated `Planned` disagreed with the computed value `InProgress`. | **structural** |
 > | 2026-12-09 | Tool-authored (by beauwilliams, identity: gh-verified, actor: agent): recomputed `Status` from `the Done means items (3 of 3 items resolved) computes to Verified` -- stated `InProgress` disagreed with the computed value `Done`. | **structural** |
 > | 2026-12-09 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix_from_commit.rs` fdd8a2562dad -> 41d4a9bdb9e0. Reason: urzua-io lib.rs: commit_changed_files reads a merge commit against its first parent only (--diff-merges=first-parent; -m --first-parent listed every parent's diff); fix_from_commit.rs: plan resolves the rev before checking for declared trailers, so a rev that resolves to nothing is refused either way. No other function changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix_from_commit.rs` 41d4a9bdb9e0 -> 38c09a5ecde3, `rust/crates/urzua-core/src/fix/evidence_add.rs` 98006c436fd3 -> cd9b5d8c49d4. Reason: fix_from_commit.rs refuses a record with conflict markers and passes the type's record form; evidence_add.rs adds locators through the shared header writer; the refusals stand (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -1,0 +1,12 @@
+# Never reflow or normalize these fixtures: whitespace and comments are the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; the milestone type declares a status its delivery evidence computes; not a record.
+  - path: src/a.rs
+    irregularity: none -- the source file the milestones cite; not a record.
+  - path: docs/milestones/MILE-1-commented-status.md
+    irregularity: a comment after the header status, and a body line that reads like the status without it.
+  - path: docs/milestones/MILE-2-conflicted.md
+    irregularity: none -- the status its evidence disagrees with, and one body line two branches then change.
+  - path: docs/milestones/MILE-3-stale-pin.md
+    irregularity: a pin that no longer matches its file.

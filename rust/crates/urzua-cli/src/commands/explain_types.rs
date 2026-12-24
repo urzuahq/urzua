@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use urzua_core::config::{Config, RecordTypeConfig};
 use urzua_core::locator::CATEGORIES;
+use urzua_core::placeholders::{NAME, TITLE};
 use urzua_core::report::FailingAs;
 use urzua_core::report::FailureKind;
 use urzua_core::report::{Failure, NextAction, Notice, Report, ReportStatus};
@@ -114,10 +115,10 @@ pub fn run(config_path: Option<PathBuf>, mode: Mode) -> ExitCode {
 
 fn detail_action() -> NextAction {
     NextAction::runs_as_printed(
-        ["urzua", "explain", "--type", "<name>"],
+        ["urzua", "explain", "--type", NAME],
         "one type's full declaration",
     )
-    .with_input("<name>", "--type", "a `name` from `types`")
+    .with_input(NAME, "--type", "a `name` from `types`")
 }
 
 pub(crate) fn build(
@@ -462,7 +463,7 @@ impl Ctx<'_> {
         match crate::commands::new::scaffold_refusal(name, t) {
             Some(_) => Value::Null,
             None => Value::from(urzua_core::report::shell_command(&[
-                "urzua", "new", name, "<title>",
+                "urzua", "new", name, TITLE,
             ])),
         }
     }
