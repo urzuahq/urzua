@@ -12,11 +12,6 @@ versioned_files = [
 ]
 changelog = "CHANGELOG.md"
 
-# Required for Release to reach the GitHub API (ADR-0045).
-[github]
-owner = "urzuahq"
-repo = "urzua"
-
 # Commits the release on a local `release` branch -- run via `knope
 # prepare-release` in .github/workflows/prepare-release.yml, which pushes
 # that branch and opens or updates the release PR (ADR-0045) in a later job,
@@ -71,12 +66,3 @@ command = "git add .urzua/harness.lock"
 [[workflows.steps]]
 type = "Command"
 command = "git commit -m \"chore: prepare release $version\""
-
-# Tags and creates the GitHub Release once the release PR merges -- run via
-# `knope release` in .github/workflows/publish-release.yml. Assumes the
-# version bump and changelog are already committed on main.
-[[workflows]]
-name = "release"
-
-[[workflows.steps]]
-type = "Release"
