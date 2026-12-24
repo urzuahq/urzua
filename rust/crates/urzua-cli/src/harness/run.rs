@@ -1055,11 +1055,16 @@ fn judged_rel(repo_root: &Path, config: &Config, path: &str) -> Result<PathBuf, 
         urzua_core::rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES,
     ) != urzua_core::config::RuleLevel::Off;
     let resolved = resolved_rel(repo_root, path);
-    if resolved.is_none() && crate::repo_path::textual(repo_root, path).is_none() {
+    // A path that is in the repository only by way of a link is placed where its
+    // text and the kernel's walk agree, and nowhere else.
+    let walked = crate::repo_path::enter(repo_root, path);
+    if crate::repo_path::textual(repo_root, path).is_none()
+        && (resolved.is_none() || crate::repo_path::lexical(repo_root, path) != walked)
+    {
         return Err(format!("{} is outside the repository", path.display()));
     }
     let governed = std::iter::once(lexical.clone())
-        .chain(crate::repo_path::enter(repo_root, path))
+        .chain(walked)
         .find(|rel| refuses_links && crate::discovery::is_governed(config, rel));
     Ok(governed.or(resolved).unwrap_or(lexical))
 }

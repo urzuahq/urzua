@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.225'
+Version: '0.226'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:2d69e326f51707cde48e6dc62c4dcf71e2e9a20dc3646e5060df91c32806f9b0, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1302,8 +1302,8 @@ harness:
   with one question urzua wrote for the agent's question tool; an approving answer, read by the hooks `urzua harness
   install` adds on that tool, is kept for five minutes in `<git common dir>/urzua/approvals` and lets the next edit making
   the same move with the same proposed content in the same session through once, with its receipt row. Where the person
-  cannot be asked at all, the edit is answered as without the mode or refused with what to do; an edit another gate
-  covers under another name of its path (where its links lead, where a `..` after a link leads, a hard link) is refused
+  cannot be asked at all, the edit is answered as without the mode or refused with what to do; an edit with
+  another gated name (where its links lead, where a `..` after a link leads, a hard link) is refused
   and never asked about (`BUG-314`). With `ask`, where `require_evidence` requires evidence on the run (`true`, or `expected` on a run marked `--actors-expected`) and with no `--actors` file, `urzua check` reports a gated
   move whose record carries a receipt row for that move at `info`, as unverified; nothing else in the check changes, and
   CI never reads the row. A receipt row for a gated move is a row of the record's declared revision log, read as that log with its date and class columns, that is in the head copy and not in the base copy the check compares against (the record at the merge base), whose narrative begins "Recorded as approved in an agent session, not verified" followed by this record's id, the status the move leaves and the status it enters (`<id> <field> moved from '<from>' to '<to>'`), and whose date is the date the check reads for that row's change: the day of the commit that added it (the later of its author and committer days), or the evaluation date while it is uncommitted. The row is text and unverified: the name in it is not checked. Approving writes the file with the row; declining writes nothing; the person's own edits
@@ -1573,47 +1573,56 @@ authority:
   doctor` warns (`authority-decider-table`) when gates are declared and the key is not. Any other value is a
   load error.
   Stale base: when the base revision has no `authority` (for example a branch made before the gates were introduced), the head table is judged; a pull request whose head `authority` names its own author as a decider then passes, because that is indistinguishable from the first introduction of `authority`. Branch protection that requires an up-to-date branch, or a merge queue, removes this route by making the base current. (accepted by the maintainer on 2026-11-09)
-  **Reading the base's configuration** (`BUG-312`). What the caller wrote is asked of the merge base's own tree, not
-  of the checkout: links on the way to the repository are followed, and from the repository's root on the path is
-  taken as written, first with each `..` and link meaning what it means in that tree, then with each `..` taken off
-  the text. A link the change adds or moves therefore cannot send the question to another file. One of four things
-  follows:
-  1. *The merge base has the file.* Its `authority` is the base table; with no `authority` section the head table is
-     judged, with the `info` notice, as above.
-  2. *The merge base has nothing there.* Its default `.urzua/config.yaml` is asked next, and, where that does not
-     declare `authority`, the file the checkout's links lead to. What is found is judged beside the head's table (as
-     `both`), never in place of it. Only when none is found has the base no configuration, and the head table is
-     judged, with the `info` notice.
-  3. *The file is not one the change can have written.* Either the configuration is outside the repository, by its
-     text and as the checkout walks it, with no link inside the repository on the way; or the merge base's own links
-     or a submodule lead to a file the repository does not hold, and the change leaves every link, submodule pointer
-     and file on the way as the merge base has it. It is judged as the head table, and a warning notice says which of
-     the two it is and who vouches for the file.
-  4. *Otherwise the run refuses*: a `not-run` report, exit 2, that names the cause and what to do.
-     - Whatever the head declares: the base's file, or the default file asked for in 2, is there and cannot be read (a link that leaves the repository,
-       dangles or loops, a file in a submodule, text that is not UTF-8, an object git cannot give) and 3 does not
-       hold, because the change adds, alters or removes something on the way; or a link in the checkout decides what
-       a `..` in the path means and 2 found nothing.
-     - Whatever the head declares, for a relative path: the change makes a link where the merge base had a directory
-       or a link, and the directory urzua runs in can be reached through it, so the caller may stand elsewhere than
-       the base would have put them; or urzua runs below the root, the base has nothing at the path, and the change
-       makes any such link. A link at a path the base did not have does not count here. An absolute path, or running at
-       the root, avoids both.
-     - Where either side may gate something: the base's text can be read and does not parse, or its `authority`,
-       `fail_on` or `diff.decider-required` entry does not load, and the head declares `base` or `both` or any gate,
-       or the base's text names `authority`. (With neither, the run is judged: a repository that gates nothing can
-       repair its own broken file.)
-     - Where the head declares `base` or `both` or any gate: 2 found nothing and a link in the checkout leads the
-       path outside the repository.
-     A run that judges no change by the table is not refused and keeps the warning notice: a `--rules` selection
-     without `diff.decider-required` and `status.decider-group-needed`, and a `--stdin-path` proposal. Only the
-     entries named here have to load; a base configuration an older build wrote need not load whole.
-  **What the caller has to guarantee**, since urzua can check none of it: that a file outside the repository holds
-  the base branch's configuration; that nothing the change controls wrote it or chose the path given (a step that
-  runs the change's code before the check, a path read from a file in the checkout); and that urzua runs in the
-  directory it is meant to, best the checkout's root. A change can turn a subdirectory into a link to anywhere: to
-  another directory of the repository, which 4 looks for, and out of it or into a submodule, where urzua finds
-  another repository or none and cannot see the first.
+  **Reading the base's configuration** (`BUG-312`). The steps are taken in this order, and the first that applies ends
+  them. "Refuses" is a `not-run` report, exit 2, that names the cause and what to do. "Untouched" means that
+  every link, submodule pointer and file on the way to a file has the same mode and object id in the merge base's tree
+  and the head's, and was not edited since. What changed is read from those trees, whatever the repository's settings
+  say about showing it (`BUG-315`).
+  1. *A relative path from a directory the change can have moved.* A place is moved when the merge base had a
+     directory there, or a link or a submodule, and the change puts a link there, or another directory or submodule
+     pointer. A base link that dangles, leaves the repository or enters a submodule counts; a link to a file, and a
+     path the base did not have, do not. Refuses when the directory urzua runs in can be reached through a moved
+     place: by the moved link itself, by a link that passes a moved place on its way (one it leaves again by a `..`
+     included), or by further links that stand below it.
+  2. *The merge base has the file.* The path is asked of the merge base's own tree and not of the checkout: links on the
+     way to the repository are followed, and from its root on the path is taken as written, first with each `..` and
+     link meaning what it means in that tree, then with each `..` taken off the text.
+     - It can be read and loads: its `authority` is the base table. With no `authority` section the head table is
+       judged alone.
+     - It can be read and does not parse, or its `authority`, `fail_on` or `diff.decider-required` entry does not
+       load: refuses when the head declares `base` or `both` or any gate, or when the base's text names `authority`.
+       With neither, the head table is judged alone, so a repository that gates nothing can repair its own broken
+       file. No other entry has to load.
+     - It cannot be read (a link that leaves the repository, dangles or loops, a file in a submodule, text that is not
+       UTF-8, an object git cannot give): judged as the file it is, as the head table, when it is untouched; refuses
+       otherwise, whatever the head declares. Text that is not UTF-8 stops the run in either case.
+  3. *A file outside the repository*, by its text and as the checkout walks it, with no link inside the repository on
+     the way: judged as the caller's own copy, as the head table.
+  4. *A relative path below the root, with nothing there at the merge base.* Refuses when the change moves any place.
+  5. *The merge base's default `.urzua/config.yaml`*, when it declares `authority`, is judged beside the head's table
+     (as `both`), so moving a configuration does not hide it. One that cannot be read is read where it is when it is
+     untouched, and refuses otherwise.
+  6. *The file the checkout's links lead to*, when the merge base has one there, is judged in the same way, beside the
+     head's table; when it declares no `authority`, the head table is judged alone.
+  7. *A link in the checkout decides what the path means*: refuses when a `..` in the path means another place by the
+     checkout's links than by its text; when a link leads the path outside the repository, refuses if the head
+     declares `base` or `both` or any gate, or if the path has no name in the repository by its text.
+  8. *Nothing was found*: the merge base has no configuration, and the head table is judged alone.
+
+  Steps 1 to 7 refuse only a `--base` run that judges by the table. A `--rules` selection without
+  `diff.decider-required` and `status.decider-group-needed`, and a `--stdin-path` proposal, judge the head table with a
+  warning notice instead. The notices of this list (an `info` one where the head table is judged alone under `base` or
+  `both`, a warning for a file judged as it is and for a table that was not read) appear only when the head's
+  configuration declares `authority` or enables `diff.decider-required`; without either, nothing is said.
+
+  **What the caller has to guarantee**, since urzua can check none of it: that a file outside the repository holds the
+  base branch's configuration; that nothing the change controls wrote it or chose the path given (a step that runs the
+  change's code before the check, a path read from a file in the checkout, a path built from the working directory);
+  and that urzua runs in the repository it is meant to. Give `--config` an absolute path, written out from the
+  repository's root. For a relative one, steps 1 and 4 do not see every way a change can move the caller: not a link
+  inside a submodule that leads out of it, and not a working directory given with a `..` after a link, when the base has
+  another configuration at the path; and not a subdirectory turned into a link out of the repository or into a
+  submodule, where urzua finds another repository or none.
   A shallow checkout with no visible merge base stops earlier, as any `--base` run does, with the `git fetch`
   that fixes it.
 - **`waivable`** says whether a waiver record may silence `diff.decider-required` (`ADR-89`, amendment of
@@ -3755,3 +3764,4 @@ proves this configuration produces the three findings.
 > | 2026-12-24 | Bumped to `0.223`. `authority.decider_table`: how the base's configuration is read. The path is placed in the repository with symbolic links resolved and read at the merge base through the base's own links; a base copy that exists and cannot be read refuses the run (exit 2) where a warning and the head table stood; a file outside the repository is judged as the caller's copy, with what the caller has to guarantee. **Why:** `BUG-312`: a configuration named through a symlink was read as outside the repository, so the pull request's own table said who may decide. The refusal changes a sentence of `ADR-89`'s amendment of 2026-11-09, whose own amendment waits for the maintainer. | **substantive** |
 > | 2026-12-24 | Bumped to `0.224`. Reading the base's configuration: the caller's path is asked of the merge base's tree, not the checkout's; a base with nothing at the path is not a base with no configuration while its default file declares `authority`; a base copy that is present and cannot be read refuses whatever the head declares; the caller's guarantees gain the working directory. **Why:** the security review of pull request 928: a `..` through a link the change controls, and a head with no `authority`, passed. `BUG-312`. | **substantive** |
 > | 2026-12-24 | Bumped to `0.225`. Reading the base's configuration refuses less: a file the repository links to and does not hold is judged as it is while the change leaves the way to it alone, and a link at a path the base did not have does not make a relative path suspect. It refuses one thing more: a link the change moves above the directory urzua runs in. The caller's guarantee about the working directory covers a link to anywhere. `acceptance.in_session: ask` refuses a write another gate covers under another name of its path. **Why:** the second security review of pull request 928. `BUG-312`, `BUG-314`. | **substantive** |
+> | 2026-12-24 | Bumped to `0.226`. Reading the base's configuration is written as the steps urzua takes, in order, and says what a relative path is not protected from; an untouched default outside the repository is judged; a link that passes a moved place is followed step by step; the notices say when they appear; an absolute path is the only remedy named for a moved working directory. **Why:** the third security review of pull request 928. `BUG-312`, `BUG-315`. | **substantive** |

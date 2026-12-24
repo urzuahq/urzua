@@ -1,0 +1,15 @@
+id: a-submodule-pointer-under-a-gated-path-is-judged-however-it-is-shown
+corpus: corpus-o
+bugs: [BUG-315]
+# ci is a protected path, and the change commits a submodule's pointer under it.
+# How .gitmodules asks for the submodule to be shown does not take the pointer
+# off the changed paths.
+commits:
+  - write:
+      .gitmodules: "[submodule \"ci/tool\"]\n\tpath = ci/tool\n\turl = ./tool\n\tignore = all\n"
+    submodule:
+      ci/tool: "1111111111111111111111111111111111111111"
+invocation: [check, --base, base, --actors, actors-outsider.json]
+expect_exit: 1
+expect_findings:
+  - {rule: diff.decider-required, severity: error, file: ci/tool, message_contains: maintainers}

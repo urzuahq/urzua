@@ -161,6 +161,10 @@ struct Commit {
     /// Symlinks to create, path to link target (as written in the link).
     #[serde(default)]
     symlink: std::collections::BTreeMap<String, String>,
+    /// Submodule pointers to commit, path to commit id. The submodule itself is
+    /// an empty directory, as a checkout that does not fetch it leaves it.
+    #[serde(default)]
+    submodule: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -513,6 +517,11 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                 std::os::unix::fs::symlink(target, &to).map_err(|e| e.to_string())?;
             }
             git(&t, &["add", "-A"])?;
+            for (p, id) in &c.submodule {
+                std::fs::create_dir_all(t.join(p)).map_err(|e| e.to_string())?;
+                let entry = format!("160000,{id},{p}");
+                git(&t, &["update-index", "--add", "--cacheinfo", &entry])?;
+            }
             git(&t, &["commit", "-q", "-m", &format!("change {}", n + 1)])?;
         }
         if let Some(other) = &case.merge {

@@ -16,7 +16,7 @@ const CONFIG: &str = ".urzua/config.yaml";
 const ADR: &str = "docs/adr/ADR-1-a.md";
 const GROUP: &str = "status.decider-group-needed";
 const DECIDER: &str = "diff.decider-required";
-const SWAPPED: &str = "a symbolic link on a way to the directory urzua runs in";
+const SWAPPED: &str = "the directory urzua runs in can be reached through it";
 const VOUCHED: &str = "taken as the caller's copy and not the change's own file";
 
 fn git(dir: &Path, args: &[&str]) {
@@ -354,7 +354,17 @@ fn a_base_table_that_cannot_be_read_refuses_the_run() {
         assert_refused(name, repo.check(&repo.root(), None, "mallory"), cause);
     };
     linked("base-link-out", "../../../x.yaml", "leads outside");
-    linked("base-link-dangling", "gone.yaml", "leads to no file");
+    let dangling = Repo::new("base-link-dangling", |r| {
+        r.replace_with_link(CONFIG, "gone.yaml")
+    });
+    dangling.write(".urzua/gone.yaml", &head);
+    git(&dangling.root(), &["add", "-A"]);
+    assert_refused_with(
+        "base-link-dangling",
+        dangling.check(&dangling.root(), None, "mallory"),
+        "has no such configuration",
+        "Name the new file by its own path",
+    );
     linked("base-link-loop", "config.yaml", "form a loop");
 }
 
@@ -603,6 +613,34 @@ fn a_working_directory_the_change_moved_refuses_a_relative_path() {
     assert_eq!(got.1, 1, "{}", got.0);
 }
 
+/// A path that reaches the repository through a link, and whose `..` a link inside
+/// it changes, says one place and writes another: it is not judged as either.
+#[test]
+fn an_edit_whose_text_and_place_differ_is_not_judged_as_one_of_them() {
+    let strict = format!(
+        "{}harness:\n  guardrails:\n    editor-hook: {{enabled: true, on_unjudged: deny}}\n",
+        ungated()
+    );
+    let repo = Repo::new("edit-apart", |r| {
+        r.write(CONFIG, &strict);
+        r.write("tools/lib/keep", "");
+        r.write("pkg/keep", "");
+        r.replace_with_link("sub", "tools/lib");
+    });
+    for (path, verdict) in [
+        ("pkg/../docs/adr/ADR-1-a.md", "allow"),
+        ("sub/../docs/adr/ADR-1-a.md", "block"),
+    ] {
+        let request = serde_json::json!({
+            "paths": [format!("{}/{path}", repo.linked().display())],
+            "content": record("Proposed"), "actor": "agent", "cwd": repo.root()
+        });
+        let args = ["harness", "run", "edit"];
+        let (v, _) = report(&repo.run_in(&repo.root(), &args, &request.to_string()));
+        assert_eq!(v["verdict"], verdict, "{path}: {v}");
+    }
+}
+
 /// Every spelling of a gated path is refused, whichever of its names a link in
 /// the checkout changes: as text, as the kernel walks it, and at its end.
 #[test]
@@ -777,7 +815,7 @@ fn a_link_moved_above_the_working_directory_refuses_a_relative_path() {
         repo.replace_with_link("self", ".");
         git(&repo.root(), &["add", "-A"]);
         let got = repo.check(&repo.root().join("app/web"), Some(relative), "mallory");
-        assert_refused_with("above", got, SWAPPED, "run urzua at the repository's root");
+        assert_refused_with("above", got, SWAPPED, "Give --config an absolute path");
     }
 
     // The base has nothing at the path, and no link shows how the caller came.
@@ -792,7 +830,93 @@ fn a_link_moved_above_the_working_directory_refuses_a_relative_path() {
     assert_refused_with(
         "nothing there",
         got,
-        "has nothing at the path given",
-        "run urzua at the repository's root",
+        "the merge base has nothing at the path given",
+        "Give --config an absolute path",
     );
+}
+
+/// The base's default is a file the repository only links to: untouched, it is
+/// as good a base as one the repository holds.
+#[test]
+fn an_untouched_default_outside_the_repository_judges_a_configuration_the_base_lacks() {
+    for (label, who, moved, want) in [
+        ("decider", "alice", false, 0),
+        ("outsider", "mallory", false, 1),
+        ("moved", "alice", true, 2),
+    ] {
+        let repo = Repo::new(&format!("default-out-{label}"), |r| {
+            r.outside("shared.yaml", &config(BASE_MODE, "Alice"));
+            r.replace_with_link(CONFIG, "../../../shared.yaml");
+        });
+        repo.write("n/u.yaml", &config(BASE_MODE, "Alice, mallory"));
+        if moved {
+            repo.outside("other.yaml", &ungated());
+            repo.replace_with_link(CONFIG, "../../../other.yaml");
+        }
+        git(&repo.root(), &["add", "-A"]);
+        let (v, code) = repo.check(&repo.root(), Some("n/u.yaml"), who);
+        assert_eq!(code, want, "{label}: {v}");
+    }
+}
+
+/// A link that passes a place the change moved and leaves it again by a `..`
+/// ends somewhere else, though it is not itself changed and its end is not below
+/// the place that is.
+#[test]
+fn a_link_that_passes_a_moved_place_refuses_a_relative_path() {
+    type Move = fn(&Repo);
+    let cases: [(&str, &str, Move); 3] = [
+        ("dots-in-the-target", "A", |r| {
+            r.replace_with_link("a/B", "../deep/x")
+        }),
+        ("a-link-made-a-directory", "A", |r| {
+            std::fs::remove_file(r.root().join("a/L")).unwrap();
+            r.write("a/L/keep", "");
+            r.replace_with_link("A", "a/L/../w");
+            git(&r.root(), &["add", "-A"]);
+        }),
+        ("a-link-beside-the-moved-one", "D", |r| {
+            r.replace_with_link("a/B", "../deep/x")
+        }),
+    ];
+    for (label, enter, change) in cases {
+        let repo = Repo::new(&format!("passes-{label}"), |r| {
+            r.write("conf/u.yaml", &config(BASE_MODE, "Alice"));
+            r.write("a/B/keep", "");
+            r.write("a/w/keep", "");
+            r.write("deep/x/keep", "");
+            r.write("deep/w/keep", "");
+            r.write("deep/conf/u.yaml", &ungated());
+            r.write("a/conf/u.yaml", &config(BASE_MODE, "Alice"));
+            r.replace_with_link("a/L", "../deep/x");
+            r.replace_with_link("A", "a/B/../w");
+            r.replace_with_link("D", "A");
+        });
+        let from = repo.root().join(enter);
+        let (v, code) = repo.check(&from, Some("../conf/u.yaml"), "mallory");
+        assert_eq!(code, 1, "{label}, unchanged: {v}");
+        change(&repo);
+        git(&repo.root(), &["add", "-A"]);
+        let got = repo.check(&from, Some("../conf/u.yaml"), "mallory");
+        assert_refused_with(label, got, SWAPPED, "Give --config an absolute path");
+    }
+}
+
+/// Running at the root is no cure where a link to the root is how the caller got
+/// there; an absolute path is.
+#[test]
+fn an_absolute_path_is_judged_where_a_moved_link_refuses_a_relative_one() {
+    let repo = Repo::new("to-the-root", |r| {
+        plain_base(r);
+        r.write("sub/keep", "");
+    });
+    repo.replace_with_link("sub", ".");
+    let from = repo.root().join("sub");
+    let got = repo.check(&from, Some(CONFIG), "alice");
+    assert_refused_with("relative", got, SWAPPED, "Give --config an absolute path");
+    let absolute = repo.root().join(CONFIG);
+    for (who, want) in [("alice", 0), ("mallory", 1)] {
+        let (v, code) = repo.check(&from, absolute.to_str(), who);
+        assert_eq!(code, want, "{who}: {v}");
+    }
 }

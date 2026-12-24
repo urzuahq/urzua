@@ -678,7 +678,7 @@ fn uncommitted_notices(repo_root: &std::path::Path, entry: &PinEntryReport) -> V
                 if urzua_core::locator::is_category_name(c) { rest } else { spelling }
             });
             let path = parse_locator(spelling).ok()?.path;
-            let out = urzua_io::git::stdout_in(repo_root, &["status", "--porcelain", "--", &path]).ok()?;
+            let out = urzua_io::git::stdout_in(repo_root, &["status", "--porcelain", "--ignore-submodules=none", "--", &path]).ok()?;
             (!out.is_empty()).then(|| {
                 Notice::new(
                     urzua_core::report::NoticeSeverity::Warning,

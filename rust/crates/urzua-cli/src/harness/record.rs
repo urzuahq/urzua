@@ -430,8 +430,19 @@ fn amend_finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
     if !Path::new(path).is_file() {
         return Err(refuse("usage", format!("{path} does not exist")));
     }
-    let diff = git(&["diff", "-U0", "HEAD", "--", path])
-        .ok_or_else(|| refuse("environment", format!("git diff of {path} failed")))?;
+    let diff = git(&[
+        "diff",
+        "-U0",
+        "--inter-hunk-context=0",
+        "--text",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "HEAD",
+        "--",
+        path,
+    ])
+    .ok_or_else(|| refuse("environment", format!("git diff of {path} failed")))?;
     let config_path = crate::discovery::default_config_path(root);
     let config = crate::discovery::load_config(&config_path).map_err(|f| {
         refuse(

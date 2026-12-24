@@ -63,14 +63,15 @@ change that did not touch it.
 - **References still resolve against the whole tracked corpus**, not just the changed files.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
 - **The base's configuration is read from the base, or the run refuses.** When the base has the configuration and it
-  cannot be read, the report is `not-run` (exit 2) and names the cause, whether or not anything is gated. The one
-  exception is a file the repository only links to (outside it, or in a submodule): it is judged as it is, with a
-  warning notice, while the change leaves every link and submodule pointer on the way alone. Text that can be read
-  but does not load refuses only where the head or the base may gate something. `SPEC-3`, "Reading the base's
-  configuration", has every case.
-  A base with nothing at the `--config` path is judged by its default configuration beside the head's, where that
-  declares `authority`. A base with no configuration, or no `authority`, is judged by the head's table with an info notice, and a
-  `--config` file outside the repository is judged as given with a warning notice.
+  cannot be read, the report is `not-run` (exit 2) and names the cause, whether or not anything is gated. A file the
+  repository only links to (outside it, or in a submodule) is judged as it is while the change leaves the way to it
+  alone. Text that can be read but does not load refuses only where the head or the base may gate something. A base
+  with nothing at the `--config` path is judged by its default configuration beside the head's, where that declares
+  `authority`. A base with no configuration, or no `authority`, is judged by the head's table, and a `--config` file
+  outside the repository is judged as given. The notices that say so appear only when the head's configuration
+  declares `authority` or enables `diff.decider-required`. `SPEC-3`, "Reading the base's configuration", has every step.
+- **Give `--config` an absolute path.** A relative one is refused when the change may have moved the directory urzua
+  runs in, and not every such change can be seen.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.

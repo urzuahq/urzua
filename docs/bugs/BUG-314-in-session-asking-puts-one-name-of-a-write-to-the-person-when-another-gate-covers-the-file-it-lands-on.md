@@ -13,7 +13,7 @@ With `acceptance.in_session: ask`, an agent's edit that moves a record to a gate
 of being refused. One write can have several names in the repository: its text, the place a `..` after a link leads
 to, the file at the end of its links, and a file it is hard-linked to. The edit gate stopped at the first name a gate
 covers. When that name was a gated status move, the person was asked about it, and nothing said that the write lands
-on a file another gate reserves:
+on another gated name:
 
 - `docs/adr/ADR-6-c.md` is a link to `ci/x.md`, `ci` is a protected path, and the file holds a proposed record. An
   agent's Write that sets `Accepted` asked "ADR-6 moves from Proposed to Accepted"; a yes wrote the protected file.
@@ -21,7 +21,7 @@ on a file another gate reserves:
   `ci/docs/adr/ADR-1-a.md`.
 - A record hard-linked to a file under `ci`: the same.
 
-A person in one gate's group was so made to answer for a path another gate reserves, without being told.
+A person was so made to answer for another gated name without being told.
 
 **The fix.** The person is asked only when no other name of the write is gated. Otherwise the edit is refused, and the
 refusal names the other file and its gate. An edit whose names agree is asked about as before.

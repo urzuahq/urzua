@@ -406,11 +406,13 @@ fn own_files(top: &Path, last: &str, head: &str) -> Option<HashSet<String>> {
             "--cc",
             "--name-only",
             "--no-commit-id",
+            "-z",
+            urzua_io::EVERY_SUBMODULE,
             commit,
         ])?;
         files.extend(
             changed
-                .lines()
+                .split('\0')
                 .filter(|l| !l.is_empty())
                 .map(str::to_string),
         );
@@ -1266,6 +1268,7 @@ fn committed_state(
                 "--format=",
                 "--name-only",
                 "-z",
+                urzua_io::EVERY_SUBMODULE,
             ]
             .map(String::from),
         );
@@ -1740,25 +1743,10 @@ fn top_and_head() -> (Option<PathBuf>, Option<String>) {
 /// or `None` when git cannot compare them (a commit that is gone after a
 /// rewrite): the working tree is judged against `HEAD` then.
 fn committed_since(last: &str, head: &str) -> Option<Vec<String>> {
-    let out = git_run()
-        .args([
-            "--no-optional-locks",
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            last,
-            head,
-        ])
-        .output()
-        .ok()?;
-    out.status.success().then(|| {
-        out.stdout
-            .split(|b| *b == 0)
-            .filter(|n| !n.is_empty())
-            .map(|n| String::from_utf8_lossy(n).to_string())
-            .collect()
-    })
+    let here = std::env::current_dir().ok()?;
+    let changes = urzua_io::committed_changes(&here, last, head).ok()?;
+    let name = |c: urzua_io::TreeChange| c.path.to_string_lossy().to_string();
+    Some(changes.into_iter().map(name).collect())
 }
 
 fn read_head(top: &Path) -> Option<String> {

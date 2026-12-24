@@ -1,7 +1,7 @@
 //! The configuration file as the merge base has it, for every rule that must
 //! not take the change's own word for it (`authority.decider_table`, BUG-312).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use urzua_core::authority::declares_authority;
 use urzua_io::GitChanges;
@@ -40,8 +40,8 @@ pub(crate) struct Refusal {
 }
 
 pub(crate) const REPAIR: &str = "Repair the configuration on the base branch, or pass --config a copy of the base branch's working configuration kept outside the checkout";
-const STAND_ELSEWHERE: &str =
-    "Give --config an absolute path, or run urzua at the repository's root";
+const STAND_ELSEWHERE: &str = "Give --config an absolute path, written out from the repository's root and not from the working directory";
+const NOT_THERE: &str = "Name the new file by its own path instead of the link's, or pass --config a copy of the base branch's working configuration kept outside the checkout";
 const NAME_IT_PLAINLY: &str =
     "Give --config a path in which no `..` follows a symbolic link of the repository";
 
@@ -64,65 +64,64 @@ fn find(
     let commit = &changes.merge_base;
     let changed = &changes.unnarrowed().changed;
     let moved = (!config_path.is_absolute()).then(|| {
-        crate::repo_path::MovedLinks::new(root, changed, &session.discovered.index_symlinks, |p| {
+        crate::repo_path::MovedPlaces::new(root, changed, &session.discovered.index_symlinks, |p| {
             urzua_io::directory_at_commit(root, commit, p)
         })
     });
-    let stands_elsewhere = |link: &Path, what: &str| {
-        Refusal {
-        why: format!(
-            "the change makes {}, which the merge base has as another directory, a symbolic link {what}, so the relative path {} may not name the file the merge base had there",
-            link.display(),
+    let stands_elsewhere = |at: &Path, what: &str| {
+        let why = format!(
+            "at the merge base {} led to a directory, the change makes it lead elsewhere, and {what}, so the relative path {} may not name the file the merge base had there",
+            at.display(),
             config_path.display()
-        ),
-        fix: STAND_ELSEWHERE,
-    }
+        );
+        Refusal {
+            why,
+            fix: STAND_ELSEWHERE,
+        }
     };
-    if let Some(link) = moved.as_ref().and_then(|m| m.to_working_directory()) {
+    if let Some(at) = moved.as_ref().and_then(|m| m.to_working_directory()) {
         return Err(stands_elsewhere(
-            link,
-            "on a way to the directory urzua runs in",
+            at,
+            "the directory urzua runs in can be reached through it",
         ));
     }
     let place = crate::repo_path::config_place(root, config_path);
     let at_base = |name: &Path| {
-        urzua_io::read_at_commit_through_links(root, commit, name).map_err(|why| Refusal {
-            why: format!(
-                "{} could not be read at the merge base ({why})",
-                name.display()
-            ),
-            fix: REPAIR,
-        })
+        urzua_io::read_at_commit_through_links(root, commit, name)
+            .map_err(|why| not_read(root, commit, name, why))
     };
-    let first = |names: &[PathBuf]| -> Result<Option<String>, Refusal> {
-        for name in names {
-            if let Some(text) = at_base(name)? {
-                return Ok(Some(text));
-            }
+    // A file the change cannot have written is read where it is.
+    let of_the_base = |name: &Path| match at_base(name) {
+        Err(_) if untouched(root, &root.join(name), changes) => {
+            Ok(std::fs::read_to_string(root.join(name)).ok())
         }
-        Ok(None)
+        read => read,
     };
-    match first(&place.spelled) {
-        Ok(Some(text)) => return Ok(BaseConfig::At(text)),
-        Ok(None) => {}
-        Err(_) if untouched(root, config_path, changed) => return Ok(BaseConfig::Unchanged),
-        Err(refusal) => return Err(refusal),
-    }
-    if let Some(link) = moved.as_ref().and_then(|m| m.any_below_the_root()) {
-        return Err(stands_elsewhere(
-            link,
-            "to somewhere else, and has nothing at the path given",
-        ));
+    for name in &place.spelled {
+        match at_base(name) {
+            Ok(Some(text)) => return Ok(BaseConfig::At(text)),
+            Ok(None) => {}
+            Err(_) if untouched(root, config_path, changes) => return Ok(BaseConfig::Unchanged),
+            Err(refusal) => return Err(refusal),
+        }
     }
     if place.spelled.is_empty() && !place.dots_through_link && place.leaves_by.is_none() {
         return Ok(BaseConfig::Outside);
     }
-    let default = at_base(Path::new(".urzua/config.yaml"))?;
+    if let Some(at) = moved.as_ref().and_then(|m| m.any_below_the_root()) {
+        return Err(stands_elsewhere(
+            at,
+            "the merge base has nothing at the path given",
+        ));
+    }
+    let default = of_the_base(Path::new(".urzua/config.yaml"))?;
     if let Some(text) = default.filter(|t| declares_authority(t)) {
         return Ok(BaseConfig::Instead(text));
     }
-    if let Some(text) = first(&place.names)? {
-        return Ok(BaseConfig::Instead(text));
+    for name in &place.names {
+        if let Some(text) = of_the_base(name)? {
+            return Ok(BaseConfig::Instead(text));
+        }
     }
     if place.dots_through_link {
         return Err(Refusal {
@@ -149,14 +148,54 @@ fn find(
     Ok(BaseConfig::LedOut(refusal))
 }
 
+fn not_read(root: &Path, commit: &str, name: &Path, why: urzua_io::NotRead) -> Refusal {
+    let shown = name.display();
+    let because = |why: &str| Refusal {
+        why: format!("{shown} could not be read at the merge base ({why})"),
+        fix: REPAIR,
+    };
+    match why {
+        urzua_io::NotRead::Because(why) => because(&why),
+        urzua_io::NotRead::LinkToNothing => {
+            let in_a_submodule = crate::repo_path::trail(root, &root.join(name))
+                .into_iter()
+                .flatten()
+                .any(|step| urzua_io::submodule_at_commit(root, commit, &step.at));
+            if in_a_submodule {
+                return because("a symbolic link there leads into a submodule");
+            }
+            Refusal {
+                why: format!(
+                    "the merge base has a symbolic link on the way to {shown} and no file where it leads, so it has no such configuration"
+                ),
+                fix: NOT_THERE,
+            }
+        }
+    }
+}
+
 /// Whether the change leaves everything the kernel passes on the way to `path`
-/// as the merge base has it: no link, submodule pointer or file there is in
-/// `changed`, and no link stands where the merge base had files.
-fn untouched(root: &Path, path: &Path, changed: &std::collections::HashSet<PathBuf>) -> bool {
-    crate::repo_path::trail(root, path).is_some_and(|trail| {
-        !trail.iter().any(|step| {
-            changed.contains(&step.at)
-                || (step.link && changed.iter().any(|c| c.starts_with(&step.at)))
-        })
-    })
+/// as the merge base has it: each file, link and submodule pointer there has the
+/// same mode and object id in both commits' trees, none was edited since, and no
+/// link stands where the merge base had files.
+fn untouched(root: &Path, path: &Path, changes: &GitChanges) -> bool {
+    let Some(trail) = crate::repo_path::trail(root, path) else {
+        return false;
+    };
+    let changed = &changes.unnarrowed().changed;
+    if trail.iter().any(|step| {
+        changed.contains(&step.at) || (step.link && changed.iter().any(|c| c.starts_with(&step.at)))
+    }) {
+        return false;
+    }
+    let passed: Vec<&Path> = trail
+        .iter()
+        .map(|step| step.at.as_path())
+        .filter(|at| !at.as_os_str().is_empty())
+        .collect();
+    let at = |commit| urzua_io::entries_at_commit(root, commit, &passed);
+    match (at(&changes.merge_base), at("HEAD")) {
+        (Ok(then), Ok(now)) => then == now,
+        _ => false,
+    }
 }

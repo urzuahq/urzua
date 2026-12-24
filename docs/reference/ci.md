@@ -45,9 +45,10 @@ in the path means, the run is `not-run` (exit 2). So is a run whose base has the
 unless the repository only links to that file and the pull request leaves the way to it alone. The gate then fails
 with the cause and what to do.
 
-Run urzua at the checkout's root, or give `--config` an absolute path. A pull request can turn a subdirectory into
-a link, and a relative path means something else from there: such a run is refused when the link stays inside the
-repository, and urzua cannot see it when the link leads out of the repository or into a submodule.
+Give `--config` an absolute path, written out from the checkout's root, or leave it out. A pull request can turn a
+subdirectory into a link, and a relative path means something else from there. urzua refuses a relative path when it
+sees that the directory it runs in may have been moved; it does not see every case (`SPEC-3`, "What the caller has to
+guarantee").
 
 A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
 judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before

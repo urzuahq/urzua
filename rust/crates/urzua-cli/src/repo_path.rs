@@ -392,49 +392,74 @@ pub(crate) fn trail(root: &Path, path: &Path) -> Option<Vec<Passed>> {
     }
 }
 
-/// The links a change makes where the merge base had a directory, or a link to
-/// one: the paths by which somebody can have entered the working directory and
-/// stand somewhere else than the merge base would have put them. A link at a path
-/// the merge base did not have is not one: nobody can have been told to use it.
-pub(crate) struct MovedLinks {
+/// The places a change makes lead elsewhere: where the merge base had a
+/// directory, or a link or a submodule that led to one, and the change puts a
+/// link, or another directory or submodule pointer. Somebody can have entered the
+/// working directory through one and stand somewhere else than the merge base
+/// would have put them. A path that led to no directory at the merge base is not
+/// one: nobody can have been told to use it.
+pub(crate) struct MovedPlaces {
     root: PathBuf,
     here: PathBuf,
-    moved: Vec<PathBuf>,
+    places: Vec<PathBuf>,
     links: Vec<PathBuf>,
+    /// The links at a path that led to no directory at the merge base.
+    added: HashSet<PathBuf>,
 }
 
-impl MovedLinks {
+/// A link: the directory it stands in and where it ends.
+struct Lead<'a> {
+    link: &'a PathBuf,
+    from: PathBuf,
+    to: PathBuf,
+}
+
+impl MovedPlaces {
     pub(crate) fn new(
         root: &Path,
         changed: &HashSet<PathBuf>,
         tracked: &HashSet<PathBuf>,
         directory_at_base: impl Fn(&Path) -> bool,
-    ) -> MovedLinks {
+    ) -> MovedPlaces {
         // A directory replaced by a link that is not yet committed shows only as
         // its files deleted, so what is above a changed path is looked at too.
-        let mut moved: Vec<PathBuf> = changed
+        let mut places: Vec<PathBuf> = changed
             .iter()
             .flat_map(|rel| rel.ancestors())
             .filter(|rel| !rel.as_os_str().is_empty())
             .collect::<HashSet<_>>()
             .into_iter()
-            .filter(|rel| is_link(&root.join(rel)) && directory_at_base(rel))
+            .filter(|rel| {
+                let at = root.join(rel);
+                is_link(&at) || (changed.contains(*rel) && at.is_dir())
+            })
+            .filter(|rel| directory_at_base(rel))
             .map(Path::to_path_buf)
             .collect();
-        moved.sort();
-        let links = moved.iter().chain(tracked).cloned().collect();
-        MovedLinks {
+        places.sort();
+        let links: Vec<PathBuf> = places
+            .iter()
+            .chain(tracked)
+            .filter(|rel| is_link(&root.join(rel)))
+            .cloned()
+            .collect();
+        let added = links
+            .iter()
+            .filter(|link| changed.contains(*link) && !places.contains(link))
+            .cloned()
+            .collect();
+        MovedPlaces {
             root: root.to_path_buf(),
             here: absolute(Path::new("")),
-            moved,
+            places,
             links,
+            added,
         }
     }
 
-    /// A moved link from which the working directory can be reached, through any
-    /// other links on the way.
+    /// A moved place the working directory can be reached through.
     pub(crate) fn to_working_directory(&self) -> Option<&Path> {
-        if self.moved.is_empty() {
+        if self.places.is_empty() {
             return None;
         }
         let above = |dir: &Path| -> Vec<PathBuf> {
@@ -443,44 +468,55 @@ impl MovedLinks {
                 .map(Path::to_path_buf)
                 .collect()
         };
-        let leads: Vec<(&PathBuf, PathBuf, PathBuf)> = self
+        let leads: Vec<Lead> = self
             .links
             .iter()
-            .filter_map(|rel| {
-                let at = self.root.join(rel);
-                Some((
-                    rel,
-                    at.canonicalize().ok()?,
-                    at.parent()?.canonicalize().ok()?,
-                ))
+            .filter_map(|link| {
+                let at = self.root.join(link);
+                Some(Lead {
+                    link,
+                    from: at.parent()?.canonicalize().ok()?,
+                    to: at.canonicalize().ok()?,
+                })
             })
             .collect();
         let mut on_the_way: HashSet<PathBuf> = above(&self.here).into_iter().collect();
+        let mut holds_a_link: HashSet<PathBuf> = HashSet::new();
         loop {
-            let before = on_the_way.len();
-            for (_, to, from) in &leads {
-                if on_the_way.contains(to) {
-                    on_the_way.extend(above(from));
-                }
+            let before = holds_a_link.len();
+            for lead in leads.iter().filter(|l| on_the_way.contains(&l.to)) {
+                holds_a_link.extend(above(&lead.from));
             }
-            if on_the_way.len() == before {
+            on_the_way.extend(holds_a_link.iter().cloned());
+            if holds_a_link.len() == before {
                 break;
             }
         }
-        self.moved
+        // A link can pass a moved place and leave it by a `..`, which only its
+        // steps show, not its end.
+        let passes = |lead: &Lead| -> Option<&Path> {
+            let steps = trail(&self.root, &self.root.join(lead.link))?;
+            self.places
+                .iter()
+                .find(|place| steps.iter().any(|step| step.at == **place))
+                .map(PathBuf::as_path)
+        };
+        leads
             .iter()
-            .find(|rel| {
-                leads
+            .filter(|lead| on_the_way.contains(&lead.to) && !self.added.contains(lead.link))
+            .find_map(passes)
+            .or_else(|| {
+                self.places
                     .iter()
-                    .any(|(link, to, _)| link == rel && on_the_way.contains(to))
+                    .find(|place| holds_a_link.contains(&self.root.join(place)))
+                    .map(PathBuf::as_path)
             })
-            .map(PathBuf::as_path)
     }
 
-    /// Any moved link, when the working directory is below the root.
+    /// Any moved place, when the working directory is below the root.
     pub(crate) fn any_below_the_root(&self) -> Option<&Path> {
         let below = self.here != self.root && self.here.starts_with(&self.root);
-        self.moved.first().filter(|_| below).map(PathBuf::as_path)
+        self.places.first().filter(|_| below).map(PathBuf::as_path)
     }
 }
 
