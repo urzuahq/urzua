@@ -1,0 +1,16 @@
+id: a-record-git-leaves-out-of-the-checkout-is-refused
+corpus: corpus-o
+bugs: [BUG-320]
+# ADR-1 moves to Accepted in the commit, and a sparse checkout does not show it.
+commits:
+  - write:
+      docs/adr/ADR-1-queue.md: "---\nStatus: Accepted\n---\n# ADR-1: Queue\n\nprose\n"
+left_out: [docs/adr/ADR-1-queue.md]
+invocation: [check, --base, base]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "docs/adr/ADR-1-queue.md (the commit holds it and the checkout does not"
+  - "git sparse-checkout disable"
+mutation_exempt: the run is refused whatever its rules found, so there is no rule to switch off.

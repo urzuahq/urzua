@@ -78,8 +78,12 @@ change that did not touch it.
 - **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
   than its commit, though nobody edited it, because of a git attribute. The error names the file and the reason.
   Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
+  A record that git was told to leave out of the checkout, as a sparse checkout does, is refused the same way: run
+  `git sparse-checkout disable`.
   With `--actors` or `--actors-expected` the run judges a pushed commit, so an uncommitted edit to a file it reads is
   refused too; leave both out to judge edits.
+- **A record directory made a submodule or a symbolic link** gives a `record-directory-replaced` warning notice with the
+  directory and how many records it held, since none of them is examined any more.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.

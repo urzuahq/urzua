@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4CFP9CSWVTMWMZ9460
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs@sha256:e17e05c50a58892f2a15d869a14a66413da08633f954f5ddffbec85a675f3873, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d
+Realized-by: code:rust/crates/urzua-cli/src/main.rs@sha256:13caf0cc0658c50bcfd2ea06b2abe2578c47cab61592cdb38ce1c9e1f130ea20, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d
 Date: 2026-09-06
 Accepted-on: 2026-09-06
 Author: beauwilliams
@@ -189,3 +189,4 @@ which motivates deciding this now rather than after v1.0.0.
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` 794607dc1369 -> 03809b1300e1. Reason: main.rs refuses a reason, author, name or title that is still a printed placeholder as a usage error; commands and output are otherwise unchanged (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` 794607dc1369 -> f2b41720993c. Reason: main.rs declares the modules base_config and repo_path and nothing else (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/main.rs` (Realized-by) 03809b1300e1 and f2b41720993c -> e17e05c50a58; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` e17e05c50a58 -> 13caf0cc0658. Reason: main.rs: one constant added, the subject of the record-directory-replaced notice; no other line changed. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

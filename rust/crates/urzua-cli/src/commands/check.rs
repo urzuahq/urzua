@@ -910,7 +910,7 @@ fn refuse_what_is_not_committed(
         )
     } else {
         format!(
-            "a --base run judges what is committed, and it read what is not as committed and is no edit made here: {named}. Nothing was judged. Where an attribute in .gitattributes makes the difference, take it off and check the files out again"
+            "a --base run judges what is committed, and what it reads is not as committed here though nobody edited it: {named}. Nothing was judged. Where an attribute in .gitattributes makes the difference, take it off and check the files out again"
         )
     }))
 }
@@ -2495,6 +2495,7 @@ fn read_diff_inputs(
     if let Some(changed) = scope.changed.as_ref() {
         notices.extend(merge_recomputed_notice(session, changed, &base_text));
         notices.extend(pins_replaced_notice(session, changed, &base_text));
+        notices.extend(replaced_directory_notices(session, changed)?);
     }
     let base_drift = load_base_drift(session, changes, &base_text);
     let added_row_days = load_added_row_days(session, changes, &base_text);
@@ -2566,6 +2567,69 @@ fn read_diff_inputs(
         gate_config,
         fail_on,
     })
+}
+
+/// One warning per directory that held records at the merge base and that the
+/// change makes a submodule or a symbolic link: git lists nothing below either, so
+/// its records leave the corpus.
+fn replaced_directory_notices(
+    session: &Session,
+    changes: &urzua_io::GitChanges,
+) -> Result<Vec<Notice>, String> {
+    let discovered = &session.discovered;
+    let mut replaced: Vec<(&PathBuf, &str)> = discovered
+        .submodules
+        .iter()
+        .map(|p| (p, "a submodule"))
+        .chain(
+            discovered
+                .index_symlinks
+                .iter()
+                .map(|p| (p, "a symbolic link")),
+        )
+        .filter(|(p, _)| changes.changed.contains(*p))
+        .collect();
+    if replaced.is_empty() {
+        return Ok(Vec::new());
+    }
+    replaced.sort();
+    let at_base = match crate::base_config::read(session, &session.config_path, changes) {
+        BaseConfig::At(text) | BaseConfig::Instead { text, .. } => {
+            urzua_core::config::parse(&text).ok()
+        }
+        _ => None,
+    };
+    let governed = |path: &Path| {
+        crate::discovery::is_governed(&session.config, path)
+            || at_base
+                .as_ref()
+                .is_some_and(|c| crate::discovery::is_governed(c, path))
+    };
+    let mut out = Vec::new();
+    for (dir, what) in replaced {
+        let held = urzua_io::files_in_dirs_at_commits(
+            &session.repo_root,
+            std::slice::from_ref(&changes.merge_base),
+            &[(dir.display().to_string(), true)],
+        )?;
+        let records = held
+            .values()
+            .flatten()
+            .filter(|path| governed(Path::new(path)))
+            .count();
+        if records > 0 {
+            out.push(Notice {
+                severity: NoticeSeverity::Warning,
+                subject: crate::NOTICE_DIRECTORY_REPLACED.to_string(),
+                message: format!(
+                    "{} held {records} record(s) at the merge base, and the change makes it {what}. git lists no file below one, so no record there is examined any more; a record the change did not move elsewhere counts as deleted. If that is not meant, make it a directory again",
+                    dir.display()
+                ),
+                detail: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The full ids of the commits that hold the head's and the base's `authority`

@@ -492,6 +492,63 @@ fn an_edit_git_is_told_not_to_see_is_refused_in_a_local_run() {
     }
 }
 
+/// git lists no change of a record it was told to leave out, so nothing else would
+/// say that the run did not judge it.
+#[test]
+fn a_record_git_leaves_out_of_the_checkout_is_refused_in_a_local_run() {
+    type LeaveOut = fn(&Path);
+    let ways: [(&str, LeaveOut); 2] = [
+        ("sparse", |d| {
+            git(d, &["sparse-checkout", "set", "--no-cone", "/*", "!/docs/"]);
+        }),
+        ("bit", |d| {
+            git(d, &["update-index", "--skip-worktree", ADR]);
+            std::fs::remove_file(d.join(ADR)).unwrap();
+        }),
+    ];
+    for (name, leave_out) in ways {
+        let dir = repo(
+            &format!("left-out-{name}"),
+            &[(".urzua/config.yaml", CONFIG), (ADR, &record("Proposed"))],
+        );
+        commit(&dir, &[(ADR, &record("Accepted"))]);
+        leave_out(&dir);
+        assert!(!dir.join(ADR).exists(), "{name}");
+        assert_refused_both_ways(&dir, name, &format!("{ADR} (the commit holds it"));
+        assert_refused_both_ways(&dir, name, "`git sparse-checkout disable`");
+        git(&dir, &["sparse-checkout", "disable"]);
+        let (code, v) = check_locally(&dir);
+        assert_eq!((code, gated(&v)), (0, vec![ADR]), "{name}: {v}");
+    }
+}
+
+/// Only what git was told to leave out is refused, and only a record.
+#[test]
+fn a_record_deleted_by_hand_and_another_file_left_out_are_judged_as_before() {
+    let dir = repo(
+        "deleted-by-hand",
+        &[
+            (".urzua/config.yaml", CONFIG),
+            (ADR, &record("Accepted")),
+            ("other/a.md", "x\n"),
+        ],
+    );
+    git(
+        &dir,
+        &["sparse-checkout", "set", "--no-cone", "/*", "!/other/"],
+    );
+    assert!(!dir.join("other/a.md").exists());
+    assert_eq!(check_locally(&dir).0, 0);
+    std::fs::remove_file(dir.join(ADR)).unwrap();
+    for stage in [false, true] {
+        if stage {
+            git(&dir, &["rm", "-q", "--cached", ADR]);
+        }
+        let (code, v) = check_locally(&dir);
+        assert_eq!((code, gated(&v)), (0, vec![ADR]), "staged {stage}: {v}");
+    }
+}
+
 /// A checkout made from the base and moved to the head keeps the files whose
 /// blobs did not change as the base's attributes made them.
 #[test]
