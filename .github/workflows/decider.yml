@@ -36,11 +36,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # One run per head commit: a later event on the same head replaces the
-    # earlier run, and a review of an older head never cancels the newer one.
+    # A group of its own for every run, so none cancels another. A push and a
+    # review each report this required check on the head commit, and GitHub
+    # counts a cancelled one as failed beside a later success (BUG-305).
     concurrency:
-      group: ${{ github.workflow }}-decider-${{ github.event.pull_request.number || github.sha }}-${{ github.event.pull_request.head.sha || github.sha }}
-      cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+      group: ${{ github.workflow }}-decider-${{ github.run_id }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
