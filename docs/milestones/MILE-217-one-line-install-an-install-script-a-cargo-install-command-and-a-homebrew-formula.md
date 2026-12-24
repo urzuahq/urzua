@@ -5,7 +5,7 @@ Phase: '1'
 Track: release-process
 Blocked-on: null
 Priority: P1
-Target: 2026-12-22
+Target: 2027-01-08
 ---
 # 217 — One-line install: an install script, a cargo install command and a Homebrew formula
 
@@ -38,3 +38,4 @@ the audit of 2026-11-15 found that day one needs a manual archive download or a 
 > | 2026-11-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `scripts/install-test.sh` 23a366374a00 -> cd8b216d2a19. Reason: scripts/install-test.sh: the no-pipe scan also matches a pipe continued onto the next line, with a comment saying why a bare trailing pipe is not matched; no other line changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `scripts/install.sh` beaaf0ac9f23 -> bdf702391dd9. Reason: publish-release.yml: the x86_64 Linux build runs in a rust:1.87.0-bullseye container pinned by digest (glibc 2.31) and a guard step fails the job when the binary needs a glibc newer than 2.31 or no versioned symbol is found; install.sh: the stated glibc minimum is 2.31; nothing else in either file changed (BUG-259) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Delivered in part: the fourth item. `scripts/homebrew-formula.sh` renders `Formula/urzua.rb` from a release's archives and published digests, refusing a missing or mismatched one (`scripts/homebrew-formula-test.sh`, `make homebrew-formula-test`), and the install page gives `brew install urzuahq/tap/urzua`. **Remains:** the workflow that runs it after each release (`homebrew-tap.yml`) is a patch for the maintainer to apply, because `.github/workflows` is a protected path, followed by a run that writes the formula for the current release; the item cites no evidence until that formula installs. `Status` is left to `urzua fix`. | **structural** |
+> | 2026-12-24 | `Target` 2026-12-22 -> 2027-01-08, release R3; `Status` unchanged. Left: a CI job that runs the install command and `urzua --version`; a `cargo install` command on the install page, which has none, and a CI job for it; and evidence for the Homebrew item, whose formula is in the tap at 0.5.0. **Why:** the maintainer agreed to "Mark R2 as shipped on your site, with the leftovers moved to 8 January" with "Yes to all" (decision 5171, 2026-12-24, in chat). | **structural** |
