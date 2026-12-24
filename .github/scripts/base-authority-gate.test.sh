@@ -73,4 +73,47 @@ else
   echo "FAIL the command line: $(cat "$tmp/args")" >&2; fails=$((fails + 1))
 fi
 
+# Paths are compared as bytes, whatever they hold and however many there are.
+commit() { git -C "$tmp/head" add -A && git -C "$tmp/head" -c user.name=t -c user.email=t@t commit -q -m "$1"; }
+accents="docs/adr/ADR-3-$(printf '\303\251%.0s' {1..60}).md"
+odd="docs/adr/ADR-4-"$'q"u\\o]t\ne[$(x)`x`*'".md"
+echo x >"$tmp/head/$accents"
+echo x >"$tmp/head/$odd"
+echo x >"$tmp/head/docs/adr/null"
+commit odd
+file_report() { jq -nc --argjson r "$(report ran '[]')" --arg f "$1" '$r | .findings = [{rule: "header.required-fields", severity: "error", file: $f, message: "m"}]'; }
+case_ "a read rule's error on a path of quotes, brackets and a newline fails" 1 1 "$(file_report "$odd")"
+if grep -q '^::error file=docs/adr/ADR-4-q"u\\o\]t%0Ae' "$tmp/log"; then echo "ok   a newline in a path stays in its annotation"; else
+  echo "FAIL the annotation: $(cat "$tmp/log")" >&2; fails=$((fails + 1))
+fi
+case_ "a read rule's error on a path named null fails" 1 1 "$(file_report docs/adr/null)"
+case_ "a read rule's error on a path like a changed one passes" 0 1 "$(file_report 'docs/adr/ADR-*-a.md')"
+# jq reads raw text in blocks of 4095 bytes. Names before the accented one, of
+# 4000 and then 4001 bytes in all, end the first block inside it at an odd and
+# at an even byte, one of which is the middle of a character.
+for total in 4000 4001; do
+  rm -rf "$tmp/head/.pad"
+  mkdir "$tmp/head/.pad"
+  for i in $(seq 10 28); do : >"$tmp/head/.pad/$i$(printf 'a%.0s' $(seq 193))"; done
+  : >"$tmp/head/.pad/29$(printf 'a%.0s' $(seq $((total - 3827))))"
+  commit "pad $total"
+  case_ "a read rule's error on an accented path after $total bytes fails" 1 1 "$(file_report "$accents")"
+done
+# More than one program argument can hold (128 KiB on Linux).
+mkdir "$tmp/head/many"
+long="$(printf 'a%.0s' {1..200})"
+for i in $(seq 800); do : >"$tmp/head/many/$long$i"; done
+commit many
+case_ "a blocking finding in a change of many paths fails" 1 1 "$(report ran "[$err]")"
+case_ "a read rule's error on an accented path among many fails" 1 1 "$(file_report "$accents")"
+case_ "a clean change of many paths passes" 0 0 "$(report ran '[]')"
+nul="$(jq -nc --argjson r "$(report ran '[]')" --arg f "$accents" '$r | .findings =
+  [{rule: "header.required-fields", severity: "error", file: "docs/adr/other.md", message: "a\u0000b\u0000"},
+   {rule: "header.required-fields", severity: "error", file: $f, message: "m"}]')"
+case_ "a NUL in one message does not hide the next finding" 1 1 "$nul"
+case_ "findings that are not a list fail" 2 1 "$(report ran '3')"
+case_ "no findings member fails" 2 0 "$(jq -c 'del(.findings)' <<<"$(report ran '[]')")"
+case_ "a finding that names no rule fails" 2 1 "$(report ran '[{"severity":"error","file":"a.md","message":"m"}]')"
+case_ "a finding of an unreadable shape fails" 2 1 "$(report ran '[3]')"
+
 [ "$fails" -eq 0 ] || { echo "$fails case(s) failed" >&2; exit 1; }
