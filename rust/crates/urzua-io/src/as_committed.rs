@@ -344,10 +344,17 @@ impl Reads {
             let base = entries_of(&self.root, &self.merge_base)?;
             let held: Vec<PathBuf> = paths
                 .iter()
-                .filter(|p| base.contains_key(*p))
+                .filter(|p| base.get(*p).is_some_and(is_file))
                 .cloned()
                 .collect();
-            let before = Tree::at(&self.root, &self.merge_base, &base)?.checkout(&held)?;
+            let mut before = Tree::at(&self.root, &self.merge_base, &base)?.checkout(&held)?;
+            // The base's own content put back is an edit; only a conversion of it is not.
+            let plain = blobs(&self.root, &base, &held)?;
+            before.retain(|path, made| {
+                plain
+                    .get(path)
+                    .is_none_or(|blob| !same_but_line_endings(made, blob))
+            });
             (edited, tree.checkout(&paths)?, before)
         };
         let mut out = Vec::new();

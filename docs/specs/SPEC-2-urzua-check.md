@@ -263,7 +263,7 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
     included; so does a file `HEAD` does not hold, one that cannot be compared, and a record of `HEAD` missing from the
     checkout.
   - Without them an edit is judged as it is. A difference is an edit when git lists the file as changed and its content is
-    neither what a checkout of `HEAD` gives nor what one of the merge base gave. git makes both again from the commits
+    neither what a checkout of `HEAD` gives nor what an attribute made of the merge base's. git makes both again from the commits
     alone, attributes included. Any other difference refuses, and so does every one under a committed `.gitattributes`
     that is a link or whose own checkout is not its blob.
   - A file reached inside a submodule or out of the repository has no copy in the commit and refuses in both, but for the

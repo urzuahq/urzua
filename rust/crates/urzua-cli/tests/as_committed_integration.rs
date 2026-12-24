@@ -536,6 +536,18 @@ fn a_committed_change_is_listed_whatever_its_checkout_holds() {
     assert_eq!(gated(&v), ["ci/run.sh"], "{v}");
 }
 
+/// A local edit can put the base's content back; that is no checkout's doing.
+#[test]
+fn a_committed_change_undone_by_hand_is_judged_as_an_edit() {
+    let base = [(".urzua/config.yaml", CONFIG), (ADR, &*record("Proposed"))];
+    let dir = repo("undone", &base);
+    commit(&dir, &[(ADR, &record("Accepted"))]);
+    assert_eq!(gated(&check_locally(&dir).1), [ADR]);
+    write(&dir, ADR, &record("Proposed"));
+    let (code, v) = check_locally(&dir);
+    assert_eq!((code, gated(&v)), (0, vec![]), "{v}");
+}
+
 /// Only a driver alone is left to the pin: beside it another attribute is not.
 #[test]
 fn evidence_under_a_driver_and_another_attribute_is_refused() {
