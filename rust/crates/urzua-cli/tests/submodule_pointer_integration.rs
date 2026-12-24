@@ -156,6 +156,8 @@ fn a_configuration_in_a_submodule_is_the_bases_only_while_the_pointer_is() {
     }
 }
 
+/// The submodule is not checked out, so only the list of what was committed can
+/// name it.
 #[test]
 fn the_post_command_report_names_a_committed_submodule_pointer() {
     for how in SHOWN {
@@ -163,17 +165,22 @@ fn the_post_command_report_names_a_committed_submodule_pointer() {
             write(&r.join(".gitignore"), ".urzua/cache/\n");
             write(&r.join(".urzua/config.yaml"), &config("Alice"))
         });
+        std::fs::remove_dir_all(dir.join("shared")).unwrap();
+        std::fs::create_dir(dir.join("shared")).unwrap();
         let request = serde_json::json!({
             "event": "post-command", "tool": "Bash", "paths": [], "actor": "agent", "cwd": dir.path()
         })
         .to_string();
         let post = ["harness", "run", "post-command"];
         urzua(&dir, &post, &request);
-        point(&dir, "shared", "a: 1\n");
         show(&dir, "shared", how);
-        commit(&dir, "shared");
+        git(&dir, &["add", ".gitmodules"]);
+        let entry = format!("160000,{},shared", "2".repeat(40));
+        git(&dir, &["update-index", "--cacheinfo", &entry]);
+        git(&dir, &["commit", "-q", "-m", "c"]);
         let (_, v) = urzua(&dir, &post, &request);
         assert_eq!(v["verdict"], "allow-with-warnings", "{how}: {v}");
-        assert!(v.to_string().contains("shared"), "{how}: {v}");
+        let said = v["message"].as_str().unwrap();
+        assert!(said.contains("shared"), "{how}: {v}");
     }
 }
