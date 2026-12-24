@@ -29,7 +29,8 @@ findings; `next_action_argv` is the same command as an array of words with no qu
 when `next_action` is; `next_action_reason` says why, from counts, and is `null` exactly when `next_action` is;
 `next_action_inputs` lists the `<...>` placeholders the command carries (each single-quoted in the string, and
 `index` the position of its word in `next_action_argv`), and is empty when it runs as
-printed. `new` names `git add -- :/<path>` when untracked records are not examined; a `not-run` report
+printed. A `--reason`, `--by`, `--name` or title that is still one of those placeholders is refused as a `usage` error, with
+nothing written. `new` names `git add -- :/<path>` when untracked records are not examined; a `not-run` report
 names a command when one removes the cause (the nearest rule id for a mistyped one, `git fetch` for
 a `--base` ref of a configured remote that is not here, `git fetch --unshallow` for a shallow clone) and
 `null` when the remedy is an edit or a choice only you can make (an unknown configuration key, a
@@ -42,13 +43,13 @@ reads every key it knows the same way. `describe` is not a report and has none.
 
 ### What uses the network
 
-Almost nothing. `check`, `fix` and `reverify` without `--apply`, `explain`, `graph`, `roadmap`,
+Almost nothing. `check`, `fix`, `reverify` and `supersede` without `--apply`, `explain`, `graph`, `roadmap`,
 `rules`, `describe`, `doctor`, `export`, `board`, `index`, `migrate`, `mcp`, `init` and `harness` make no network call.
 Four commands do:
 
 - `urzua refs refresh` fetches issue and pull request numbers from the GitHub REST API (with `curl`).
   It is the only command whose job is to reach the network.
-- `urzua new`, `urzua waive` (with or without `--apply`) and `fix --apply` and `reverify --apply`
+- `urzua new`, `urzua waive` (with or without `--apply`) and `fix --apply`, `reverify --apply` and `supersede --apply`
   (including `fix --rebaseline --apply`) resolve who is acting by running `gh api user`, which asks
   GitHub for the logged-in login. A missing, logged-out or slow `gh` (it is given five seconds) is
   not an error: the command falls back to `--by`, then to `git config user.name`. A verified `gh`
@@ -63,6 +64,7 @@ Four commands do:
 | [`new`](#new) | Create a record with a stable ID | a new record |
 | [`fix`](#fix) | Detect, and with `--apply` repair, derived fields and stale pins | with `--apply` |
 | [`reverify`](#reverify) | Renew an expired evidence claim | with `--apply` |
+| [`supersede`](#supersede) | Record that one record replaced another, on both | with `--apply` |
 | [`waive`](#waive) | Draft waivers for the current findings | with `--apply` |
 | [`mcp`](#mcp) | Serve the corpus to an agent over MCP, read-only | no |
 | [`doctor`](#doctor) | Report the health of the config and its wiring | no |
@@ -93,8 +95,8 @@ its statuses and required fields, plus a starter template at `.urzua/templates/<
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
 plain `init` refuses and names `init --types` as its next action; it never reads a terminal. An unknown or repeated type name, or `--dir` without `--types` when adopt would run,
-exits 2 and writes nothing. Greenfield does not create the type directories: `urzua new` creates one
-when it writes the first record.
+exits 2 and writes nothing. Greenfield creates each type directory with a `.gitkeep`. The `adr`, `rfc` and `prd` profiles
+declare the fields, the status and the rules [`supersede`](#supersede) needs.
 
 Both modes never overwrite an existing config (they report what exists and exit 2), except that a
 greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
@@ -180,9 +182,15 @@ findings print this command, `urzua fix --apply --ids <B>`.
   as a failure.
 - `--apply` writes the computed value back. It requires `--ids` (repo-relative record paths) or
   `--force` (every detected repair), and an identity: `--by`, or resolved from `gh`/`git config`.
-  Each write changes only that field's line and appends a structural row to the record's revision
-  log; a record with no revision log is refused, not skipped. The report's `identity` says who was
-  recorded and from which source; a verified `gh` login takes precedence over `--by`, with a notice.
+  Each write changes only that field's line in the header, keeping a comment after the value, and appends a
+  structural row to the record's revision log; a record with no revision log is refused, not skipped. The text is read
+  back first: a field that is not one `Field: value` line urzua can rewrite is a failure to fix by hand.
+- A record that still has the conflict markers a merge left is not written into, by any mode here or by `reverify`,
+  `supersede` or `migrate`; the refusal names `urzua fix --conflicts`. Other records are written during the merge.
+  Markers quoted at the start of a line count as a conflict unless they are in a code fence, indented or in a quote.
+  Without `--apply` such a record with a repair pending is listed under `failed` and the run exits 1.
+- The report's `identity` says who was recorded and from which source; a verified `gh` login takes precedence over
+  `--by`, with a notice.
 - An `--ids` entry names a record by its repo-relative path; the same path written `./`-prefixed, as an
   absolute path inside the repository or with the OS separator is the same entry, in every mode that
   takes `--ids`, `reverify --ids` included. An entry that names no pending repair, or an absolute path outside the repository, is
@@ -261,6 +269,50 @@ Output keys include `status` (`repairs-available`, `applied`, `not-run`, ...), `
 `population`, `records` (each with `status`, `tier`, `age_days`, `period_days` and per-locator
 `resolved`, `pinned`, `current_hash` and `check`), `failed`, `identity` and, with `--apply`, the
 `reason`.
+
+## supersede
+
+```text
+urzua supersede <OLD> --with <NEW> [--apply --reason <text>] [--by <name>] [--actor agent|human]
+```
+
+Records that NEW replaced OLD (`ADR-117`), for a type that declares `statuses.superseded`
+([config](config.md#replaced-records-superseded)). OLD and NEW are ids (`ADR-7`) or repo-relative paths, and only
+the arguments say which is old: a lower number does not. Without `--apply` it lists the edits and writes nothing.
+
+Run it twice for one replacement:
+
+1. **While NEW is a proposal** only NEW is written: it names OLD. OLD stands until NEW is accepted, and a rejected
+   proposal leaves nothing on it.
+2. **Once NEW is accepted**, or has since been superseded itself, OLD gets the link and moves to its superseded status.
+   Accept NEW and run this in the same commit: a commit that holds only the acceptance leaves OLD reading as
+   accepted, and `check` blocks it.
+
+It completes whatever is missing: a record already at the status but with no link gets the link, a second
+replacement goes beside the first, and a run with nothing missing writes nothing (`status` is `ok`). Each record's
+link goes in the field its own type declares, across types where the configuration allows it.
+Records that cite OLD are left as they are: `pointer.target-status`, where you enable it, names them.
+
+- `--apply` writes both records or neither, each with a revision row naming who, on what footing and why. It needs
+  `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A type whose `revision_log` is
+  `required: false` takes the edits without a row; any other record without a log is refused.
+- That one decision replaces another is a person's call, never a computation. An agent runs `--apply` only when
+  the person who decides asked for it, with their words as the reason.
+- A move an `authority` gate names, or a file under a path gate, is written only with `--actor human` under a
+  `gh`-verified login in the gate's group. The preview names the gate and gives no `next_action`.
+
+It exits 2, with the reason in `error` and no byte written, when: NEW was rejected, or is itself superseded by
+nothing; NEW is retired and OLD would have to move; OLD was never accepted, or its `transitions` do not allow the
+move; the links already say OLD replaced NEW; OLD's type declares no `statuses.superseded`, or computes its status
+from items (`urzua fix` writes those); NEW is a proposal of a type without the key; the configuration does not let
+the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; or a
+header value would not read back as written.
+
+Output: `status` (`repairs-available`, `applied`, `ok`, `partial-failure` or `not-run`), `mode` (`detect` or
+`apply`), `old` and `new` (each `id`, `record` and the `status` it had), `proposal`, `writes` (each `record`, `id`
+and `edits` of `field`, `line`, `current_value` and `value`), `failed`, `notices` and, with `--apply`, `reason` and
+`identity`. `partial-failure` (exit 1) means the second file could not be written and the first could not be put
+back; `failed` names it.
 
 ## waive
 

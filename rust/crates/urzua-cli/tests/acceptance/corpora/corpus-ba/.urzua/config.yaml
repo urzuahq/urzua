@@ -1,0 +1,28 @@
+schema_version: 2
+rules:
+  header.required-fields: error
+  status.delivery-agreement: error
+  embodiment.pin-stale: warn
+record_types:
+  task:
+    dir: "docs/tasks"
+    prefix: TASK
+    required_fields: [Status]
+    known_fields: [Realized-by]
+    revision_log: {marker: "**Changelog**"}
+    sections: {from: headings, required: [{name: Done means}]}
+    statuses:
+      values: [Planned, Done]
+      success: [Done]
+      delivery:
+        delivered_tiers: [Implemented, Verified]
+        unevidenced_tiers: ["Not started"]
+        not_done: [Planned]
+        set_status: Done
+        items:
+          section: "Done means"
+          clause_separator: " — "
+          evidence_marker: "evidence:"
+          waiver_marker: "waived:"
+          partial_status: Planned
+          resolving_tiers: [Implemented, Verified]

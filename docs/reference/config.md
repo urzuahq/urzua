@@ -289,7 +289,7 @@ parent type that declares no `statuses.progress`, `check` says so in one notice.
 
 | Key | What it does |
 |---|---|
-| `values` | The allowed statuses. |
+| `values` | The allowed statuses. Each is one line: a line break or another control character is refused. |
 | `success`, `failure` | Which values are a good or a bad outcome. |
 | `implementable` | Statuses whose records code may legitimately keep citing. |
 | `claim_retained` | Statuses that keep a record's evidence claim even though it is no longer current. |
@@ -358,6 +358,10 @@ Two states are not reported or not repaired for you:
 
 Where `transitions` does not allow the move to the superseded status, the finding says so and suggests no edit. The key is refused at load when the status is not in `values` or the type
 does not declare the link field; `urzua doctor` suggests it to a type that has a link field and not the key.
+
+[`urzua supersede <OLD> --with <NEW>`](commands.md#supersede) writes the links and the status together. A
+configuration `urzua init --types` writes for `adr`, `rfc` or `prd` has all of the above; an existing one is never
+rewritten.
 
 A vocabulary and a requirement keyed on another field: `Kind` must be one of three values, and a bug must carry a `Severity`.
 

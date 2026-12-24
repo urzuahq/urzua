@@ -1,8 +1,8 @@
 ---
 Stable-Id: 01M85B7S3DDGEPC81GNFGS717R
-Status: Open
+Status: Fixed
 Found-in: 'reviewing the release flow: publish-release.yml creates the release in one job and attaches the archives in a later one'
-Realized-by:
+Realized-by: code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:rust/crates/urzua-cli/tests/release_order_integration.rs@sha256:23b1a30b4039b4bff1f634f896f86f8b101d7031e7e5b2b2daf0b4c2eb0a797a
 ---
 # 220 — The release is public before its binaries exist, so a failed build leaves the latest release with no assets
 
@@ -34,6 +34,12 @@ Create the release as a draft and publish it after `upload` has attached and ver
 the notes are produced and so needs a decision. `upload` already passes `--clobber` and the tag is created
 before the draft, so the recovery path in `MILE-364` is shortened by a draft, not removed.
 
+## The fix
+
+The tag is created first, the binaries are built from it, and the release is created last: a draft, given both
+archives, checked, and only then made public. `knope release` publishes at once, so the workflow makes the
+release with `gh` (`ADR-45`, amendment of 2026-12-23). A re-run never changes a public release.
+
 ## References
 
 - `.github/workflows/publish-release.yml` (lines 77, 96, 149, 171-182), `scripts/install.sh`, `BUG-28`, `ADR-45`.
@@ -42,3 +48,5 @@ before the draft, so the recovery path in `MILE-364` is shortened by a draft, no
 >
 > | Date | Change | Class |
 > |---|---|---|
+> | 2026-12-23 | `Status: Fixed`, with the workflow and its test in `Realized-by`. **Why:** `v0.5.0` was public and the latest release with no archives while its macOS build waited for a runner; the maintainer applied the workflow change from the org status page (task 4800). The test runs the workflow's own steps against a stand-in for `gh`; no live release has used them yet. | **structural** |
+> | 2026-12-23 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 2 file-level, 0 scoped. Evidence: code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf, test:rust/crates/urzua-cli/tests/release_order_integration.rs@sha256:23b1a30b4039 Reason: the workflow publishes a checked draft last; the test fails on the previous workflow **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |

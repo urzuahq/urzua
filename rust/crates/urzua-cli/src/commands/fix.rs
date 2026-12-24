@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::{Config, RuleLevel};
-use urzua_core::fix::{Attestation, FailedPin, Rebaseline, Repair};
+use urzua_core::conflicts::resolve_first;
+use urzua_core::fix::{Attestation, FailedPin, Rebaseline, RecordForm, Repair};
+use urzua_core::placeholders::REPIN_REASON;
 use urzua_core::record::Record;
 use urzua_core::report::FailureKind;
 use urzua_core::report::{
@@ -15,6 +17,7 @@ use urzua_core::report::{
 };
 
 use super::evidence_log::{evidence_log, with_evidence_log, EvidenceLog, LogHistory};
+use super::fix_conflicts::read_for_edit;
 use crate::session::Session;
 use crate::{emit, NOTICE_IDENTITY};
 
@@ -163,18 +166,38 @@ fn run_checked(config_path: Option<PathBuf>, mut args: FixArgs) -> Result<ExitCo
             unmatched,
             "matched no pending repair (an entry is a record's repo-relative path, e.g. docs/adr/ADR-1-title.md)",
         );
-        let mut report = build_fix_report(
-            detected.population,
-            repairs,
-            unmatched,
-            None,
-            false,
-            detected.notices,
-        );
+        let found = (repairs, unmatched);
+        let (repairs, unmatched) = split_unmerged(&repo_root, found, proposed.is_some());
+        let (population, notices) = (detected.population, detected.notices);
+        let mut report = build_fix_report(population, repairs, unmatched, None, false, notices);
         report.failure_action = unmatched_action(&report, false);
         return Ok(emit(&report));
     }
     apply_repairs(&tree, &args, detected, unmatched)
+}
+
+/// The repairs a run lists, and what it failed on.
+type FoundRepairs = (Vec<Repair>, Vec<(PathBuf, String)>);
+
+/// `repairs` without those `--apply` would refuse because the record is
+/// unmerged, each of which is added to `failed` with that refusal. A proposed
+/// text (`--stdin-path`) is not what the file on disk holds, so none is judged.
+fn split_unmerged(
+    repo_root: &Path,
+    (repairs, mut failed): FoundRepairs,
+    proposed: bool,
+) -> FoundRepairs {
+    if proposed {
+        return (repairs, failed);
+    }
+    let mut kept = Vec::new();
+    for repair in repairs {
+        match read_for_edit(repo_root, &repair.record) {
+            Ok(_) => kept.push(repair),
+            Err(why) => failed.push((repair.record, why)),
+        }
+    }
+    (kept, failed)
 }
 
 /// `--ids` entries as the repo-relative, `/`-separated paths a record is
@@ -210,14 +233,15 @@ fn repo_relative_id(repo_root: &Path, id: &str) -> String {
     parts.join("/")
 }
 
-/// The pending-repairs listing when a failure names an `--ids` entry that
-/// matched nothing.
+/// What clears a failure: the resolution of an unmerged record, else the
+/// pending-repairs listing when an `--ids` entry matched nothing.
 fn unmatched_action(report: &FixReport, rebaseline: bool) -> Option<NextAction> {
-    report
-        .failed
-        .iter()
-        .any(|f| f.error.contains("--ids entry"))
-        .then(|| pending_action(rebaseline))
+    let errors = || report.failed.iter().map(|f| f.error.as_str());
+    resolve_first(errors()).or_else(|| {
+        errors()
+            .any(|e| e.contains("--ids entry"))
+            .then(|| pending_action(rebaseline))
+    })
 }
 
 /// The dry-run that lists what is pending: what to run after a failure that
@@ -313,7 +337,7 @@ fn check_usage(args: &FixArgs) -> Result<String, Refusal> {
     let reason = validate_reason(
         args.rebaseline && args.apply,
         args.reason.as_deref(),
-        "urzua fix --rebaseline --apply: pass --reason <why the evidence still holds>; a re-pin without a reason is a rubber stamp",
+        &format!("urzua fix --rebaseline --apply: pass --reason {REPIN_REASON}; a re-pin without a reason is a rubber stamp"),
     )
     .map_err(usage_of)?;
     Ok(reason)
@@ -559,8 +583,7 @@ fn write_repair(
     // re-verify-before-write): apply_repair itself fails if the current
     // value it was told to replace is no longer there, which is exactly
     // the case a concurrent edit since detect ran would produce.
-    let fresh_content =
-        urzua_io::read_to_string(&full_path).map_err(|e| format!("could not re-read: {e}"))?;
+    let fresh_content = read_for_edit(repo_root, &repair.record)?;
     let record_type = tree
         .records
         .iter()
@@ -576,22 +599,9 @@ fn write_repair(
     ) {
         return Err(refusal);
     }
-    let log_id = record_type
-        .map(|t| config.revision_log_id(t))
-        .unwrap_or_default();
-    let log_shape = record_type
-        .map(|t| config.revision_log_shape(t))
-        .unwrap_or_default();
-    let log_required = record_type.is_none_or(|t| config.revision_log_required(t));
-    let new_content = urzua_core::fix::apply_repair(
-        &fresh_content,
-        repair,
-        today,
-        attestation,
-        &log_id,
-        &log_shape,
-        log_required,
-    )?;
+    let form = RecordForm::of(config, record_type.unwrap_or_default());
+    let new_content =
+        urzua_core::fix::apply_repair(&fresh_content, repair, today, attestation, &form)?;
     urzua_io::write_atomic_in(repo_root, &full_path, &new_content)
         .map_err(|e| format!("could not write: {e}"))
 }
@@ -1089,8 +1099,7 @@ fn write_rebaseline(
         return Err(refusal);
     }
     let full_path = args.repo_root.join(&rb.record);
-    let fresh =
-        urzua_io::read_to_string(&full_path).map_err(|e| format!("could not re-read: {e}"))?;
+    let fresh = read_for_edit(args.repo_root, &rb.record)?;
     let record_type = record_type_of(args.records, &rb.record);
     let (fresh, created) = with_evidence_log(
         args.history,
@@ -1100,26 +1109,13 @@ fn write_rebaseline(
         &fresh,
         "re-baseline",
     )?;
-    let log_id = record_type
-        .map(|t| args.config.revision_log_id(t))
-        .unwrap_or_default();
-    let log_shape = record_type
-        .map(|t| args.config.revision_log_shape(t))
-        .unwrap_or_default();
+    let form = RecordForm::of(args.config, record_type.unwrap_or_default());
     let reason = if created {
         format!("{} {}", args.reason, args.history.row_note())
     } else {
         args.reason.to_string()
     };
-    let new = urzua_core::fix::apply_rebaseline(
-        &fresh,
-        rb,
-        today,
-        attestation,
-        &reason,
-        &log_id,
-        &log_shape,
-    )?;
+    let new = urzua_core::fix::apply_rebaseline(&fresh, rb, today, attestation, &reason, &form)?;
     urzua_io::write_atomic_in(args.repo_root, &full_path, &new)
         .map_err(|e| format!("could not write: {e}"))?;
     Ok(created)
@@ -1143,8 +1139,13 @@ fn plan_rebaseline_logs(
     let mut kept = Vec::new();
     let mut action = None;
     for mut rb in found {
-        let content =
-            urzua_io::read_to_string(&args.repo_root.join(&rb.record)).unwrap_or_default();
+        let content = match read_for_edit(args.repo_root, &rb.record) {
+            Ok(content) => content,
+            Err(why) => {
+                failed.push((rb.record, why));
+                continue;
+            }
+        };
         let record_type = record_type_of(args.records, &rb.record);
         match evidence_log(
             args.history,

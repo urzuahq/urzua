@@ -2,8 +2,7 @@
 //! locator with an attributed row, so `diff.pin-changed-unattested` can tell a
 //! reviewed change of evidence from a hand edit.
 
-use super::{append_log_rows, Attestation};
-use crate::line_edit::LineDoc;
+use super::{append_log_rows, Attestation, HeaderEdit, RecordForm};
 
 /// What starts the row a replacement writes; `parse_replaced_row` reads it.
 pub const REPLACED_ROW_PREFIX: &str = "Pin moved to another locator (attested by ";
@@ -33,33 +32,40 @@ impl PinnedEntry {
     }
 }
 
-/// The text before the revision log, where evidence lives; edits never touch
-/// the log's rows, which may quote a pin.
-fn evidence_end(content: &str) -> usize {
-    content.find("**Revision log**").unwrap_or(content.len())
-}
-
 fn label_why(reason: &str) -> String {
     format!("Reason: {reason} **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR.")
 }
 
 /// Replaces every occurrence of `old` with `new` in the evidence and appends
-/// the attributed row.
+/// the attributed row. The log's own rows may quote a pin and are left alone.
 pub fn apply_replace(
     content: &str,
     old: &PinnedEntry,
     new: &PinnedEntry,
     (today, attestation, reason): (&str, &Attestation, &str),
-    log_id: &crate::config::RevisionLogId,
-    shape: &crate::config::RevisionLogShape,
+    form: &RecordForm,
 ) -> Result<String, String> {
-    let end = evidence_end(content);
-    let (head, tail) = content.split_at(end);
-    let needle = old.text();
-    if !head.contains(&needle) {
+    let (needle, replacement) = (old.text(), new.text());
+    let mut edit = HeaderEdit::open(content, form);
+    let replace = |text: &str| {
+        text.contains(&needle)
+            .then(|| text.replace(&needle, &replacement))
+    };
+    let mut found = false;
+    for field in edit.fields() {
+        found |= edit.edit_value(&field, replace)?;
+    }
+    let log = log_rows(content, form);
+    let body = edit.header_end() + 1..=content.lines().count();
+    for at in body.filter(|at| !log.contains(at)) {
+        if let Some(line) = edit.doc.line(at).and_then(replace) {
+            edit.doc.replace_line(at, line);
+            found = true;
+        }
+    }
+    if !found {
         return Err(format!("'{needle}' is not in the record's evidence"));
     }
-    let edited = format!("{}{tail}", head.replace(&needle, &new.text()));
     let row = format!(
         "{REPLACED_ROW_PREFIX}{}): `{}`@sha256:{} -> `{}`@sha256:{}. {}",
         attestation.label(),
@@ -69,16 +75,30 @@ pub fn apply_replace(
         new.hash,
         label_why(reason)
     );
-    let mut doc = LineDoc::parse(&edited);
     append_log_rows(
-        &mut doc,
-        log_id,
-        &shape.for_evidence(),
+        &mut edit.doc,
+        &form.log_id,
+        &form.log_shape.for_evidence(),
         today,
         &[row],
         "pin move",
     )?;
-    Ok(doc.to_string())
+    edit.finish()
+}
+
+/// The 1-based lines of the declared log's table, rows a blank line splits off
+/// it included; empty when the record has none that can be read.
+fn log_rows(content: &str, form: &RecordForm) -> std::ops::Range<usize> {
+    let log = crate::rules::find_revision_log_entries(content, &form.log_id, &form.log_shape);
+    let Some(Ok(log)) = log else { return 0..0 };
+    let (Some(first), Some(last)) = (log.first_table_line, log.last_table_line) else {
+        return 0..0;
+    };
+    let more = content.lines().skip(last).take_while(|line| {
+        let line = line.trim_start().trim_start_matches('>').trim();
+        line.is_empty() || line.starts_with('|')
+    });
+    first..last + more.count() + 1
 }
 
 /// Where `--remove` edits, and the Done-means items that still cite the pin.
@@ -200,19 +220,28 @@ fn remove_clause(text: &str, opener: &str, needle: &str) -> Option<String> {
     Some(format!("{}{after}", &text[..at]))
 }
 
-/// Removes `needle` and its separating comma from `text`, whether the entries
-/// share a line or a folded field puts each on its own. A match on a comment
-/// line is not an entry.
-fn remove_entry(text: &str, needle: &str) -> Option<String> {
+/// Where `needle` is next an entry of `text`: not on a comment line, nor in a
+/// comment after a header value.
+fn entry_at(text: &str, needle: &str, in_header: bool) -> Option<usize> {
     let mut from = 0;
-    let at = loop {
+    loop {
         let at = from + text[from..].find(needle)?;
         let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
-        if !is_comment(&text[line_start..]) {
-            break at;
+        let after_a_value = in_header
+            && [" #", "\t#"]
+                .iter()
+                .any(|c| text[line_start..at].contains(c));
+        if !is_comment(&text[line_start..]) && !after_a_value {
+            return Some(at);
         }
         from = at + needle.len();
-    };
+    }
+}
+
+/// Removes `needle` and its separating comma from `text`, whether the entries
+/// share a line or a folded field puts each on its own.
+fn remove_entry(text: &str, needle: &str, in_header: bool) -> Option<String> {
+    let at = entry_at(text, needle, in_header)?;
     let (before, after) = (&text[..at], &text[at + needle.len()..]);
     if let Some(kept) = before.trim_end().strip_suffix(',') {
         return Some(format!("{kept}{after}"));
@@ -230,6 +259,15 @@ fn remove_entry(text: &str, needle: &str) -> Option<String> {
     }
 }
 
+/// `value` with every entry `needle` removed as [`apply_remove`] removes it.
+fn without_entry(value: &str, needle: &str) -> String {
+    let mut value = value.to_string();
+    while let Some(next) = remove_entry(&value, needle, false) {
+        value = next;
+    }
+    value
+}
+
 /// Removes the pinned entry `old` (with its separating comma) from the lines
 /// `span` names, and appends the attributed row. With `whole_clause`, a sole
 /// entry is removed with the clause opener before it.
@@ -238,8 +276,7 @@ pub fn apply_remove(
     old: &PinnedEntry,
     (span, whole_clause): ((usize, usize), Option<&str>),
     (today, attestation, reason): (&str, &Attestation, &str),
-    log_id: &crate::config::RevisionLogId,
-    shape: &crate::config::RevisionLogShape,
+    form: &RecordForm,
 ) -> Result<String, String> {
     let needle = old.text();
     let lines: Vec<&str> = content.split_inclusive('\n').collect();
@@ -248,6 +285,7 @@ pub fn apply_remove(
     if start >= end {
         return Err(not_there());
     }
+    let in_header = end <= form.header(content).region.map_or(0, |(_, last)| last);
     let mut field = lines[start..end].concat();
     if !field.contains(&needle) {
         return Err(not_there());
@@ -255,14 +293,17 @@ pub fn apply_remove(
     let sole = || {
         format!("'{needle}' is not one of several evidence entries; remove a record's only locator by hand")
     };
-    field = match remove_entry(&field, &needle) {
+    field = match remove_entry(&field, &needle, in_header) {
         Some(f) => f,
         None => whole_clause
             .and_then(|opener| remove_clause(&field, opener, &needle))
             .ok_or_else(sole)?,
     };
-    while let Some(next) = remove_entry(&field, &needle) {
+    while let Some(next) = remove_entry(&field, &needle, in_header) {
         field = next;
+    }
+    if entry_at(&field, &needle, in_header).is_some() {
+        return Err(sole());
     }
     let edited = format!(
         "{}{field}{}",
@@ -276,16 +317,17 @@ pub fn apply_remove(
         old.hash,
         label_why(reason)
     );
-    let mut doc = LineDoc::parse(&edited);
+    let mut edit = HeaderEdit::open(content, form);
+    edit.rewrite(&edited, span.0, |value| without_entry(value, &needle));
     append_log_rows(
-        &mut doc,
-        log_id,
-        &shape.for_evidence(),
+        &mut edit.doc,
+        &form.log_id,
+        &form.log_shape.for_evidence(),
         today,
         &[row],
         "pin removal",
     )?;
-    Ok(doc.to_string())
+    edit.finish()
 }
 
 /// The locator as a row names it: its tier, then the parsed display (path and scope).

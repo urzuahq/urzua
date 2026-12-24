@@ -40,4 +40,5 @@ pub mod reverify;
 pub mod roadmap;
 mod roadmap_page;
 pub mod rules;
+pub mod supersede;
 pub mod waive;

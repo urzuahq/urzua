@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.98'
+Version: '0.100'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:9cdb5b0e7dc651035b6d71c5e0ea115ef557acf690dd176c4455112ead6d12fc, code:rust/crates/urzua-core/src/fix.rs@sha256:54d13f7663e670b69fedeea9c6969746129315a764f94527c4d9cb09c0f26ee1, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:b48b7f5f4b395d1df1ef9d505eef40031f8c1e18527b354fec5f5805f40f022a, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:2e1757d4f885a04875a1ba973084ed600ea3c8bbf3862e39d3c454bebb0e4b34, code:rust/crates/urzua-core/src/fix.rs@sha256:8b169cd9f60cefa84cd8db57844514d41bc81c6e178ffd5d289a8bbea85d8b7f, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -50,7 +50,7 @@ reciprocal change to two records only through the shell. When `relation.pair-rec
 field does not name A, `fix` lists a repair on B (`"tier": 2`) whose `computed_value` is B's field with A's id
 added, and an `inverse` object naming the claimant, its field, whether B writes the field yet
 (`field_absent`), and `status`, a note that `fix` never changes a `Status` and that a status move the relation
-implies (to `Superseded`, say) is a separate step, gated where the authority table names the status. The
+implies (to `Superseded`, say) is a separate step, `urzua supersede` (`SPEC-2`), gated where the authority table names the status. The
 repair is read from the rules' own findings, so it covers exactly what `check` reports, in either direction
 (a written inverse with no forward claim gets the forward claim), for every claimant of a list-valued field.
 It is additive and keeps the form the field is written in: a flow list `[a]` becomes `[a, b]`, a block list
@@ -296,11 +296,23 @@ Every one of the following is a hard gate — none are optional, none are defaul
   byte-for-byte — verified by test, not just intended.
   That includes the file's line endings and trailing-newline state, and the new revision-log row
   repeats the existing table's own row prefix (`BUG-164`, `BUG-165`).
-- **The value is replaced by position, never by substring** (`BUG-192`). The edit rewrites what follows
-  `Field:` on the field's own line and nothing else. A stated value that is empty, `~` or `null` is
+- **The value is replaced by position, never by substring** (`BUG-192`), and only inside the header
+  (`BUG-307`). The edit rewrites the value after `Field:` on the field's own line and nothing else: the header is
+  the one the type's records are read by (YAML frontmatter, or `prefix-lines` above the first section), so a body
+  line that looks like the field is never taken. The value is matched as the parser reads it, quotes and escapes
+  included, keeps its quotes, is quoted when it would not read as itself bare, and a comment after it stays. A stated value that is empty, `~` or `null` is
   filled in place, and its revision row reads "stated no value disagreed" rather than quoting an empty
   span.
 
+- **The text is read back before it is written** (`BUG-307`). Every field of the header must read as it did, except
+  those the edit names, which must read the value meant. Anything else (a quoted key, a flow mapping, a value over
+  several lines the edit cannot place) fails that record, naming the field, and writes nothing. `--rebaseline`,
+  `--pin`, `--from-commit`, `reverify`, `supersede` and `migrate ids` write through the same helper; the evidence
+  commands also follow a value onto its continuation lines.
+- **An unmerged record is not written into** (`BUG-309`). While a record holds conflict markers, every command that
+  writes into it fails it (`supersede`: `not-run`), in the listing and in the apply, and names `urzua fix --conflicts`,
+  the one mode that takes it, as `next_action` too (`migrate` prints none and lists nothing about it). Markers inside a fenced code block are a quotation unless git lists
+  the record as unmerged. The other records of the same merge are written as ever.
 - **A status an `authority` gate names is never written** (`ADR-70` amendment of 2026-11-05, `ADR-89`
   section 4, `MILE-199`). When the value `fix --apply` computes for a type's status field is one a gate of
   the top-level `authority` table names for that type, the repair is refused and reported in `failed` with
@@ -736,6 +748,8 @@ maintainer review):
   `refused`) with a message naming the gate, its group and its logins, and saying that one of them runs the command with
   `--actor human` under a `gh`-verified identity. `--actor agent` is always refused. `fix --pin --apply` writes through
   the same check.
+- **`supersede --apply`** (`SPEC-2`) takes the same attestation, and meets a status gate on the move it makes by the same
+  test. `fix` writes a gated status for nobody.
 - **`waive --apply`**, **`index --apply`**, **`migrate ids --apply`**, **`migrate filenames --apply`** and **`new`** take
   no actor, so they cannot say who runs them: under a path gate they refuse, naming the group, and the change is made by
   hand by one of its members. `migrate filenames` checks every file it would rewrite or rename first and writes nothing
@@ -996,3 +1010,9 @@ asserted by test, not assumed by convention.
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 57353fa7436e -> 54d13f7663e6. Reason: fix.rs: the Status repair now also writes the declared superseded status for a success record whose every item is waived with that category (new DeliveredThenSuperseded arm and evidence text); the Embodiment and other repairs are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Bumped to `0.97`. On a type that declares `statuses.superseded`, `fix` lists no inverse for a supersession claimed by a record that was never accepted. **Why:** `MILE-440`, `ADR-117` parts 1, 3 and 5; the maintainer's decision 4618 (2026-12-22): "Yes, we should add superseded. It absolutely needs to be in there. We need to be able to supersede decisions."; a configuration that omits the key is unchanged. | **substantive** |
 > | 2026-12-23 | Bumped to `0.98`. `fix` writes no inverse for a two-way supersession claim on a record whose type has one field for each direction, and says so in a notice. **Why:** the review of pull request 923; `MILE-440`, `ADR-117`. | **substantive** |
+> | 2026-12-23 | Bumped to `0.99`. The note an inverse repair carries names `urzua supersede` as the step that moves a `Status`, and the path-gate section lists that command. A `Status` written in quotes is repaired in its quotes, where it was reported as changed since detect. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 54d13f7663e6 -> 4f17b4c08d91. Reason: fix.rs: the value an id is added to, the header-field edits and the stated-value replacement are shared with the supersede command (value_with_ids, pub(crate) helpers), and a stated value written in quotes is now matched and kept in its quotes; every other repair and the re-pin code are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` 4f17b4c08d91 -> 0ab7f95fb3a0. Reason: fix.rs escapes a value it writes into quotes, so a status holding a quote or backslash reads back as itself; unquoted values are written as before **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.100`. A header field is written only on its own line inside the header the type declares, matched as parsed, with a comment after it kept, and the text is read back before a write (`BUG-307`); a record that still has conflict markers is refused by every mode but `--conflicts` (`BUG-309`). **Why:** `fix` edited a body line, left the header and reported `applied`, and wrote a revision row beside a conflict. | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 9cdb5b0e7dc6 -> 2e1757d4f885, `rust/crates/urzua-core/src/fix.rs` 0ab7f95fb3a0 -> 8b169cd9f60c. Reason: fix.rs (command) refuses a record with conflict markers in every writing mode and passes the type's record form to the writers; selection, gates and rows are unchanged; fix.rs (core) writes header fields through one helper that edits the field's own header line, keeps its comment and reads the text back; ordinary records are written byte for byte as before (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` b48b7f5f4b39 -> 2f9a0c807bfb. Reason: apply_remove refuses, writing nothing, when a copy of the pin would remain in the field or item it edits, and leaves a copy in another field alone; which copy it removes first is unchanged (BUG-232). fix_rebaseline_integration.rs gains a test of that; its other tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

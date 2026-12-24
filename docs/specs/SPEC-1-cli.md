@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5AJB7EBVDWVSMCSYZQ
-Version: '0.68'
+Version: '0.69'
 Date: 2026-07-29
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:bcf6159763087084e32086ec50b442d215cf66d50354dbb8e1908861f45eb39d, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
+Realized-by: code:rust/crates/urzua-cli/src/main.rs#Command@sha256:fd7b438ca16e177a7aa76d098f3b20765585462df81104b0b862a68df236810f, code:rust/crates/urzua-cli/src/main.rs#emit@sha256:f71754a09fce6f5b325b57fff4e85cc79325a52d3b3c433bc5dfc0cbd8cef35c, test:rust/crates/urzua-cli/tests/check_integration.rs#help_exits_0_with_plain_text_not_json@sha256:b188b2cc76395b745caae8e5012ca7a91f5d0e52f9a68aabe377b0cd9fc81c3e, test:rust/crates/urzua-cli/tests/check_integration.rs#a_bad_flag_emits_json_not_a_panic@sha256:eb8bfb4d74748038835831064ab072943e8c32648f99c1202940cb169993747a, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_0_on_a_clean_corpus@sha256:585cb12f3f55fb534592e1802d0448163e7aa3fa06e5a91709bc32ab641fecb9, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_1_on_a_missing_required_field@sha256:95b88e795e9a4ffb4fe1983f76bf57a3a3191dfc5c579f4ff207381a3ff0c307, test:rust/crates/urzua-cli/tests/check_integration.rs#check_exits_2_when_no_config_exists@sha256:ebf81ea1fb85124a9510dd6f7e0f737e8fd55d4532b0907a23eaa7f46152a5b5, test:rust/crates/urzua-cli/tests/export_integration.rs@sha256:2bb508f31a969f0ec5e72fcaddc3df59215a996ecfee3826a7e228a05a1bbfaf
 Author: beauwilliams
 Subject: 'The `urzua` CLI: its command surface, output contract, and the cross-cutting rules every command obeys -- the parent of the per-command and per-type specs split out from it.'
 Implements: ADR-1, ADR-2, ADR-3
@@ -47,6 +47,7 @@ because you cannot sell a decision graph you have never run against a real corpu
 > | **SPEC-14** | `urzua migrate ids` / `urzua migrate filenames` / `urzua migrate schema` / `urzua migrate config` | Accepted |
 > | **SPEC-15** | `urzua doctor` | Accepted |
 > | **SPEC-15**, **ADR-71** | `urzua hooks install` / `status` / `uninstall` / `run` — wires the git hooks `doctor` reports | Draft |
+> | **SPEC-2** | `urzua supersede` — one record replaced another, on both or neither (`ADR-117`) | Accepted |
 > | **SPEC-25** | `urzua waive --from-report` | Draft |
 > | **SPEC-26** | `urzua mcp` | Draft |
 >
@@ -155,6 +156,11 @@ give.
 computes from evidence already in the record; apply mode writes the computed value back, gated hard.
 Without `--apply` nothing is written: `--ids` narrows the report (an entry matching nothing is a failure,
 as under `--apply`), and `--force`, `--by` and `--actor` are usage errors (exit 2), never ignored.
+
+### `urzua supersede <OLD> --with <NEW>`
+**Specified in full by SPEC-2** (superseding a record). Records that NEW replaced OLD (`ADR-117`): the link on both
+records and OLD's move to its type's `statuses.superseded`, or, while NEW is a proposal, NEW's link alone. It
+previews without `--apply` and writes both records or neither with it.
 
 ### `urzua roadmap`
 **Specified in full by SPEC-2** (the roadmap output). The order of work computed from the records:
@@ -562,3 +568,6 @@ None. Every question this spec carried has been answered or routed:
 > | 2026-12-11 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.67 by this merge, the next number above the higher side's 0.66, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.65 and 0.66, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 200-687) 574ea0e43b9e -> 17bcc7102f48. Reason: Merged origin/main (MILE-227, urzua audit removed). main.rs#Command differs from origin/main only by the removed Audit variant and its doc comment; the commands and flags SPEC-1 states are otherwise unchanged. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-15 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 200-693) 17bcc7102f48 -> bcf615976308. Reason: Read each pinned file's diff. main.rs: adds the Judge command variant (doc comment), its dispatch to harness::run_judge and its name in command_name; harness/run.rs: adds mod judge and pub use judge::run_judge; harness/mod.rs: re-exports run_judge; commands/describe.rs: adds the judge entry (gate, safe, json stdin). No existing behaviour changed; the pinned claims still hold. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Bumped to `0.69`. The CLI gains `urzua supersede <OLD> --with <NEW>`, specified by `SPEC-2`; no other command changes. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 200-704) bcf615976308 -> f7f60ac19594. Reason: main.rs: the Command enum gains the Supersede variant, which SPEC-1 now lists; every existing variant is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs#Command` (lines 200-705) f7f60ac19594 -> fd7b438ca16e. Reason: the free-text arguments of Command gain a parser that refuses a printed placeholder; no command or flag changed (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

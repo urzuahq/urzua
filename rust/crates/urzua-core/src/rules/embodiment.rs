@@ -1,5 +1,6 @@
 use super::*;
 use crate::embodiment_model::{EmbodimentDecl, Evidence};
+use crate::placeholders::{NAME, PIN_REASON, REPIN_REASON};
 
 /// A record's `Realized-by` field, categorized (ADR-0018's MVP scope --
 /// flat lists, not RFC-0005's full claim graph). `spec:`/`code:`/
@@ -190,7 +191,7 @@ pub fn embodiment_pin_stale(scan: &StalePinScan) -> (RuleExecution, Vec<Finding>
                     &rebaseline.record.display().to_string(),
                 ]),
                 format!(
-                    "{} pinned evidence changed since it was pinned: {}; read the diff of each pinned file, then re-pin with `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"<what changed in the pinned file>\"` (`--actor human` when a person runs it; `--by <name>` when no git or gh identity is configured)",
+                    "{} pinned evidence changed since it was pinned: {}; read the diff of each pinned file, then re-pin with `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"{REPIN_REASON}\"` (`--actor human` when a person runs it; `--by {NAME}` when no git or gh identity is configured)",
                     rebaseline.pins.len(),
                     pins.join(", "),
                     rebaseline.record.display()
@@ -716,7 +717,7 @@ fn locator_scope_defect(
             l.display()
         ))),
         Ok(_) if l.anchor.is_none() => Some(("locator-scope-unpinned", format!(
-            "{field} names '{}': scope given without a pin; drift is judged on the whole file (pin it with the attested command the suggested action lists, `urzua fix --pin --apply --ids <record> --actor agent --reason \"<why this evidence carries the claim>\"`)",
+            "{field} names '{}': scope given without a pin; drift is judged on the whole file (pin it with the attested command the suggested action lists, `urzua fix --pin --apply --ids <record> --actor agent --reason \"{PIN_REASON}\"`)",
             l.display()
         ))),
         Ok(_) => None,
@@ -1032,7 +1033,7 @@ fn disagreement_finding(
         },
         match drift {
             DriftCause::Pin => format!(
-                "stated {state_field} '{stated}' disagrees with '{computed}', computed from {evidence}: a pinned file changed since it was pinned, and `urzua fix --apply` does not write '{computed}' over it; read the diff of the pinned file, then re-pin with `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"<what changed in the pinned file>\"` (the listing `urzua fix --rebaseline --ids {}` names each pin)",
+                "stated {state_field} '{stated}' disagrees with '{computed}', computed from {evidence}: a pinned file changed since it was pinned, and `urzua fix --apply` does not write '{computed}' over it; read the diff of the pinned file, then re-pin with `urzua fix --rebaseline --apply --ids {} --actor agent --reason \"{REPIN_REASON}\"` (the listing `urzua fix --rebaseline --ids {}` names each pin)",
                 record.path.display(),
                 record.path.display()
             ),

@@ -44,9 +44,13 @@ pub struct Repair {
 }
 
 pub mod evidence_add;
+mod header_edit;
 pub mod inverse;
 pub mod new_log;
 pub mod pin;
+
+pub use header_edit::{add_first_field, fill_field, RecordForm};
+pub(crate) use header_edit::{value_range, HeaderEdit};
 
 /// What an inverse repair answers: the claim that asks for it, and the
 /// `Status` the repair leaves alone.
@@ -288,7 +292,7 @@ pub fn pinned_drift_records(
 }
 
 /// The 1-based line of `field` in `record`'s header; `0` when it has none.
-fn field_line(record: &Record, field: &str) -> usize {
+pub(crate) fn field_line(record: &Record, field: &str) -> usize {
     record
         .header
         .fields
@@ -405,27 +409,6 @@ fn is_empty_yaml_value(value: &str) -> bool {
     v.is_empty() || v == "~" || v.eq_ignore_ascii_case("null")
 }
 
-/// Replaces the value after `field:` on `line`, keeping everything before the
-/// value (a `> ` prefix, the key and the spacing) byte for byte. `None` when the
-/// line is not that field's own line or its value is not the stated one. A
-/// stated value of `""` matches an empty, `~` or `null` value.
-fn replace_field_value(line: &str, field: &str, stated: &str, computed: &str) -> Option<String> {
-    let body = line.trim_start_matches(['>', ' ', '\t']);
-    let rest = body.strip_prefix(field)?.strip_prefix(':')?;
-    let matches = if stated.is_empty() {
-        is_empty_yaml_value(rest)
-    } else {
-        rest.trim() == stated
-    };
-    if !matches {
-        return None;
-    }
-    let value_start = line.len() - rest.len();
-    let gap: &str = &rest[..rest.len() - rest.trim_start().len()];
-    let gap = if gap.is_empty() { " " } else { gap };
-    Some(format!("{}{gap}{computed}", &line[..value_start]))
-}
-
 /// Where an attestation's identity came from (`ADR-89` section 5): a verified
 /// `gh` login, a `--by` taken as given, or `git config user.name`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -532,23 +515,20 @@ pub fn apply_repair(
     repair: &Repair,
     today: &str,
     attestation: &Attestation,
-    log_id: &crate::config::RevisionLogId,
-    shape: &crate::config::RevisionLogShape,
-    log_required: bool,
+    form: &RecordForm,
 ) -> Result<String, String> {
-    let mut doc = LineDoc::parse(content);
+    let mut edit = HeaderEdit::open(content, form);
     match &repair.inverse {
-        Some(inv) if inv.field_absent => {
-            insert_header_field(&mut doc, &repair.field, &repair.computed_value)?
-        }
-        Some(inv) => append_ids(&mut doc, &repair.field, &inv.ids)?,
-        None => replace_stated(&mut doc, repair)?,
+        Some(inv) if inv.field_absent => edit.add(&repair.field, &repair.computed_value)?,
+        Some(inv) => edit.append_ids(&repair.field, &inv.ids)?,
+        None => edit.set(&repair.field, &repair.current_value, &repair.computed_value)?,
     }
 
-    if !log_required {
-        return Ok(doc.to_string());
+    if !form.log_required {
+        return edit.finish();
     }
-    let edited_content = doc.to_string();
+    let (log_id, shape) = (&form.log_id, &form.log_shape);
+    let edited_content = edit.doc.to_string();
     let log = find_revision_log_entries(&edited_content, log_id, shape).ok_or_else(|| {
         format!(
             "record has no Revision log section (looked for {}) -- refusing to apply without one to record the change in (ADR-0015's reversibility requirement); declare revision_log: {{required: false}} on the type to apply without a log",
@@ -562,7 +542,8 @@ pub fn apply_repair(
 
     // The new row repeats the last table line's own prefix, so it lands
     // inside the table whether the log is a blockquote table or a plain one.
-    let prefix = doc
+    let prefix = edit
+        .doc
         .line(last_line)
         .and_then(table_row_prefix)
         .unwrap_or("> ")
@@ -587,138 +568,26 @@ pub fn apply_repair(
         ),
     };
     let new_row = log_row(&prefix, log.layout, shape, today, &narrative)?;
-    doc.insert_after(last_line, new_row);
+    edit.doc.insert_after(last_line, new_row);
 
-    Ok(doc.to_string())
+    edit.finish()
 }
 
 const NO_LOG_TABLE: &str = "record's Revision log section has no table (a header row such as `| Date | Change | Class |` and its `|---|---|---|` separator) to append a row to";
 
-/// Adds `field: value` as the last line of a front-matter header. Fails when
-/// the record has no front matter, or already writes the field (it changed
-/// since detect ran).
-fn insert_header_field(doc: &mut LineDoc, field: &str, value: &str) -> Result<(), String> {
-    if doc.line(1).map(str::trim_end) != Some("---") {
-        return Err(format!(
-            "could not add '{field}:' -- the record has no front-matter header to add it to"
-        ));
-    }
-    let mut n = 2;
-    while let Some(line) = doc.line(n) {
-        if line.trim_end() == "---" {
-            doc.insert_after(n - 1, format!("{field}: {value}"));
-            return Ok(());
-        }
-        if line
-            .strip_prefix(field)
-            .is_some_and(|rest| rest.starts_with(':'))
-        {
-            return Err(format!(
-                "'{field}:' is now written in the record -- it changed since detect ran"
-            ));
-        }
-        n += 1;
-    }
-    Err(format!(
-        "could not add '{field}:' -- the record's front-matter header is not closed"
-    ))
-}
-
-/// Appends `ids` to the front-matter field `field`, in the form it is written
-/// in: a flow list `[a]`, a block list of `- a` lines, a quoted scalar or a
-/// plain one; a value that states nothing becomes the ids. Fails when the
-/// field is gone or already names one of the ids (it changed since detect).
-fn append_ids(doc: &mut LineDoc, field: &str, ids: &[String]) -> Result<(), String> {
-    let changed = || format!("the record's '{field}:' changed since detect ran");
-    let mut n = 2;
-    let at = loop {
-        let line = doc.line(n).ok_or_else(changed)?;
-        if line.trim_end() == "---" {
-            return Err(changed());
-        }
-        if line.strip_prefix(field).is_some_and(|r| r.starts_with(':')) {
-            break n;
-        }
-        n += 1;
-    };
-    let line = doc.line(at).unwrap_or_default().to_string();
-    let rest = line[field.len() + 1..].trim();
-    let mut items_end = at;
-    let mut indent = String::from("  ");
-    while let Some(next) = doc.line(items_end + 1) {
-        let body = next.trim_start();
-        if !body.starts_with("- ") || next.len() == body.len() {
-            break;
-        }
-        indent = next[..next.len() - body.len()].to_string();
-        items_end += 1;
-    }
-    let mut written = rest.to_string();
-    for k in at + 1..=items_end {
-        written.push(' ');
-        written.push_str(doc.line(k).unwrap_or_default());
-    }
-    let present =
-        crate::rules::extract_references(&written.replace(['[', ']', '"', '\'', '-'], " "));
-    if ids.iter().any(|id| {
-        present
-            .iter()
-            .any(|p| crate::values::RecordId::new(p) == crate::values::RecordId::new(id))
-    }) {
-        return Err(changed());
-    }
-    let joined = ids.join(", ");
-    if rest.is_empty() && items_end > at {
-        for (i, id) in ids.iter().enumerate() {
-            doc.insert_after(items_end + i, format!("{indent}- {id}"));
-        }
-        return Ok(());
-    }
-    let value = if is_empty_yaml_value(rest) || crate::values::is_no_value_sentinel(rest) {
-        joined
-    } else if let Some(inner) = rest.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-        if inner.trim().is_empty() {
-            format!("[{joined}]")
-        } else {
-            format!("[{}, {joined}]", inner.trim())
-        }
-    } else if let Some(q) = ['"', '\'']
-        .into_iter()
-        .find(|q| rest.len() > 1 && rest.starts_with(*q) && rest.ends_with(*q))
-    {
-        let inner = rest[1..rest.len() - 1].trim();
-        if is_empty_yaml_value(inner) {
-            format!("{q}{joined}{q}")
-        } else {
-            format!("{q}{inner}, {joined}{q}")
-        }
+/// `stated` with `ids` added beside what it names, in the form it is written in.
+/// `None` when it holds text that names no record, which is not overwritten.
+pub(crate) fn value_with_ids(stated: &str, ids: &[&str]) -> Option<String> {
+    let ids = ids.join(", ");
+    if is_empty_yaml_value(stated) || crate::values::is_no_value_sentinel(stated) {
+        Some(ids)
+    } else if crate::rules::extract_references(stated).is_empty() {
+        None
+    } else if let Some(inner) = stated.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(format!("[{}, {ids}]", inner.trim()))
     } else {
-        format!("{rest}, {joined}")
-    };
-    doc.replace_line(at, format!("{field}: {value}"));
-    Ok(())
-}
-
-/// Replaces the stated value of the repair's field on the field's own line.
-fn replace_stated(doc: &mut LineDoc, repair: &Repair) -> Result<(), String> {
-    // Edit by field position: the value after `Field:` on the field's own line,
-    // never a substring match (an empty or null stated value is a substring of
-    // everything and would be inserted at column 0).
-    let (field_line, edited_line) = (1..)
-        .map_while(|n| doc.line(n).map(|l| (n, l)))
-        .find_map(|(n, line)| {
-            replace_field_value(line, &repair.field, &repair.current_value, &repair.computed_value)
-                .map(|edited| (n, edited))
-        })
-        .ok_or_else(|| {
-            format!(
-                "could not find a '{}:' line stating {} to edit -- the record may have changed since detect ran",
-                repair.field,
-                describe_stated(&repair.current_value)
-            )
-        })?;
-    doc.replace_line(field_line, edited_line);
-    Ok(())
+        Some(format!("{stated}, {ids}"))
+    }
 }
 
 /// The lines a scoped pin resolved to, shown to the reviewer so they diff
@@ -1026,29 +895,19 @@ pub fn apply_rebaseline(
     today: &str,
     attestation: &Attestation,
     reason: &str,
-    log_id: &crate::config::RevisionLogId,
-    shape: &crate::config::RevisionLogShape,
+    form: &RecordForm,
 ) -> Result<String, String> {
-    let mut doc = LineDoc::parse(content);
-    let lines = evidence_edit_lines(
-        &doc,
-        &rebaseline.field,
-        rebaseline.line,
-        &rebaseline.item_lines,
-        "detect ran",
-    )?;
+    let mut edit = HeaderEdit::open(content, form);
+    let evidence = EvidenceLines {
+        field: &rebaseline.field,
+        field_line: rebaseline.line,
+        item_lines: &rebaseline.item_lines,
+    };
+    evidence.require_field(&edit, "detect ran")?;
     for pin in &rebaseline.pins {
         let old = format!("{}@sha256:{}", pin.spelling, pin.recorded_hash);
         let new = format!("{}@sha256:{}", pin.spelling, pin.current_hash);
-        let mut replaced_anywhere = false;
-        for &at in &lines {
-            let line = doc.line(at).unwrap_or_default().to_string();
-            if let Some(replaced) = replace_exact_pin(&line, &old, &new) {
-                doc.replace_line(at, replaced);
-                replaced_anywhere = true;
-            }
-        }
-        if !replaced_anywhere {
+        if !evidence.edit(&mut edit, |text| replace_exact_pin(text, &old, &new))? {
             return Err(format!(
                 "the pin on '{}' is no longer on the '{}' line or in a {} item clause -- the record may have changed since detect ran",
                 pin.locator, rebaseline.field, rebaseline.items_section
@@ -1080,42 +939,59 @@ pub fn apply_rebaseline(
         attestation.rebaseline_why()
     );
     append_log_rows(
-        &mut doc,
-        log_id,
-        &shape.for_evidence(),
+        &mut edit.doc,
+        &form.log_id,
+        &form.log_shape.for_evidence(),
         today,
         &[narrative],
         "re-baseline",
     )?;
-    Ok(doc.to_string())
+    edit.finish()
 }
 
-/// The 1-based lines a pin edit may land on: the evidence field's line when the
-/// record has one (or has no item clauses to hold the evidence instead), then
-/// the Done-means item clause lines (`ADR-96`). `changed_since` finishes the
-/// "record may have changed since ..." refusal. Shared by `apply_rebaseline`
-/// and `reverify::apply_reverify`.
-pub(crate) fn evidence_edit_lines(
-    doc: &LineDoc,
-    field: &str,
-    field_line: usize,
-    item_lines: &[usize],
-    changed_since: &str,
-) -> Result<Vec<usize>, String> {
-    let mut lines: Vec<usize> = Vec::new();
-    if field_line != 0 || item_lines.is_empty() {
-        let key = format!("{field}:");
-        let at = doc
-            .find_line(|l| l.trim_start().starts_with(&key))
-            .ok_or_else(|| {
-                format!(
-                    "could not find the '{field}' line to edit -- the record may have changed since {changed_since}"
-                )
-            })?;
-        lines.push(at);
+/// Where a pin edit may land: the evidence field, and the Done-means item
+/// clauses on `item_lines` (`ADR-96`). `field_line` is `0` when the record had
+/// no such field. Shared by `apply_rebaseline` and `reverify::apply_reverify`.
+pub(crate) struct EvidenceLines<'a> {
+    pub(crate) field: &'a str,
+    pub(crate) field_line: usize,
+    pub(crate) item_lines: &'a [usize],
+}
+
+impl EvidenceLines<'_> {
+    /// Refuses a record that no longer has the evidence field it had, or has
+    /// neither it nor an item clause. `changed_since` finishes the refusal.
+    pub(crate) fn require_field(
+        &self,
+        edit: &HeaderEdit<'_>,
+        changed_since: &str,
+    ) -> Result<(), String> {
+        let needed = self.field_line != 0 || self.item_lines.is_empty();
+        if needed && edit.value(self.field).is_none() {
+            return Err(format!(
+                "could not find the '{}' line to edit -- the record may have changed since {changed_since}",
+                self.field
+            ));
+        }
+        Ok(())
     }
-    lines.extend(item_lines);
-    Ok(lines)
+
+    /// Applies `change` to the field and to each item clause line; `false` when
+    /// none of them holds what it changes.
+    pub(crate) fn edit(
+        &self,
+        edit: &mut HeaderEdit<'_>,
+        change: impl Fn(&str) -> Option<String>,
+    ) -> Result<bool, String> {
+        let mut changed = edit.edit_value(self.field, &change)?;
+        for &at in self.item_lines {
+            if let Some(line) = edit.doc.line(at).and_then(&change) {
+                edit.doc.replace_line(at, line);
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
 }
 
 /// Why `content` has no revision log a tool row can be appended to, or `None`
@@ -1238,6 +1114,23 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn a_value_written_into_quotes_reads_back_as_itself() {
+        for (line, value) in [
+            ("Status: 'Planned'", "It's done"),
+            ("Status: \"Planned\"", "say \"x\""),
+            ("Status: \"Planned\"", r"a\b"),
+            ("Status: 'Planned'", r"a\b"),
+        ] {
+            let form = no_log();
+            let mut edit = HeaderEdit::open(&format!("---\n{line}\n---\n"), &form);
+            edit.set("Status", "Planned", value).unwrap();
+            let written = edit.finish().unwrap();
+            let read = crate::header::parse(&written);
+            assert_eq!(read.get("Status"), Some(value), "{written}");
+        }
+    }
+
+    #[test]
     fn a_pipe_in_the_narrative_is_escaped_so_it_stays_one_cell() {
         let layout = crate::rules::LogLayout {
             width: 3,
@@ -1296,6 +1189,13 @@ mod tests {
         Record::parse(PathBuf::from(path), "adr".to_string(), content)
     }
 
+    fn no_log() -> RecordForm {
+        RecordForm {
+            log_required: false,
+            ..Default::default()
+        }
+    }
+
     fn attest(name: &str) -> Attestation {
         Attestation::new(name, IdentitySource::GhVerified, ActorKind::Unspecified)
     }
@@ -1346,7 +1246,7 @@ mod tests {
             (ActorKind::Unspecified, "the attesting actor re-verified that the claim still holds."),
         ] {
             let who = Attestation::new("ana", IdentitySource::Asserted, actor);
-            let out = apply_rebaseline(content, &rb(), "2026-11-06", &who, "Reason.", &Default::default(), &Default::default()).unwrap();
+            let out = apply_rebaseline(content, &rb(), "2026-11-06", &who, "Reason.", &Default::default()).unwrap();
             let row = out.lines().find(|l| l.contains("Re-baselined")).unwrap();
             assert!(row.contains(&format!("**Why:** the pinned evidence changed and {wording} |")), "{row}");
             assert!(!row.contains("a reviewer re-verified"), "{row}");
@@ -1381,7 +1281,6 @@ mod tests {
             &who,
             "Reason.",
             &Default::default(),
-            &Default::default(),
         )
         .unwrap();
         assert!(
@@ -1415,16 +1314,8 @@ mod tests {
             }],
         };
         let who = Attestation::new("ana", IdentitySource::Asserted, ActorKind::Agent);
-        let out = apply_rebaseline(
-            &content,
-            &rb,
-            "2026-11-06",
-            &who,
-            "R.",
-            &Default::default(),
-            &Default::default(),
-        )
-        .unwrap();
+        let out =
+            apply_rebaseline(&content, &rb, "2026-11-06", &who, "R.", &Default::default()).unwrap();
         assert!(
             out.contains(&format!(
                 "lib/a.rs@sha256:{h}, a.rs@sha256:bbbbbbbbbbbbbbbbbbbbbbbb"
@@ -1454,16 +1345,8 @@ mod tests {
             }],
         };
         let who = Attestation::new("ana", IdentitySource::Asserted, ActorKind::Agent);
-        let err = apply_rebaseline(
-            content,
-            &rb,
-            "2026-11-06",
-            &who,
-            "R.",
-            &Default::default(),
-            &Default::default(),
-        )
-        .unwrap_err();
+        let err = apply_rebaseline(content, &rb, "2026-11-06", &who, "R.", &Default::default())
+            .unwrap_err();
         assert!(err.contains("in a Done when item clause"), "{err}");
         assert!(!err.contains("Done means"), "{err}");
     }
@@ -1722,8 +1605,6 @@ mod tests {
             "2026-09-05",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap();
         assert!(result.contains("Embodiment: Verified"));
@@ -1756,8 +1637,6 @@ mod tests {
                 "2026-09-05",
                 &attest("beau"),
                 &Default::default(),
-                &Default::default(),
-                true,
             )
             .unwrap();
             assert!(
@@ -1781,16 +1660,8 @@ mod tests {
             ..sample_repair()
         };
         let content = "---\nDone-when: Done\nStatus: Done\n---\n# Done\n";
-        let result = apply_repair(
-            content,
-            &repair,
-            "2026-09-05",
-            &attest("beau"),
-            &Default::default(),
-            &Default::default(),
-            false,
-        )
-        .unwrap();
+        let result =
+            apply_repair(content, &repair, "2026-09-05", &attest("beau"), &no_log()).unwrap();
         assert_eq!(
             result,
             "---\nDone-when: Done\nStatus: Planned\n---\n# Done\n"
@@ -1805,9 +1676,7 @@ mod tests {
             &empty_value_repair(),
             "2026-09-05",
             &attest("beau"),
-            &Default::default(),
-            &Default::default(),
-            false,
+            &no_log(),
         )
         .unwrap_err();
         assert!(err.contains("could not find"), "{err}");
@@ -1822,8 +1691,6 @@ mod tests {
             "2026-09-05",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap_err();
         assert!(err.contains("Revision log"));
@@ -1837,9 +1704,7 @@ mod tests {
             &sample_repair(),
             "2026-09-05",
             &attest("beau"),
-            &Default::default(),
-            &Default::default(),
-            false,
+            &no_log(),
         )
         .unwrap();
         assert_eq!(result, "---\nEmbodiment: Verified\n---\n# 0001 — X\n");
@@ -1858,8 +1723,6 @@ mod tests {
             "2026-09-05",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap_err();
         assert!(err.contains("could not find"));
@@ -1874,8 +1737,6 @@ mod tests {
             "2026-09-05",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap();
         let last = result.lines().last().unwrap();
@@ -1885,19 +1746,17 @@ mod tests {
 
     #[test]
     fn apply_repair_on_a_crlf_file_changes_only_the_intended_lines_observed_failing() {
-        let content = "# 0001 — X\r\n\r\n> Embodiment: Not started\r\n\r\n> **Revision log**\r\n>\r\n> | Date | Change | Class |\r\n> |---|---|---|\r\n> | 2026-08-20 | Initial. | **structural** |";
+        let content = "---\r\nEmbodiment: Not started\r\n---\r\n# 0001 — X\r\n\r\n> **Revision log**\r\n>\r\n> | Date | Change | Class |\r\n> |---|---|---|\r\n> | 2026-08-20 | Initial. | **structural** |";
         let result = apply_repair(
             content,
             &sample_repair(),
             "2026-09-05",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap();
         assert!(result.starts_with(
-            "# 0001 — X\r\n\r\n> Embodiment: Verified\r\n\r\n> **Revision log**\r\n>\r\n"
+            "---\r\nEmbodiment: Verified\r\n---\r\n# 0001 — X\r\n\r\n> **Revision log**\r\n>\r\n"
         ));
         assert!(!result.replace("\r\n", "").contains('\n'), "bare LF");
         assert!(!result.ends_with('\n'), "trailing newline was added");
@@ -1976,7 +1835,6 @@ mod tests {
             &attest("ana"),
             "Read the diff; the claim holds.",
             &Default::default(),
-            &Default::default(),
         )
         .unwrap();
         assert!(out.contains(&format!(
@@ -1991,7 +1849,6 @@ mod tests {
             "d",
             &attest("ana"),
             "r",
-            &Default::default(),
             &Default::default()
         )
         .is_err());
@@ -2045,7 +1902,6 @@ mod tests {
             &attest("ana"),
             "ok.",
             &Default::default(),
-            &Default::default(),
         )
         .unwrap();
         assert!(out.contains(&format!(
@@ -2073,8 +1929,6 @@ mod tests {
             "2026-11-04",
             &attest("beau"),
             &Default::default(),
-            &Default::default(),
-            true,
         )
         .unwrap();
         assert!(result.contains("\nStatus: Done\n"), "{result}");
@@ -2118,9 +1972,10 @@ mod tests {
             &sample_repair(),
             "2026-09-05",
             &attest("beau"),
-            &Default::default(),
-            shape,
-            true,
+            &RecordForm {
+                log_shape: shape.clone(),
+                ..Default::default()
+            },
         )
     }
 
@@ -2238,13 +2093,15 @@ mod tests {
             "2026-11-04",
             &attest("ana"),
             "Read the diff.",
-            &Default::default(),
-            &shape(
-                Some(&["major", "minor"]),
-                Some("Class"),
-                Some("Date"),
-                "major",
-            ),
+            &RecordForm {
+                log_shape: shape(
+                    Some(&["major", "minor"]),
+                    Some("Class"),
+                    Some("Date"),
+                    "major",
+                ),
+                ..Default::default()
+            },
         )
         .unwrap();
         let row = out.lines().find(|l| l.contains("Re-baselined")).unwrap();

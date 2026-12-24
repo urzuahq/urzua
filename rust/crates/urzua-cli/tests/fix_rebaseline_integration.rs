@@ -2035,6 +2035,19 @@ fn field_and_item(dir: &Path) -> (String, String) {
 }
 
 #[test]
+fn fix_pin_remove_refuses_an_item_that_cites_only_the_pin_and_twice() {
+    let dir = pin_in_field_and_item(
+        "remove-item-twice",
+        " 'test:t.rs'",
+        "code:src/a.rs@sha256:HASH, code:src/a.rs@sha256:HASH",
+    );
+    let before = std::fs::read_to_string(dir.join(A)).unwrap();
+    let out = pin_edit(&dir, "--remove", "src/a.rs");
+    assert_ne!(json(&out)["status"], "applied", "{out:?}");
+    assert_eq!(std::fs::read_to_string(dir.join(A)).unwrap(), before);
+}
+
+#[test]
 fn fix_pin_remove_keeps_the_item_copy_of_a_pin_in_the_middle_of_the_field() {
     let dir = pin_in_field_and_item(
         "remove-field-copy",

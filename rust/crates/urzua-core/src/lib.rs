@@ -27,6 +27,7 @@ pub mod locator;
 pub mod migrate;
 pub mod migrate_filenames;
 pub mod new_record;
+pub mod placeholders;
 pub mod pointer_targets;
 /// `SPEC-4`'s acceptance suite (`MILE-101`). Test-only: it exercises the
 /// engine, it is not part of its surface.
@@ -41,6 +42,7 @@ pub mod schedule;
 pub mod schema_version;
 pub mod section;
 pub mod status_model;
+pub mod supersede;
 pub mod supersession;
 pub mod values;
 pub mod view_model;

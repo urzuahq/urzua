@@ -1,0 +1,10 @@
+# Never reflow or normalize these fixtures: whitespace is the material under test.
+fixtures:
+  - path: .urzua/config.yaml
+    irregularity: the config the corpus is validated under; the task type names its revision log and reads evidence per Done-means item; not a record.
+  - path: src/a.rs
+    irregularity: none -- the source file the task cites first; not a record.
+  - path: src/b.rs
+    irregularity: none -- the source file the task's pin moves to; not a record.
+  - path: docs/tasks/TASK-1-moved-pin.md
+    irregularity: a revision log with a declared marker, the default marker's words in the body, and an evidence item below the log.

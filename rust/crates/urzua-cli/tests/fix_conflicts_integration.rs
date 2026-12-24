@@ -549,6 +549,21 @@ fn without_an_evidence_class_a_resolve_bumps_the_version_check_base_requires() {
     assert_eq!(code, Some(0), "{v}");
 }
 
+/// The number in a comment after the version is not the version.
+///
+/// Verifies: BUG-307
+#[test]
+fn a_resolve_bumps_the_version_and_keeps_the_comment_after_it() {
+    let version = "2' # as of '9";
+    let versions = (version, version, "structural");
+    let dir = fixture_with("bump-comment", BUMP_ALL, versions, (None, None));
+    assert!(!git(&dir, &["merge", "-q", "main"]));
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(0), "{v}");
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    assert!(text.contains("\nVersion: '3' # as of '9'\n"), "{text}");
+}
+
 #[test]
 fn with_an_evidence_class_a_resolve_writes_it_and_needs_no_bump() {
     let dir = fixture_with(

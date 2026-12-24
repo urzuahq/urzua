@@ -9,6 +9,6 @@ expect_findings:
   - rule: relation.supersession-status
     file: docs/notes/NOTE-1-first.md
     severity: error
-    message_contains: "If NOTE-1 replaced NOTE-2: set Status to 'Superseded' in docs/notes/NOTE-2-second.md"
+    message_contains: "If NOTE-1 replaced NOTE-2: `urzua supersede NOTE-2 --with NOTE-1`"
 expect_no_findings:
   - {rule: relation.supersession-status, file: docs/notes/NOTE-2-second.md}

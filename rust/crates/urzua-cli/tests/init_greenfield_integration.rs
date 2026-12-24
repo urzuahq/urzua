@@ -298,7 +298,8 @@ fn the_spec_profile_proposes_the_version_bump_rule_and_other_selections_withhold
 }
 
 /// Review finding 6.2: every rule greenfield proposes examines a record of the
-/// corpus it was written for. Four types with one scaffolded record each.
+/// corpus it was written for: four types with one scaffolded record each, and a
+/// second that names the first.
 #[test]
 fn every_rule_greenfield_proposes_examines_a_record() {
     let dir = repo("zero-examined");
@@ -311,6 +312,18 @@ fn every_rule_greenfield_proposes_examines_a_record() {
             .unwrap();
         assert_eq!(new.status.code(), Some(0), "{t}");
     }
+    // A pointer rule reads a link, and only a replacement writes the first one.
+    let (_, new, _) = run(
+        dir.path(),
+        &["new", "adr", "Second thing", "--by", "tester"],
+    );
+    let second = dir.path().join(new["path"].as_str().unwrap());
+    let text = std::fs::read_to_string(&second).unwrap();
+    std::fs::write(
+        &second,
+        text.replace("\nSupersedes:", "\nSupersedes: ADR-1"),
+    )
+    .unwrap();
     common::git(&dir, &["add", "-A"]);
     let (_, report, _) = run(dir.path(), &["check"]);
     let idle: Vec<String> = report["rules_executed"]
@@ -797,5 +810,150 @@ fn no_profile_enables_a_rule_that_examines_no_record_it_declares() {
             .filter_map(|f| f["message"].as_str())
             .collect();
         assert!(idle.is_empty(), "{profile}: {idle:?}\n{checked}");
+    }
+}
+
+/// `ADR-117` part 5: a profile with a status that means replaced declares both
+/// link fields, the pair they form and the key, and a selection without one
+/// writes none of it.
+#[test]
+fn a_profile_that_can_be_superseded_declares_its_links_and_its_status() {
+    let dir = repo("superseded-config");
+    run(
+        dir.path(),
+        &["init", "--types", "adr,rfc,prd,spec,milestone"],
+    );
+    let parsed = urzua_core::config::parse(&config(dir.path())).expect("config loads");
+    for (name, ty) in &parsed.record_types {
+        let replaceable = ["adr", "rfc", "prd"].contains(&name.as_str());
+        let superseded = ty.status_decl().and_then(|d| d.superseded);
+        assert_eq!(superseded.is_some(), replaceable, "{name}");
+        let template =
+            std::fs::read_to_string(dir.path().join(format!(".urzua/templates/{name}.md")))
+                .unwrap();
+        for field in ["Supersedes", "Superseded-by"] {
+            assert_eq!(
+                ty.known_fields.as_ref().unwrap().iter().any(|f| f == field),
+                replaceable,
+                "{name}"
+            );
+            assert_eq!(
+                ty.pointer_fields
+                    .as_ref()
+                    .is_some_and(|p| p.iter().any(|f| f == field)),
+                replaceable,
+                "{name}"
+            );
+            assert_eq!(
+                template.contains(&format!("\n{field}:")),
+                replaceable,
+                "{name}"
+            );
+        }
+    }
+    let pair = parsed
+        .relation_pairs
+        .iter()
+        .find(|p| p.name == "supersession")
+        .expect("the pair");
+    assert_eq!(pair.types.as_deref().unwrap(), ["adr", "rfc", "prd"]);
+    assert!(!pair.cross_type);
+
+    let without = repo("superseded-none");
+    run(without.path(), &["init", "--types", "spec,milestone"]);
+    let text = config(without.path());
+    assert!(!text.contains("supersession"), "{text}");
+}
+
+/// The first replacement in a freshly initialised repository, end to end: filed,
+/// linked, accepted, completed, and clean at each step a person would commit.
+#[test]
+fn a_decision_is_superseded_end_to_end_in_a_fresh_repository() {
+    for (kind, accepted, extra) in [
+        ("adr", "Accepted", "Deciders"),
+        ("rfc", "Accepted", ""),
+        ("prd", "Approved", "Owner"),
+    ] {
+        let dir = repo(&format!("supersede-{kind}"));
+        let at = dir.path();
+        run(at, &["init", "--types", kind]);
+        let id = |n: u32| format!("{}-{n}", kind.to_uppercase());
+        let file_new = |title: &str| -> std::path::PathBuf {
+            let (code, new, _) = run(at, &["new", kind, title, "--by", "tester"]);
+            assert_eq!(code, Some(0), "{new}");
+            let path = at.join(new["path"].as_str().unwrap());
+            let text = std::fs::read_to_string(&path).unwrap();
+            let filled = if extra.is_empty() {
+                text
+            } else {
+                text.replace(&format!("\n{extra}:"), &format!("\n{extra}: ana"))
+            };
+            std::fs::write(&path, filled).unwrap();
+            common::git(&dir, &["add", "-A"]);
+            path
+        };
+        let set_status = |path: &std::path::Path, status: &str| {
+            let text = std::fs::read_to_string(path).unwrap();
+            let line = text.lines().find(|l| l.starts_with("Status:")).unwrap();
+            std::fs::write(path, text.replacen(line, &format!("Status: {status}"), 1)).unwrap();
+        };
+        let clean = |step: &str| {
+            let (code, report, _) = run(at, &["check", "--fail-on", "warning"]);
+            assert_eq!(code, Some(0), "{kind}, {step}: {report}");
+        };
+        let supersede = |step: &str, writes: usize| {
+            let (code, report, _) = run(
+                at,
+                &[
+                    "supersede",
+                    &id(1),
+                    "--with",
+                    &id(2),
+                    "--apply",
+                    "--by",
+                    "tester",
+                    "--reason",
+                    "asked for on Monday",
+                ],
+            );
+            assert_eq!(code, Some(0), "{kind}, {step}: {report}");
+            assert_eq!(
+                report["writes"].as_array().unwrap().len(),
+                writes,
+                "{kind}, {step}: {report}"
+            );
+        };
+
+        let first = file_new("First choice");
+        clean("the first record is filed");
+        set_status(&first, accepted);
+        clean("the first record is accepted");
+        let second = file_new("Second choice");
+        supersede("the proposal names what it replaces", 1);
+        clean("the replacement is a proposal");
+        set_status(&second, accepted);
+        let (code, report, _) = run(at, &["check"]);
+        assert_eq!(
+            code,
+            Some(1),
+            "{kind}: a forgotten second half blocks: {report}"
+        );
+        supersede("the accepted replacement completes it", 1);
+        clean("superseded");
+        let text = std::fs::read_to_string(&first).unwrap();
+        assert!(text.contains("\nStatus: Superseded\n"), "{text}");
+        assert!(
+            text.contains(&format!("\nSuperseded-by: {}\n", id(2))),
+            "{text}"
+        );
+        let (code, doctor, _) = run(at, &["doctor"]);
+        assert_eq!(code, Some(0), "{doctor}");
+        let notes: Vec<&serde_json::Value> = doctor["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["check"] == "superseded-status-undeclared")
+            .collect();
+        assert!(notes.is_empty(), "{notes:?}");
     }
 }

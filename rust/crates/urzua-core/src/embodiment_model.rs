@@ -208,6 +208,11 @@ impl EmbodimentDecl {
                     "state '{state}' has leading or trailing whitespace"
                 ));
             }
+            if crate::status_model::breaks_a_line(state) {
+                return Err(format!(
+                    "state {state:?} holds a line break or another control character: a state is written on one line of a record's header"
+                ));
+            }
             if seen.contains(&state) {
                 return Err(format!(
                     "state '{state}' is declared twice; each of `drift`, `none` and every tier needs its own name"

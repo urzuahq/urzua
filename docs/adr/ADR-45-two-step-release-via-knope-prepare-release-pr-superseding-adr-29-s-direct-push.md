@@ -2,7 +2,7 @@
 Stable-Id: 01M25Z27VBE63ABNE2QRSQSXGR
 Status: Accepted
 Embodiment: Implemented
-Realized-by: code:knope.toml@sha256:60c1c9284e959595f6968d6937a79c1e99924c599b80291da44bf2999d067980, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:8d8decd29082e092290baab90178eced6eddb80457d2dab5a59a01cff037247c
+Realized-by: code:knope.toml@sha256:f49c5a6635057b16fb070ac1a86dbbd80554f495bbb3c372ca77ae1ec35ebddd, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50
 Date: 2026-09-10
 Accepted-on: 2026-09-10
 Author: beauwilliams
@@ -110,6 +110,28 @@ when it merges) stands.
   (`ADR-48`), so a conventional commit no longer triggers a release; the Decision's "unchanged from
   `ADR-29`" for the changeset fragments stands.
 
+## Amendment (2026-12-23): the workflow creates the tag and the release, and the release is public last
+
+*Status of this amendment: drafted by an agent for `BUG-220`, for the maintainer to approve by merging the
+pull request that changes the release workflow. The Decision text above is unchanged.*
+
+`v0.5.0` was public, and the latest release, while its macOS build still waited for a runner. It had no
+archives, so an unpinned install failed. The Decision has knope's `Release` step tag the commit and publish
+the release in one act, before any build, so a check that runs afterwards can only report that state.
+
+- **knope prepares, and no longer releases.** `publish-release.yml` creates the tag through GitHub's API
+  and the release with `gh`. knope can draft a release only by uploading the archives itself, and it tags
+  in the same step, so the tag would wait for the builds and every pull request with a fragment would fail
+  meanwhile (`BUG-92`). `knope.toml` drops its `release` workflow and `[github]` table. Fragments, versions
+  and `CHANGELOG.md` stay knope's.
+- **The release is a draft until it is whole.** The jobs are `verify`, `tag`, `build`, `publish`; the last
+  one uploads both archives to a draft, checks them and only then makes it public.
+- **The notes are the same text.** They are the version's section of `CHANGELOG.md`, which the release pull
+  request already showed; only the tool that copies them changes.
+
+The two-step flow and one workflow owning the publish both stand. `ADR-47`'s "the commit knope tags" is now
+the commit the `tag` job tags, still the merge commit.
+
 ## References
 
 - ADR-29 -- the decision this supersedes; its choice of `knope` over a JS-based tool stands
@@ -214,3 +236,5 @@ nobody reads.
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/prepare-release.yml` 65ffb0718664 -> f1c1a61778b5, `.github/workflows/publish-release.yml` 4fae5fc9402e -> 8d8decd29082. Reason: release identity fix (task 3114): prepare-release.yml commits as github-actions[bot] in the secret-free job and re-authors as the App's linked <slug>[bot] identity in the token job, checking tree, parent, message and branch are unchanged; publish-release.yml drops its unused local git identity step (knope tags through the API); release-invariants.sh/.test.sh add the check and cases that every workflow git identity is linked to an account. The behaviour each record pins (when a release PR is prepared, what publish verifies and uploads, the version/changeset invariants) is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-11 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `knope.toml` b89764aa9249 -> 60c1c9284e95. Reason: knope.toml gained one versioned_files entry (docs/reference/adopt.md); the release flow, changeset trigger and prepare-release behaviour these records cite are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-13 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/prepare-release.yml` f1c1a61778b5 -> feeb1717a47e. Reason: prepare-release.yml: the check-the-release-commit step admits M docs/reference/adopt.md and holds it to the release tag (unchanged with urzuahq/urzua@v<semver> tokens normalised, every token v<version>) (BUG-279); its error message names the adopt page; nothing else in the workflow changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-23 | Amendment added (2026-12-23): the workflow, not knope, creates the tag and the release, and the release is a draft until it carries its archives; `Status` and the Decision unchanged. **Why:** `BUG-220`, seen on `v0.5.0`; knope's `Release` step tags and publishes in one act. | **structural** |
+> | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `knope.toml` 60c1c9284e95 -> f49c5a663505, `.github/workflows/publish-release.yml` 8d8decd29082 -> b1eef1b1e6cf. Reason: publish-release.yml: jobs are verify, tag, build, publish; the workflow makes the tag and the release itself, and the release is a draft until both archives are attached; the build job, its glibc check and the verify job are unchanged. knope.toml: the [github] table and the release workflow are removed; versioned files, changelog, changeset rules and prepare-release are unchanged (BUG-220) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -5,9 +5,9 @@
 
 use crate::config::{Config, DriftPolicy, RelationRole};
 use crate::fix::{
-    append_log_rows, evidence_edit_lines, replace_exact_pin, Attestation, PinRead, PinSpan,
+    append_log_rows, replace_exact_pin, Attestation, EvidenceLines, HeaderEdit, PinRead, PinSpan,
+    RecordForm,
 };
-use crate::line_edit::LineDoc;
 use crate::locator::{self, Anchor, Locator};
 use crate::record::Record;
 use crate::rules::{evidence_text, relation_field_name, ClaimExpiredOpts};
@@ -657,7 +657,7 @@ impl crate::report::Report for ReverifyReport {
                 Some(crate::report::attested_apply(
                     &prefix,
                     &ids,
-                    crate::report::RENEW_REASON_PLACEHOLDER,
+                    crate::placeholders::RENEW_REASON,
                     "one sentence on what you checked in the cited evidence that shows the claim still holds",
                     format!(
                         "renews {} once you have checked the evidence",
@@ -669,7 +669,11 @@ impl crate::report::Report for ReverifyReport {
                 ["urzua", "check"],
                 "re-checks the corpus after the renewal",
             )),
-            _ => None,
+            _ => crate::conflicts::resolve_first(
+                (self.records.iter().flat_map(|r| &r.refused))
+                    .chain(self.failed.iter().map(|f| &f.error))
+                    .map(String::as_str),
+            ),
         }
     }
 }
@@ -802,30 +806,20 @@ pub fn apply_reverify(
     today: &str,
     attestation: &Attestation,
     reason: &str,
-    log_id: &crate::config::RevisionLogId,
-    shape: &crate::config::RevisionLogShape,
+    form: &RecordForm,
 ) -> Result<String, String> {
-    let mut doc = LineDoc::parse(content);
+    let mut edit = HeaderEdit::open(content, form);
     let review = plan.review;
-    let lines = evidence_edit_lines(
-        &doc,
-        &review.field,
-        review.field_line,
-        &review.item_lines,
-        "the review",
-    )?;
+    let evidence = EvidenceLines {
+        field: &review.field,
+        field_line: review.field_line,
+        item_lines: &review.item_lines,
+    };
+    evidence.require_field(&edit, "the review")?;
     for pin in plan.pins {
-        let mut placed = false;
-        for &at in &lines {
-            let line = doc.line(at).unwrap_or_default().to_string();
-            if let Some(edited) =
-                pin_unpinned_in_line(&line, &pin.category, &pin.spelling, &pin.hash)
-            {
-                doc.replace_line(at, edited);
-                placed = true;
-            }
-        }
-        if !placed {
+        if !evidence.edit(&mut edit, |text| {
+            pin_unpinned_in_line(text, &pin.category, &pin.spelling, &pin.hash)
+        })? {
             return Err(unplaced_pin_message(
                 &pin.display,
                 &review.field,
@@ -836,15 +830,7 @@ pub fn apply_reverify(
     for repin in plan.repins {
         let old = format!("{}@sha256:{}", repin.spelling, repin.old_hash);
         let new = format!("{}@sha256:{}", repin.spelling, repin.new_hash);
-        let mut placed = false;
-        for &at in &lines {
-            let line = doc.line(at).unwrap_or_default().to_string();
-            if let Some(edited) = replace_exact_pin(&line, &old, &new) {
-                doc.replace_line(at, edited);
-                placed = true;
-            }
-        }
-        if !placed {
+        if !evidence.edit(&mut edit, |text| replace_exact_pin(text, &old, &new))? {
             return Err(format!(
                 "the pin on '{}' is no longer on the '{}' line or in a {} item clause -- the record may have changed since the review",
                 repin.display, review.field, review.items_section
@@ -852,7 +838,7 @@ pub fn apply_reverify(
         }
     }
     if let Some(renewal) = &plan.renewal {
-        set_anchor(&mut doc, renewal.anchor_field, today)?;
+        set_anchor(&mut edit, renewal.anchor_field, today)?;
     }
 
     let mut rows = Vec::new();
@@ -863,39 +849,22 @@ pub fn apply_reverify(
         rows.push(reverified_row(attestation, review, renewal, reason));
     }
     append_log_rows(
-        &mut doc,
-        log_id,
-        &shape.for_evidence(),
+        &mut edit.doc,
+        &form.log_id,
+        &form.log_shape.for_evidence(),
         today,
         &rows,
         "write",
     )?;
-    Ok(doc.to_string())
+    edit.finish()
 }
 
-/// Sets `field` to `today` in the header, adding the line just before the
-/// closing delimiter when the record has none.
-fn set_anchor(doc: &mut LineDoc, field: &str, today: &str) -> Result<(), String> {
-    // A leading byte-order mark is not part of the delimiter: the loader reads
-    // such a record, so the writer must too.
-    let first = doc
-        .line(1)
-        .map(|l| l.trim_end().trim_start_matches('\u{feff}'));
-    if first != Some("---") {
-        return Err("the record has no YAML frontmatter to hold the anchor field".to_string());
+/// Sets `field` to `today` in the header, adding it when the record has none.
+fn set_anchor(edit: &mut HeaderEdit<'_>, field: &str, today: &str) -> Result<(), String> {
+    match edit.value(field) {
+        Some(_) => edit.set_plain(field, today),
+        None => edit.add(field, today),
     }
-    let closing = (2..)
-        .map_while(|n| doc.line(n).map(|l| (n, l)))
-        .find(|(_, l)| l.trim_end() == "---")
-        .map(|(n, _)| n)
-        .ok_or_else(|| "the record's frontmatter is not closed".to_string())?;
-    let key = format!("{field}:");
-    let existing = (2..closing).find(|n| doc.line(*n).is_some_and(|l| l.starts_with(&key)));
-    match existing {
-        Some(n) => doc.replace_line(n, format!("{field}: {today}")),
-        None => doc.insert_after(closing - 1, format!("{field}: {today}")),
-    }
-    Ok(())
 }
 
 /// The lines of the record's valid Done-means item evidence clauses.
@@ -1101,20 +1070,21 @@ mod tests {
 
     #[test]
     fn the_anchor_is_set_in_a_record_that_starts_with_a_byte_order_mark() {
-        let mut doc = LineDoc::parse("\u{feff}---\nStatus: Done\n---\n# T\n");
-        set_anchor(&mut doc, "Last-audited", "2026-11-14").unwrap();
+        let set = |text: &str| {
+            let form = RecordForm::default();
+            let mut edit = HeaderEdit::open(text, &form);
+            set_anchor(&mut edit, "Last-audited", "2026-11-14")?;
+            edit.finish()
+        };
         assert_eq!(
-            doc.to_string(),
+            set("\u{feff}---\nStatus: Done\n---\n# T\n").unwrap(),
             "\u{feff}---\nStatus: Done\nLast-audited: 2026-11-14\n---\n# T\n"
         );
-        let mut doc = LineDoc::parse("\u{feff}---\nLast-audited: 2026-01-01\n---\n");
-        set_anchor(&mut doc, "Last-audited", "2026-11-14").unwrap();
         assert_eq!(
-            doc.to_string(),
+            set("\u{feff}---\nLast-audited: 2026-01-01\n---\n").unwrap(),
             "\u{feff}---\nLast-audited: 2026-11-14\n---\n"
         );
-        let mut bare = LineDoc::parse("# T\n");
-        assert!(set_anchor(&mut bare, "Last-audited", "2026-11-14").is_err());
+        assert!(set("# T\n").is_err());
     }
 
     #[test]

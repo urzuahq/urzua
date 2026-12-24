@@ -7,6 +7,7 @@ Implements: ADR-107
 Depends-on: MILE-359, MILE-365, MILE-367
 Blocked-on: —
 Priority: P2
+Target: 2027-01-08
 ---
 # 368 — Git hooks and the editor hook's fallback block when urzua cannot run, and hooks.on_not_run is removed
 
@@ -46,3 +47,4 @@ Contract 1.1 (the published agent CLI contract's RFC-4) is taken whole: urzua pr
 > | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/hooks.rs` 282eb10dd8b6 -> 69817188e179. Reason: hooks.rs: cargo fmt rewrapped the lines the not-run policy removal shortened (formatting only; no behaviour change since the previous re-pin) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-21 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/hooks.rs` 69817188e179 -> c4922bfbae20. Reason: hooks.rs: two format! calls without placeholders became to_string() to satisfy clippy (no change to the text written); formatting only since the previous re-pin **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 9fdd15692c3f -> 2d69e326f517. Reason: config.rs: load checks a type's statuses before its schedule, so a statuses mistake is named itself (BUG-304); the same configurations are accepted and refused **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | `Target` set to 2027-01-08, release R3; `Status` unchanged. Left: item 9, a blocking git-hook run still prints a banner and closing lines; item 11, the tests check stdout only and use a stub for the binary; and item 12, the post-command check says an effect was not judged and does not print the `not-run` report. **Why:** the maintainer agreed to "Mark R2 as shipped on your site, with the leftovers moved to 8 January" with "Yes to all" (decision 5171, 2026-12-24, in chat). | **structural** |

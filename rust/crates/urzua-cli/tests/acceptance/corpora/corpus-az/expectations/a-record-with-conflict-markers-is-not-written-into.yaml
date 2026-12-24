@@ -1,0 +1,49 @@
+id: a-record-with-conflict-markers-is-not-written-into
+corpus: corpus-az
+bugs: [BUG-309]
+# Two branches change one body line, so the merge leaves conflict markers under a header that
+# still reads. The repair of its status waits until they are resolved.
+mutation_exempt: "fix is a command, not a rule, so there is no rule to switch off"
+commits:
+  - branch: x
+    write:
+      docs/milestones/MILE-2-conflicted.md: |
+        ---
+        Status: Planned
+        Realized-by: code:src/a.rs
+        ---
+        # MILE-2: Conflicted
+        
+        The line as branch x has it.
+        
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+  - branch: y
+    write:
+      docs/milestones/MILE-2-conflicted.md: |
+        ---
+        Status: Planned
+        Realized-by: code:src/a.rs
+        ---
+        # MILE-2: Conflicted
+        
+        The line as branch y has it.
+        
+        > **Revision log**
+        >
+        > | Date | Change | Class |
+        > |---|---|---|
+        > | 2026-01-01 | Initial. | **structural** |
+merge: x
+invocation: [fix, --apply, --ids, docs/milestones/MILE-2-conflicted.md, --by, acceptance, --actor, agent]
+expect_exit: 1
+expect_json:
+  - {at: /status, equals: partial-failure}
+  - {at: /repairs, equals: []}
+  - {at: /failed/0/record, equals: docs/milestones/MILE-2-conflicted.md}
+  - {at: /next_action, equals: "urzua fix --conflicts"}
+expect_stdout_contains:
+  - "conflict markers"
