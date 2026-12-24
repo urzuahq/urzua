@@ -326,9 +326,9 @@ replays the original payload.
 ## `rerun-no-runner.yml` — a job that no runner picked up
 
 GitHub cancels a job that no hosted runner picks up, which leaves a run red with nothing wrong with the commit. After a
-failed nightly `full` run, or a failed `publish release` run of the release pull request, this workflow re-runs only
+failed `full` run (nightly or started by hand), or a failed `publish release` run of the release pull request, this workflow re-runs only
 such a job and the jobs that need it, on the same commit, for at most 10 attempts. It leaves the run alone when any job
-stopped for another reason. The unit is `urzuahq/platform`'s, pinned by commit. It holds `actions: write` and
+was cancelled for another reason. The unit is `urzuahq/platform`'s, pinned by commit. It holds `actions: write` and
 `checks: read` and checks out nothing. A late re-run of `publish` finishes a draft and never changes a public release.
 The file is a protected path. `rerun_workflow_integration.rs` fails when a workflow it waits for is renamed.
 
