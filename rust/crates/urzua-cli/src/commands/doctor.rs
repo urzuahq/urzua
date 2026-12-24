@@ -438,6 +438,7 @@ fn config_shape_checks(
         }
         declared_entry_checks(config, name, cfg, checks);
         checks.extend(superseded_status_suggestion(config, name, cfg));
+        checks.extend(unchecked_sections(config, name, cfg));
         if cfg.required_fields.is_empty() {
             checks.push(DoctorCheck::new(
                 "record-type-required-fields",
@@ -609,6 +610,29 @@ fn declared_entry_checks(
             ));
         }
     }
+}
+
+/// Required sections of a type while `section.required` is off, as it is until
+/// a configuration names it (`BUG-316`).
+fn unchecked_sections(
+    config: &urzua_core::config::Config,
+    name: &str,
+    cfg: &urzua_core::config::RecordTypeConfig,
+) -> Option<DoctorCheck> {
+    use urzua_core::rules::{effective_level, RULE_SECTION_REQUIRED as RULE};
+    let sections = urzua_core::document_model::declared_model(name, cfg)
+        .ok()??
+        .sections?;
+    let off = effective_level(config, RULE) == urzua_core::config::RuleLevel::Off;
+    (off && !sections.required.is_empty()).then(|| {
+        DoctorCheck::new(
+            "declared-entry-rule-off",
+            DoctorStatus::Warn,
+            format!(
+                "record type '{name}' declares `sections.required`, but `{RULE}` is off, so a record that lacks one of the sections is not reported: give `{RULE}` a level under `rules:`"
+            ),
+        )
+    })
 }
 
 /// A type whose records can name what replaced them, and that does not say
