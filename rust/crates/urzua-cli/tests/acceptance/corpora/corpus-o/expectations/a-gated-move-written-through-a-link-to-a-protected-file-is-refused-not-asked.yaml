@@ -1,0 +1,22 @@
+id: a-gated-move-written-through-a-link-to-a-protected-file-is-refused-not-asked
+corpus: corpus-o
+bugs: [BUG-314]
+# ADR-6 is a link to a record under ci, which a path gate reserves. Accepting it
+# is a move a person may be asked about in the session, and the write lands on
+# the protected file, so it is refused and both gates are named. A build that
+# stops at the first name says nothing of ci.
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nrules:\n  header.required-fields: error\n  diff.decider-required: error\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    statuses:\n      values: [Proposed, Accepted, Rejected]\nauthority:\n  deciders:\n    maintainers: {logins: [Alice]}\n  gates:\n    - {type: adr, to: [Accepted, Rejected], by: maintainers}\n    - {paths: [ci], by: maintainers}\nharness:\n  guardrails:\n    acceptance: {enabled: true, in_session: ask}\n    protected-paths: {enabled: true}\n"
+      ci/cache.md: "---\nStatus: Proposed\n---\n# ADR-6: Cache\n\nprose\n"
+    symlink:
+      docs/adr/ADR-6-cache.md: "../../ci/cache.md"
+invocation: [harness, run, edit]
+stdin: "{\"paths\": [\"docs/adr/ADR-6-cache.md\"], \"content\": \"---\\nStatus: Accepted\\n---\\n# ADR-6: Cache\\n\\nprose\\n\", \"actor\": \"agent\", \"tool\": \"Write\", \"ask\": {\"available\": true, \"why_not\": \"\"}}"
+expect_exit: 1
+expect_json:
+  - {at: /verdict, equals: block}
+expect_stdout_contains:
+  - "The same write also reaches ci/cache.md, which is gated too"
+  - "ci/cache.md is a protected path"
+mutation_exempt: the edit gate reads the authority table and runs no rule.

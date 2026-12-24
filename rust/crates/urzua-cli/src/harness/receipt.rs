@@ -174,7 +174,7 @@ pub(crate) fn for_check(
         else {
             continue;
         };
-        let Ok(head) = std::fs::read_to_string(root.join(&record.path)) else {
+        let Ok(head) = urzua_io::read_to_string(&root.join(&record.path)) else {
             continue;
         };
         let day_of = |line: usize| -> Option<String> {

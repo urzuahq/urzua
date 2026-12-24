@@ -19,6 +19,7 @@ use clap::{Parser, Subcommand};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Report};
 
+mod base_config;
 mod commands;
 mod compact_json;
 mod diff_scope;
@@ -27,6 +28,7 @@ mod file_texts;
 mod gate;
 mod harness;
 mod pins;
+mod repo_path;
 mod scope_cache;
 mod session;
 

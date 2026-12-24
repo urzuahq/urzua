@@ -249,6 +249,7 @@ fn config_changed(repo_root: &Path, config_path: &Path) -> Option<bool> {
             "status",
             "--porcelain",
             "--untracked-files=all",
+            "--ignore-submodules=none",
             "--",
             &pathspec,
         ],
@@ -262,7 +263,13 @@ fn config_changed(repo_root: &Path, config_path: &Path) -> Option<bool> {
 /// when this was read. A failure to ask git is an absent value, never a guess.
 fn read_stamp(repo_root: &Path, config_path: &Path, config: &Config) -> ReadStamp {
     let git = |args: &[&str]| git_line(repo_root, args);
-    let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+    let mut status = vec![
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+        "--",
+    ];
     let dirs: Vec<&str> = config
         .record_types
         .values()

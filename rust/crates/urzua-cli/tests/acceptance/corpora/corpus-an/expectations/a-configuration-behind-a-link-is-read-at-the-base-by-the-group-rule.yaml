@@ -1,0 +1,17 @@
+id: a-configuration-behind-a-link-is-read-at-the-base-by-the-group-rule
+corpus: corpus-an
+bugs: [BUG-312]
+# The change adds a link and names the configuration through it. The base
+# revision has nothing at that path, so its default configuration is read; a
+# build that compares the path as text finds no base table and reports nothing.
+commits:
+  - write:
+      docs/adr/ADR-1-queue.md: "# ADR-1: Queue\n\nStatus: Accepted\n\nprose\n"
+    symlink:
+      here: ".urzua"
+invocation: [--config, here/config.yaml, check, --base, base]
+expect_exit: 0
+expect_findings:
+  - {rule: status.decider-group-needed, severity: info, file: docs/adr/ADR-1-queue.md, message_contains: "needs a login in the decider group 'maintainers' (Alice)"}
+expect_rules_ran:
+  - status.decider-group-needed

@@ -37,6 +37,32 @@ itself, so the same `base-ref` line works on both events. That needs the action 
 pinned at an earlier commit, it runs no `--base` check in a queue. A queue run has no pull request number, so it posts no
 comment and writes no actors file.
 
+**Who may decide is read from the base branch.** Under `authority.decider_table: base` the gate reads the
+configuration from the merge base's own tree: the path given is looked up there, not through the links of the
+checkout. When the base has nothing at that path, its default `.urzua/config.yaml` is judged beside the pull
+request's configuration if it declares `authority`; if it does not, and a link in the checkout decides what a `..`
+in the path means, the run is `not-run` (exit 2). So is a run whose base has the configuration and cannot give it,
+unless the repository only links to that file and the pull request leaves the way to it alone. The gate then fails
+with the cause and what to do.
+
+Run urzua at the checkout's root, and give `--config` an absolute path, written out from that root, or leave it out. A pull request can turn a
+subdirectory into a link, and a relative path means something else from there. urzua refuses a relative path when it
+sees that the directory it runs in may have been moved; it does not see every case (`SPEC-3`, "What the caller has to
+guarantee"). An absolute path is not enough by itself: from a subdirectory that now leads to another repository, urzua
+would judge that one.
+
+**Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`. urzua refuses (exit 2) a
+short name that more than one ref answers to, and lists them.
+
+**What is judged is what is committed.** With `--actors` or `--actors-expected`, `check --base` refuses (exit 2) when a
+file it read differs from the commit, or a record is missing or not in it, and names the file: an earlier step that edits a
+record, or a `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) on one. Line endings do not count, nor
+does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is what is committed").
+
+A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
+judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before
+any step runs the pull request's own code; urzua cannot check either.
+
 **Failing closed when the actors file is missing.** With `actors: "true"`, a GitHub API failure while
 writing the actors file leaves a pull-request run without one. Under `diff.decider-required`'s
 `require_evidence`:

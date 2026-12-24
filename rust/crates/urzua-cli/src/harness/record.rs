@@ -198,15 +198,8 @@ fn snapshots(root: &Path) -> PathBuf {
 /// Keyed by the repository-relative path: folder records share one entry file name.
 fn scaffold_of(root: &Path, path: &str) -> PathBuf {
     let given = Path::new(path);
-    let absolute = match std::env::current_dir() {
-        Ok(cwd) if given.is_relative() => cwd.join(given),
-        _ => given.to_path_buf(),
-    };
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let relative = absolute
-        .strip_prefix(root)
-        .or_else(|_| absolute.strip_prefix(&canonical_root))
-        .unwrap_or(given);
+    let relative =
+        crate::discovery::relative_to_root(root, given).unwrap_or_else(|_| given.to_path_buf());
     let mut key: PathBuf = relative
         .components()
         .filter(|c| matches!(c, std::path::Component::Normal(_)))
@@ -437,8 +430,19 @@ fn amend_finish(run: &mut Run, root: &Path, path: &str) -> Outcome {
     if !Path::new(path).is_file() {
         return Err(refuse("usage", format!("{path} does not exist")));
     }
-    let diff = git(&["diff", "-U0", "HEAD", "--", path])
-        .ok_or_else(|| refuse("environment", format!("git diff of {path} failed")))?;
+    let diff = git(&[
+        "diff",
+        "-U0",
+        "--inter-hunk-context=0",
+        "--text",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "HEAD",
+        "--",
+        path,
+    ])
+    .ok_or_else(|| refuse("environment", format!("git diff of {path} failed")))?;
     let config_path = crate::discovery::default_config_path(root);
     let config = crate::discovery::load_config(&config_path).map_err(|f| {
         refuse(

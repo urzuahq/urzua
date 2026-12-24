@@ -104,10 +104,10 @@ struct Request {
     /// linked worktree, an outer repository) the unjudged edit stays loud.
     #[serde(skip)]
     off_is_quiet: bool,
-    /// The configuration file, repository-relative, once a repository is
-    /// opened to judge the request.
+    /// The configuration file's repository-relative names, once a repository
+    /// is opened to judge the request.
     #[serde(skip)]
-    config_rel: Option<PathBuf>,
+    config_names: Vec<PathBuf>,
     /// The report lines of the protected-paths judge's allows, shared by every
     /// copy of the request, added to the verdict it ends with.
     #[serde(skip)]
@@ -372,9 +372,11 @@ fn raw_gate_denial(config: Option<&Path>, request: &Request, why: &str) -> Optio
         .map(Path::to_path_buf)
         .unwrap_or_else(|| crate::discovery::default_config_path(&root));
     let raw = gate::raw_gates(&std::fs::read_to_string(&config_path).ok()?)?;
-    let rel = crate::discovery::relative_to_root(&root, Path::new(request.paths.first()?)).ok()?;
-    let config_rel = crate::discovery::relative_to_root(&root, &config_path).ok();
-    let guardrail = raw.covers(&rel, config_rel.as_deref())?;
+    let path = Path::new(request.paths.first()?);
+    let config_names = crate::repo_path::config_names(&root, &config_path);
+    let (rel, guardrail) = edit_names(&root, path)
+        .into_iter()
+        .find_map(|rel| raw.covers(&rel, &config_names).map(|g| (rel, g)))?;
     Some(unjudged_as(
         guardrail,
         OnUnjudged::Deny,
@@ -459,7 +461,7 @@ fn targeted_denial(config: Option<&Path>, request: &Request, why: &str) -> Optio
 struct TargetedGates {
     root: PathBuf,
     raw: gate::RawGates,
-    config_rel: Option<PathBuf>,
+    config_names: Vec<PathBuf>,
     entries: Vec<String>,
 }
 
@@ -469,28 +471,24 @@ impl TargetedGates {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| crate::discovery::default_config_path(root));
         let raw = gate::raw_gates(&std::fs::read_to_string(&config_path).ok()?)?;
-        let config_rel = crate::discovery::relative_to_root(root, &config_path).ok();
+        let config_names = crate::repo_path::config_names(root, &config_path);
         let mut entries = raw.paths.clone();
         entries.extend(raw.owned.iter().cloned());
         Some(TargetedGates {
             root: root.to_path_buf(),
             raw,
-            config_rel,
+            config_names,
             entries,
         })
     }
 
-    /// The denying guardrail that covers `path`, judging the path as written
-    /// and as it resolves.
+    /// The denying guardrail that covers `path` by any of its names.
     fn guardrail(&self, path: &Path) -> Option<&'static str> {
-        let lexical = crate::discovery::relative_to_root(&self.root, path).ok();
-        let resolved = resolved_rel(&self.root, path);
         let linked = gate::hardlink_aliases(&self.root, path, &self.entries, &self.raw.gated_dirs);
-        lexical
+        edit_names(&self.root, path)
             .iter()
-            .chain(resolved.iter())
             .chain(linked.iter())
-            .find_map(|rel| self.raw.covers(rel, self.config_rel.as_deref()))
+            .find_map(|rel| self.raw.covers(rel, &self.config_names))
     }
 }
 
@@ -668,66 +666,11 @@ fn plain_root(request: &Request, cwd: &Path) -> Option<PathBuf> {
     crate::discovery::find_repo_root(&[dir.to_path_buf()]).ok()
 }
 
-/// One step of walking a path.
-enum Step {
-    /// A root (`/`, or a drive prefix and root): start again from it.
-    Reset(PathBuf),
-    Parent,
-    Name(std::ffi::OsString),
-}
-
-fn steps(path: &Path) -> Vec<Step> {
-    use std::path::Component;
-    let mut head = PathBuf::new();
-    let mut rest = Vec::new();
-    for c in path.components() {
-        match c {
-            Component::Prefix(_) | Component::RootDir => head.push(c.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => rest.push(Step::Parent),
-            Component::Normal(n) => rest.push(Step::Name(n.to_owned())),
-        }
-    }
-    if !head.as_os_str().is_empty() {
-        rest.insert(0, Step::Reset(head));
-    }
-    rest
-}
-
-/// `abs` with every symbolic link followed, including a link whose target does
-/// not exist yet: a write through it creates the target, so the target is the
-/// file written. `canonicalize` cannot do that, because it fails on a dangling
-/// link and the fallback of resolving the parent only then keeps the link's own
-/// name. `None` after more than `harness.limits.symlink_hops` links (a loop).
+/// `abs` with every symbolic link followed (`repo_path::follow`), or `None`
+/// after more than `harness.limits.symlink_hops` links (a loop).
 fn resolve_links(abs: &Path) -> Option<PathBuf> {
-    let mut queue: std::collections::VecDeque<Step> = steps(abs).into();
-    let mut cur = PathBuf::new();
-    let mut followed = 0;
     let hops = super::limits::get(urzua_core::harness::limits::SYMLINK_HOPS);
-    while let Some(step) = queue.pop_front() {
-        match step {
-            Step::Reset(root) => cur = root,
-            Step::Parent => {
-                cur.pop();
-            }
-            Step::Name(name) => {
-                let next = cur.join(&name);
-                if std::fs::symlink_metadata(&next).is_ok_and(|m| m.file_type().is_symlink()) {
-                    followed += 1;
-                    if followed > hops {
-                        return None;
-                    }
-                    let target = std::fs::read_link(&next).ok()?;
-                    for step in steps(&target).into_iter().rev() {
-                        queue.push_front(step);
-                    }
-                } else {
-                    cur = next;
-                }
-            }
-        }
-    }
-    Some(cur)
+    crate::repo_path::follow(abs, hops)
 }
 
 /// `path` relative to the repository root with symlinks resolved, so an edit
@@ -741,9 +684,17 @@ fn resolved_rel(repo_root: &Path, path: &Path) -> Option<PathBuf> {
     } else {
         cwd.join(path)
     };
-    let root = repo_root.canonicalize().ok()?;
-    let full = resolve_links(&abs)?;
-    full.strip_prefix(&root).ok().map(PathBuf::from)
+    crate::repo_path::enter(repo_root, &resolve_links(&abs)?)
+}
+
+/// Every name an edit of `path` has in the repository, once each: with `..`
+/// taken off its text, as the kernel walks it, and as the file its links lead
+/// to. A guardrail that covers any of them covers the edit: the text is what the
+/// request claims, and the last two are what it writes.
+fn edit_names(repo_root: &Path, path: &Path) -> Vec<PathBuf> {
+    let mut names = crate::repo_path::names(repo_root, path);
+    names.extend(resolved_rel(repo_root, path).filter(|r| !names.contains(r)));
+    names
 }
 
 /// The most paths of one request that are judged
@@ -884,8 +835,8 @@ fn judge_in_roots(config: Option<PathBuf>, mut request: Request, cwd: &Path) -> 
 }
 
 /// The protected-path or acceptance gate's denial of an agent's write of
-/// `content` to `path`, judging the path as written, as it resolves and through
-/// hard links.
+/// `content` to `path`, judging each of its names (`edit_names`) and what it is
+/// hard-linked to.
 fn gate_denial(
     repo_root: &Path,
     loaded: &Config,
@@ -893,8 +844,7 @@ fn gate_denial(
     (content, after): (&str, bool),
     request: &Request,
 ) -> Option<Verdict> {
-    let lexical = crate::discovery::relative_to_root(repo_root, Path::new(path)).ok();
-    let resolved = resolved_rel(repo_root, Path::new(path));
+    let names = edit_names(repo_root, Path::new(path));
     // A hard link is the file it shares an inode with (Unix).
     let mut entries = gate::protected_entries(loaded);
     entries.extend(gate::engine_owned(loaded.override_log.as_deref()));
@@ -904,21 +854,38 @@ fn gate_denial(
         &entries,
         &gate::gated_record_dirs(loaded),
     );
-    let default_config = PathBuf::from(".urzua/config.yaml");
+    let default_config = [PathBuf::from(".urzua/config.yaml")];
     let call = gate::Call {
         tool: request.tool.as_deref(),
         after: after.then_some(content),
-        config_rel: Some(request.config_rel.as_deref().unwrap_or(&default_config)),
+        config_names: if request.config_names.is_empty() {
+            &default_config
+        } else {
+            &request.config_names
+        },
     };
     let mut notes = Vec::new();
-    let denial = lexical
-        .iter()
-        .chain(resolved.iter().filter(|r| Some(*r) != lexical.as_ref()))
-        .chain(linked.iter())
-        .find_map(|rel| {
-            gate::judge(repo_root, loaded, rel, content, call, &mut notes)
-                .map(|denial| denied(&denial, &rel.to_string_lossy(), request))
-        });
+    let mut denials = names.iter().chain(linked.iter()).filter_map(|rel| {
+        gate::judge(repo_root, loaded, rel, content, call, &mut notes).map(|d| (rel, d))
+    });
+    let first = denials.next().map(|(rel, mut denial)| {
+        // A yes answers for one move of one record, so a write that another
+        // gate covers under another name is not put to the person at all.
+        if denial.gated_move.is_some() {
+            if let Some((other, also)) = denials.find(|(other, _)| *other != rel) {
+                denial.gated_move = None;
+                denial.reason = format!(
+                    "{}. The same write also reaches {}, which is gated too: {}",
+                    denial.reason,
+                    other.display(),
+                    also.reason
+                );
+            }
+        }
+        (rel, denial)
+    });
+    drop(denials);
+    let denial = first.map(|(rel, denial)| denied(&denial, &rel.to_string_lossy(), request));
     if denial.is_none() {
         let mut kept = request.judge_notes.borrow_mut();
         for note in notes {
@@ -999,7 +966,7 @@ fn judge_edit_here(config: Option<PathBuf>, mut request: Request) -> Verdict {
         config_path,
         config: loaded,
     } = ws;
-    request.config_rel = crate::discovery::relative_to_root(&repo_root, &config_path).ok();
+    request.config_names = crate::repo_path::config_names(&repo_root, &config_path);
     // The acceptance and protected-path gates come first and do not depend on the
     // editor hook being on: an agent's move to a gated status, or write to a gated
     // path, is refused outright (`ADR-89` section 4).
@@ -1081,15 +1048,25 @@ fn judge_edit_here(config: Option<PathBuf>, mut request: Request) -> Verdict {
 /// unless the configuration turned that refusal off; any other edit through a
 /// link is the file the link resolves to.
 fn judged_rel(repo_root: &Path, config: &Config, path: &str) -> Result<PathBuf, String> {
-    let lexical = crate::discovery::relative_to_root(repo_root, Path::new(path))?;
+    let path = Path::new(path);
+    let lexical = crate::discovery::relative_to_root(repo_root, path)?;
     let refuses_links = urzua_core::rules::effective_level(
         config,
         urzua_core::rules::RULE_IDENTITY_RECORD_SYMLINK_ESCAPES,
     ) != urzua_core::config::RuleLevel::Off;
-    if refuses_links && crate::discovery::is_governed(config, &lexical) {
-        return Ok(lexical);
+    let resolved = resolved_rel(repo_root, path);
+    // A path that is in the repository only by way of a link is placed where its
+    // text and the kernel's walk agree, and nowhere else.
+    let walked = crate::repo_path::enter(repo_root, path);
+    if crate::repo_path::textual(repo_root, path).is_none()
+        && (resolved.is_none() || crate::repo_path::lexical(repo_root, path) != walked)
+    {
+        return Err(format!("{} is outside the repository", path.display()));
     }
-    Ok(resolved_rel(repo_root, Path::new(path)).unwrap_or(lexical))
+    let governed = std::iter::once(lexical.clone())
+        .chain(walked)
+        .find(|rel| refuses_links && crate::discovery::is_governed(config, rel));
+    Ok(governed.or(resolved).unwrap_or(lexical))
 }
 
 /// A gate's refusal of an agent's edit, or the person asked instead (`run/ask.rs`).
@@ -1215,14 +1192,15 @@ fn gates_only_verdict(repo_root: &Path, loaded: &Config, request: &Request) -> V
         .as_ref()
         .is_some_and(|h| h.enabled("editor-hook"));
     let governed = |path: &String| {
-        let Ok(lexical) = crate::discovery::relative_to_root(repo_root, Path::new(path)) else {
-            return true;
-        };
-        let resolved = resolved_rel(repo_root, Path::new(path)).unwrap_or_else(|| lexical.clone());
-        [lexical, resolved].iter().any(|rel| {
-            crate::discovery::is_governed(loaded, rel)
-                || crate::discovery::is_governed(loaded, &gate::fold_to_declared_dir(loaded, rel))
-        })
+        let names = edit_names(repo_root, Path::new(path));
+        names.is_empty()
+            || names.iter().any(|rel| {
+                crate::discovery::is_governed(loaded, rel)
+                    || crate::discovery::is_governed(
+                        loaded,
+                        &gate::fold_to_declared_dir(loaded, rel),
+                    )
+            })
     };
     let mut verdict = Verdict::new(
         "allow",

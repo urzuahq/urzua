@@ -322,16 +322,21 @@ fn symlink_refusal_gate_check(
     if level == urzua_core::config::RuleLevel::Error {
         return None;
     }
-    let rel = crate::discovery::relative_to_root(repo_root, config_path)
-        .unwrap_or_else(|_| config_path.to_path_buf());
-    let shown = rel.display();
+    let mut names = crate::repo_path::config_names(repo_root, config_path);
+    if names.is_empty() {
+        names.push(config_path.to_path_buf());
+    }
+    let shown = names[0].display();
     // CI's matcher (`diff.decider-required`), not the editor hook's case-folding
     // one: only a gate CI enforces makes lowering the refusal need a decider.
+    // A configuration that is a link is changed at either end of it.
     let gated = config.authority.as_ref().is_some_and(|a| {
-        a.gates.iter().filter(|g| g.is_path_gate()).any(|g| {
-            g.paths
-                .iter()
-                .any(|e| urzua_core::rules::path_matches_entry(&rel, e))
+        names.iter().all(|name| {
+            a.gates.iter().filter(|g| g.is_path_gate()).any(|g| {
+                g.paths
+                    .iter()
+                    .any(|e| urzua_core::rules::path_matches_entry(name, e))
+            })
         })
     });
     Some(if gated {

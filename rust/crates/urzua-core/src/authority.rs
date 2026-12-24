@@ -228,8 +228,12 @@ pub enum BaseAuthority {
     /// The base revision has no config file, or no `authority` section: it has
     /// no deciders and no gates.
     Absent,
+    /// The configuration is a file outside the repository, already loaded as
+    /// the head's: the caller's own copy, so it is the table judged.
+    Outside,
     /// The base config could not be read or its `authority` section did not
-    /// load; the caller said so in a notice and the head table is used.
+    /// load, on a run that judges no `--base` diff by it, or where nothing
+    /// says a base table is wanted. Every other run refused before this.
     Unreadable,
 }
 
@@ -324,6 +328,28 @@ impl BaseGate {
             rule: rule_setting,
             fail_on,
         })
+    }
+}
+
+/// Whether a configuration that may not load says it has an `authority` section:
+/// the key, or, where the text is not YAML, the word anywhere in it.
+pub fn declares_authority(text: &str) -> bool {
+    let text = crate::config::strip_bom(text);
+    match yaml_serde::from_str::<yaml_serde::Value>(text) {
+        Ok(value) => value
+            .as_mapping()
+            .is_some_and(|m| m.get("authority").is_some()),
+        Err(_) => text.contains("authority"),
+    }
+}
+
+impl AuthorityDecl {
+    /// Whether this table asks for the base revision's to be read: it names
+    /// `base` or `both`, or it gates something, and only the base can say
+    /// whether its own mode is stricter.
+    pub fn needs_base(&self) -> bool {
+        !self.gates.is_empty()
+            || self.decider_table.unwrap_or(DeciderTable::Head) > DeciderTable::Head
     }
 }
 

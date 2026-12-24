@@ -209,6 +209,21 @@ fn husky_hooks_get_the_block_at_the_top() {
     assert_doctor_wired(&dir, "husky");
 }
 
+#[cfg(unix)]
+#[test]
+fn husky_is_recognised_when_the_hooks_path_goes_through_a_symlinked_parent() {
+    let dir = fixture("husky-link");
+    let outer = common::TempDir::new("urzua-hooks-husky-link-to");
+    let link = outer.join("repo");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    std::fs::create_dir_all(dir.join(".husky/_")).unwrap();
+    let hooks = link.join(".husky/_");
+    common::git(&dir, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    let (code, report) = urzua(&dir, &["hooks", "install"]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["layout"], "husky");
+}
+
 #[test]
 fn a_hand_written_call_gets_the_managed_block_too() {
     let dir = fixture("wired");

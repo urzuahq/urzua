@@ -431,8 +431,17 @@ pub(super) struct Call<'a> {
     pub tool: Option<&'a str>,
     /// The proposed content; `None` where the request carries none.
     pub after: Option<&'a str>,
-    /// The configuration file, repository-relative.
-    pub config_rel: Option<&'a Path>,
+    /// The configuration file's repository-relative names: as written and as
+    /// its links resolve.
+    pub config_names: &'a [PathBuf],
+}
+
+/// Whether `rel` is the configuration file by any of its names, without case.
+fn names_config(rel: &Path, config_names: &[PathBuf]) -> bool {
+    let folded = fold_path(&rel.to_string_lossy());
+    config_names
+        .iter()
+        .any(|c| fold_path(&c.to_string_lossy()) == folded)
 }
 
 /// The path gate that covers `rel` and the entry of it that matched.
@@ -552,9 +561,7 @@ fn judge_protected(
         Ok(text) => text,
         Err(why) => return Some(protected_judge::failed(decl, why)),
     };
-    let is_config = call
-        .config_rel
-        .is_some_and(|c| fold_path(&c.to_string_lossy()) == fold_path(&rel.to_string_lossy()));
+    let is_config = names_config(rel, call.config_names);
     if is_config && protected_judge::config_blocks_differ(before.as_deref(), call.after) {
         return None;
     }
@@ -959,12 +966,11 @@ impl RawGates {
     /// Whether the edit is one the unreadable configuration cannot be trusted
     /// to allow: a gated path, the configuration itself, or a record in a gated
     /// type's directory.
-    pub fn covers(&self, rel: &Path, config_rel: Option<&Path>) -> Option<&'static str> {
+    pub fn covers(&self, rel: &Path, config_names: &[PathBuf]) -> Option<&'static str> {
         let folded = fold_path(&rel.to_string_lossy());
         let folded = Path::new(&folded);
         if self.protected
-            && (config_rel
-                .is_some_and(|c| fold_path(&c.to_string_lossy()) == folded.to_string_lossy())
+            && (names_config(rel, config_names)
                 || self
                     .paths
                     .iter()
@@ -1016,11 +1022,7 @@ mod tests {
             "docs/old/adr/ADR-2-b.md",
             "docs/old/adr/deeper/ADR-2-b.md",
         ] {
-            assert_eq!(
-                raw.covers(Path::new(rel), None),
-                Some("acceptance"),
-                "{rel}"
-            );
+            assert_eq!(raw.covers(Path::new(rel), &[]), Some("acceptance"), "{rel}");
         }
         for rel in [
             ".urzua/cache/post-command.json",
@@ -1031,13 +1033,13 @@ mod tests {
             ".hooks/settings.json",
         ] {
             assert_eq!(
-                raw.covers(Path::new(rel), None),
+                raw.covers(Path::new(rel), &[]),
                 Some("protected-paths"),
                 "{rel}"
             );
         }
-        assert_eq!(raw.covers(Path::new("docs/other/x.md"), None), None);
-        assert_eq!(raw.covers(Path::new("docs/adrx/x.md"), None), None);
+        assert_eq!(raw.covers(Path::new("docs/other/x.md"), &[]), None);
+        assert_eq!(raw.covers(Path::new("docs/adrx/x.md"), &[]), None);
     }
 
     #[test]

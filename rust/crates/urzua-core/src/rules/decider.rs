@@ -367,7 +367,8 @@ struct Judged<'a> {
 /// names no decider and no gate, so a branch cut before the table existed could
 /// declare its own and have it waved through: that base is no table to judge
 /// against, and the head table is judged instead (the caller says so in a
-/// notice). An unreadable base falls back to the head table the same way.
+/// notice). Under `Outside` the head table is the caller's own file, and an
+/// `Unreadable` base reaches here only where the run does not judge a diff by it.
 fn judged_tables<'a>(
     mode: DeciderTable,
     head: &'a AuthorityDecl,
@@ -377,7 +378,7 @@ fn judged_tables<'a>(
     match (mode, base) {
         (DeciderTable::Head, _) => vec![head_j(None)],
         (_, BaseAuthority::Absent) => vec![head_j(Some("the head's table"))],
-        (_, BaseAuthority::Unreadable) => vec![head_j(None)],
+        (_, BaseAuthority::Outside | BaseAuthority::Unreadable) => vec![head_j(None)],
         (DeciderTable::Base, BaseAuthority::Declared(table)) => vec![Judged {
             table,
             label: Some("the base revision's table"),
