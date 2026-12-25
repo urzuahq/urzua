@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
 Date: 2026-09-10
-Version: '0.40'
+Version: '0.41'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -323,6 +323,15 @@ taken before knope's own labelling step (`BUG-34`). The gate now reads the PR's 
 rather than from the payload, which makes staleness unrepresentable — including on a re-run, which
 replays the original payload.
 
+## `rerun-no-runner.yml` — a job that no runner picked up
+
+GitHub cancels a job that no hosted runner picks up, which leaves a run red with nothing wrong with the commit. After a
+failed `full` run (nightly or started by hand), or a failed `publish release` run of the release pull request, this workflow re-runs only
+such a job and the jobs that need it, on the same commit, for at most 10 attempts. It leaves the run alone when any job
+was cancelled for another reason. The unit is `urzuahq/platform`'s, pinned by commit. It holds `actions: write` and
+`checks: read` and checks out nothing. A late re-run of `publish` finishes a draft and never changes a public release.
+The file is a protected path. `rerun_workflow_integration.rs` fails when a workflow it waits for is renamed.
+
 ## `homebrew-tap.yml` — the Homebrew formula (`MILE-217`)
 
 Writes `Formula/urzua.rb` in `urzuahq/homebrew-tap` for one release. It runs on `workflow_run` after
@@ -498,3 +507,5 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/scripts/base-authority-gate.sh` c20c64df89bd -> 0158097b2958. Reason: base-authority-gate.sh: one comment reworded; the script does the same **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-25 | Bumped to `0.40`. The gate action and the base authority gate name the base branch in full, `refs/remotes/origin/<base>`; both commands above say so. **Why:** a tag or a branch with the short name makes 0.5.2 refuse the run (`BUG-318`); the maintainer applied the action's change on 2026-12-25. | **substantive** |
 > | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` bdf072195e2b -> 0cea617c1ea1. Reason: the gate action passes the base branch as refs/remotes/origin/<branch> instead of origin/<branch>: run-check.sh and action.yml, the name test.sh expects, and ci.md where it quotes the command; the steps, inputs and results these records describe are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-24 | Bumped to `0.39`. Describes `rerun-no-runner.yml`. **Why:** the maintainer applied it (task 5002) after `v0.5.0`'s macOS build found no runner. | **substantive** |
+> | 2026-12-25 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.41 by this merge, the next number above the higher side's 0.40, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.39 and 0.40, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

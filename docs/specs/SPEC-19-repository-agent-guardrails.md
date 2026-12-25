@@ -2,7 +2,7 @@
 Stable-Id: 01M20SH9CXA18HFPABZJQY795D
 Status: Accepted
 Date: 2026-09-08
-Version: '0.53'
+Version: '0.55'
 Author: beauwilliams
 Subject: 'Repository agent guardrails -- mechanisms that constrain or guide an AI agent working in this repo; today, `AGENTS.md` and the drafting commands in `.claude/commands/`.'
 Implements: MILE-36
@@ -262,7 +262,7 @@ this repository exactly as `AGENTS.md` does.
 
 `authority` in `.urzua/config.yaml` (`ADR-89` section 4, `SPEC-3`) names the maintainer as the only
 decider for the protected paths, the maintainer's always-them list of decision 2607 as decision 4104 narrowed it (the release
-workflows `prepare-release.yml`, `publish-release.yml` and `homebrew-tap.yml` under `.github/workflows`, `knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, any `.env`,
+workflows `prepare-release.yml`, `publish-release.yml`, `homebrew-tap.yml` and `rerun-no-runner.yml` under `.github/workflows`, `knope.toml`, `rust/release.toml`, `.claude-plugin`, `plugins/*/.claude-plugin`, any `.env`,
 `.env.*`, `*.pem` or `*.key` file, and `.gitignore`), the same list as garita's `protected` and `.github/CODEOWNERS`; matched without regard to letter case, with Unicode case folding; and the files the harness keeps for itself: `.urzua/cache`, `.urzua/harness.lock`, the override log, `.git/hooks`, `.git/config`, `.git/urzua`). Through `urzua harness run
 edit` the engine refuses an agent's Write, Edit, MultiEdit or NotebookEdit, or a file-writing MCP tool, that writes one (a
 file hard-linked to a protected one included, on Unix), and no override lifts it;
@@ -271,7 +271,7 @@ author is the maintainer. That is **authorship, not who decided**: agents here r
 maintainer's token, so it cannot tell an agent from the maintainer.
 
 The edit-time refusal of protected paths is narrowed (`ADR-114` item 3): `protected-paths` names
-`refuse_at_edit`, so an agent's edit is refused only at the protected paths under `.github/workflows` and `.github/actions` (since decision 4104, the three release workflows), and
+`refuse_at_edit`, so an agent's edit is refused only at the protected paths under `.github/workflows` and `.github/actions` (since decision 4104, the release workflows), and
 the files the harness keeps (the override log, the harness lock and cache, and the git directory). An edit to any other protected path goes through,
 and the post-command check, `check` and `diff.decider-required` report it; it is still the maintainer's
 to make. A git hook or the editor hook that cannot run urzua lets the action through with the `not-run`
@@ -425,3 +425,5 @@ Do none of these.
 > | 2026-12-16 | Bumped to `0.51`. Corrects the `0.50` row: `refuse_at_edit` is unchanged, but it refuses only paths that are protected, so since decision 4104 an agent's edit is refused at the three release workflows and no longer at the other CI workflows or the gate action; the section on the edit-time refusal says so. **Why:** the repository-config test `this_repositorys_templates_are_reported_and_its_config_is_refused_at_edit` failed in CI on this PR, showing the edit-time refusal narrowed with the list. | **substantive** |
 > | 2026-12-22 | Bumped to `0.52`. `AGENTS.md` gains the dogfooding text of `ADR-116` before "Use the tool on itself": work is tracked as urzua records and never as GitHub issues, and bot issues are left alone; `docs/reference/agent-rules.md`, "Use the tool on itself", gives the reason. The accepted risks gain one: `checks.yml` runs in front of a release and merges without the maintainer (decision 4403). **Why:** `ADR-116`, accepted by the maintainer in chat on 2026-12-21 (decision 4464, relayed by the org orchestrator), after agents filed GitHub issues because no rule named them. | **substantive** |
 > | 2026-12-23 | Bumped to `0.53`. `AGENTS.md` and `docs/reference/agent-rules.md` say a replaced record is recorded with `urzua supersede`, which an agent applies only when the maintainer asked, with their words as the reason. Who may supersede a decision is unchanged. **Why:** `MILE-43`, `ADR-117` parts 2 and 5; the maintainer's decision 4618 (2026-12-22): "We need to be able to supersede decisions. I approve that. I ask for it." | **substantive** |
+> | 2026-12-23 | Bumped to `0.54`. The protected paths gain `.github/workflows/rerun-no-runner.yml`. **Why:** it holds `actions: write` and re-runs a release's jobs, so later changes to it stay the maintainer's; they applied the list and the workflow together (task 5002). | **substantive** |
+> | 2026-12-24 | Bumped to `0.55`. The `0.50` and `0.51` rows read again as they were written: a replacement meant for the text above had changed "the three release workflows" in them on this branch. **Why:** a log row records what was true that day. | **substantive** |
