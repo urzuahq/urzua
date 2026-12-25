@@ -78,8 +78,8 @@ change that did not touch it.
 - **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
   than its commit, though nobody edited it, because of a git attribute. The error names the file and the reason.
   Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
-  A record that git was told to leave out of the checkout, as a sparse checkout does, is refused the same way: run
-  `git sparse-checkout disable`.
+  A missing record that git was told to leave out of the checkout, as a sparse checkout does, or to take as unchanged is
+  refused the same way, with the git command that puts it right.
   With `--actors` or `--actors-expected` the run judges a pushed commit, so an uncommitted edit to a file it reads is
   refused too; leave both out to judge edits.
 - **A record directory made a submodule or a symbolic link** gives a `record-directory-replaced` warning notice with the
@@ -269,7 +269,7 @@ Every `diff.decider-required` finding of a `--base` run says who must approve th
 ```
 
 `resolved_at` is the full id of the commit the `authority` table was read from: the merge base for the base's
-table, `HEAD` for the head's. Under `decider_table: both` one gate can give two findings, and each names its
+table, `HEAD` for the head's, when it holds that table at the path you gave. Under `decider_table: both` one gate can give two findings, and each names its
 own table's commit. A path under two gates gives a finding for each group.
 
 There is no `needs` where no commit holds the table that was judged: one with an uncommitted edit, or one

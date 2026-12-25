@@ -155,21 +155,20 @@ fn find(
     Ok(BaseConfig::LedOut(refusal))
 }
 
-/// Whether `commit` holds the `authority` table this run read from
-/// `config_path`: under one of the file's names, links applied as the commit has
-/// them. An edit elsewhere in the file leaves the table the commit's own.
+/// Whether `commit` holds the `authority` table this run read, at the path the
+/// caller gave with links applied as the commit has them. Where the checkout's
+/// links lead is not asked: an uncommitted link can lead to another file the
+/// commit holds. An edit elsewhere in the file leaves the table the commit's own.
 pub(crate) fn holds_the_table(session: &Session, commit: &str) -> bool {
     let root = &session.repo_root;
+    let place = crate::repo_path::config_place(root, &session.config_path);
     session.config.authority.is_some()
-        && crate::repo_path::config_names(root, &session.config_path)
-            .iter()
-            .filter_map(|name| {
-                urzua_io::read_at_commit_through_links(root, commit, name)
-                    .ok()
-                    .flatten()
-            })
-            .filter_map(|text| urzua_core::config::parse(&text).ok())
-            .any(|held| held.authority == session.config.authority)
+        && place
+            .spelled
+            .first()
+            .and_then(|name| urzua_io::read_at_commit_through_links(root, commit, name).ok()?)
+            .and_then(|text| urzua_core::config::parse(&text).ok())
+            .is_some_and(|held| held.authority == session.config.authority)
 }
 
 fn read_where_it_is(root: &Path, name: &Path) -> Result<String, Refusal> {

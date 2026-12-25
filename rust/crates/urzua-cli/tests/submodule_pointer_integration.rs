@@ -186,8 +186,8 @@ fn the_post_command_report_names_a_committed_submodule_pointer() {
 }
 
 fn replaced(dir: &Path) -> Vec<String> {
-    let (code, v) = urzua(dir, &["check", "--base", "base"], "");
-    assert_ne!(code, 2, "{v}");
+    let (_, v) = urzua(dir, &["check", "--base", "base"], "");
+    assert!(v.get("error").is_none(), "{v}");
     let notices = v["notices"].as_array().unwrap().iter();
     notices
         .filter(|n| n["subject"] == "record-directory-replaced")
@@ -247,4 +247,74 @@ fn a_record_directory_the_change_makes_a_submodule_or_a_link_is_said() {
     point(&dir, "shared", "a: 1\n");
     commit(&dir, "shared");
     assert_eq!(replaced(&dir), [""; 0], "neither held a record");
+}
+
+/// A name git repeats in an answer, or that holds a line break, is only a name.
+#[cfg(unix)]
+#[test]
+fn a_place_is_looked_up_whatever_its_name_holds() {
+    let names = ["my tree", "my tree x", "my tree 5", "a\nb", "docs/adr tree"];
+    let dir = repo("names", "shared", |r| {
+        write(&r.join(".urzua/config.yaml"), &config("Alice"))
+    });
+    for name in names {
+        std::os::unix::fs::symlink("elsewhere", dir.join(name)).unwrap();
+        point(&dir, &format!("sub/{name}"), "a: 1\n");
+        commit(&dir, &format!("sub/{name}"));
+    }
+    assert_eq!(replaced(&dir), [""; 0]);
+
+    for name in names {
+        for submodule in [false, true] {
+            let dir = repo("named-dir", "shared", |r| {
+                let quoted = serde_json::to_string(name).unwrap();
+                let text = config("Alice").replace("dir: docs/adr", &format!("dir: {quoted}"));
+                write(&r.join(".urzua/config.yaml"), &text);
+                let text = "---\nStatus: Proposed\n---\n# ADR-2: T\n";
+                write(&r.join(name).join("ADR-2-b.md"), text);
+            });
+            git(&dir, &["rm", "-r", "-q", name]);
+            if submodule {
+                point(&dir, name, "a: 1\n");
+                commit(&dir, name);
+            } else {
+                std::os::unix::fs::symlink("elsewhere", dir.join(name)).unwrap();
+                git(&dir, &["add", "-A"]);
+                git(&dir, &["commit", "-q", "-m", "c"]);
+            }
+            let (_, v) = urzua(&dir, &["check", "--base", "base"], "");
+            let said = v["notices"].to_string();
+            let want = "held 1 record(s) at the merge base";
+            assert!(said.contains(want), "{name:?} {submodule}: {v}");
+        }
+    }
+}
+
+/// Staged or not, and whether or not the submodule's directory is there.
+#[cfg(unix)]
+#[test]
+fn a_replaced_directory_is_said_before_the_change_is_committed() {
+    let base = |name: &str| {
+        repo(name, "shared", |r| {
+            write(&r.join(".urzua/config.yaml"), &config("Alice"));
+            write(&r.join("elsewhere/a.txt"), "x\n");
+        })
+    };
+    for to in ["../elsewhere", "../nothing"] {
+        let dir = base("unstaged");
+        std::fs::remove_dir_all(dir.join("docs/adr")).unwrap();
+        std::os::unix::fs::symlink(to, dir.join("docs/adr")).unwrap();
+        for staged in [false, true] {
+            if staged {
+                git(&dir, &["add", "-A"]);
+            }
+            assert_eq!(replaced(&dir).len(), 1, "{to}, staged {staged}");
+        }
+    }
+    let dir = base("no-directory");
+    git(&dir, &["rm", "-r", "-q", "docs/adr"]);
+    point(&dir, "docs/adr", "a: 1\n");
+    commit(&dir, "docs/adr");
+    std::fs::remove_dir_all(dir.join("docs/adr")).unwrap();
+    assert_eq!(replaced(&dir).len(), 1);
 }

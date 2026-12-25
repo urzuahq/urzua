@@ -879,6 +879,27 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     })
 }
 
+/// The files with their reason, each reason once with up to five of its files.
+fn named_by_reason(found: &[urzua_io::NotAsCommitted]) -> String {
+    let mut by_reason: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for f in found {
+        let i = *at.entry(&f.why).or_insert(by_reason.len());
+        if i == by_reason.len() {
+            by_reason.push((&f.why, Vec::new()));
+        }
+        by_reason[i].1.push(f.path.display().to_string());
+    }
+    let said = by_reason.iter().map(|(why, paths)| {
+        let shown = paths[..paths.len().min(5)].join(", ");
+        match paths.len().saturating_sub(5) {
+            0 => format!("{shown} ({why})"),
+            more => format!("{shown} and {more} more ({why})"),
+        }
+    });
+    said.collect::<Vec<_>>().join("; ")
+}
+
 /// Stops a `--base` run that read a file that is not as committed (BUG-319).
 /// Asked once, after every reader is done, so it covers whichever of them read it.
 fn refuse_what_is_not_committed(
@@ -899,11 +920,7 @@ fn refuse_what_is_not_committed(
     if found.is_empty() {
         return Ok(());
     }
-    let named: Vec<String> = found
-        .iter()
-        .map(|f| format!("{} ({})", f.path.display(), f.why))
-        .collect();
-    let named = named.join("; ");
+    let named = named_by_reason(&found);
     Err(Failure::environment(if reads.pushed() {
         format!(
             "with --actors or --actors-expected the run judges a pushed commit, so what it reads has to be as that commit holds it, and an uncommitted edit is refused. Not so here: {named}. Nothing was judged. Commit or undo the edit, and commit or remove a file the commit does not hold; where an attribute in .gitattributes makes the difference, take it off and check the files out again"
@@ -2495,7 +2512,7 @@ fn read_diff_inputs(
     if let Some(changed) = scope.changed.as_ref() {
         notices.extend(merge_recomputed_notice(session, changed, &base_text));
         notices.extend(pins_replaced_notice(session, changed, &base_text));
-        notices.extend(replaced_directory_notices(session, changed)?);
+        notices.extend(replaced_directory_notices(session, changed));
     }
     let base_drift = load_base_drift(session, changes, &base_text);
     let added_row_days = load_added_row_days(session, changes, &base_text);
@@ -2570,29 +2587,36 @@ fn read_diff_inputs(
 }
 
 /// One warning per directory that held records at the merge base and that the
-/// change makes a submodule or a symbolic link: git lists nothing below either, so
-/// its records leave the corpus.
-fn replaced_directory_notices(
-    session: &Session,
-    changes: &urzua_io::GitChanges,
-) -> Result<Vec<Notice>, String> {
+/// change makes a submodule or a symbolic link, committed, staged or, for a link,
+/// only made: everything below it is then deleted, and nothing there is a record.
+fn replaced_directory_notices(session: &Session, changes: &urzua_io::GitChanges) -> Vec<Notice> {
     let discovered = &session.discovered;
-    let mut replaced: Vec<(&PathBuf, &str)> = discovered
-        .submodules
-        .iter()
-        .map(|p| (p, "a submodule"))
-        .chain(
-            discovered
-                .index_symlinks
-                .iter()
-                .map(|p| (p, "a symbolic link")),
-        )
-        .filter(|(p, _)| changes.changed.contains(*p))
-        .collect();
-    if replaced.is_empty() {
-        return Ok(Vec::new());
+    let mut known: HashMap<PathBuf, Option<&str>> = HashMap::new();
+    let mut made = |dir: &Path| -> Option<&'static str> {
+        if discovered.submodules.contains(dir) {
+            return Some("a submodule");
+        }
+        if discovered.index_symlinks.contains(dir) {
+            return Some("a symbolic link");
+        }
+        *known.entry(dir.to_path_buf()).or_insert_with(|| {
+            let read_through = || session.records.iter().any(|r| r.path.starts_with(dir));
+            let link = crate::repo_path::is_link(&session.repo_root.join(dir));
+            (link && !read_through()).then_some("a symbolic link")
+        })
+    };
+    let mut below: std::collections::BTreeMap<PathBuf, (&str, Vec<&PathBuf>)> = Default::default();
+    for path in &changes.deleted {
+        let above = path.ancestors().skip(1);
+        let found = above.filter_map(|dir| Some((dir, made(dir)?))).last();
+        if let Some((dir, what)) = found {
+            let entry = below.entry(dir.to_path_buf());
+            entry.or_insert((what, Vec::new())).1.push(path);
+        }
     }
-    replaced.sort();
+    if below.is_empty() {
+        return Vec::new();
+    }
     let at_base = match crate::base_config::read(session, &session.config_path, changes) {
         BaseConfig::At(text) | BaseConfig::Instead { text, .. } => {
             urzua_core::config::parse(&text).ok()
@@ -2600,36 +2624,23 @@ fn replaced_directory_notices(
         _ => None,
     };
     let governed = |path: &Path| {
-        crate::discovery::is_governed(&session.config, path)
-            || at_base
-                .as_ref()
-                .is_some_and(|c| crate::discovery::is_governed(c, path))
+        let by = |config| crate::discovery::is_governed(config, path);
+        by(&session.config) || at_base.as_ref().is_some_and(by)
     };
-    let mut out = Vec::new();
-    for (dir, what) in replaced {
-        let held = urzua_io::files_in_dirs_at_commits(
-            &session.repo_root,
-            std::slice::from_ref(&changes.merge_base),
-            &[(dir.display().to_string(), true)],
-        )?;
-        let records = held
-            .values()
-            .flatten()
-            .filter(|path| governed(Path::new(path)))
-            .count();
-        if records > 0 {
-            out.push(Notice {
-                severity: NoticeSeverity::Warning,
-                subject: crate::NOTICE_DIRECTORY_REPLACED.to_string(),
-                message: format!(
-                    "{} held {records} record(s) at the merge base, and the change makes it {what}. git lists no file below one, so no record there is examined any more; a record the change did not move elsewhere counts as deleted. If that is not meant, make it a directory again",
-                    dir.display()
-                ),
-                detail: None,
-            });
-        }
-    }
-    Ok(out)
+    below
+        .into_iter()
+        .map(|(dir, (what, held))| (dir, what, held.iter().filter(|p| governed(p)).count()))
+        .filter(|(_, _, records)| *records > 0)
+        .map(|(dir, what, records)| Notice {
+            severity: NoticeSeverity::Warning,
+            subject: crate::NOTICE_DIRECTORY_REPLACED.to_string(),
+            message: format!(
+                "{} held {records} record(s) at the merge base, and the change makes it {what}. No record below one is examined, and a record the change did not move elsewhere counts as deleted. If that is not meant, make it a directory again",
+                dir.display()
+            ),
+            detail: None,
+        })
+        .collect()
 }
 
 /// The full ids of the commits that hold the head's and the base's `authority`

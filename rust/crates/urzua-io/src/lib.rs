@@ -662,35 +662,21 @@ pub fn files_in_dirs_at_commits(
             wanted.push((commit, dir, *recursive));
         }
     }
-    let input: String = wanted
-        .iter()
-        .map(|(c, d, _)| format!("{c}:{}\n", d.trim_end_matches('/')))
-        .collect();
-    let out = cat_file_batch(repo_root, "--batch-check", input)?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let answers: Vec<&str> = text.lines().collect();
-    if answers.len() != wanted.len() {
-        return Err("git cat-file answered a different number of lines than asked".to_string());
-    }
+    let trees = trees_at(repo_root, &wanted)?;
     // The distinct trees, in first-seen order, apart for each way of listing.
     let mut distinct: Vec<&str> = Vec::new();
     let mut distinct_recursive: Vec<&str> = Vec::new();
     let mut seen: std::collections::HashSet<(&str, bool)> = std::collections::HashSet::new();
-    let mut tree_of: Vec<Option<&str>> = Vec::with_capacity(wanted.len());
-    for (answer, (_, _, recursive)) in answers.iter().zip(&wanted) {
-        let mut parts = answer.split(' ');
-        match (parts.next(), parts.next()) {
-            (Some(oid), Some("tree")) => {
-                if seen.insert((oid, *recursive)) {
-                    if *recursive {
-                        distinct_recursive.push(oid);
-                    } else {
-                        distinct.push(oid);
-                    }
-                }
-                tree_of.push(Some(oid));
+    for (tree, (_, _, recursive)) in trees.iter().zip(&wanted) {
+        let Some(oid) = tree.as_deref() else {
+            continue;
+        };
+        if seen.insert((oid, *recursive)) {
+            if *recursive {
+                distinct_recursive.push(oid);
+            } else {
+                distinct.push(oid);
             }
-            _ => tree_of.push(None),
         }
     }
     let listed = list_trees(repo_root, &distinct)?;
@@ -699,8 +685,8 @@ pub fn files_in_dirs_at_commits(
         listed_recursive.insert(oid, list_tree_recursive(repo_root, oid)?);
     }
     let mut result: HashMap<String, Vec<String>> = HashMap::new();
-    for ((commit, dir, recursive), tree) in wanted.iter().zip(tree_of) {
-        let Some(oid) = tree else {
+    for ((commit, dir, recursive), tree) in wanted.iter().zip(&trees) {
+        let Some(oid) = tree.as_deref() else {
             continue;
         };
         let names = if *recursive {
@@ -715,6 +701,75 @@ pub fn files_in_dirs_at_commits(
             .extend(names.iter().map(|n| format!("{dir}/{n}")));
     }
     Ok(result)
+}
+
+/// The tree each `(commit, directory, _)` of `wanted` names, `None` where there is
+/// none. A name that holds a line break would be two lines of a batch, so it is
+/// asked for on its own.
+fn trees_at(
+    repo_root: &Path,
+    wanted: &[(&String, &String, bool)],
+) -> Result<Vec<Option<String>>, String> {
+    let plain = |dir: &str| !dir.contains('\n');
+    let input: String = wanted
+        .iter()
+        .filter(|(_, dir, _)| plain(dir))
+        .map(|(c, d, _)| format!("{c}:{}\n", d.trim_end_matches('/')))
+        .collect();
+    let out = cat_file_batch(repo_root, "--batch-check", input)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut answers = text.split_terminator('\n');
+    let mut trees = Vec::with_capacity(wanted.len());
+    for (commit, dir, _) in wanted {
+        if !plain(dir) {
+            trees.push(tree_of_entry(repo_root, commit, dir.trim_end_matches('/')));
+            continue;
+        }
+        let line = answers
+            .next()
+            .ok_or("git cat-file answered a different number of lines than asked")?;
+        trees.push(match Answer::of(line) {
+            Answer::Object(id, "tree", _) => Some(id.to_string()),
+            _ => None,
+        });
+    }
+    Ok(trees)
+}
+
+fn tree_of_entry(repo_root: &Path, commit: &str, dir: &str) -> Option<String> {
+    let listed = run_git(repo_root, &["ls-tree", "-z", commit, "--", dir]).ok()?;
+    let (meta, name) = listed.split_terminator('\0').next()?.split_once('\t')?;
+    let id = meta.strip_prefix("040000 tree ")?;
+    (name == dir).then(|| id.to_string())
+}
+
+/// One line `git cat-file --batch` or `--batch-check` gives for a `commit:path`.
+/// A path git has nothing at is repeated as it was asked, so its spaces are not
+/// the line's own: an object is known by its whole id, which `commit:path` never
+/// begins with alone.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer<'a> {
+    /// Its id, type and size.
+    Object(&'a str, &'a str, usize),
+    /// `symlink`, `dangling`, `loop` or `notdir`, under `--follow-symlinks`.
+    Stopped(&'a str),
+    Missing,
+    Other,
+}
+
+impl<'a> Answer<'a> {
+    fn of(line: &'a str) -> Answer<'a> {
+        let id = |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let words: Vec<&str> = line.split(' ').collect();
+        match words.as_slice() {
+            [oid, kind, size] if id(oid) && size.parse::<usize>().is_ok() => {
+                Answer::Object(oid, kind, size.parse().unwrap_or_default())
+            }
+            [why @ ("symlink" | "dangling" | "loop" | "notdir"), _] => Answer::Stopped(why),
+            [.., "missing"] => Answer::Missing,
+            _ => Answer::Other,
+        }
+    }
 }
 
 /// The paths of the files in tree `oid` and every tree beneath it, relative to
@@ -1084,13 +1139,13 @@ fn through_links(repo_root: &Path, commit: &str, path: &Path) -> Result<Option<S
     let end = out.stdout.iter().position(|b| *b == b'\n');
     let (line, body) = out.stdout.split_at(end.unwrap_or(out.stdout.len()));
     let line = String::from_utf8_lossy(line);
-    let words: Vec<&str> = line.split(' ').collect();
-    match words.as_slice() {
-        ["symlink", _] => Err("a symbolic link there leads outside the repository".to_string()),
-        ["dangling", _] => Err(DANGLING.to_string()),
-        ["loop", _] => Err("the symbolic links there form a loop".to_string()),
-        [_, "blob", size] => {
-            let size: usize = size.parse().map_err(|_| format!("git answered '{line}'"))?;
+    match Answer::of(&line) {
+        Answer::Stopped("symlink") => {
+            Err("a symbolic link there leads outside the repository".to_string())
+        }
+        Answer::Stopped("dangling") => Err(DANGLING.to_string()),
+        Answer::Stopped("loop") => Err("the symbolic links there form a loop".to_string()),
+        Answer::Object(_, "blob", size) => {
             let text = body
                 .get(1..=size)
                 .ok_or_else(|| "git gave less than the whole file".to_string())?;
@@ -1098,15 +1153,15 @@ fn through_links(repo_root: &Path, commit: &str, path: &Path) -> Result<Option<S
                 .map(Some)
                 .map_err(|_| "it is not valid UTF-8".to_string())
         }
-        [_, "tree", _] => Err("it is a directory there".to_string()),
-        ["notdir", _] | [.., "missing"]
+        Answer::Object(_, "tree", _) => Err("it is a directory there".to_string()),
+        Answer::Stopped("notdir") | Answer::Missing
             if path
                 .components()
                 .any(|c| c == std::path::Component::ParentDir) =>
         {
             Ok(None)
         }
-        ["notdir", _] | [.., "missing"] => absent_at_commit(repo_root, commit, path),
+        Answer::Stopped("notdir") | Answer::Missing => absent_at_commit(repo_root, commit, path),
         _ => Err(format!("git answered '{line}'")),
     }
 }
@@ -1121,6 +1176,14 @@ pub fn submodule_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool 
 /// cannot be told (a link out of the tree or to nothing in it, a place in a
 /// submodule, a git that does not answer) counts as one.
 pub fn directory_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool {
+    let shown = path.display().to_string();
+    if shown.contains('\n') {
+        return tree_of_entry(repo_root, commit, &shown).is_some()
+            || absent_at_commit(repo_root, commit, path).is_err_and(|_| {
+                !entries_at_commit(repo_root, commit, &[path])
+                    .is_ok_and(|at| at.values().any(|entry| entry.starts_with("100")))
+            });
+    }
     let asked = format!("{commit}:{}\n", path.display());
     let Ok(out) = GitRun::judged()
         .args(["cat-file", "--batch-check", "--follow-symlinks"])
@@ -1131,10 +1194,11 @@ pub fn directory_at_commit(repo_root: &Path, commit: &str, path: &Path) -> bool 
         return true;
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().next().unwrap_or_default();
-    match line.split(' ').collect::<Vec<_>>().as_slice() {
-        ["loop", _] | [_, "blob", _] => false,
-        ["notdir", _] | [.., "missing"] => absent_at_commit(repo_root, commit, path).is_err(),
+    match Answer::of(text.split('\n').next().unwrap_or_default()) {
+        Answer::Stopped("loop") | Answer::Object(_, "blob", _) => false,
+        Answer::Stopped("notdir") | Answer::Missing => {
+            absent_at_commit(repo_root, commit, path).is_err()
+        }
         _ => true,
     }
 }
@@ -2547,6 +2611,66 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// git repeats a name it has nothing at, so a word or a line break of the name
+    /// is not a word or a line of the answer.
+    #[test]
+    fn a_name_that_reads_as_an_answer_is_looked_up_as_a_name() {
+        let dir = std::env::temp_dir().join(format!("urzua-io-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        run_git(&dir, &["init", "-q"]).unwrap();
+        let names = [
+            "my tree",
+            "my tree 5",
+            "a blob 5",
+            "a\nb",
+            "x missing",
+            "a\n",
+        ];
+        let commit = |message: &str| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            run_git(&dir, &["add", "-A"]).unwrap();
+            let args = ["commit", "-q", "--allow-empty", "-m", message];
+            run_git(&dir, &[&who[..], &args].concat()).unwrap();
+            let id = run_git(&dir, &["rev-parse", "HEAD"]).unwrap();
+            id.trim().to_string()
+        };
+        let empty = commit("empty");
+        for name in names {
+            fs::create_dir_all(dir.join(name)).unwrap();
+            fs::write(dir.join(name).join("f"), "x").unwrap();
+        }
+        let held = commit("held");
+        for recursive in [false, true] {
+            let dirs: Vec<(String, bool)> =
+                names.iter().map(|n| (n.to_string(), recursive)).collect();
+            let commits = [empty.clone(), held.clone()];
+            let listed = files_in_dirs_at_commits(&dir, &commits, &dirs).unwrap();
+            assert_eq!(listed.get(&empty), None);
+            let want: Vec<String> = names.iter().map(|n| format!("{n}/f")).collect();
+            assert_eq!(listed[&held], want);
+        }
+        for name in names {
+            let path = Path::new(name);
+            assert!(!directory_at_commit(&dir, &empty, path), "{name:?}");
+            assert!(directory_at_commit(&dir, &held, path), "{name:?}");
+            assert!(
+                !directory_at_commit(&dir, &held, &path.join("f")),
+                "{name:?}"
+            );
+            if !name.contains('\n') {
+                let read = |at, path: &Path| read_at_commit_through_links(&dir, at, path);
+                assert_eq!(read(&empty, path), Ok(None), "{name:?}");
+                assert_eq!(
+                    read(&held, &path.join("f")),
+                    Ok(Some("x".into())),
+                    "{name:?}"
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

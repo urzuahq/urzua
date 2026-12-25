@@ -58,7 +58,8 @@ short name that more than one ref answers to, and lists them.
 what the commit holds. What counts depends on the run:
 
 - Every `--base` run refuses a file whose checkout differs from the commit though nobody edited it, because of a
-  `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`), and a record that a sparse checkout leaves out.
+  `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`), and a missing record that
+  git was told to leave out, as in a sparse checkout, or to take as unchanged.
 - With `--actors` or `--actors-expected` it also refuses an uncommitted edit to a file it read, a missing record, and a
   record the commit does not hold: an earlier step that edits or adds a record stops the run. Without them such an edit is
   judged as it is.

@@ -522,6 +522,42 @@ fn a_record_git_leaves_out_of_the_checkout_is_refused_in_a_local_run() {
     }
 }
 
+#[test]
+fn a_missing_record_git_takes_as_unchanged_is_refused_in_a_local_run() {
+    let files = [(".urzua/config.yaml", CONFIG), (ADR, &*record("Proposed"))];
+    let dir = repo("assumed-missing", &files);
+    commit(&dir, &[(ADR, &record("Accepted"))]);
+    git(&dir, &["update-index", "--assume-unchanged", ADR]);
+    std::fs::remove_file(dir.join(ADR)).unwrap();
+    assert_refused_both_ways(&dir, "assumed", &format!("{ADR} (the commit holds it"));
+    let remedy = "git update-index --no-assume-unchanged";
+    assert_refused_both_ways(&dir, "assumed", remedy);
+    git(&dir, &["update-index", "--no-assume-unchanged", ADR]);
+    let (code, v) = check_locally(&dir);
+    assert_eq!(code, 0, "an edit is judged: {v}");
+}
+
+#[test]
+fn a_reason_many_records_share_is_said_once() {
+    let dir = repo("many", &[(".urzua/config.yaml", CONFIG)]);
+    for n in 1..=7 {
+        write(&dir, &format!("docs/adr/ADR-{n}-a.md"), &record("Proposed"));
+    }
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "c"]);
+    git(
+        &dir,
+        &["sparse-checkout", "set", "--no-cone", "/*", "!/docs/"],
+    );
+    for (code, v) in [check(&dir, "alice"), check_locally(&dir)] {
+        assert_eq!(code, 2, "{v}");
+        let error = v["error"].as_str().unwrap();
+        assert_eq!(error.matches("sparse-checkout disable").count(), 1, "{v}");
+        assert!(error.contains("docs/adr/ADR-5-a.md and 2 more ("), "{v}");
+        assert!(!error.contains("ADR-6"), "{v}");
+    }
+}
+
 /// Only what git was told to leave out is refused, and only a record.
 #[test]
 fn a_record_deleted_by_hand_and_another_file_left_out_are_judged_as_before() {

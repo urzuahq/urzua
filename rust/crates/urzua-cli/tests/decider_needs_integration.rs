@@ -244,6 +244,57 @@ fn a_configuration_the_repository_only_links_to_names_no_commit() {
     assert_eq!(needs(&v), want, "{v}");
 }
 
+/// A link nobody committed can lead to another file `HEAD` holds, whose table is
+/// not the one `HEAD` has at the configuration's path.
+#[cfg(unix)]
+#[test]
+fn a_link_nobody_committed_does_not_lead_to_the_heads_table() {
+    let link = |dir: &Path, to: &str| {
+        std::fs::remove_file(dir.join(CONFIG)).unwrap();
+        std::os::unix::fs::symlink(to, dir.join(CONFIG)).unwrap();
+    };
+    for mode in ["head", "both"] {
+        for linked_before in [false, true] {
+            let dir = repo(&format!("link-{mode}"), &config(mode, "ann"));
+            write(&dir, "examples/ann.yaml", &config(mode, "ann"));
+            write(&dir, "examples/bob.yaml", &config(mode, "bob"));
+            if linked_before {
+                link(&dir, "../examples/ann.yaml");
+            }
+            commit(&dir);
+            git(&dir, &["tag", "-f", "base"]);
+            write(&dir, GATED, "b\n");
+            commit(&dir);
+            let base = by("maintainers", &["ann"], &id(&dir, "base"));
+            let head = by("maintainers", &["ann"], &id(&dir, "HEAD"));
+            let with = |head: Option<Value>| {
+                let mut want = vec![(GATED.to_string(), head)];
+                if mode == "both" {
+                    want.push((GATED.to_string(), base.clone()));
+                }
+                want.sort_by_key(|(_, needs)| needs.as_ref().map(Value::to_string));
+                want
+            };
+            assert_eq!(needs(&check(&dir, &[])), with(head), "{mode}");
+            link(&dir, "../examples/bob.yaml");
+            for staged in [false, true] {
+                if staged {
+                    git(&dir, &["add", "-A"]);
+                }
+                let v = check(&dir, &[]);
+                assert_eq!(
+                    needs(&v),
+                    with(None),
+                    "{mode} {linked_before} {staged}: {v}"
+                );
+            }
+            commit(&dir);
+            let head = by("maintainers", &["bob"], &id(&dir, "HEAD"));
+            assert_eq!(needs(&check(&dir, &[])), with(head), "{mode}, committed");
+        }
+    }
+}
+
 /// The run goes on by the head's table, which a commit holds; the base's commit
 /// is not named for a table nobody could read there.
 #[test]

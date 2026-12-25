@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.245'
+Version: '0.246'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:db61ab8776e12637f9ce1e819dc7ee79c79e53e4d4f4de95a0e01af5a8d710ba, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:706102aad40f9e96661be39f7ccd40c07bf50bec6361fe0fd94347d2051f9e57, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -268,9 +268,9 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
     neither what a checkout of `HEAD` gives nor what an attribute made of the merge base's. git makes both again from the commits
     alone, attributes included. Any other difference refuses, and so does every one under a committed `.gitattributes`
     that is a link or whose own checkout is not its blob.
-  - A record of `HEAD` that git was told to leave out of the checkout (skip-worktree, as a sparse checkout sets it)
-    refuses in both, naming it and `git sparse-checkout disable`: git lists no change of such a file, so a run could not say
-    what it did not judge (`BUG-320`). A record deleted by hand is an edit, and is judged as a deletion.
+  - A record of `HEAD` missing from the checkout refuses in both when git was told to leave it out (skip-worktree, as in a sparse checkout) or to take it as unchanged
+    (assume-unchanged), with the git command that puts it right: git does not list it as missing, so a run could not say what it did not judge (`BUG-320`). A record deleted by
+    hand is an edit, and is judged as a deletion. A refusal gives each reason once, with up to five of its files named and the rest counted.
   - A file in a submodule is compared, in both, with the submodule's commit that `HEAD` names. It refuses when the
     submodule is checked out at another commit or has no repository of its own there, and when the content differs, an
     edit included: that is another repository's edit. A file that commit does not hold is treated as one `HEAD` does not
@@ -296,10 +296,10 @@ not a reading scope, exactly as a path argument is (`BUG-60`):
   more. A tracked record missing from the working tree that nothing has staged for deletion (an `rm`,
   or a `mv` before `git add`) is treated the same way, as removed, and a `missing-record` warning
   notice names it, so a record never vanishes in silence and the run is not `not-run`.
-- **A record directory made a submodule or a symbolic link** (`BUG-321`). git lists no file below either, so the records
-  the directory held leave the corpus. A `record-directory-replaced` warning notice names each such place and how many records
-  the merge base held below it, by the head's record types or the base's. It is a notice only: the records count as
-  deleted, as before, and no finding or exit code changes.
+- **A record directory made a submodule or a symbolic link** (`BUG-321`). No record below either is examined. A `record-directory-replaced` warning notice names each such place and
+  how many records the merge base held below it, by the head's record types or the base's. It is given when the submodule or link is committed or staged, and for a link that is only made, unless
+  `identity.record-symlink-escapes` is off and its records are still read through it. A repository made in place of the directory and not staged is not one: its records are missing records.
+  It is a notice only: the records count as deleted, as before, and no finding or exit code changes.
 - **During a pending merge** (`MERGE_HEAD` exists, with any number of merge heads) the merge base is
   taken against the pending merge commit, whose parents are `HEAD` and every merge head (`BUG-235`).
   When `<ref>` resolves to one of those merge heads (`--base MERGE_HEAD`, what the pre-commit hook
@@ -1176,7 +1176,8 @@ still states how many records or claims each judged, so a run with no finding sa
 
 On a `--base` run every `diff.decider-required` finding carries `needs` (`MILE-443`): `group`, the gate's decider group;
 `logins`, that group's logins in the order the table lists them; and `resolved_at`, the full id of the commit
-the `authority` table was read from, which is the merge base for the base's table and `HEAD` for the head's. It is the
+the `authority` table was read from, which is the merge base for the base's table and `HEAD` for the head's. `HEAD` is named only when it holds that table
+at the path the caller gave, with links applied as `HEAD` has them. It is the
 object `urzua judge` prints on `status.decider-group-needed`, built by the same code. Under `decider_table: both` each
 finding names its own table's commit.
 
@@ -2179,3 +2180,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` ab3c8267eba7 -> 0c7428403f9c. Reason: check.rs: a base run finds the commit that holds each authority table, for the needs key of diff.decider-required; how it is judged is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Bumped to `0.245`. A record git was told to leave out of the checkout refuses a `--base` run with no actors file too; a record directory the change makes a submodule or a link is named in a `record-directory-replaced` warning notice with how many records it held; a record is read from a submodule where `identity.record-symlink-escapes` is off and a tracked record links into one. **Why:** `BUG-320`, `BUG-321`, and the review of pull request 928. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 0c7428403f9c -> db61ab8776e1. Reason: check.rs: a base run gives a warning notice for a record directory the change makes a submodule or a link, and the refusal says a file is not as committed though nobody edited it; the stages and the rules are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-25 | Bumped to `0.246`. `needs` names `HEAD` only for the table `HEAD` holds at the path the caller gave; a missing record git takes as unchanged refuses as one left out does; a refusal gives each reason once; the `record-directory-replaced` notice is given for a link not yet staged too. **Why:** the review of pull request 936; `MILE-443`, `BUG-320`, `BUG-321`. | **substantive** |
+> | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` db61ab8776e1 -> 706102aad40f. Reason: check.rs: a refusal gives each reason once with five files named, and the notice of a replaced record directory is worked out from the deleted paths without asking git; the stages and the rules are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
