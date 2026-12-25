@@ -344,6 +344,12 @@ pub fn config_tables(config: &urzua_core::config::Config) -> BTreeMap<&'static s
                     .collect()
             })
             .unwrap_or_default();
+        let superseded: Vec<String> = decl
+            .delivery
+            .iter()
+            .filter_map(|d| d.items.as_ref()?.superseded.as_ref())
+            .map(|s| s.status.clone())
+            .collect();
         let narrative = rt.narrative_fields.clone().unwrap_or_default();
         for (table, entries) in [
             ("Values", decl.values.clone()),
@@ -351,6 +357,7 @@ pub fn config_tables(config: &urzua_core::config::Config) -> BTreeMap<&'static s
             ("Success", decl.success.clone()),
             ("Failure", decl.failure.clone()),
             ("Transitions", transitions),
+            ("SupersededStatus", superseded),
             ("Gated", gated),
             ("NarrativeTypes", narrative),
         ] {
