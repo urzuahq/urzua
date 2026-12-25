@@ -330,7 +330,7 @@ failed `full` run (nightly or started by hand), or a failed `publish release` ru
 such a job and the jobs that need it, on the same commit, for at most 10 attempts. It leaves the run alone when any job
 was cancelled for another reason. The unit is `urzuahq/platform`'s, pinned by commit. It holds `actions: write` and
 `checks: read` and checks out nothing. A late re-run of `publish` finishes a draft and never changes a public release.
-The file is a protected path. `rerun_workflow_integration.rs` fails when a workflow it waits for is renamed.
+`rerun_workflow_integration.rs` fails when a workflow it waits for is renamed.
 
 ## `homebrew-tap.yml` — the Homebrew formula (`MILE-217`)
 
