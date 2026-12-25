@@ -9,4 +9,4 @@ closes: [BUG-320, BUG-321, BUG-323]
 
 A refusal for files that are not as committed gives each reason once, with five files named and the rest counted.
 
-`urzua new` sees the numbers taken on other branches when the record directory's name holds a space and the word `tree`, or a line break.
+`urzua new` sees the numbers taken on other branches when the record directory's name holds a space followed by the word `tree`, as `my tree` does, or a line break.
