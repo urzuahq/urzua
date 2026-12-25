@@ -66,6 +66,6 @@ if [ -n "$BASE_REF" ]; then
     echo "::notice::urzua-gate: check --base skips $SKIP_RULES; another check judges it"
     rules_args=(--rules "$selected")
   fi
-  "$BIN" check --base "origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} ${rules_args[@]+"${rules_args[@]}"} >"$out/base.json"
+  "$BIN" check --base "refs/remotes/origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} ${rules_args[@]+"${rules_args[@]}"} >"$out/base.json"
   echo "base_code=$?" >> "$GITHUB_OUTPUT"
 fi
