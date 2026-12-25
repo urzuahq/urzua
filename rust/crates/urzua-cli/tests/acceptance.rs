@@ -93,6 +93,10 @@ struct Case {
     /// list an unmerged file afterwards, or the case is a harness error; not
     /// allowed with `shallow`.
     merge: Option<String>,
+    /// Files a sparse checkout leaves out of the working tree once `commits`
+    /// are made.
+    #[serde(default)]
+    left_out: Vec<String>,
     /// Run in a `--depth 1` clone of the corpus repository once `commits` are
     /// made, so a case can assert how a truncated history is reported.
     #[serde(default)]
@@ -536,6 +540,12 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                     "merge of '{other}' left no unmerged file: it did not stop on a conflict"
                 ));
             }
+        }
+        if !case.left_out.is_empty() {
+            let patterns: Vec<String> = case.left_out.iter().map(|p| format!("!/{p}")).collect();
+            let mut args = vec!["sparse-checkout", "set", "--no-cone", "/*"];
+            args.extend(patterns.iter().map(String::as_str));
+            git(&t, &args)?;
         }
         if case.shallow {
             let clone = PathBuf::from(format!("{}-shallow", t.display()));

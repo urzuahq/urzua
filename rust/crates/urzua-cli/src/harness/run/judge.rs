@@ -12,7 +12,10 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use urzua_core::report::{CouldNotRun, FailureKind, Notice, NoticeSeverity, Report};
+use urzua_core::report::{
+    is_full_commit, CouldNotRun, DetailValue, FailureKind, Finding, Needs, Notice, NoticeSeverity,
+    Report,
+};
 use urzua_core::rules::RULE_STATUS_DECIDER_GROUP_NEEDED;
 
 use super::super::gate;
@@ -369,23 +372,26 @@ fn proposed_findings(
 /// A finding as `check` prints it; a needs-finding gains `needs: {group,
 /// logins, resolved_at}`, or, with no full commit to name, is raised to
 /// `error` without it (RFC-7 section 6).
-fn with_needs(f: &urzua_core::report::Finding) -> Value {
+fn with_needs(f: &Finding) -> Value {
     let mut v = serde_json::to_value(f).expect("a finding serializes");
     if f.rule != RULE_STATUS_DECIDER_GROUP_NEEDED {
         return v;
     }
-    let detail = &v["detail"];
-    let rev = detail["authority_rev"].as_str().unwrap_or_default();
-    if is_full_commit(rev) {
-        v["needs"] = json!({
-            "group": detail["group"],
-            "logins": detail["logins"],
-            "resolved_at": rev,
-        });
-    } else {
-        v["severity"] = json!("error");
+    match needs_of(f) {
+        Some(needs) => v["needs"] = json!(needs),
+        None => v["severity"] = json!("error"),
     }
     v
+}
+
+fn needs_of(f: &Finding) -> Option<Needs> {
+    let detail = f.detail.as_ref()?;
+    match ["group", "logins", "authority_rev"].map(|key| detail.get(key)) {
+        [Some(DetailValue::Text(group)), Some(DetailValue::List(logins)), Some(DetailValue::Text(rev))] => {
+            Needs::resolved(group, logins, rev)
+        }
+        _ => None,
+    }
 }
 
 enum Kind {
@@ -488,10 +494,6 @@ fn guardrail_rule(message: &str) -> String {
         .map_or("harness.editor-hook".to_string(), |(g, _)| {
             format!("harness.{g}")
         })
-}
-
-fn is_full_commit(s: &str) -> bool {
-    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The query, held to RFC-7 section 3: strict in, so a key urzua does not

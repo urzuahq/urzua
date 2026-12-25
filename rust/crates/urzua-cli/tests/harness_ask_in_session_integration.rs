@@ -446,6 +446,9 @@ fn without_the_mode_the_check_says_exactly_what_it_said_before() {
             if let Some(d) = finding["detail"].as_object_mut() {
                 d.remove("authority_rev");
             }
+            if let Some(n) = finding["needs"].as_object_mut() {
+                n.remove("resolved_at");
+            }
         }
         f
     };

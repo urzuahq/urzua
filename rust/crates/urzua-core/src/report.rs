@@ -69,12 +69,41 @@ pub struct Finding {
     /// none; never `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<std::collections::BTreeMap<String, DetailValue>>,
+    /// The group that must approve the change. Omitted, never `null`, when the
+    /// finding names none or no commit holds the table the group is read from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs: Option<Needs>,
     /// What the rule knows that the declared action needs: the variant it is
     /// reporting and the target and value it computed. The rule table turns
     /// this into `suggested_action` (`rules::resolve_action`). Never
     /// serialized.
     #[serde(skip)]
     pub action_source: ActionSource,
+}
+
+/// Who must approve a change: a decider group, its logins, and the full id of
+/// the commit the `authority` table was read from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Needs {
+    pub group: String,
+    pub logins: Vec<String>,
+    pub resolved_at: String,
+}
+
+impl Needs {
+    /// `None` when `resolved_at` is not a full commit id.
+    pub fn resolved(group: &str, logins: &[String], resolved_at: &str) -> Option<Needs> {
+        is_full_commit(resolved_at).then(|| Needs {
+            group: group.to_string(),
+            logins: logins.to_vec(),
+            resolved_at: resolved_at.to_string(),
+        })
+    }
+}
+
+/// Whether `s` is a whole commit id, never a ref name or an abbreviation.
+pub fn is_full_commit(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 impl Finding {
@@ -100,6 +129,7 @@ impl Finding {
             declared_severity: None,
             suggested_action: None,
             detail: None,
+            needs: None,
             action_source,
         }
     }
@@ -2767,6 +2797,7 @@ mod tests {
                 declared_severity: None,
                 suggested_action: None,
                 detail: None,
+                needs: None,
                 action_source: ActionSource::default(),
             }],
             notices: vec![],
@@ -2785,6 +2816,7 @@ mod tests {
             declared_severity: None,
             suggested_action: action,
             detail: None,
+            needs: None,
             action_source: ActionSource::default(),
         })
         .unwrap()

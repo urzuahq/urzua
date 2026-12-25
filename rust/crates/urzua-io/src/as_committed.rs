@@ -196,7 +196,8 @@ impl Reads {
 
     /// The files read whose content is not the committed content beyond line
     /// endings and that nobody edited; in a pushed run also every edit and each of
-    /// `missing`, which the run took for deleted. A file the commit does not hold is
+    /// `missing`, which the run took for deleted, and in any run one of those that
+    /// git was told to leave out or not to look at. A file the commit does not hold is
     /// one in a pushed run when it is one of `records`, the configuration, or was
     /// read to decide a gate or a waiver. A file in a submodule is compared with the
     /// submodule's commit the tree names. A file under a `filter` driver and no other of the attributes, of
@@ -218,10 +219,15 @@ impl Reads {
         let head = Held::new(entries_of(&self.root, "HEAD")?);
         let mut submodules = Submodules::default();
         let mut out: BTreeMap<PathBuf, String> = BTreeMap::new();
-        if self.pushed {
-            for path in missing {
-                if head.entries.contains_key(path) {
-                    out.insert(path.clone(), GONE.to_string());
+        let gone: Vec<&PathBuf> = missing
+            .into_iter()
+            .filter(|path| head.entries.contains_key(*path))
+            .collect();
+        if !gone.is_empty() {
+            let unlisted = unlisted(&self.root)?;
+            for path in gone {
+                if let Some(why) = unlisted.get(path).or(self.pushed.then_some(&GONE)) {
+                    out.insert(path.clone(), why.to_string());
                 }
             }
         }
@@ -239,7 +245,7 @@ impl Reads {
                     }
                     compared.extend(paths);
                 }
-                Err((path, why)) => drop(out.insert(path, why)),
+                Err((path, why)) => drop(out.entry(path).or_insert(why)),
             }
         }
         let differing = differing(&self.root, &head.entries, &compared)?;
@@ -424,6 +430,8 @@ impl Reads {
 }
 
 const GONE: &str = "the commit holds it and the checkout does not";
+const LEFT_OUT: &str = "the commit holds it and the checkout does not, because git was told to leave it out (skip-worktree, as in a sparse checkout): run `git sparse-checkout disable`";
+const ASSUMED: &str = "the commit holds it and the checkout does not, and git was told to take it as unchanged (assume-unchanged): run `git update-index --no-assume-unchanged` with its path";
 const NOT_HELD: &str = "the commit does not hold it";
 const CASE: &str = "the commit holds it under a name that differs by case";
 const LINK: &str = "120000";
@@ -627,6 +635,23 @@ fn keep_committed(
         }
     }
     Ok(())
+}
+
+/// The paths whose absence git was told not to list, and what told it: the index
+/// marks each skip-worktree (`S`) or assume-unchanged (a small letter).
+fn unlisted(root: &Path) -> Result<HashMap<PathBuf, &'static str>, DiscoveryError> {
+    let listed = output(Repo::from(root).git(), &["ls-files", "-v", "-z"], root)?;
+    Ok(listed
+        .split(|b| *b == 0)
+        .filter_map(|entry| {
+            let why = match entry.first()? {
+                b'S' | b's' => LEFT_OUT,
+                tag if tag.is_ascii_lowercase() => ASSUMED,
+                _ => return None,
+            };
+            Some((path_of(entry.get(2..)?), why))
+        })
+        .collect())
 }
 
 fn is_file((mode, _): &(String, String)) -> bool {

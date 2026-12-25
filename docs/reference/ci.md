@@ -54,10 +54,18 @@ would judge that one.
 **Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`. urzua refuses (exit 2) a
 short name that more than one ref answers to, and lists them.
 
-**What is judged is what is committed.** With `--actors` or `--actors-expected`, `check --base` refuses (exit 2) when a
-file it read differs from the commit, or a record is missing or not in it, and names the file: an earlier step that edits a
-record, or a `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`) on one. Line endings do not count, nor
-does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is what is committed").
+**What is judged is what is committed.** `check --base` refuses (exit 2) and names the file when what it reads is not
+what the commit holds. What counts depends on the run:
+
+- Every `--base` run refuses a file whose checkout differs from the commit though nobody edited it, because of a
+  `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`), and a missing record that
+  git was told to leave out, as in a sparse checkout, or to take as unchanged.
+- With `--actors` or `--actors-expected` it also refuses an uncommitted edit to a file it read, a missing record, and a
+  record the commit does not hold: an earlier step that edits or adds a record stops the run. Without them such an edit is
+  judged as it is.
+
+Line endings do not count, nor does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is
+what is committed").
 
 A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
 judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before

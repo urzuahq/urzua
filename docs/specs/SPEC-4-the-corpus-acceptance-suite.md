@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.31'
+Version: '0.32'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:513beade0457a617aaae546c3d41258c0d51b3bae74f5f13e3134301fc4a6c1f, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
+Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:f1492230b65f18ab7cfedeed56dcd79490cde46b1a0ad0c0113bc84f477fc6f3, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
 Author: beauwilliams
 Subject: 'The corpus acceptance suite -- documented bug classes `check` must reproduce against real corpora.'
 Parent: SPEC-1
@@ -377,8 +377,9 @@ Failing cases for rules that had only a clean run or no case, each with a mutati
   record blocked by an unfinished dependency (`sequence.status-agreement`).
 - **`corpus-n` (version bump).** Two specs each gain a substantive revision row after the base commit;
   only the one that leaves `Version` alone is reported (`revision-log.version-bump-required`).
-- **`corpus-o` (who decides).** (One case commits a submodule's pointer under a gated path, with a commit's
-  `submodule` map of path to commit id. One case writes a configuration with the `acceptance` and `protected-paths` guardrails
+- **`corpus-o` (who decides).** (Two cases commit a submodule's pointer, under a gated path and in place of the record
+  directory, with a commit's `submodule` map of path to commit id. One leaves a record out of the checkout, with the case's `left_out` list of
+  paths, which a sparse checkout then excludes. One case writes a configuration with the `acceptance` and `protected-paths` guardrails
   and gives `harness run edit` a write to a record that is a link to a protected file.) A move to `Accepted` authored outside the deciders group, read from an
   actors file in the corpus, is reported, and the same move authored by a decider is not
   (`diff.decider-required`).
@@ -512,3 +513,5 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-12-24 | Bumped to `0.30`. A case's commit may add a submodule's pointer (`submodule`). **Why:** `BUG-315`, which no corpus without one can show. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` d6e12ca68d01 -> 513beade0457. Reason: acceptance.rs lets a case commit a submodule's pointer; a case without one runs as before (BUG-315). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Bumped to `0.31`. `URZUA_BUG_GATE_BASE` defaults to the full ref. **Why:** `BUG-318`: a short name can mean another ref. | **substantive** |
+> | 2026-12-24 | Bumped to `0.32`. A case may leave files out of the checkout (`left_out`). **Why:** `BUG-320`, which no corpus with a full checkout can show. | **substantive** |
+> | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 513beade0457 -> f1492230b65f. Reason: acceptance.rs: a case may leave files out of the checkout; a case without that key runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

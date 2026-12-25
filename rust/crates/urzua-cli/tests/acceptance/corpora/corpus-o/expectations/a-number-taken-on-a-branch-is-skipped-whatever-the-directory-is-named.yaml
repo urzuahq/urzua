@@ -1,0 +1,18 @@
+id: a-number-taken-on-a-branch-is-skipped-whatever-the-directory-is-named
+corpus: corpus-o
+bugs: [BUG-323]
+# The record directory is `my tree`, which the first branch does not have; an
+# unmerged branch holds ADR-2 in it.
+commits:
+  - branch: other
+    write:
+      my tree/ADR-2-b.md: "---\nStatus: Proposed\n---\n# ADR-2: B\n"
+  - branch: feature
+    write:
+      .urzua/config.yaml: "schema_version: 2\nrecord_types:\n  adr:\n    dir: my tree\n    required_fields: [Status]\n"
+      my tree/ADR-1-a.md: "---\nStatus: Proposed\n---\n# ADR-1: A\n"
+invocation: [new, adr, "Next"]
+expect_exit: 0
+expect_json:
+  - {at: /display_number, equals: 3}
+mutation_exempt: new runs no rule, so there is none to switch off.

@@ -78,8 +78,12 @@ change that did not touch it.
 - **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
   than its commit, though nobody edited it, because of a git attribute. The error names the file and the reason.
   Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
+  A missing record that git was told to leave out of the checkout, as a sparse checkout does, or to take as unchanged is
+  refused the same way, with the git command that puts it right.
   With `--actors` or `--actors-expected` the run judges a pushed commit, so an uncommitted edit to a file it reads is
   refused too; leave both out to judge edits.
+- **A record directory made a submodule or a symbolic link** gives a `record-directory-replaced` warning notice with the
+  directory and how many records it held, since none of them is examined any more.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.
@@ -187,6 +191,7 @@ change that did not touch it.
 | `message` | What is wrong, in a sentence. |
 | `waived` | Present only on a finding a [waiver](waivers-and-drift.md) covers: the waiver record's path. A waived finding stays in the report and does not block. |
 | `detail` | Present on a finding whose rule computed values worth reading apart from `message`. `status.delivery-agreement` and `claim.status-agreement` carry `record`, `stated_status`, `computed_status` (or `claimed_status`) and, where the finding offers one, `repair_command`. |
+| `needs` | On `diff.decider-required` findings of a `--base` run: `group`, `logins` and `resolved_at`, who must approve the change. See [below](#who-must-approve-needs). |
 | `suggested_action` | Present when the fix is mechanical enough to name: a `kind` (`edit-field`, `edit-config`, `edit-section`, `run-command`, ...), an `op` (`set`, `add`, ...) and a `target` saying which file, field, section or config key. A program can act on it without reading `message`. |
 
 ### A gated status move: `status.decider-group-needed`
@@ -249,6 +254,29 @@ deleting `authority` in the change hides this rule, as it does `diff.decider-req
 
 One gated move a record makes under two gates is two findings. A consumer reads `detail` and
 never parses `message`.
+
+### Who must approve: `needs`
+
+Every `diff.decider-required` finding of a `--base` run says who must approve the change, with or without
+`--actors`:
+
+```json
+"needs": {
+  "group": "maintainers",
+  "logins": ["alice", "bob"],
+  "resolved_at": "3f1c0d2e9b7a4c5d6e8f0a1b2c3d4e5f60718293"
+}
+```
+
+`resolved_at` is the full id of the commit the `authority` table was read from: the merge base for the base's
+table, `HEAD` for the head's, when it holds that table at the path you gave. Under `decider_table: both` one gate can give two findings, and each names its
+own table's commit. A path under two gates gives a finding for each group.
+
+There is no `needs` where no commit holds the table that was judged: one with an uncommitted edit, or one
+from a file outside the repository or that git does not track. An uncommitted edit elsewhere in the configuration
+file leaves the table as the commit has it, so `needs` stays.
+
+`urzua judge` prints the same object on `status.decider-group-needed` ([judge.md](judge.md)).
 
 ## Reading a report in a script
 
