@@ -53,7 +53,7 @@ const RECORDS: [(&str, &str, &str); 6] = [
     ("c1", "condition", "COND-0001"),
 ];
 const ITEMS: [&str; 2] = ["i1", "i2"];
-const ITEM_STATES: [&str; 4] = ["open", "specified", "delivered", "waived"];
+const ITEM_STATES: [&str; 5] = ["open", "specified", "delivered", "waived", "superseded"];
 const HOLDERS: [&str; 2] = ["m1", "b1"];
 
 fn type_of(rec: &str) -> &'static str {
@@ -532,6 +532,7 @@ fn item_clause(item: &str) -> &'static str {
         "specified" => " — evidence: spec:notes/design.md",
         "delivered" => " — evidence: code:src/lib.rs",
         "waived" => " — waived: not-applicable -- not needed in this fixture",
+        "superseded" => " — waived: superseded-by-decision (ADR-1) -- a decision replaced it",
         other => panic!("item state {other}"),
     }
 }
@@ -568,6 +569,11 @@ fn delivery_kind(message: &str) -> &'static str {
         "partial-not-started"
     } else if message.contains("add the evidence that delivered it") {
         "success-unevidenced"
+    } else if message.contains("a decision superseded it; set") {
+        "delivered-then-superseded"
+    } else if message.contains("which says a decision superseded the delivered work, but not every")
+    {
+        "superseded-without-supersession"
     } else {
         panic!("a status.delivery-agreement variant the spec does not model: {message}")
     }
@@ -666,6 +672,24 @@ fn scripted_run() -> Driver<'static> {
     assert!(d.fix_apply(), "fix wrote nothing for a delivered milestone");
     d.set_item(1, "open");
     assert!(!d.fix_apply(), "fix downgraded a Done milestone");
+    d.set_item(0, "superseded");
+    for other in ["waived", "delivered", "open"] {
+        d.set_item(1, other);
+        assert!(!d.fix_apply(), "fix superseded beside a {other} item");
+        assert!(d.attempt("m1", "Superseded", "agent"));
+        assert!(!d.fix_apply(), "fix moved a Superseded milestone");
+        assert!(!d.attempt("m1", "Done", "agent"));
+        assert!(d.attempt("m1", "InProgress", "agent"));
+        assert!(!d.attempt("m1", "Superseded", "agent"));
+        assert!(d.attempt("m1", "Done", "agent"));
+    }
+    d.set_item(1, "superseded");
+    assert!(
+        d.fix_apply(),
+        "fix wrote nothing for a superseded milestone"
+    );
+    assert_eq!(d.state.status["m1"], "Superseded");
+    assert!(!d.fix_apply(), "a second fix --apply wrote again");
     assert!(d.attempt("b1", "Open", "agent"));
     d.set_evidence("delivered");
     d.set_blocked("b1", "c1");
@@ -700,6 +724,7 @@ fn lifecycle_engine_runs_conform() {
     let Some(es) = everystate() else { return };
     let out = common::TempDir::new("urzua-lifecycle-traces");
     let mut totals: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut kinds: BTreeSet<String> = BTreeSet::new();
     let names: Vec<String> = std::iter::once("scripted".to_string())
         .chain((1..=8u64).map(|seed| format!("seed-{seed}")))
         .collect();
@@ -743,6 +768,7 @@ fn lifecycle_engine_runs_conform() {
             let state = &v["state"];
             for kind in state["verdict"].as_object().unwrap().values() {
                 if kind != "none" {
+                    kinds.insert(kind.as_str().unwrap().to_string());
                     *totals.entry("observed delivery findings").or_default() += 1;
                 }
             }
@@ -769,6 +795,12 @@ fn lifecycle_engine_runs_conform() {
             >= 3
     );
     assert!(totals.get("observed stale reports").copied().unwrap_or(0) >= 1);
+    for kind in [
+        "delivered-then-superseded",
+        "superseded-without-supersession",
+    ] {
+        assert!(kinds.contains(kind), "no run observed {kind}: {kinds:?}");
+    }
     println!("{}\nsteps: {totals:#?}", summary.join("\n"));
 }
 

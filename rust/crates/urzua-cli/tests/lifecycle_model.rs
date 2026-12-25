@@ -56,7 +56,7 @@ fn lifecycle_spec_agrees_with_config() {
         );
     }
     println!(
-        "compared Values, Initial, Success, Failure, Transitions, Gated, FixtureGated and NarrativeTypes for {} types: {:?}",
+        "compared Values, Initial, Success, Failure, Transitions, SupersededStatus, Gated, FixtureGated and NarrativeTypes for {} types: {:?}",
         types.len(),
         types.keys().collect::<Vec<_>>()
     );
@@ -67,16 +67,32 @@ fn lifecycle_spec_agrees_with_config() {
 #[test]
 fn lifecycle_agreement_reports_a_planted_disagreement() {
     let text = read(&repo_root().join(".urzua/config.yaml"));
-    let reopen = "        Done: [\"Planned\", \"InProgress\"]\n";
+    let reopen = "        Done: [\"Planned\", \"InProgress\", \"Superseded\"]\n";
     assert!(text.contains(reopen), "the milestone reopen line moved");
-    let mutated = urzua_core::config::parse(&text.replace(reopen, "        Done: [\"Planned\"]\n"))
-        .expect("the mutated config loads");
+    let mutated = urzua_core::config::parse(
+        &text.replace(reopen, "        Done: [\"Planned\", \"Superseded\"]\n"),
+    )
+    .expect("the mutated config loads");
     let tla = read(&spec_path());
     let found = disagreements(&tla, &mutated);
     assert!(
         found
             .iter()
             .any(|p| p.starts_with("Transitions[milestone]")),
+        "{found:?}"
+    );
+
+    let line = "    milestone |-> {\"Superseded\"},\n";
+    assert!(
+        tla.contains(line),
+        "the SupersededStatus milestone line moved"
+    );
+    let forgotten = tla.replace(line, "    milestone |-> {},\n");
+    let found = disagreements(&forgotten, &repo_config());
+    assert!(
+        found
+            .iter()
+            .any(|p| p.starts_with("SupersededStatus[milestone]")),
         "{found:?}"
     );
 
@@ -215,7 +231,7 @@ fn lifecycle_every_success_status_is_reached_without_a_finding() {
         }
     }
     assert!(unreached.is_empty(), "no clean success: {unreached:?}");
-    assert_eq!(count, 7, "success statuses examined");
+    assert_eq!(count, 8, "success statuses examined");
     println!("{count} success statuses, each reached with no delivery finding");
 }
 
@@ -296,6 +312,8 @@ fn lifecycle_broken_variants_are_caught() {
         "FixNeverDowngrades",
         "FixIdempotent",
         "StaleIsReported",
+        "SupersessionIsReported",
+        "FixMovesToSuperseded",
         "NoCleanSuccess",
     ] {
         assert!(
