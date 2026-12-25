@@ -4,6 +4,25 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.3 (2026-12-25)
+
+### Features
+
+- Every `diff.decider-required` finding of `check --base` carries `needs`: the decider group that must approve the change, its logins, and the full id of the commit the `authority` table was read from. It is the object `urzua judge` prints on `status.decider-group-needed`. It is left out where no commit holds the table that was judged, such as one with an uncommitted edit. No severity, message or exit code changes.
+
+### Fixes
+
+- The gate action passes the base branch to `urzua check --base` by its full name, `refs/remotes/origin/<branch>`, so a tag or a branch with the short name cannot stop a pull request run, and the base is the right one with an older `version` too.
+
+#### `check --base` no longer passes over records in silence:
+
+- A committed record that is missing because git was told to leave it out of the checkout, as a sparse checkout does, or to take it as unchanged, is refused (exit 2) in a local run too. The error names the record and the git command that puts it right.
+- A change that makes a directory of records a submodule or a symbolic link gets a `record-directory-replaced` warning notice with the directory and how many records it held.
+
+A refusal for files that are not as committed gives each reason once, with five files named and the rest counted.
+
+`urzua new` sees the numbers taken on other branches when the record directory's name holds a space followed by the word `tree`, as `my tree` does, or a line break.
+
 ## 0.5.2 (2026-12-24)
 
 ### Features
