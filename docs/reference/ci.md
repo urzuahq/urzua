@@ -102,7 +102,7 @@ it, use the `binary` input: build urzua in an earlier step and pass its path.
 2. Checks the checkout has the history drift reads. A shallow checkout fails the job with that
    reason, because drift detection would otherwise read as clean. With `base-ref` it also fetches
    the base branch as `origin/<base-ref>`.
-3. Runs `urzua check`, and when `base-ref` is set, `urzua check --base origin/<base-ref>`. Both are
+3. Runs `urzua check`, and when `base-ref` is set, `urzua check --base refs/remotes/origin/<base-ref>`. Both are
    always run and both are reported before the verdict.
 4. Reports. Each open finding becomes an inline annotation (`error` as an error, `warning` as a
    warning, `info` as a notice), and one summary comment on the pull request is created and then
@@ -125,7 +125,7 @@ posted on every run.
 | `sha256` | none | Optional sha256 of the release archive for this platform, checked in addition to the attestation. |
 | `repository` | `urzuahq/urzua` | The repository the release and its attestation come from. |
 | `binary` | none | Path to an already-built `urzua`, used instead of installing a release. |
-| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
+| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base refs/remotes/origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
 | `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`: a gate triggered from `issue_comment` or `workflow_run` must pass `pr-number` explicitly or the run is unmarked. |
 | `skip-rules` | none | Comma-separated rule ids the `check --base` run leaves out, for a rule another required check judges. The run is narrowed with `--rules` to every rule the whole-tree run enabled except these, so the report's `rules_selected` names what ran; an id that is no rule of the run fails the gate as not run. urzua's own CI skips `diff.decider-required`, which its `decider gate` check judges with the base branch's build. |

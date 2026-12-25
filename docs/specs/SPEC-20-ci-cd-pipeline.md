@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
+Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
 Date: 2026-09-10
-Version: '0.39'
+Version: '0.40'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -92,7 +92,7 @@ workflow file.
   - **`build`**: `cargo build --release --locked`; `make rule-table-check` (the `SPEC-2` rule table is
     current); a fetch of the pull-request head refs into a private namespace, which
     `identity.open-pr-collision` reads (`ADR-93`; `check` never fetches); the **urzua gate** action over
-    the binary just built: `urzua check`, and on a pull request `urzua check --base origin/<base>`, with
+    the binary just built: `urzua check`, and on a pull request `urzua check --base refs/remotes/origin/<base>`, with
     `skip-rules: diff.decider-required`: the `--base` run is narrowed with `--rules` to every rule the
     whole-tree run enabled except that one, which `decider gate` judges with the base branch's build
     (`BUG-265`, `BUG-295`). Findings are reported as annotations and one updating comment. `base-ref` is the
@@ -163,7 +163,7 @@ workflow file.
   event's merge ref) under `head/`, builds the base branch's urzua (`cargo build --release --locked`,
   restoring the `release` cache without writing it), copies the base branch's `.urzua/config.yaml` out of
   the checkout, and runs `.github/scripts/base-authority-gate.sh` on the head checkout: `urzua --config
-  <base config> check --base origin/<base> --rules diff.decider-required,<the record-reading rules>`, with
+  <base config> check --base refs/remotes/origin/<base> --rules diff.decider-required,<the record-reading rules>`, with
   the pull request's actors file (none in a merge queue, so a gated change is judged unproven). A run
   whose checkout is not the head the actors file names (a push landed after the event) fails; the newer
   head's own run decides. The head's configuration is never loaded, so one the base build cannot parse is
@@ -496,3 +496,5 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-24 | Bumped to `0.39`. `make ci` checks against the full ref. **Why:** `BUG-318`: a short name can mean another ref. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/scripts/base-authority-gate.sh` 57e12f714320 -> c20c64df89bd, `.github/scripts/base-authority-gate.test.sh` 95c212fee414 -> 8c2d6c776450. Reason: base-authority-gate.sh names the base by its full ref in its three git and urzua calls, and its test expects that command line; what the gate judges and when it fails is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/scripts/base-authority-gate.sh` c20c64df89bd -> 0158097b2958. Reason: base-authority-gate.sh: one comment reworded; the script does the same **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-25 | Bumped to `0.40`. The gate action and the base authority gate name the base branch in full, `refs/remotes/origin/<base>`; both commands above say so. **Why:** a tag or a branch with the short name makes 0.5.2 refuse the run (`BUG-318`); the maintainer applied the action's change on 2026-12-25. | **substantive** |
+> | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` bdf072195e2b -> 0cea617c1ea1. Reason: the gate action passes the base branch as refs/remotes/origin/<branch> instead of origin/<branch>: run-check.sh and action.yml, the name test.sh expects, and ci.md where it quotes the command; the steps, inputs and results these records describe are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

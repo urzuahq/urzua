@@ -6,7 +6,7 @@ Track: accountability-identity
 Implements:
 Depends-on: MILE-375
 Blocked-on: —
-Realized-by: code:.github/actions/urzua-gate/run-check.sh@sha256:fd241b49f864f89edc0d02944946a2ae5ad663b30c7736a0764d34a03c437251, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c
+Realized-by: code:.github/actions/urzua-gate/run-check.sh@sha256:b2a32d4bcb0c6071fad0573350e4bdc9748111604a81428b58da73092d687c15, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d
 ---
 # 419 — The gate action passes --actors-expected on a pull-request run
 
@@ -20,9 +20,9 @@ MILE-375 added `require_evidence: expected` and the `--actors-expected` flag to 
 
 ## Done means
 
-- In `.github/actions/urzua-gate/action.yml`, a run with `actors: "true"` and a pull request number calls `check --base` with `--actors-expected`, and a run with no pull request number calls it without; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:fd241b49f864f89edc0d02944946a2ae5ad663b30c7736a0764d34a03c437251, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c
-- A run with `actors: "false"` and a pull request number calls `check --base` with `--actors-expected` too, and a helper the step runs that cannot run never leaves a pull-request run unmarked; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:fd241b49f864f89edc0d02944946a2ae5ad663b30c7736a0764d34a03c437251, test:.github/actions/urzua-gate/test.sh@sha256:bdf072195e2b689eaabee6302cfbe914505181acfb4df0bd9affa07b59fb2c0c
-- `docs/reference/ci.md` names the action release that passes the flag. — evidence: code:docs/reference/ci.md@sha256:846150740847bcccc82e3c08b40f8a619348270099222509298f50dac06f5ebd
+- In `.github/actions/urzua-gate/action.yml`, a run with `actors: "true"` and a pull request number calls `check --base` with `--actors-expected`, and a run with no pull request number calls it without; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:b2a32d4bcb0c6071fad0573350e4bdc9748111604a81428b58da73092d687c15, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d
+- A run with `actors: "false"` and a pull request number calls `check --base` with `--actors-expected` too, and a helper the step runs that cannot run never leaves a pull-request run unmarked; `make gate-action-test` covers both. — evidence: code:.github/actions/urzua-gate/run-check.sh@sha256:b2a32d4bcb0c6071fad0573350e4bdc9748111604a81428b58da73092d687c15, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d
+- `docs/reference/ci.md` names the action release that passes the flag. — evidence: code:docs/reference/ci.md@sha256:817b7a2f4757ddab271971a9010840b6e3a32b38e5d07332d08291e5b2e78ac4
 
 > **Revision log**
 >
@@ -48,3 +48,4 @@ MILE-375 added `require_evidence: expected` and the `--actors-expected` flag to 
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `docs/reference/ci.md` 933bff4fe5ec -> a29d6fa9cd89. Reason: ci.md gained text on the working directory, the full ref and committed content; the part on --actors-expected is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `docs/reference/ci.md` a29d6fa9cd89 -> 94499816a48c. Reason: ci.md: the paragraphs on naming the base and on committed content were reworded; the part this record is about is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `docs/reference/ci.md` 94499816a48c -> 846150740847. Reason: ci.md: one sentence on committed content now says which files not in the commit refuse; the part this record is about is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/run-check.sh` fd241b49f864 -> b2a32d4bcb0c, `.github/actions/urzua-gate/test.sh` bdf072195e2b -> 0cea617c1ea1, `docs/reference/ci.md` 846150740847 -> 817b7a2f4757. Reason: the gate action passes the base branch as refs/remotes/origin/<branch> instead of origin/<branch>: run-check.sh and action.yml, the name test.sh expects, and ci.md where it quotes the command; the steps, inputs and results these records describe are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
