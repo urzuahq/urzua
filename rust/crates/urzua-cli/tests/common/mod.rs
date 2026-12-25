@@ -74,6 +74,35 @@ pub fn command_with_stub_gh(program: impl AsRef<std::ffi::OsStr>) -> std::proces
     command
 }
 
+/// Runs `check` as on a pushed commit whose parent is `HEAD`: every edit is
+/// committed on a detached head first, `check` gets the id of the commit before,
+/// and afterwards the edits are staged and the branch is back where it was. A run
+/// with `--actors` refuses an edit nobody committed. The actors file a test writes
+/// into the repository is left out.
+pub fn pushed<T>(dir: &Path, check: impl FnOnce(&str) -> T) -> T {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("run git");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let before = git(&["rev-parse", "HEAD"]);
+    let branch = git(&["rev-parse", "--symbolic-full-name", "HEAD"]);
+    git(&["checkout", "-q", "--detach"]);
+    git(&["add", "-A", "--", ":/", ":(exclude,top)actors.json"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "pushed"]);
+    let out = check(&before);
+    git(&["reset", "-q", "--soft", &before]);
+    if branch != "HEAD" {
+        git(&["symbolic-ref", "HEAD", &branch]);
+    }
+    out
+}
+
 /// A fresh, empty directory under the system temp dir, removed when dropped.
 ///
 /// The name is `<label>-<pid>-<n>`: unique per process and per call, so two

@@ -90,3 +90,20 @@ fn the_refusal_at_its_default_or_raised_says_nothing() {
         assert!(found.is_empty(), "{name}: {report}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_gate_on_a_configuration_that_is_a_link_must_cover_the_file_it_leads_to() {
+    let both = GATED.replace(
+        "\".urzua/config.yaml\"",
+        "\".urzua/config.yaml\", \"conf/urzua.yaml\"",
+    );
+    for (name, authority, status) in [("link-only", GATED, "warn"), ("both-ends", &both, "ok")] {
+        let dir = repo(name, Some("off"), authority);
+        std::fs::create_dir_all(dir.join("conf")).unwrap();
+        std::fs::rename(dir.join(".urzua/config.yaml"), dir.join("conf/urzua.yaml")).unwrap();
+        std::os::unix::fs::symlink("../conf/urzua.yaml", dir.join(".urzua/config.yaml")).unwrap();
+        let (report, found) = checks(&dir);
+        assert_eq!(found[0]["status"], status, "{name}: {report}");
+    }
+}

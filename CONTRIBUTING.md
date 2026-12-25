@@ -51,7 +51,7 @@ carries no reason and fails `diff.pin-changed-unattested`.
 3. Run `urzua fix --rebaseline`. It lists every pin that is still stale; re-pin each with
    `urzua fix --rebaseline --apply --ids <record> --actor agent --reason "<what changed in the pinned code>"`,
    after reading the diff of the pinned file. The reason says what changed, not that the pin was stale.
-4. Run `urzua check` and `urzua check --base origin/main`; the second lists every pin recomputed on
+4. Run `urzua check` and `urzua check --base refs/remotes/origin/main`; the second lists every pin recomputed on
    merge so a reviewer can confirm it.
 
 A pin scoped to the symbol a record is about (`path#symbol`) goes stale only when that symbol

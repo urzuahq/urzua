@@ -212,6 +212,118 @@ fn mask_tests(b: &mut [u8]) -> Vec<String> {
     mods
 }
 
+/// Files read without `urzua_io::read_to_string`, `read_bytes` or
+/// `sha256_hex_of_file`, which note a read so that a `check --base` run can compare
+/// it with the commit: how many calls each file makes, and why none of them reads a
+/// repository file for `check`.
+const DIRECT_READS: &[(&str, usize, &str)] = &[
+    (
+        "urzua-cli/src/base_config.rs",
+        1,
+        "a file the repository only links to",
+    ),
+    (
+        "urzua-cli/src/commands/check.rs",
+        1,
+        "the caller's actors file",
+    ),
+    (
+        "urzua-cli/src/discovery.rs",
+        1,
+        "the configuration, read before the watch and noted by it",
+    ),
+    (
+        "urzua-cli/src/scope_cache.rs",
+        1,
+        "urzua's own cache in the git directory",
+    ),
+];
+
+/// Commands and hooks that are not `check`, and `urzua-io`, which holds the
+/// noting readers.
+const NOT_THE_CHECK_PATH: &[&str] = &[
+    "urzua-cli/src/harness/",
+    "urzua-cli/src/commands/doctor",
+    "urzua-cli/src/commands/hooks",
+    "urzua-cli/src/commands/init",
+    "urzua-cli/src/commands/merge_pins.rs",
+    "urzua-cli/src/commands/migrate",
+    "urzua-cli/src/commands/new",
+    "urzua-cli/src/commands/refs.rs",
+    "urzua-io/src/",
+];
+
+/// The modules below `harness/` that `check` calls.
+const HARNESS_IN_CHECK: &[&str] = &[
+    "urzua-cli/src/harness/protected_judge.rs",
+    "urzua-cli/src/harness/receipt.rs",
+];
+
+fn direct_reads(src: &str) -> usize {
+    let mut masked = blank(src);
+    mask_tests(&mut masked);
+    let text = String::from_utf8_lossy(&masked).into_owned();
+    [
+        "fs::read(",
+        "fs::read_to_string(",
+        "File::open(",
+        "OpenOptions::new(",
+    ]
+    .iter()
+    .map(|call| text.matches(call).count())
+    .sum()
+}
+
+/// Every production source file outside a test module, by its path below `crates`.
+fn production_sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for krate in std::fs::read_dir(&crates).unwrap() {
+        let src = krate.unwrap().path().join("src");
+        if src.is_dir() {
+            rust_files(&src, &mut files);
+        }
+    }
+    files.sort();
+    files
+        .into_iter()
+        .filter(|f| {
+            !f.components().any(|c| {
+                ["judged_corpus", "tests.rs"]
+                    .iter()
+                    .any(|t| c.as_os_str() == *t)
+            })
+        })
+        .map(|f| {
+            let rel = f.strip_prefix(&crates).unwrap().to_string_lossy();
+            (rel.replace('\\', "/"), std::fs::read_to_string(&f).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn the_check_path_reads_files_in_one_place() {
+    let mut wrong = Vec::new();
+    for (rel, src) in production_sources() {
+        let elsewhere = NOT_THE_CHECK_PATH.iter().any(|p| rel.starts_with(p));
+        if elsewhere && !HARNESS_IN_CHECK.contains(&rel.as_str()) {
+            continue;
+        }
+        let allowed = DIRECT_READS.iter().find(|(f, _, _)| *f == rel);
+        let (have, want) = (direct_reads(&src), allowed.map_or(0, |(_, n, _)| *n));
+        if have != want {
+            wrong.push(format!("{rel}: {have} direct read(s), {want} known"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "read a repository file through urzua_io, so a --base run compares it with the \
+         commit, or say in DIRECT_READS why it is not one: {wrong:#?}"
+    );
+    let planted = "fn f() { std::fs::read_to_string(p); std::fs::File::open(p); }";
+    assert_eq!(direct_reads(planted), 2);
+}
+
 /// Violations in one file's production code, and its out-of-line test modules.
 fn scan_source(rel: &str, src: &str) -> (Vec<String>, Vec<String>) {
     let mut masked = blank(src);

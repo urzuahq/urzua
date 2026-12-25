@@ -1379,10 +1379,7 @@ pub(crate) struct InitContext<'a> {
 
 impl InitContext<'_> {
     pub(crate) fn relative_config_path(&self) -> PathBuf {
-        self.config_path
-            .strip_prefix(self.repo_root)
-            .unwrap_or(self.config_path)
-            .to_path_buf()
+        crate::repo_path::shown(self.repo_root, self.config_path)
     }
 }
 

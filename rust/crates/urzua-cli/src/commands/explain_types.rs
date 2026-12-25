@@ -198,10 +198,7 @@ pub(crate) fn build(
     if let Value::Object(m) = &mut body {
         m.entry("types").or_insert_with(|| json!([]));
     }
-    let config = ws
-        .config_path
-        .strip_prefix(&ws.repo_root)
-        .unwrap_or(&ws.config_path)
+    let config = crate::repo_path::shown(&ws.repo_root, &ws.config_path)
         .to_string_lossy()
         .replace('\\', "/");
     Ok(ExplainTypesReport {

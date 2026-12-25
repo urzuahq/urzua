@@ -1,7 +1,7 @@
 # NNNN — Title
 
 > Stable-Id: assigned by `urzua new`; never written by hand
-> Status: Planned | InProgress | Done | WontDo
+> Status: Planned | InProgress | Done | WontDo | Superseded
 > Phase: the phase number this milestone belongs to
 > Track: track-name
 > Priority: P2 | P0 | P1 | P3

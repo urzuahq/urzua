@@ -62,6 +62,10 @@ struct Case {
     #[serde(default)]
     setup: Vec<Vec<String>>,
     invocation: Vec<String>,
+    /// What the invocation reads on standard input, for a command that takes a
+    /// proposal or a request there. Absent: nothing.
+    #[serde(default)]
+    stdin: String,
     expect_exit: i32,
     #[serde(default)]
     expect_stdout_contains: Vec<String>,
@@ -89,6 +93,10 @@ struct Case {
     /// list an unmerged file afterwards, or the case is a harness error; not
     /// allowed with `shallow`.
     merge: Option<String>,
+    /// Files a sparse checkout leaves out of the working tree once `commits`
+    /// are made.
+    #[serde(default)]
+    left_out: Vec<String>,
     /// Run in a `--depth 1` clone of the corpus repository once `commits` are
     /// made, so a case can assert how a truncated history is reported.
     #[serde(default)]
@@ -157,6 +165,10 @@ struct Commit {
     /// Symlinks to create, path to link target (as written in the link).
     #[serde(default)]
     symlink: std::collections::BTreeMap<String, String>,
+    /// Submodule pointers to commit, path to commit id. The submodule itself is
+    /// an empty directory, as a checkout that does not fetch it leaves it.
+    #[serde(default)]
+    submodule: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -509,6 +521,11 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                 std::os::unix::fs::symlink(target, &to).map_err(|e| e.to_string())?;
             }
             git(&t, &["add", "-A"])?;
+            for (p, id) in &c.submodule {
+                std::fs::create_dir_all(t.join(p)).map_err(|e| e.to_string())?;
+                let entry = format!("160000,{id},{p}");
+                git(&t, &["update-index", "--add", "--cacheinfo", &entry])?;
+            }
             git(&t, &["commit", "-q", "-m", &format!("change {}", n + 1)])?;
         }
         if let Some(other) = &case.merge {
@@ -523,6 +540,12 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                     "merge of '{other}' left no unmerged file: it did not stop on a conflict"
                 ));
             }
+        }
+        if !case.left_out.is_empty() {
+            let patterns: Vec<String> = case.left_out.iter().map(|p| format!("!/{p}")).collect();
+            let mut args = vec!["sparse-checkout", "set", "--no-cone", "/*"];
+            args.extend(patterns.iter().map(String::as_str));
+            git(&t, &args)?;
         }
         if case.shallow {
             let clone = PathBuf::from(format!("{}-shallow", t.display()));
@@ -552,6 +575,21 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
             .current_dir(&cwd)
             .output()
             .map_err(|e| e.to_string())
+    };
+    let run_case = |args: &[String]| {
+        if case.stdin.is_empty() {
+            return run(args);
+        }
+        let mut child = common::urzua()
+            .args(args)
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        common::write_stdin(&mut child, &case.stdin);
+        child.wait_with_output().map_err(|e| e.to_string())
     };
     for step in &case.setup {
         let out = run(step)?;
@@ -585,10 +623,10 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
     // Runs over this repository in place are read-only and many cases ask the
     // same question, so an identical (config, invocation) is run once.
     let shared = case.corpus == "@repo" && case.setup.is_empty();
-    let key = format!("{mutate:?}|{invocation:?}");
+    let key = format!("{mutate:?}|{invocation:?}|{}", case.stdin);
     let out: (Option<i32>, String) = if shared {
         let cell = repo_runs().lock().unwrap().entry(key).or_default().clone();
-        cell.get_or_init(|| match run(&invocation) {
+        cell.get_or_init(|| match run_case(&invocation) {
             Ok(o) => (
                 o.status.code(),
                 String::from_utf8_lossy(&o.stdout).to_string(),
@@ -597,7 +635,7 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         })
         .clone()
     } else {
-        let o = run(&invocation)?;
+        let o = run_case(&invocation)?;
         (
             o.status.code(),
             String::from_utf8_lossy(&o.stdout).to_string(),

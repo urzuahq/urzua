@@ -49,7 +49,7 @@ inputs:
   base-ref:
     description: >-
       The pull request's base branch name. When set, also runs
-      `urzua check --base origin/<base-ref>`. Leave empty outside pull requests.
+      `urzua check --base refs/remotes/origin/<base-ref>`. Leave empty outside pull requests.
       When empty on a `merge_group` event, the action uses the merge queue's
       base branch instead; a value set here always wins.
     required: false
@@ -179,7 +179,7 @@ runs:
       run: |
         set -uo pipefail
         args=(check "$DIR/check.json" "$CHECK_CODE")
-        [ -n "$BASE_REF" ] && args+=("check --base origin/$BASE_REF" "$DIR/base.json" "$BASE_CODE")
+        [ -n "$BASE_REF" ] && args+=("check --base refs/remotes/origin/$BASE_REF" "$DIR/base.json" "$BASE_CODE")
         annotations="$("$GITHUB_ACTION_PATH/render.sh" "$DIR/comment.md" "${args[@]}")"
         [ "$ANNOTATE" = "true" ] && [ -n "$annotations" ] && printf '%s\n' "$annotations"
         cat "$DIR/comment.md" >> "$GITHUB_STEP_SUMMARY"

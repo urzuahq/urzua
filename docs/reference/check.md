@@ -7,7 +7,7 @@ It never writes.
 urzua check                      # every tracked record
 urzua check docs/adr             # only the records below a directory
 urzua check docs/adr/ADR-3-x.md  # one file
-urzua check --base origin/main   # only what changed since the merge base with a ref
+urzua check --base refs/remotes/origin/main   # only what changed since the merge base with a ref
 ```
 
 ## What is examined
@@ -62,6 +62,28 @@ change that did not touch it.
   hide the dangling reference it leaves behind.
 - **References still resolve against the whole tracked corpus**, not just the changed files.
 - **A change to the config examines every record.** `scope.whole_corpus_reason` says so.
+- **The base's configuration is read from the base, or the run refuses.** When the base has the configuration and it
+  cannot be read, the report is `not-run` (exit 2) and names the cause, whether or not anything is gated. A file the
+  repository only links to (outside it, or in a submodule) is judged as it is while the change leaves the way to it
+  alone. Text that can be read but does not load refuses only where the head or the base may gate something. A base
+  with nothing at the `--config` path is judged by its default configuration beside the head's, where that declares
+  `authority`. A base with no configuration, or no `authority`, is judged by the head's table, and a `--config` file
+  outside the repository is judged as given. The notices that say so appear only when the head's configuration
+  declares `authority` or enables `diff.decider-required`. `SPEC-3`, "Reading the base's configuration", has every step.
+- **Run at the repository's root and give `--config` an absolute path.** A relative one is refused when the change may
+  have moved the directory urzua runs in or a place on the way to the file, and not every such change can be seen.
+- **A base name has to mean one thing.** A short name such as `origin/main` that more than one ref answers to, or a ref
+  and a commit id, is refused (exit 2) with the matches listed. A full ref (`refs/remotes/origin/main`) and a whole
+  commit id always mean what they say; use one of them in scripts.
+- **What is judged is what is committed.** The run is `not-run` when a file it read is checked out with other content
+  than its commit, though nobody edited it, because of a git attribute. The error names the file and the reason.
+  Line endings do not count, and neither does evidence under a filter driver of which only the hash is taken (LFS).
+  A missing record that git was told to leave out of the checkout, as a sparse checkout does, or to take as unchanged is
+  refused the same way, with the git command that puts it right.
+  With `--actors` or `--actors-expected` the run judges a pushed commit, so an uncommitted edit to a file it reads is
+  refused too; leave both out to judge edits.
+- **A record directory made a submodule or a symbolic link** gives a `record-directory-replaced` warning notice with the
+  directory and how many records it held, since none of them is examined any more.
 - **An empty diff is `ok`**, with an info notice (subject `scope`) saying no record was examined, not `not-run`.
   When a diff rule judged a changed path that is not a record (a protected path under an `authority` gate, say),
   the notice says how many, and `files_examined` counts them: the run examined those files.
@@ -169,6 +191,7 @@ change that did not touch it.
 | `message` | What is wrong, in a sentence. |
 | `waived` | Present only on a finding a [waiver](waivers-and-drift.md) covers: the waiver record's path. A waived finding stays in the report and does not block. |
 | `detail` | Present on a finding whose rule computed values worth reading apart from `message`. `status.delivery-agreement` and `claim.status-agreement` carry `record`, `stated_status`, `computed_status` (or `claimed_status`) and, where the finding offers one, `repair_command`. |
+| `needs` | On `diff.decider-required` findings of a `--base` run: `group`, `logins` and `resolved_at`, who must approve the change. See [below](#who-must-approve-needs). |
 | `suggested_action` | Present when the fix is mechanical enough to name: a `kind` (`edit-field`, `edit-config`, `edit-section`, `run-command`, ...), an `op` (`set`, `add`, ...) and a `target` saying which file, field, section or config key. A program can act on it without reading `message`. |
 
 ### A gated status move: `status.decider-group-needed`
@@ -183,7 +206,10 @@ The group's logins are read from a committed `authority` table, never from the c
 judged: under `--base` from the base revision, under `--stdin-path` from the commit `--at` names,
 and under `--stdin-path` with no `--at` from `HEAD`'s committed configuration, even when the work
 tree's configuration differs. A gate the head declares and that revision does not is not reported;
-where that revision declares no `authority` or could not be read, the rule is `not-applicable`.
+where that revision declares no `authority`, or the configuration is a file outside the repository, the
+rule is `not-applicable`. A `--base` revision whose configuration exists and cannot be read refuses the
+run (exit 2), except for a file the repository only links to and the change leaves the way to alone, where the
+rule is `not-applicable` too.
 
 The same revision decides what a record is: its type (by the directories that revision's
 configuration gives each type) and its status field come from that configuration too, so a change
@@ -228,6 +254,29 @@ deleting `authority` in the change hides this rule, as it does `diff.decider-req
 
 One gated move a record makes under two gates is two findings. A consumer reads `detail` and
 never parses `message`.
+
+### Who must approve: `needs`
+
+Every `diff.decider-required` finding of a `--base` run says who must approve the change, with or without
+`--actors`:
+
+```json
+"needs": {
+  "group": "maintainers",
+  "logins": ["alice", "bob"],
+  "resolved_at": "3f1c0d2e9b7a4c5d6e8f0a1b2c3d4e5f60718293"
+}
+```
+
+`resolved_at` is the full id of the commit the `authority` table was read from: the merge base for the base's
+table, `HEAD` for the head's, when it holds that table at the path you gave. Under `decider_table: both` one gate can give two findings, and each names its
+own table's commit. A path under two gates gives a finding for each group.
+
+There is no `needs` where no commit holds the table that was judged: one with an uncommitted edit, or one
+from a file outside the repository or that git does not track. An uncommitted edit elsewhere in the configuration
+file leaves the table as the commit has it, so `needs` stays.
+
+`urzua judge` prints the same object on `status.decider-group-needed` ([judge.md](judge.md)).
 
 ## Reading a report in a script
 

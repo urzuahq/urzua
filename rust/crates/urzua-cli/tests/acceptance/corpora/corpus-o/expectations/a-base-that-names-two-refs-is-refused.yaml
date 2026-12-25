@@ -1,0 +1,16 @@
+id: a-base-that-names-two-refs-is-refused
+corpus: corpus-o
+bugs: [BUG-318]
+# The fixture's base is a tag, and the change stands on a branch of the same name.
+commits:
+  - branch: base
+    write:
+      ci/run.sh: "changed\n"
+invocation: [check, --base, base, --actors, actors-decider.json]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "refs/tags/base"
+  - "refs/heads/base"
+mutation_exempt: the run stops before any rule, so there is no rule to switch off.

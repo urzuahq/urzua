@@ -505,12 +505,14 @@ fn check_ci(dir: &Path) -> serde_json::Value {
         serde_json::json!({"schema": 1, "pr_author": "mallory", "approvers": []}).to_string(),
     )
     .unwrap();
-    let out = common::urzua()
-        .args(["check", "--base", "HEAD", "--actors"])
-        .arg(&actors)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out = common::pushed(dir, |base| {
+        common::urzua()
+            .args(["check", "--base", base, "--actors"])
+            .arg(&actors)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    });
     serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"))
 }
 
@@ -791,14 +793,16 @@ fn ci_with_a_trusted_configuration_outside_the_checkout_asks_its_judge() {
         serde_json::json!({"schema": 1, "pr_author": "mallory", "approvers": []}).to_string(),
     )
     .unwrap();
-    let out = common::urzua()
-        .arg("--config")
-        .arg(outside.join("config.yaml"))
-        .args(["check", "--base", "HEAD", "--actors"])
-        .arg(&actors)
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::pushed(&dir, |base| {
+        common::urzua()
+            .arg("--config")
+            .arg(outside.join("config.yaml"))
+            .args(["check", "--base", base, "--actors"])
+            .arg(&actors)
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+    });
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
     assert_eq!(needs_decider(&v), Vec::<String>::new(), "{v}");

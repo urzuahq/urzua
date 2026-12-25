@@ -363,7 +363,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo", default=".", help="the repository (default: here)")
     ap.add_argument("--bin", help="the urzua binary (default: rust/target/release/urzua)")
-    ap.add_argument("--main-ref", default="origin/main")
+    ap.add_argument("--main-ref", default="refs/remotes/origin/main")
     ap.add_argument("--since", help="first day of the window (git date, e.g. 2026-10-15)")
     ap.add_argument("--until", help="last day of the window (git date)")
     ap.add_argument(

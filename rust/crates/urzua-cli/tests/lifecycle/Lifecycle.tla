@@ -47,10 +47,13 @@ Agent == "agent"
 Maintainer == "maintainer"
 Fix == "fix"
 Persons == {Agent, Maintainer}
-ItemStates == {"open", "specified", "delivered", "waived"}
+\* "superseded" is an item waived with the category the type's supersession
+\* names; "waived" is an item waived with any other.
+ItemStates == {"open", "specified", "delivered", "waived", "superseded"}
 EvidenceStates == {"none", "delivered"}
 Kinds == {"none", "delivered-not-done", "partial-not-started",
-          "done-unresolved", "success-unevidenced"}
+          "done-unresolved", "success-unevidenced",
+          "delivered-then-superseded", "superseded-without-supersession"}
 
 AllStatuses == {"Proposed", "Accepted", "Rejected", "Superseded", "Retired", "Draft",
                 "Discussion", "Shipped", "Planned", "InProgress", "Done", "WontDo",
@@ -77,7 +80,7 @@ Values == [
     adr       |-> {"Proposed", "Accepted", "Rejected", "Superseded", "Retired"},
     rfc       |-> {"Draft", "Discussion", "Accepted", "Rejected", "Superseded"},
     spec      |-> {"Draft", "Accepted", "Shipped"},
-    milestone |-> {"Planned", "InProgress", "Done", "WontDo"},
+    milestone |-> {"Planned", "InProgress", "Done", "WontDo", "Superseded"},
     bug       |-> {"Open", "Fixed", "WontFix", "Not a bug", "Rejected"},
     condition |-> {"Open", "Met", "Dropped"}
   ]
@@ -95,7 +98,7 @@ Success == [
     adr       |-> {"Accepted"},
     rfc       |-> {"Accepted"},
     spec      |-> {"Accepted", "Shipped"},
-    milestone |-> {"Done"},
+    milestone |-> {"Done", "Superseded"},
     bug       |-> {"Fixed"},
     condition |-> {"Met"}
   ]
@@ -113,9 +116,20 @@ Transitions == [
     adr       |-> {<<"Proposed", "Accepted">>, <<"Proposed", "Rejected">>, <<"Accepted", "Superseded">>, <<"Accepted", "Retired">>},
     rfc       |-> {<<"Draft", "Discussion">>, <<"Draft", "Accepted">>, <<"Draft", "Rejected">>, <<"Discussion", "Draft">>, <<"Discussion", "Accepted">>, <<"Discussion", "Rejected">>, <<"Accepted", "Superseded">>, <<"Rejected", "Draft">>},
     spec      |-> {<<"Draft", "Accepted">>, <<"Accepted", "Shipped">>},
-    milestone |-> {<<"Planned", "InProgress">>, <<"Planned", "Done">>, <<"Planned", "WontDo">>, <<"InProgress", "Planned">>, <<"InProgress", "Done">>, <<"InProgress", "WontDo">>, <<"Done", "Planned">>, <<"Done", "InProgress">>},
+    milestone |-> {<<"Planned", "InProgress">>, <<"Planned", "Done">>, <<"Planned", "WontDo">>, <<"InProgress", "Planned">>, <<"InProgress", "Done">>, <<"InProgress", "WontDo">>, <<"Done", "Planned">>, <<"Done", "InProgress">>, <<"Done", "Superseded">>, <<"Superseded", "InProgress">>},
     bug       |-> {<<"Open", "Fixed">>, <<"Open", "WontFix">>, <<"Open", "Not a bug">>, <<"Open", "Rejected">>, <<"Fixed", "Open">>, <<"WontFix", "Open">>, <<"Not a bug", "Open">>, <<"Rejected", "Open">>},
     condition |-> {<<"Open", "Met">>, <<"Open", "Dropped">>}
+  ]
+
+\* statuses.delivery.items.superseded.status: the status of a delivered record
+\* whose every item a decision superseded.
+SupersededStatus == [
+    adr       |-> {},
+    rfc       |-> {},
+    spec      |-> {},
+    milestone |-> {"Superseded"},
+    bug       |-> {},
+    condition |-> {}
   ]
 
 Gated == [
@@ -195,9 +209,12 @@ SpecAllows(t, f, s) ==
       [] t = "milestone" ->
             \* SPEC-6: "Done can be reopened to Planned or InProgress; WontDo is
             \* terminal". It names no limit on a move out of Planned or
-            \* InProgress, so the open statuses move to any other.
-            \/ f \in {"Planned", "InProgress"}
-            \/ f = "Done" /\ s \in {"Planned", "InProgress"}
+            \* InProgress, so the open statuses move to any other, except that
+            \* Superseded "is reached only from Done ... and goes back only to
+            \* InProgress".
+            \/ f \in {"Planned", "InProgress"} /\ s /= "Superseded"
+            \/ f = "Done" /\ s \in {"Planned", "InProgress", "Superseded"}
+            \/ f = "Superseded" /\ s = "InProgress"
       [] t = "bug" ->
             \* SPEC-9: "Open moves to any of the four others; each of them can
             \* be reopened to Open and no other move is allowed."
@@ -244,10 +261,20 @@ Standing(it, r) ==
           [] rr >= 1           -> "specified"
           [] OTHER             -> "unevidenced"
 
+\* SPEC-6 "A superseded milestone": "every Done-means item is waived
+\* superseded-by-decision and none resolves"; one with no items is not.
+EverySuperseded(it, r) ==
+    IF Variant = "superseded-any-item"
+    THEN ItemCount(it, r, "superseded") > 0
+    ELSE Items /= {} /\ ItemCount(it, r, "superseded") = Cardinality(Items)
+
 VerdictOf(st, it, ev, r) ==
     LET s == st[r] IN
     CASE r \in MileRecs ->
-            CASE s = "Done" /\ ItemCount(it, r, "open") > 0                    -> "done-unresolved"
+            CASE s = "Superseded" /\ ~EverySuperseded(it, r)                   -> "superseded-without-supersession"
+              [] s = "Superseded"                                              -> "none"
+              [] s = "Done" /\ EverySuperseded(it, r)                          -> "delivered-then-superseded"
+              [] s = "Done" /\ ItemCount(it, r, "open") > 0                    -> "done-unresolved"
               [] s \in {"Planned", "InProgress"} /\ Standing(it, r) = "delivered" -> "delivered-not-done"
               [] s = "Planned" /\ Standing(it, r) = "partial"                  -> "partial-not-started"
               [] s = "Done" /\ Standing(it, r) = "unevidenced"                 -> "success-unevidenced"
@@ -263,7 +290,8 @@ VerdictIn(st, r) == VerdictOf(st, items, evidence, r)
 \* What fix --apply writes for one record. ADR-84 and ADR-96 section 2: the
 \* delivered case is repaired to the type's set status (Done, Fixed), partial
 \* work under Planned to InProgress, and "fix never downgrades a success
-\* status". ADR-89 section 4 (and the ADR-70 amendment): a status a gate names
+\* status". SPEC-6: fix "moves a Done milestone to" Superseded when a decision
+\* superseded every item. ADR-89 section 4 (and the ADR-70 amendment): a status a gate names
 \* is a decider's, so fix never writes it.
 FixTarget(st, r) ==
     LET t == TypeOf(r)
@@ -271,6 +299,7 @@ FixTarget(st, r) ==
         want ==
             CASE v = "delivered-not-done" -> IF t = "milestone" THEN "Done" ELSE "Fixed"
               [] v = "partial-not-started" -> "InProgress"
+              [] v = "delivered-then-superseded" /\ Variant /= "fix-skips-superseded" -> "Superseded"
               [] Variant = "fix-reopens" /\ v = "done-unresolved" ->
                     IF ItemCount(items, r, "delivered") >= 1 THEN "InProgress" ELSE "Planned"
               [] Variant = "fix-ignores-not-done" /\ r \in MileRecs
@@ -287,7 +316,8 @@ FixedStatus(st) == [r \in Records |-> FixTarget(st, r)]
 \* whose Status has reached a terminal state". The terminal statuses as each
 \* type spec names them: SPEC-16 "terminal once Accepted/Rejected/Superseded/
 \* Retired"; SPEC-17 Accepted, Rejected, Superseded; SPEC-18 "Shipped is a
-\* success ... like Accepted"; SPEC-6 Done and "WontDo is terminal"; SPEC-9
+\* success ... like Accepted"; SPEC-6 Done, Superseded (it "counts as
+\* finished") and "WontDo is terminal"; SPEC-9
 \* "Fixed is the one success; WontFix, Not a bug and Rejected are the
 \* failures"; SPEC-23 "Met or Dropped, and both are terminal".
 Ended(t, s) ==
@@ -295,7 +325,7 @@ Ended(t, s) ==
           CASE t = "adr"       -> {"Accepted", "Rejected", "Superseded", "Retired"}
             [] t = "rfc"       -> {"Accepted", "Rejected", "Superseded"}
             [] t = "spec"      -> {"Accepted", "Shipped"}
-            [] t = "milestone" -> {"Done", "WontDo"}
+            [] t = "milestone" -> {"Done", "WontDo", "Superseded"}
             [] t = "bug"       -> {"Fixed", "WontFix", "Not a bug", "Rejected"}
             [] t = "condition" -> {"Met", "Dropped"}
         failed ==
@@ -450,13 +480,40 @@ AgentNeverLeavesGate ==
 FixWritesDeclaredMoves ==
     \A m \in last : m.by = Fix => <<m.from, m.to>> \in Transitions[TypeOf(m.rec)]
 
-\* ... never downgrades a success status (ADR-96 section 2, ADR-84) ...
+\* Every Done means item of the record is waived as superseded, and it has one.
+WhollySuperseded(r) == Items /= {} /\ \A i \in Items : items[r][i] = "superseded"
+
+\* ... never downgrades a success status (ADR-96 section 2, ADR-84). The one
+\* move it makes out of a success status is to another, the declared superseded
+\* status, and only on a record whose every item is superseded (SPEC-6, MILE-422)
 FixNeverDowngrades ==
-    \A m \in last : m.by = Fix => m.from \notin Success[TypeOf(m.rec)]
+    \A m \in last :
+        (m.by = Fix /\ m.from \in Success[TypeOf(m.rec)]) =>
+            /\ m.to \in Success[TypeOf(m.rec)] \cap SupersededStatus[TypeOf(m.rec)]
+            /\ m.rec \in MileRecs
+            /\ WhollySuperseded(m.rec)
 
 \* ... and a second run changes nothing (MILE-382's own requirement).
 FixIdempotent ==
     FixedStatus(FixedStatus(status)) = FixedStatus(status)
+
+\* SPEC-6 "A superseded milestone", SPEC-3 items.superseded: check reports the
+\* superseded status on exactly the records some item of which is not superseded,
+\* or that have none, and another success status on exactly those whose every
+\* item is.
+SupersessionIsReported ==
+    \A r \in MileRecs :
+        LET sup == SupersededStatus[TypeOf(r)]
+        IN  /\ verdict[r] = "superseded-without-supersession" <=>
+                  status[r] \in sup /\ ~WhollySuperseded(r)
+            /\ verdict[r] = "delivered-then-superseded" <=>
+                  status[r] \in Success[TypeOf(r)] \ sup /\ WhollySuperseded(r)
+
+\* The same section: fix --apply moves the latter to the superseded status.
+FixMovesToSuperseded ==
+    \A r \in MileRecs :
+        (status[r] \in Success[TypeOf(r)] /\ WhollySuperseded(r)) =>
+            FixedStatus(status)[r] \in SupersededStatus[TypeOf(r)]
 
 \* (e) SPEC-6, SPEC-9 (Blocked-on) and SPEC-2: a holder whose Blocked-on names
 \* a record at a declared terminal (success or failure) status is exactly the

@@ -37,6 +37,40 @@ itself, so the same `base-ref` line works on both events. That needs the action 
 pinned at an earlier commit, it runs no `--base` check in a queue. A queue run has no pull request number, so it posts no
 comment and writes no actors file.
 
+**Who may decide is read from the base branch.** Under `authority.decider_table: base` the gate reads the
+configuration from the merge base's own tree: the path given is looked up there, not through the links of the
+checkout. When the base has nothing at that path, its default `.urzua/config.yaml` is judged beside the pull
+request's configuration if it declares `authority`; if it does not, and a link in the checkout decides what a `..`
+in the path means, the run is `not-run` (exit 2). So is a run whose base has the configuration and cannot give it,
+unless the repository only links to that file and the pull request leaves the way to it alone. The gate then fails
+with the cause and what to do.
+
+Run urzua at the checkout's root, and give `--config` an absolute path, written out from that root, or leave it out. A pull request can turn a
+subdirectory into a link, and a relative path means something else from there. urzua refuses a relative path when it
+sees that the directory it runs in may have been moved; it does not see every case (`SPEC-3`, "What the caller has to
+guarantee"). An absolute path is not enough by itself: from a subdirectory that now leads to another repository, urzua
+would judge that one.
+
+**Name the base in full.** Pass `--base "refs/remotes/origin/$BASE"`, not `origin/$BASE`. urzua refuses (exit 2) a
+short name that more than one ref answers to, and lists them.
+
+**What is judged is what is committed.** `check --base` refuses (exit 2) and names the file when what it reads is not
+what the commit holds. What counts depends on the run:
+
+- Every `--base` run refuses a file whose checkout differs from the commit though nobody edited it, because of a
+  `.gitattributes` entry (`working-tree-encoding`, `ident`, a `filter`), and a missing record that
+  git was told to leave out, as in a sparse checkout, or to take as unchanged.
+- With `--actors` or `--actors-expected` it also refuses an uncommitted edit to a file it read, a missing record, and a
+  record the commit does not hold: an earlier step that edits or adds a record stops the run. Without them such an edit is
+  judged as it is.
+
+Line endings do not count, nor does evidence under a filter driver alone, such as LFS (`SPEC-2`, "What is judged is
+what is committed").
+
+A job that hands `check` a copy of the base branch's configuration with `--config`, kept outside the checkout, is
+judged by that copy, and a warning notice says so. Such a job must take the copy from the base branch, and before
+any step runs the pull request's own code; urzua cannot check either.
+
 **Failing closed when the actors file is missing.** With `actors: "true"`, a GitHub API failure while
 writing the actors file leaves a pull-request run without one. Under `diff.decider-required`'s
 `require_evidence`:
@@ -76,7 +110,7 @@ it, use the `binary` input: build urzua in an earlier step and pass its path.
 2. Checks the checkout has the history drift reads. A shallow checkout fails the job with that
    reason, because drift detection would otherwise read as clean. With `base-ref` it also fetches
    the base branch as `origin/<base-ref>`.
-3. Runs `urzua check`, and when `base-ref` is set, `urzua check --base origin/<base-ref>`. Both are
+3. Runs `urzua check`, and when `base-ref` is set, `urzua check --base refs/remotes/origin/<base-ref>`. Both are
    always run and both are reported before the verdict.
 4. Reports. Each open finding becomes an inline annotation (`error` as an error, `warning` as a
    warning, `info` as a notice), and one summary comment on the pull request is created and then
@@ -99,7 +133,7 @@ posted on every run.
 | `sha256` | none | Optional sha256 of the release archive for this platform, checked in addition to the attestation. |
 | `repository` | `urzuahq/urzua` | The repository the release and its attestation come from. |
 | `binary` | none | Path to an already-built `urzua`, used instead of installing a release. |
-| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
+| `base-ref` | none | The pull request's base branch name. When set, also runs `check --base refs/remotes/origin/<base-ref>`. Empty in a merge queue, where the action reads the base from the `merge_group` event (`v0.4.16` and later). |
 | `working-directory` | `.` | The directory holding the checkout to check. |
 | `actors` | `false` | `true` writes the pull request's author and current approvers from the GitHub API and passes them to `check --base --actors`, for the `diff.decider-required` rule. Only for a repository that declares `authority`. Needs `pr-number`: a gate triggered from `issue_comment` or `workflow_run` must pass `pr-number` explicitly or the run is unmarked. |
 | `skip-rules` | none | Comma-separated rule ids the `check --base` run leaves out, for a rule another required check judges. The run is narrowed with `--rules` to every rule the whole-tree run enabled except these, so the report's `rules_selected` names what ran; an id that is no rule of the run fails the gate as not run. urzua's own CI skips `diff.decider-required`, which its `decider gate` check judges with the base branch's build. |

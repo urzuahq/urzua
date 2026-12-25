@@ -525,7 +525,7 @@ a remote, run `git fetch` outside it, on a schedule, and serve a remote-tracking
 
 ```text
 */5 * * * * git -C /srv/repo fetch --quiet origin
-urzua roadmap --format html --serve --ref origin/main
+urzua roadmap --format html --serve --ref refs/remotes/origin/main
 ```
 
 ## board
@@ -544,7 +544,7 @@ and `--allowed-host` (a `Host` name to answer besides `localhost` and `127.0.0.1
 `--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port`, `--allowed-host` and `--ref`.
 
 `--ref <rev>` reads the records and the configuration at that revision, as `roadmap --ref` does (see
-[roadmap](#roadmap) for the scheduled `git fetch` that pairs with `--ref origin/main`): the file's
+[roadmap](#roadmap) for the scheduled `git fetch` that pairs with `--ref refs/remotes/origin/main`): the file's
 answer gains `read_at` (`rev` and the `commit` it resolved to), a revision that does not resolve is a usage
 error naming it, and `--serve` resolves it again on every request. `GET /check` runs `check` over the
 revision's records.

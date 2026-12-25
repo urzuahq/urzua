@@ -1,0 +1,14 @@
+id: a-record-directory-made-a-submodule-is-said
+corpus: corpus-o
+bugs: [BUG-321]
+# The change deletes both records and commits a submodule's pointer in place of
+# their directory.
+commits:
+  - remove: [docs/adr/ADR-1-queue.md, docs/adr/ADR-2-stream.md]
+    submodule:
+      docs/adr: "1111111111111111111111111111111111111111"
+invocation: [check, --base, base]
+expect_exit: 0
+expect_notices:
+  - {subject: record-directory-replaced, message_contains: "docs/adr held 2 record(s) at the merge base, and the change makes it a submodule"}
+mutation_exempt: a notice the run gives beside its rules, so there is no rule to switch off.

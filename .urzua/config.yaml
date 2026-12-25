@@ -111,6 +111,9 @@ record_types:
       failure: ["Rejected", "Superseded", "Retired"]
       implementable: ["Accepted"]
       claim_retained: ["Superseded", "Retired"]
+      # The status that means another record replaced this one (ADR-117): check holds it and
+      # the Supersedes / Superseded-by link to each other (relation.supersession-status).
+      superseded: "Superseded"
       # The lifecycle (MILE-144, ADR-72): a decision is Proposed, then Accepted or
       # Rejected; an Accepted one is later Superseded or Retired. A decision enters
       # Proposed and is accepted in a later change, never filed already Accepted.
@@ -196,6 +199,7 @@ record_types:
       success: ["Accepted"]
       failure: ["Rejected", "Superseded"]
       implementable: ["Accepted"]
+      superseded: "Superseded"   # ADR-117, as for an ADR
       initial: ["Draft"]
       transitions:
         Draft: ["Discussion", "Accepted", "Rejected"]
@@ -356,8 +360,8 @@ record_types:
       require_priority: ["Planned", "InProgress"]
       max_in: {"P0": 3}
     statuses:
-      values: ["Planned", "InProgress", "Done", "WontDo"]
-      success: ["Done"]
+      values: ["Planned", "InProgress", "Done", "WontDo", "Superseded"]
+      success: ["Done", "Superseded"]
       failure: ["WontDo"]
       # Blocked is derived only (RFC-48, ADR-83): a milestone is blocked when a
       # Depends-on target is not Done, and no milestone writes it as a status.
@@ -374,7 +378,8 @@ record_types:
       transitions:
         Planned: ["InProgress", "Done", "WontDo"]
         InProgress: ["Planned", "Done", "WontDo"]
-        Done: ["Planned", "InProgress"]
+        Done: ["Planned", "InProgress", "Superseded"]
+        Superseded: ["InProgress"]
       # Status is held to the evidence (MILE-183): the PR that delivers a
       # milestone sets Realized-by and Done together. Implemented or Verified
       # evidence under a not-done status is a disagreement `urzua fix --apply`
@@ -420,6 +425,10 @@ record_types:
           pending:
             - {pattern: "^Replace this item"}
             - {pattern: "^Add one item per criterion"}
+          # A delivered milestone whose every item a later decision superseded
+          # is repaired to Superseded, and Superseded is an error on any other
+          # (MILE-422, ADR-117).
+          superseded: {status: "Superseded", waiver_category: "superseded-by-decision"}
     # Every milestone, open or closed, states its Done means (maintainer
     # decision of 2026-11-04): a Done milestone is judged against it and not
     # against its What. A WontDo milestone is set aside on purpose, as a
@@ -735,8 +744,7 @@ authority:
     # decision 4104 (CI workflows and the gate action merge on green checks and an agent
     # review; the release workflows stay the maintainer's).
     - paths: [".github/workflows/prepare-release.yml", ".github/workflows/publish-release.yml",
-              ".github/workflows/homebrew-tap.yml", ".github/workflows/rerun-no-runner.yml",
-              "knope.toml", "rust/release.toml",
+              ".github/workflows/homebrew-tap.yml", "knope.toml", "rust/release.toml",
               ".claude-plugin", "plugins/*/.claude-plugin/**",
               "**/.env", "**/.env.*", "**/*.pem", "**/*.key", ".gitignore"]
       by: maintainers
@@ -863,6 +871,7 @@ rules:
   filename.title-consistency: {level: error, types: [adr, rfc, spec, milestone, bug, waiver, condition]}
   filename.identity-pattern: warn
   relation.supersession-reciprocity: error
+  relation.supersession-status: error
   relation.pair-reciprocity: error
   relation.target-status-undeclared: error
   # The sequencing relation (MILE-27): no loop, and no Depends-on value that

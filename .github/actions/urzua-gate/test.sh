@@ -274,21 +274,21 @@ pr_step() { # ACTORS, PR_NUMBER, FAKE_API [, action dir] -> base.txt, output.txt
 gate_out="$tmp/runner/urzua-gate"
 
 pr_step true 7 ok
-{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected --actors $gate_out/actors.json" ] \
+{ [ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main --actors-expected --actors $gate_out/actors.json" ] \
   && grep -qx 'base_code=0' "$tmp/output.txt"; }
 expect "run step: a pull-request run with the actors file passes --actors-expected and --actors" $?
 
 pr_step true 7 fail
-{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ] \
+{ [ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main --actors-expected" ] \
   && grep -q 'could not be written' "$tmp/step.txt"; }
 expect "run step: a pull-request run whose actors file could not be written still passes --actors-expected" $?
 
 pr_step false 7 ok
-[ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ]
+[ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main --actors-expected" ]
 expect "run step: a pull-request run with actors off passes --actors-expected" $?
 
 pr_step true "" ok
-{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main" ] && grep -q 'no pull request number' "$tmp/step.txt"; }
+{ [ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main" ] && grep -q 'no pull request number' "$tmp/step.txt"; }
 expect "run step: a merge-queue run, with no pull request number, passes nothing" $?
 
 FAKE_URZUA_CODE=1 pr_step false "" ok
@@ -333,12 +333,12 @@ skip_step() { # SKIP_RULES -> base.txt, output.txt
 }
 
 skip_step diff.decider-required
-{ [ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected --rules a.one,c.two" ] \
+{ [ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main --actors-expected --rules a.one,c.two" ] \
   && grep -qx 'base_code=0' "$tmp/output.txt"; }
 expect "skip-rules: check --base runs every enabled rule but the skipped one" $?
 
 skip_step ""
-[ "$(cat "$tmp/base.txt")" = "check --base origin/main --actors-expected" ]
+[ "$(cat "$tmp/base.txt")" = "check --base refs/remotes/origin/main --actors-expected" ]
 expect "skip-rules: unset, check --base runs unrestricted" $?
 
 skip_step diff.decider-requird

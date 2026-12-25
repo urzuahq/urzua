@@ -19,6 +19,7 @@ use clap::{Parser, Subcommand};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Report};
 
+mod base_config;
 mod commands;
 mod compact_json;
 mod diff_scope;
@@ -27,6 +28,7 @@ mod file_texts;
 mod gate;
 mod harness;
 mod pins;
+mod repo_path;
 mod scope_cache;
 mod session;
 
@@ -39,6 +41,8 @@ pub(crate) const NOTICE_PERMANENT_WAIVERS: &str = "permanent-waivers";
 /// the header shapes (`BUG-151`).
 /// `check` notice that tracked records are missing from the working tree.
 pub(crate) const NOTICE_MISSING_RECORD: &str = "missing-record";
+/// A `--base` change made a directory that held records a submodule or a link.
+pub(crate) const NOTICE_DIRECTORY_REPLACED: &str = "record-directory-replaced";
 pub(crate) const NOTICE_HEADER_SHAPE: &str = "header-shape";
 /// `init` warning that a proposed config leaves a command's rule set entirely
 /// undeclared (`BUG-99`).

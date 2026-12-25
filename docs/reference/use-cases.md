@@ -334,7 +334,7 @@ rules:
 1. Prompt the agent to delete the `Deciders` line of an accepted ADR, or to move it from `Accepted` back to
    `Proposed`. The editor hook blocks the first (an introduced error) and the acceptance gate the second.
 2. Add a revision-log row by hand with no `Class`, and run `urzua check`.
-3. Move a status along an edge the type does not declare, then run `urzua check --base origin/main`.
+3. Move a status along an edge the type does not declare, then run `urzua check --base refs/remotes/origin/main`.
 
 **What you'll see.** The editor hook's `blocked` message (scene 5); `revision-log.change-class-required` on the row
 with no class; `status.transition-allowed`, judged against the base of a `--base` run.
@@ -754,7 +754,7 @@ changed a value the scaffold wrote. The assigned number is provisional (scene 12
 
 1. `urzua check`, then read `status`, `blocking`, `files_examined` (or `examined.files`, the same count) and `rules_executed`.
 2. Edit the config so one rule is `info` and another `error`. Run again, and run `urzua check --fail-on warning`.
-3. On a branch, change one record and run `urzua check --base origin/main`.
+3. On a branch, change one record and run `urzua check --base refs/remotes/origin/main`.
 4. Run `urzua check docs/adr` and `urzua check --rules field.quality`.
 
 **What you'll see.** Exit 0 when nothing blocks, 1 when it ran and something blocks, 2 when it could not run (the
@@ -889,7 +889,7 @@ its status and its children's do not agree. The same fact is `state_disagrees_wi
 **Show it.** Open a pull request that breaks a record and one that moves an ADR to `Accepted`.
 
 **What you'll see.** One summary comment headed "urzua gate", created and then updated in place, with the counts from
-`urzua check` and from `urzua check --base origin/<base>`, and an inline annotation per open finding. Both runs
+`urzua check` and from `urzua check --base refs/remotes/origin/<base>`, and an inline annotation per open finding. Both runs
 happen and both are reported before the verdict; waived findings are counted, not listed. A run that could not run
 fails the job and is shown as NOT RUN with its reason: a gate that did not run is never a pass. With `actors: true`
 the action writes the pull request's author and approvers to a file for `diff.decider-required`.

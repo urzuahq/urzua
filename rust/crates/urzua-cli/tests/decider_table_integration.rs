@@ -62,6 +62,14 @@ fn run(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn check_pushed(dir: &Path, extra: &[&str]) -> Output {
+    common::pushed(dir, |base| {
+        let mut args = vec!["check", "--base", base];
+        args.extend_from_slice(extra);
+        run(dir, &args)
+    })
+}
+
 fn json(out: &Output) -> serde_json::Value {
     serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"))
@@ -80,7 +88,7 @@ fn check_pr(dir: &Path, head_config: &str, who: &str, approvers: &[&str]) -> ser
     std::fs::write(dir.join(CONFIG), head_config).unwrap();
     std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
     let file = actors(dir, who, approvers);
-    json(&run(dir, &["check", "--base", "HEAD", "--actors", &file]))
+    json(&check_pushed(dir, &["--actors", &file]))
 }
 
 fn findings(v: &serde_json::Value) -> Vec<&serde_json::Value> {
@@ -272,8 +280,7 @@ fn assert_stale_base_is_judged_against_the_head(name: &str, base: Option<&str>, 
 
 #[test]
 fn a_base_with_no_config_is_judged_against_the_head_table_and_says_so() {
-    // The config file is new, not committed, so it is not in the diff.
-    assert_stale_base_is_judged_against_the_head("no-base-config", None, &[PATH_1]);
+    assert_stale_base_is_judged_against_the_head("no-base-config", None, &[CONFIG, PATH_1]);
 }
 
 #[test]
@@ -286,22 +293,18 @@ fn a_stale_base_with_a_config_but_no_authority_is_judged_against_the_head_table(
 }
 
 #[test]
-fn a_base_whose_authority_does_not_load_falls_back_to_the_head_table_and_says_so() {
-    let head = config(BASE, "Alice", GATES);
+fn a_base_whose_authority_does_not_load_refuses_the_run_and_never_judges_by_the_head() {
+    let head = config(BASE, "Alice, mallory", GATES);
     let broken = format!("{TYPES}authority:\n  colour: blue\n");
     let dir = fixture("broken-base", Some(&broken));
-    let v = check_pr(&dir, &head, "mallory", &[]);
-    assert_eq!(files(&v), [CONFIG, PATH_1], "{v}");
-    let notices = v["notices"].as_array().unwrap();
+    let (v, code) = check_pr_exit(&dir, &head, "mallory");
+    assert_eq!(code, Some(2), "{v}");
+    assert_eq!(v["status"], "not-run", "{v}");
+    let error = v["error"].as_str().unwrap();
     assert!(
-        notices
-            .iter()
-            .any(|n| n["subject"] == "diff.decider-required"
-                && n["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("head table is used")),
-        "{v}"
+        error.contains("the base revision's authority section does not load")
+            && error.contains("Repair the configuration on the base branch"),
+        "{error}"
     );
 }
 
@@ -412,7 +415,7 @@ fn check_pr_exit(dir: &Path, head_config: &str, who: &str) -> (serde_json::Value
     std::fs::write(dir.join(CONFIG), head_config).unwrap();
     std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
     let file = actors(dir, who, &[]);
-    let out = run(dir, &["check", "--base", "HEAD", "--actors", &file]);
+    let out = check_pushed(dir, &["--actors", &file]);
     (json(&out), out.status.code())
 }
 
@@ -566,7 +569,7 @@ fn waiver_pr(
         git(&dir, &["add", WAIVER_PATH]);
     }
     let file = actors(&dir, "mallory", &[]);
-    let out = run(&dir, &["check", "--base", "HEAD", "--actors", &file]);
+    let out = check_pushed(&dir, &["--actors", &file]);
     (json(&out), out.status.code())
 }
 
@@ -660,9 +663,7 @@ fn the_pull_request_cannot_weaken_require_evidence_to_or_from_expected() {
         let dir = fixture(&format!("evidence-weakened-{n}"), Some(&with(base)));
         std::fs::write(dir.join(CONFIG), &head).unwrap();
         std::fs::write(dir.join(PATH_1), ACCEPTED).unwrap();
-        let mut args = vec!["check", "--base", "HEAD"];
-        args.extend_from_slice(extra);
-        let out = run(&dir, &args);
+        let out = check_pushed(&dir, extra);
         let v = json(&out);
         assert_eq!(severities(&v), ["error", "error"], "base {base}: {v}");
         assert_eq!(out.status.code(), Some(1), "base {base}: {v}");
@@ -752,7 +753,7 @@ fn delete_pr(dir: &Path, head_config: &str) -> serde_json::Value {
     std::fs::write(dir.join(CONFIG), head_config).unwrap();
     std::fs::remove_file(dir.join(PATH_1)).unwrap();
     let file = actors(dir, "mallory", &[]);
-    json(&run(dir, &["check", "--base", "HEAD", "--actors", &file]))
+    json(&check_pushed(dir, &["--actors", &file]))
 }
 
 #[test]
