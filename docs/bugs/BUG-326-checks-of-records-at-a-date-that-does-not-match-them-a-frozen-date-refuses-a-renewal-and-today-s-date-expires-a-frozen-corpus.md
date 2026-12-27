@@ -19,7 +19,8 @@ Two of this repository's CI checks promised a clean run at a date that does not 
   records cannot be renewed. The claim of `MILE-121` in them expired on 2026-12-27, so the job could never pass again.
 
 **The fix.** The date for this repository's own records is read from them: the newest `Last-audited`, never before
-2026-11-09 and never after today. The tests take it from one function and the cases name it `@own-corpus-date`. The gate
+2026-11-09 and never after today. The tests take it from one function and the cases name it `@own-corpus-date`. They run
+`embodiment.claim-expired` at `info`, so a claim that lapses is the records gate's finding and not theirs. The gate
 action takes an `as-of` date, and the pinned job passes 2026-11-20, a day its records check clean on.
 
 ## Why nothing caught it

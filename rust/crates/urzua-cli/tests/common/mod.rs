@@ -16,15 +16,45 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 /// The evaluation date every test that judges this repository's own live corpus, checked out at
-/// `root`, passes as `--as-of`: the day of the newest renewal in its records. Claim expiry
-/// (ADR-97) is the records gate's job under the real clock; a test on that clock would go red on
-/// the first expiry with no code change. An earlier date would not do either: `check` reads a
-/// `Last-audited` after the date it judges by as a claim extended by hand (BUG-326).
-///
-/// A renewal therefore moves the date for every one of these tests, and a claim that has lapsed
-/// by then fails them, as it fails the gate, until it is renewed too.
+/// `root`, passes as `--as-of`: the day of the newest renewal in its records. On the real clock a
+/// lapsed date would turn a test red with no code change. An earlier date would not do either:
+/// `embodiment.consistency` reads a `Last-audited` after the date it judges by as an error (BUG-326).
 pub fn own_corpus_as_of(root: &Path) -> String {
     newest_renewal(root, &urzua_io::today())
+}
+
+/// The rule [`own_corpus_config`] leaves out of what this repository's records must be clean of.
+pub const CLAIM_EXPIRED: &str = "embodiment.claim-expired";
+
+/// This repository's configuration as the tests that require its records to be clean use it, and
+/// nothing else changed: [`CLAIM_EXPIRED`] runs and reports at `info`, so it never blocks. A lapsed
+/// claim is the records gate's finding; here it would fail every pull request until it is renewed.
+pub fn own_corpus_config(text: &str) -> String {
+    let mut config: yaml_serde::Value = yaml_serde::from_str(text).expect("the config is YAML");
+    let level = config
+        .get_mut("rules")
+        .and_then(|r| r.get_mut(CLAIM_EXPIRED))
+        .and_then(|r| r.get_mut("level"))
+        .expect("the config sets a level for the claim rule");
+    *level = yaml_serde::Value::String("info".into());
+    yaml_serde::to_string(&config).unwrap()
+}
+
+/// `urzua` in `root`, a checkout of this repository, at [`own_corpus_as_of`] and with
+/// [`own_corpus_config`], run with `args`.
+pub fn check_own_corpus(root: &Path, args: &[&str]) -> std::process::Output {
+    let dir = TempDir::new("urzua-own-corpus-config");
+    let text = std::fs::read_to_string(root.join(".urzua/config.yaml")).unwrap();
+    let config = dir.join("config.yaml");
+    std::fs::write(&config, own_corpus_config(&text)).unwrap();
+    urzua()
+        .arg("--config")
+        .arg(&config)
+        .args(["--as-of", &own_corpus_as_of(root)])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .expect("urzua binary should run")
 }
 
 /// What stands for [`own_corpus_as_of`] in the `invocation` of an acceptance case over `@repo`.

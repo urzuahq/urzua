@@ -200,8 +200,13 @@ fn selection_never_enables_a_declared_off_rule() {
 fn this_repositorys_own_corpus_checks_clean_and_check_rules_restricts_the_run() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
 
-    let as_of = common::own_corpus_as_of(&root);
-    let (full_code, full) = urzua(&root, &["--as-of", &as_of, "check"]);
+    let own = |args: &[&str]| {
+        let out = common::check_own_corpus(&root, args);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"));
+        (out.status.code().unwrap(), v)
+    };
+    let (full_code, full) = own(&["check"]);
     assert_eq!(full_code, 0, "this repository checks clean: {full}");
     assert!(full["rules_selected"].is_null(), "{full}");
     let all = executed(&full);
@@ -211,10 +216,7 @@ fn this_repositorys_own_corpus_checks_clean_and_check_rules_restricts_the_run() 
     for rule in &selected {
         assert!(all.iter().any(|r| r == rule), "{rule} is declared here");
     }
-    let (code, v) = urzua(
-        &root,
-        &["--as-of", &as_of, "check", "--rules", &selected.join(",")],
-    );
+    let (code, v) = own(&["check", "--rules", &selected.join(",")]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["rules_selected"], serde_json::json!(selected), "{v}");
     assert_eq!(v["status"], "ok", "{v}");
