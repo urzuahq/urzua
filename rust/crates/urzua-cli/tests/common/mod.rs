@@ -15,12 +15,66 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-/// The evaluation date every test that judges this repository's own live corpus passes as
-/// `--as-of`. Claim expiry (ADR-97) is the records gate's job under the real clock; a test
-/// that asserted a clean run under the real clock would go red on the first expiry with no
-/// code change. A date in the past is safe: nothing reads a record dated after it as an
-/// error. Acceptance cases with `corpus: "@repo"` carry the same literal in their YAML.
-pub const OWN_CORPUS_AS_OF: &str = "2026-11-09";
+/// The evaluation date every test that judges this repository's own live corpus, checked out at
+/// `root`, passes as `--as-of`: the day of the newest renewal in its records. Claim expiry
+/// (ADR-97) is the records gate's job under the real clock; a test on that clock would go red on
+/// the first expiry with no code change. An earlier date would not do either: `check` reads a
+/// `Last-audited` after the date it judges by as a claim extended by hand (BUG-326).
+///
+/// A renewal therefore moves the date for every one of these tests, and a claim that has lapsed
+/// by then fails them, as it fails the gate, until it is renewed too.
+pub fn own_corpus_as_of(root: &Path) -> String {
+    newest_renewal(root, &urzua_io::today())
+}
+
+/// What stands for [`own_corpus_as_of`] in the `invocation` of an acceptance case over `@repo`.
+pub const OWN_CORPUS_DATE: &str = "@own-corpus-date";
+
+/// The date before the first renewal, when no record carries `Last-audited`.
+const BEFORE_ANY_RENEWAL: &str = "2026-11-09";
+
+/// The newest `Last-audited` in the headers under `root`/docs, never before
+/// [`BEFORE_ANY_RENEWAL`]. A date after `today` is passed over, so that `check` still
+/// reports the record that carries it.
+pub fn newest_renewal(root: &Path, today: &str) -> String {
+    let mut newest = BEFORE_ANY_RENEWAL.to_string();
+    let mut dirs = vec![root.join("docs")];
+    while let Some(dir) = dirs.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("cannot read the records in {}: {e}", dir.display()));
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "md") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if let Some(date) = last_audited(&text) {
+                    if date.as_str() > newest.as_str() && date.as_str() <= today {
+                        newest = date;
+                    }
+                }
+            }
+        }
+    }
+    newest
+}
+
+fn last_audited(record: &str) -> Option<String> {
+    let mut lines = record.lines();
+    if lines.next()? != "---" {
+        return None;
+    }
+    let value = lines
+        .take_while(|l| *l != "---")
+        .find_map(|l| l.strip_prefix("Last-audited:"))?;
+    let value = value.trim().trim_matches(['\'', '"']);
+    let dated = value.len() == 10
+        && value.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    dated.then(|| value.to_string())
+}
 
 /// The directory holding a `gh` that always fails, as a `gh` that is not logged
 /// in does. `urzua fix --apply` and `urzua new` ask `gh api user` who is

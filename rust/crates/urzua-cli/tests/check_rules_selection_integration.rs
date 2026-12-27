@@ -200,7 +200,8 @@ fn selection_never_enables_a_declared_off_rule() {
 fn this_repositorys_own_corpus_checks_clean_and_check_rules_restricts_the_run() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
 
-    let (full_code, full) = urzua(&root, &["--as-of", common::OWN_CORPUS_AS_OF, "check"]);
+    let as_of = common::own_corpus_as_of(&root);
+    let (full_code, full) = urzua(&root, &["--as-of", &as_of, "check"]);
     assert_eq!(full_code, 0, "this repository checks clean: {full}");
     assert!(full["rules_selected"].is_null(), "{full}");
     let all = executed(&full);
@@ -212,13 +213,7 @@ fn this_repositorys_own_corpus_checks_clean_and_check_rules_restricts_the_run() 
     }
     let (code, v) = urzua(
         &root,
-        &[
-            "--as-of",
-            common::OWN_CORPUS_AS_OF,
-            "check",
-            "--rules",
-            &selected.join(","),
-        ],
+        &["--as-of", &as_of, "check", "--rules", &selected.join(",")],
     );
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["rules_selected"], serde_json::json!(selected), "{v}");
@@ -251,10 +246,44 @@ fn every_own_corpus_acceptance_case_pins_the_evaluation_date() {
         own += 1;
         let line = text.lines().find(|l| l.starts_with("invocation:")).unwrap();
         assert!(
-            line.contains(&format!("--as-of, \"{}\"", common::OWN_CORPUS_AS_OF)),
-            "{} does not pin --as-of: {line}",
+            line.contains(&format!("--as-of, \"{}\"", common::OWN_CORPUS_DATE)),
+            "{} does not pin --as-of to the own-corpus date: {line}",
             path.display()
         );
     }
     assert!(own >= 20, "only {own} own-corpus cases found");
+}
+
+/// The date those cases and the tests over this repository's records run at (BUG-326).
+#[test]
+fn the_own_corpus_date_is_the_day_of_the_newest_renewal() {
+    let dir = common::TempDir::new("urzua-own-corpus-date");
+    let record = |name: &str, text: &str| {
+        let path = dir.join("docs").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let date = || common::newest_renewal(&dir, "2027-03-01");
+
+    record(
+        "bugs/BUG-1-x.md",
+        "---\nStatus: Fixed\nExpires: 2027-02-01\n---\n# 1\n\nLast-audited: 2027-02-02\n",
+    );
+    assert_eq!(date(), "2026-11-09", "no record was renewed");
+    record("specs/SPEC-1-x.md", "---\nLast-audited: 2026-10-01\n---\n");
+    assert_eq!(date(), "2026-11-09", "a renewal before the first date");
+    record(
+        "milestones/MILE-1-x.md",
+        "---\nLast-audited: 2026-12-27\n---\n",
+    );
+    record("adr/ADR-1-x.md", "---\nLast-audited: '2027-01-02'\n---\n");
+    record("adr/ADR-2-x.md", "---\nLast-audited: 2026-12-30\n---\n");
+    assert_eq!(date(), "2027-01-02", "the newest of several");
+    record("adr/ADR-3-x.md", "---\nLast-audited: 2027-03-02\n---\n");
+    record("adr/ADR-4-x.md", "---\nLast-audited: pending\n---\n");
+    assert_eq!(
+        date(),
+        "2027-01-02",
+        "a day ahead, or no date, is left to check"
+    );
 }

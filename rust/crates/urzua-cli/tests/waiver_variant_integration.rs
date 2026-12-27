@@ -332,7 +332,7 @@ fn a_waiver_for_the_wontdo_exemption_does_not_hide_a_misdeclared_directory() {
         &dir,
         &[
             "--as-of",
-            common::OWN_CORPUS_AS_OF,
+            &common::own_corpus_as_of(&root),
             "check",
             "--rules",
             RULE,

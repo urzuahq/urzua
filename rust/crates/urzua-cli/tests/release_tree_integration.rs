@@ -110,7 +110,7 @@ fn this_repositorys_records_are_clean_once_the_release_has_consumed_the_changese
     // On the release pull request itself none are left, which is the same tree.
     let removed = consume_fragments(tree);
     let out = common::urzua()
-        .args(["--as-of", common::OWN_CORPUS_AS_OF, "check"])
+        .args(["--as-of", &common::own_corpus_as_of(tree), "check"])
         .current_dir(tree)
         .output()
         .expect("urzua binary should run");

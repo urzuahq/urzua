@@ -61,6 +61,7 @@ struct Case {
     corpus: String,
     #[serde(default)]
     setup: Vec<Vec<String>>,
+    /// Over `@repo`, `@own-corpus-date` stands for `common::own_corpus_as_of`.
     invocation: Vec<String>,
     /// What the invocation reads on standard input, for a command that takes a
     /// proposal or a request there. Absent: nothing.
@@ -598,6 +599,13 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         }
     }
     let mut invocation = case.invocation.clone();
+    if case.corpus == "@repo" {
+        for arg in &mut invocation {
+            if arg == common::OWN_CORPUS_DATE {
+                *arg = common::own_corpus_as_of(&cwd);
+            }
+        }
+    }
     let mut mutated_config = None;
     if let Some(rule) = mutate {
         let at = invocation.iter().position(|a| a == "--config");

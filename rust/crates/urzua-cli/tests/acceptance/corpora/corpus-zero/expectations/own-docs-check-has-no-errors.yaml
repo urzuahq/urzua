@@ -1,6 +1,7 @@
 id: own-docs-check-has-no-errors
+bugs: [BUG-326]
 corpus: "@repo"
-invocation: [--as-of, "2026-11-09", check, docs/]
+invocation: [--as-of, "@own-corpus-date", check, docs/]
 expect_exit: 0
 expect_json:
   - {at: /blocking, equals: false}
