@@ -33,7 +33,7 @@ no pin. No test waives a pinned item whose locator the record keeps pinned elsew
 ## References
 
 - `rust/crates/urzua-core/src/rules/pin_attestation.rs`, `unattested` and `removed_ok`.
-- `WAIVER-0063` waives the one finding this produced on pull request 881.
+- Pull request 881, where a waiver covered the one finding this produced. The waiver was deleted once that pull request had merged.
 
 > **Revision log**
 >
@@ -41,3 +41,4 @@ no pin. No test waives a pinned item whose locator the record keeps pinned elsew
 > |---|---|---|
 > | 2026-12-16 | Initial record, `Status: Open`. **Why:** found while waiving a MILE-36 item on pull request 879. | **structural** |
 > | 2026-12-16 | Corrected the pull request number in the text above from 879 to 881: pull request 879 merged only the `agent-rules.md` half, and the 57-line `AGENTS.md` landed in pull request 881. The revision rows keep what they said. **Why:** review of pull request 881. | **structural** |
+> | 2026-12-27 | The reference to the waiver of pull request 881 no longer names a file. **Why:** that waiver covered one finding of a merged pull request, matches nothing since, and expires on 2026-12-31, when `waiver.matches-nothing` would fail the check. | **structural** |
