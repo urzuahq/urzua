@@ -2,7 +2,7 @@
 Stable-Id: 01M7CAFWXCEGEFGQXWG7S1ZYXR
 Status: Fixed
 Found-in: 'an external review of urzua, items 2.1 and 4.1 (2026-11-14)'
-Realized-by: test:rust/crates/urzua-cli/tests/record_symlink_escape_integration.rs, code:rust/crates/urzua-cli/src/discovery.rs, code:rust/crates/urzua-core/src/rules/identity.rs
+Realized-by: test:rust/crates/urzua-cli/tests/record_symlink_escape_integration.rs@sha256:0e3520943d5cc519e1d9f07e40f25bf2fc62b5cfcb2a4557ad5611969e1357c0, code:rust/crates/urzua-cli/src/discovery.rs@sha256:69baef84e56405cb328c6329e01f8e54e3321a5328cc7640ea7f311bc3a6e648, code:rust/crates/urzua-core/src/rules/identity.rs@sha256:471a4f6b2c63cb217eee716251ea4b45cdc8aedfa636cb341019ff9017b50a0b
 ---
 # 195 — A record symlinked outside its type directory is read, so moving a record out of the governed tree and leaving a link hides its status from the gates
 
@@ -23,3 +23,4 @@ Fixed by the rule `identity.record-symlink-escapes` (`ADR-89`, amendment of 2026
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-14 | Filed and fixed in one pass. **Why:** an external review reproduced a non-decider landing an Accepted record through a symlink; the fix is in the same pull request. | **substantive** |
+> | 2026-12-28 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: test:rust/crates/urzua-cli/tests/record_symlink_escape_integration.rs@sha256:0e3520943d5c, code:rust/crates/urzua-cli/src/discovery.rs@sha256:69baef84e564, code:rust/crates/urzua-core/src/rules/identity.rs@sha256:471a4f6b2c63 Reason: escaping_records in discovery.rs finds every governed path that is a link and identity.rs reports it at error; later changes widened it to linked directories, folders and links held as plain files. The test file plays the two-pull-request attack, blocked at both steps, and a link outside the repository; all its tests pass **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
