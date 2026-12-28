@@ -2,7 +2,7 @@
 Stable-Id: 01M2MP1F6VY4TNSH7J1QFMES1R
 Status: Accepted
 Embodiment: Implemented
-Realized-by: code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50
+Realized-by: code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/ci.yml@sha256:949b97b74ac364938d4f955721931209f3586fc03a6bacfc1259147028ffde1d, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50
 Date: 2026-09-16
 Accepted-on: 2026-09-16
 Author: beauwilliams
@@ -145,6 +145,7 @@ than merely tedious.
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 67df7e015296 -> 28bae836044b. Reason: checks.yml's build job gains one step after urzua harness status, which runs the agent CLI contract conformance action over the release binary the job already builds; no other step, job, trigger or permission changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-22 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/checks.yml` 28bae836044b -> 3bae80e7eea0. Reason: checks.yml's contract conformance step no longer passes allow-prerelease, and the Makefile's conform target fetches the vendored commit itself and joins make ci, which docs/reference/ci.md now says; VERSION names v1.3.0 on the same commit as before; one contract test also checks next_action_argv **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/publish-release.yml` 8d8decd29082 -> b1eef1b1e6cf. Reason: publish-release.yml: jobs are verify, tag, build, publish; the workflow makes the tag and the release itself, and the release is a draft until both archives are attached; the build job, its glibc check and the verify job are unchanged. knope.toml: the [github] table and the release workflow are removed; versioned files, changelog, changeset rules and prepare-release are unchanged (BUG-220) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` ba50a67ea0be -> 949b97b74ac3. Reason: ci.yml: the gate (pinned release) job passes as-of 2026-11-20 and its comment says why; no other job, trigger or step changed (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 
 ## Amendment (2026-09-16): two Consequences corrected by the first real release
 

@@ -1,6 +1,6 @@
 id: own-config-embodiment-rules-run
 corpus: "@repo"
-invocation: [--as-of, "2026-11-09", check]
+invocation: [--as-of, "@own-corpus-date", check]
 # This repository's own .urzua/config.yaml over its own records: every rule of
 # the embodiment family that the config enables runs over a non-empty population, and
 # the whole check is clean (fail_on: warning). A refactor of the rule wiring
@@ -14,3 +14,5 @@ expect_rules_ran:
   - embodiment.back-pointer-resolution
   - embodiment.back-pointer-decision-accepted
   - embodiment.locator-exists
+  # Runs, but at `info` in these cases: a lapsed claim is the records gate's finding (BUG-326).
+  - embodiment.claim-expired

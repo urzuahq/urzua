@@ -61,6 +61,7 @@ struct Case {
     corpus: String,
     #[serde(default)]
     setup: Vec<Vec<String>>,
+    /// Over `@repo`, `@own-corpus-date` stands for `common::own_corpus_as_of`.
     invocation: Vec<String>,
     /// What the invocation reads on standard input, for a command that takes a
     /// proposal or a request there. Absent: nothing.
@@ -598,18 +599,36 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         }
     }
     let mut invocation = case.invocation.clone();
-    let mut mutated_config = None;
-    if let Some(rule) = mutate {
+    let own_corpus = case.corpus == "@repo";
+    if own_corpus {
+        for arg in &mut invocation {
+            if arg == common::OWN_CORPUS_DATE {
+                *arg = common::own_corpus_as_of(&cwd);
+            }
+        }
+    }
+    // Runs over this repository in place are read-only and many cases ask the
+    // same question, so an identical (switched-off rule, invocation) is run once.
+    let shared = own_corpus && case.setup.is_empty();
+    let key = format!("{mutate:?}|{invocation:?}|{}", case.stdin);
+    let mut written_config = None;
+    if mutate.is_some() || own_corpus {
         let at = invocation.iter().position(|a| a == "--config");
         let source = match at {
             Some(i) => cwd.join(invocation.get(i + 1).ok_or("--config has no value")?),
             None => cwd.join(".urzua/config.yaml"),
         };
-        let text = std::fs::read_to_string(&source)
-            .map_err(|e| format!("mutation: cannot read {}: {e}", source.display()))?;
+        let mut text = std::fs::read_to_string(&source)
+            .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+        if own_corpus {
+            text = common::own_corpus_config(&text);
+        }
+        if let Some(rule) = mutate {
+            text = config_with_rule_off(&text, rule)?;
+        }
         let path =
             std::env::temp_dir().join(format!("{}.yaml", scratch_stem(corpus_dir, case, mutate)));
-        std::fs::write(&path, config_with_rule_off(&text, rule)?).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
         let value = path.to_string_lossy().to_string();
         match at {
             Some(i) => invocation[i + 1] = value,
@@ -618,12 +637,8 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                 invocation.insert(1, value);
             }
         }
-        mutated_config = Some(TempFile(path));
+        written_config = Some(TempFile(path));
     }
-    // Runs over this repository in place are read-only and many cases ask the
-    // same question, so an identical (config, invocation) is run once.
-    let shared = case.corpus == "@repo" && case.setup.is_empty();
-    let key = format!("{mutate:?}|{invocation:?}|{}", case.stdin);
     let out: (Option<i32>, String) = if shared {
         let cell = repo_runs().lock().unwrap().entry(key).or_default().clone();
         cell.get_or_init(|| match run_case(&invocation) {
@@ -642,7 +657,7 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         )
     };
     drop(temp);
-    drop(mutated_config);
+    drop(written_config);
     if mutate.is_some() && out.0 == Some(2) && case.expect_exit != 2 {
         return Err(format!(
             "switching {} off made the config invalid (exit 2); the mutation proves nothing",

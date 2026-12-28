@@ -15,12 +15,96 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-/// The evaluation date every test that judges this repository's own live corpus passes as
-/// `--as-of`. Claim expiry (ADR-97) is the records gate's job under the real clock; a test
-/// that asserted a clean run under the real clock would go red on the first expiry with no
-/// code change. A date in the past is safe: nothing reads a record dated after it as an
-/// error. Acceptance cases with `corpus: "@repo"` carry the same literal in their YAML.
-pub const OWN_CORPUS_AS_OF: &str = "2026-11-09";
+/// The evaluation date every test that judges this repository's own live corpus, checked out at
+/// `root`, passes as `--as-of`: the day of the newest renewal in its records. On the real clock a
+/// lapsed date would turn a test red with no code change. An earlier date would not do either:
+/// `embodiment.consistency` reads a `Last-audited` after the date it judges by as an error (BUG-326).
+pub fn own_corpus_as_of(root: &Path) -> String {
+    newest_renewal(root, &urzua_io::today())
+}
+
+/// The rule [`own_corpus_config`] leaves out of what this repository's records must be clean of.
+pub const CLAIM_EXPIRED: &str = "embodiment.claim-expired";
+
+/// This repository's configuration as the tests that require its records to be clean use it, and
+/// nothing else changed: [`CLAIM_EXPIRED`] runs and reports at `info`, so it never blocks. A lapsed
+/// claim is the records gate's finding; here it would fail every pull request until it is renewed.
+pub fn own_corpus_config(text: &str) -> String {
+    let mut config: yaml_serde::Value = yaml_serde::from_str(text).expect("the config is YAML");
+    let level = config
+        .get_mut("rules")
+        .and_then(|r| r.get_mut(CLAIM_EXPIRED))
+        .and_then(|r| r.get_mut("level"))
+        .expect("the config sets a level for the claim rule");
+    *level = yaml_serde::Value::String("info".into());
+    yaml_serde::to_string(&config).unwrap()
+}
+
+/// `urzua` in `root`, a checkout of this repository, at [`own_corpus_as_of`] and with
+/// [`own_corpus_config`], run with `args`.
+pub fn check_own_corpus(root: &Path, args: &[&str]) -> std::process::Output {
+    let dir = TempDir::new("urzua-own-corpus-config");
+    let text = std::fs::read_to_string(root.join(".urzua/config.yaml")).unwrap();
+    let config = dir.join("config.yaml");
+    std::fs::write(&config, own_corpus_config(&text)).unwrap();
+    urzua()
+        .arg("--config")
+        .arg(&config)
+        .args(["--as-of", &own_corpus_as_of(root)])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .expect("urzua binary should run")
+}
+
+/// What stands for [`own_corpus_as_of`] in the `invocation` of an acceptance case over `@repo`.
+pub const OWN_CORPUS_DATE: &str = "@own-corpus-date";
+
+/// The date before the first renewal, when no record carries `Last-audited`.
+const BEFORE_ANY_RENEWAL: &str = "2026-11-09";
+
+/// The newest `Last-audited` in the headers under `root`/docs, never before
+/// [`BEFORE_ANY_RENEWAL`]. A date after `today` is passed over, so that `check` still
+/// reports the record that carries it.
+pub fn newest_renewal(root: &Path, today: &str) -> String {
+    let mut newest = BEFORE_ANY_RENEWAL.to_string();
+    let mut dirs = vec![root.join("docs")];
+    while let Some(dir) = dirs.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("cannot read the records in {}: {e}", dir.display()));
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "md") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if let Some(date) = last_audited(&text) {
+                    if date.as_str() > newest.as_str() && date.as_str() <= today {
+                        newest = date;
+                    }
+                }
+            }
+        }
+    }
+    newest
+}
+
+fn last_audited(record: &str) -> Option<String> {
+    let mut lines = record.lines();
+    if lines.next()? != "---" {
+        return None;
+    }
+    let value = lines
+        .take_while(|l| *l != "---")
+        .find_map(|l| l.strip_prefix("Last-audited:"))?;
+    let value = value.trim().trim_matches(['\'', '"']);
+    let dated = value.len() == 10
+        && value.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    dated.then(|| value.to_string())
+}
 
 /// The directory holding a `gh` that always fails, as a `gh` that is not logged
 /// in does. `urzua fix --apply` and `urzua new` ask `gh api user` who is

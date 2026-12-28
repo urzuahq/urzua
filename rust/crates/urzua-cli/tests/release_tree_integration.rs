@@ -109,11 +109,7 @@ fn this_repositorys_records_are_clean_once_the_release_has_consumed_the_changese
 
     // On the release pull request itself none are left, which is the same tree.
     let removed = consume_fragments(tree);
-    let out = common::urzua()
-        .args(["--as-of", common::OWN_CORPUS_AS_OF, "check"])
-        .current_dir(tree)
-        .output()
-        .expect("urzua binary should run");
+    let out = common::check_own_corpus(tree, &["check"]);
     let report: serde_json::Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {out:?}"));
     let findings: Vec<String> = report["findings"]
@@ -169,4 +165,38 @@ fn the_own_corpus_acceptance_cases_hold_once_the_release_has_consumed_the_change
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+/// What `check_own_corpus` leaves out is one rule: a violation of another in these records still
+/// blocks, and the rule left out still runs over them (BUG-326).
+#[test]
+fn a_violation_planted_in_this_repositorys_records_blocks_the_own_corpus_check() {
+    let checkout = checkout_of_head();
+    let tree = checkout.dir.path();
+    std::fs::write(
+        tree.join("docs/milestones/MILE-99999-planted.md"),
+        "---\nStatus: Planned\nImplements: ADR-99999\n---\n# 99999 — Planted\n",
+    )
+    .unwrap();
+    let out = common::check_own_corpus(tree, &["check"]);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert_eq!(report["blocking"], true, "{report}");
+    let list = |key: &str| report[key].as_array().unwrap().clone();
+    assert!(
+        list("findings")
+            .iter()
+            .any(|f| f["rule"] == "pointer.resolution"
+                && f["message"].as_str().unwrap().contains("ADR-99999")),
+        "{report}"
+    );
+    let claims = list("rules_executed")
+        .into_iter()
+        .find(|r| r["rule"] == common::CLAIM_EXPIRED)
+        .expect("the claim rule is listed");
+    assert_eq!(claims["status"], "ran", "{claims}");
+    assert!(
+        claims["population"]["examined"].as_u64() > Some(0),
+        "{claims}"
+    );
 }
