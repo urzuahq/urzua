@@ -1,0 +1,12 @@
+id: init-writes-that-a-skill-and-a-command-need-no-revision-log
+corpus: corpus-ba
+bugs: [BUG-325]
+# The templates of these two profiles have no log. Without this line `fix --apply` refuses every
+# record made from them.
+mutation_exempt: "init is a command, not a rule, so there is no rule to switch off"
+invocation: [init, --types, "skill,command", --dry-run]
+expect_exit: 0
+expect_stdout_contains:
+  - '\n  skill:\n    dir: docs/skill\n'
+  - '      required: false\n  command:\n'
+  - '      required: false\nrules:\n'
