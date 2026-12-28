@@ -399,7 +399,7 @@ pub fn apply(
             EditKind::AppendId(id) => header.append_ids(&edit.field, std::slice::from_ref(id))?,
         }
     }
-    if form.log_required {
+    if !form.takes_no_row(content) {
         let wrote: Vec<String> = write
             .edits
             .iter()

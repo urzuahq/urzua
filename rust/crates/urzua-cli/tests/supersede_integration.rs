@@ -626,6 +626,29 @@ fn a_record_without_a_revision_log_is_handled_as_fix_handles_it() {
     );
 }
 
+/// `BUG-325`: where no log is required, the record that has one takes its row
+/// and the one that has none is named.
+#[test]
+fn a_log_that_is_not_required_takes_its_row_and_a_missing_one_is_said() {
+    let free = config(TWO, KEY, "").replace(
+        "required_fields: [Status]",
+        "required_fields: [Status]\n    revision_log: {required: false}",
+    );
+    let bare = "---\nStatus: Accepted\n---\n# 1 - T\n".to_string();
+    let files = [(OLD, bare), (NEW, record(2, "Accepted", ""))];
+    let dir = repo("log-mixed", &free, &files);
+    let (code, report) = apply(&dir, "ADR-1", "ADR-2");
+    assert_eq!(code, 0, "{report}");
+    assert!(text(&dir, NEW).contains("Tool-authored"), "{report}");
+    let notice = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == "revision-log-absent")
+        .unwrap_or_else(|| panic!("no notice: {report}"));
+    assert_eq!(notice["detail"]["records"], serde_json::json!([OLD]));
+}
+
 /// The second file cannot be written: the first is put back.
 #[test]
 fn a_write_that_fails_leaves_neither_record_changed() {

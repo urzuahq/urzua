@@ -2872,3 +2872,15 @@ fn a_bare_equals_marker_line_is_refused_naming_its_line() {
 fn a_bare_pipe_marker_line_is_refused_naming_its_line() {
     assert_stray_line_refused_at_line_12("bare-pipes", "|||||||");
 }
+
+/// `BUG-325`: a log that is not required but is there takes the merge's row.
+#[test]
+fn a_log_that_is_not_required_takes_the_row_of_a_resolve() {
+    let dir = fixture("optional-log", None, None);
+    assert!(!git(&dir, &["merge", "-q", "x"]));
+    let optional = CONFIG.replace("revision_log: {", "revision_log: {required: false, ");
+    std::fs::write(dir.join(".urzua/config.yaml"), optional).unwrap();
+    let (code, v) = apply(&dir);
+    assert_eq!(code, Some(0), "{v}");
+    assert_resolved(&dir);
+}

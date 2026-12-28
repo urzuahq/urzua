@@ -183,7 +183,9 @@ findings print this command, `urzua fix --apply --ids <B>`.
 - `--apply` writes the computed value back. It requires `--ids` (repo-relative record paths) or
   `--force` (every detected repair), and an identity: `--by`, or resolved from `gh`/`git config`.
   Each write changes only that field's line in the header, keeping a comment after the value, and appends a
-  structural row to the record's revision log; a record with no revision log is refused, not skipped. The text is read
+  structural row to the record's revision log; a record with no revision log is refused, not skipped,
+  unless its type declares `revision_log: {required: false}`: then the field is written with no row and a
+  `revision-log-absent` notice names the record. The text is read
   back first: a field that is not one `Field: value` line urzua can rewrite is a failure to fix by hand.
 - A record that still has the conflict markers a merge left is not written into, by any mode here or by `reverify`,
   `supersede` or `migrate`; the refusal names `urzua fix --conflicts`. Other records are written during the merge.
@@ -294,8 +296,8 @@ link goes in the field its own type declares, across types where the configurati
 Records that cite OLD are left as they are: `pointer.target-status`, where you enable it, names them.
 
 - `--apply` writes both records or neither, each with a revision row naming who, on what footing and why. It needs
-  `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A type whose `revision_log` is
-  `required: false` takes the edits without a row; any other record without a log is refused.
+  `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A record without a log is
+  refused, unless its type's `revision_log` is `required: false`: it then takes the edits without a row, and a notice names it.
 - That one decision replaces another is a person's call, never a computation. An agent runs `--apply` only when
   the person who decides asked for it, with their words as the reason.
 - A move an `authority` gate names, or a file under a path gate, is written only with `--actor human` under a

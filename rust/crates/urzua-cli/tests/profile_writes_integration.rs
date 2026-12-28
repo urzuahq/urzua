@@ -1,6 +1,7 @@
 //! `MILE-267`: a record `urzua new` makes from a built-in profile takes the
 //! commands that write records. The profiles come from the binary's own list,
-//! so one added later is held to this with no edit here.
+//! so one added later is held to this with no edit here. A profile need not ship
+//! a log to pass: `init` then writes that its type requires none.
 //!
 //! Verifies: SPEC-5, SPEC-8
 
@@ -163,6 +164,35 @@ fn a_record_from_every_built_in_profile_takes_fix_apply_with_no_hand_edit() {
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
 
+/// The records a report says took no row because they have no log.
+fn unlogged(report: &Value) -> Value {
+    let notices = report["notices"].as_array().into_iter().flatten();
+    notices
+        .filter(|n| n["subject"] == "revision-log-absent")
+        .map(|n| n["detail"]["records"].clone())
+        .next()
+        .unwrap_or(Value::Null)
+}
+
+/// `BUG-325`: whether or not the type requires a log, one that is there takes
+/// the row.
+#[test]
+fn a_record_of_every_built_in_profile_that_has_a_log_gets_the_row() {
+    for profile in built_in_profiles() {
+        let f = fixture(&profile);
+        let pinned = apply(&f.dir, &["fix", "--pin"], &f.record, true);
+        assert_eq!(pinned["status"], "applied", "{profile}: {pinned}");
+        commit_all(&f.dir, 0);
+        let rows = log_rows(&f.text());
+        assert!(rows > 0, "{profile}: {}", f.text());
+
+        let report = apply(&f.dir, &["fix"], &f.record, false);
+        assert_eq!(report["status"], "applied", "{profile}: {report}");
+        assert_eq!(unlogged(&report), Value::Null, "{profile}: {report}");
+        assert_eq!(log_rows(&f.text()), rows + 1, "{profile}: {}", f.text());
+    }
+}
+
 /// The commands beside `fix --apply`, on a record whose type needs no log: an
 /// attested write keeps its row by starting a log, and one that cannot, or that
 /// the type does not declare, is refused and changes nothing.
@@ -176,7 +206,9 @@ fn a_record_with_no_log_takes_or_refuses_every_other_writing_command() {
     assert!(!without.is_empty(), "no built-in profile writes no log");
     for f in without {
         let name = &f.record;
-        assert_eq!(apply(&f.dir, &["fix"], name, false)["status"], "applied");
+        let report = apply(&f.dir, &["fix"], name, false);
+        assert_eq!(report["status"], "applied", "{name}: {report}");
+        assert_eq!(unlogged(&report), json!([name]), "{name}: {report}");
         commit_all(&f.dir, 0);
         let bare = f.text();
         assert!(!bare.contains(LOG), "{name}: {bare}");

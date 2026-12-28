@@ -440,7 +440,7 @@ Three more keys switch on structure rules for a type, each off by default:
 ```yaml
 revision_log:
   marker: "**Revision log**"   # a whole line; or `heading: "Revision log"` for a markdown heading
-  required: true               # default true: `fix --apply` refuses a record with no log
+  required: true               # default true: `fix --apply` refuses a record with no log; false: it writes with no row and says so
   classes: [substantive, structural]
   class_column: Class
   date_column: Date

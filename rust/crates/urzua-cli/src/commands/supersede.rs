@@ -23,7 +23,7 @@ use urzua_core::values::RecordId;
 
 use super::fix::{
     environment_of, identity_notices, refuse_environment, refuse_usage, repo_relative_ids,
-    resolve_attestation, usage_of, validate_reason,
+    resolve_attestation, unlogged_notice, usage_of, validate_reason,
 };
 use super::fix_conflicts::{read_for_edit, unmerged_refusal};
 use crate::emit;
@@ -126,7 +126,9 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
                     attestation: &identity.attestation,
                     reason,
                 };
-                report.failed = write.apply(&plan, old, new)?;
+                let (failed, unlogged) = write.apply(&plan, old, new)?;
+                report.failed = failed;
+                report.notices.extend(unlogged);
                 report.status = if report.failed.is_empty() {
                     FixStatus::Applied
                 } else {
@@ -261,12 +263,20 @@ struct Change {
 }
 
 impl Applying<'_> {
-    fn apply(&self, plan: &Plan, old: &Record, new: &Record) -> Result<Vec<FixFailure>, Failure> {
+    /// The records that could not be put back, and the notice naming the ones
+    /// written with no revision row.
+    fn apply(
+        &self,
+        plan: &Plan,
+        old: &Record,
+        new: &Record,
+    ) -> Result<(Vec<FixFailure>, Option<Notice>), Failure> {
         let config = &self.session.config;
         if let Some(why) = supersede::gate_refusal(config, plan, Some(self.attestation)) {
             return Err(refuse_usage(format!("{why}; neither record is changed")));
         }
         let mut changes = Vec::new();
+        let mut unlogged = std::collections::BTreeSet::new();
         for write in &plan.writes {
             let before = read_for_edit(&self.session.repo_root, &write.record)
                 .map_err(|e| refuse_environment(format!("{}: {e}", write.record.display())))?;
@@ -285,6 +295,9 @@ impl Applying<'_> {
                     write.record.display()
                 ))
             })?;
+            if form.takes_no_row(&before) {
+                unlogged.insert(write.record.clone());
+            }
             changes.push(Change {
                 record: write.record.clone(),
                 before,
@@ -293,9 +306,10 @@ impl Applying<'_> {
         }
         self.reads_back(&changes, old, new)?;
         let root = &self.session.repo_root;
-        write_all_or_none(&changes, &|record: &Path, text: &str| {
+        let failed = write_all_or_none(&changes, &|record: &Path, text: &str| {
             urzua_io::write_atomic_in(root, &root.join(record), text)
-        })
+        })?;
+        Ok((failed, unlogged_notice(&unlogged)))
     }
 
     /// Plans again from the text about to be written: anything still missing is

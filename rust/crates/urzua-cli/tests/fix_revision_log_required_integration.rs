@@ -138,3 +138,56 @@ fn apply_writes_the_declared_tool_class_into_the_declared_columns() {
     assert!(row.starts_with("> | **minor** | "), "{row}");
     assert!(!after.contains("**structural**"), "{after}");
 }
+
+const LOG: &str =
+    "\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n";
+
+/// `BUG-325`: `required: false` allows a record without a log; it does not stop
+/// a log that is there from taking its row, nor hide that none was written.
+#[test]
+fn not_required_a_log_that_exists_takes_its_row_and_a_missing_one_is_said() {
+    let optional = "    revision_log: {required: false}\n";
+    let with_log = format!("{LOGLESS}{LOG}");
+    let dir = fixture("optional-log", optional, &with_log);
+    let v = json(&run_urzua(
+        &dir,
+        &["fix", "--apply", "--force", "--by", "me"],
+    ));
+    assert_eq!(v["status"], "applied", "{v}");
+    assert!(!v.to_string().contains("revision-log-absent"), "{v}");
+    let after = std::fs::read_to_string(dir.join(PATH)).unwrap();
+    let last = after.lines().last().unwrap();
+    assert!(last.contains("Tool-authored (by me"), "{after}");
+    assert_eq!(after.lines().count(), with_log.lines().count() + 1);
+
+    let dir = fixture("optional-said", optional, LOGLESS);
+    let v = json(&run_urzua(
+        &dir,
+        &["fix", "--apply", "--force", "--by", "me"],
+    ));
+    assert_eq!(v["status"], "applied", "{v}");
+    let notice = v["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == "revision-log-absent")
+        .unwrap_or_else(|| panic!("no notice: {v}"));
+    assert!(notice["message"].as_str().unwrap().contains(PATH), "{v}");
+    assert_eq!(notice["detail"]["records"], serde_json::json!([PATH]));
+}
+
+#[test]
+fn not_required_a_log_with_no_table_is_refused_not_passed_over() {
+    let dir = fixture(
+        "optional-broken",
+        "    revision_log: {required: false}\n",
+        &format!("{LOGLESS}\n> **Revision log**\n"),
+    );
+    let before = std::fs::read_to_string(dir.join(PATH)).unwrap();
+    let v = json(&run_urzua(
+        &dir,
+        &["fix", "--apply", "--force", "--by", "me"],
+    ));
+    assert_eq!(v["status"], "partial-failure", "{v}");
+    assert_eq!(std::fs::read_to_string(dir.join(PATH)).unwrap(), before);
+}

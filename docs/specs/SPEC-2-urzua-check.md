@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.246'
+Version: '0.247'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:706102aad40f9e96661be39f7ccd40c07bf50bec6361fe0fd94347d2051f9e57, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -1645,7 +1645,7 @@ written in. Nothing missing is `status: ok` with no write, so a second run chang
 configuration's `attestation`, as `fix --rebaseline` and `reverify` do, and refuses them without it. Each record
 written gains one row in its log, of the type's `tool_class`, naming the attestation, the other record with its
 status, each edit and the reason. A type that requires a revision log refuses a record without one; one declared
-`revision_log: {required: false}` takes the edits alone (`SPEC-8`). The records are read under the write lock, both
+`revision_log: {required: false}` takes the edits alone where it has no log, and a notice names it (`SPEC-8`). The records are read under the write lock, both
 new texts are computed, read back and planned again before either file is touched (an edit YAML would read otherwise
 is refused; a comment after a value is kept), and NEW is written before OLD. When a write fails the other is put back; one that cannot be put back is
 `partial-failure`, exit 1, and named in `failed`.
@@ -2182,3 +2182,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 0c7428403f9c -> db61ab8776e1. Reason: check.rs: a base run gives a warning notice for a record directory the change makes a submodule or a link, and the refusal says a file is not as committed though nobody edited it; the stages and the rules are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-25 | Bumped to `0.246`. `needs` names `HEAD` only for the table `HEAD` holds at the path the caller gave; a missing record git takes as unchanged refuses as one left out does; a refusal gives each reason once; the `record-directory-replaced` notice is given for a link not yet staged too. **Why:** the review of pull request 936; `MILE-443`, `BUG-320`, `BUG-321`. | **substantive** |
 > | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` db61ab8776e1 -> 706102aad40f. Reason: check.rs: a refusal gives each reason once with five files named, and the notice of a replaced record directory is worked out from the deleted paths without asking git; the stages and the rules are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-28 | Bumped to `0.247`. `supersede --apply` writes its row into a log that is there where the type declares `required: false`, and names each record written without one. **Why:** `BUG-325`. | **substantive** |

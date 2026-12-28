@@ -1307,6 +1307,10 @@ pub const DETAIL_SHALLOW: &str = "shallow";
 /// `detail.records` lists them for the report's `next_action`.
 pub const NOTICE_PINNED_DRIFT: &str = "embodiment-drift-pinned";
 
+/// The notice naming the records a command wrote with no revision row, because
+/// they have no log and their type requires none.
+pub const NOTICE_LOG_ABSENT: &str = "revision-log-absent";
+
 /// `git add -- :/<path>...` for repository-relative paths: the `:/` pathspec
 /// magic reads each from the repository root, so the printed command runs
 /// from any directory of the working tree.
