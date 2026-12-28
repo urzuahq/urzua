@@ -184,7 +184,9 @@ jobs:
   # (checksum and attestation verified), run over this repository's corpus as
   # of that release. The current corpus cannot be the subject: a release older
   # than the config.yaml format reads only config.toml and reports not-run on
-  # it. Bump version, sha256 and ref together when a release is cut.
+  # it. `as-of` is a day that corpus checks clean on: its records never change,
+  # so under today's clock each claim in it expires for good. Bump version,
+  # sha256, ref and as-of together when a release is cut.
   gate-released:
     name: gate (pinned release)
     runs-on: ubuntu-latest
@@ -210,6 +212,7 @@ jobs:
           version: v0.4.7
           sha256: 60454fd80da68e400cbc5da4c1cd24ec226e5d441cfc3b20685ff6b7cfd86472
           working-directory: corpus
+          as-of: "2026-11-20"
           annotate: "false"
           comment: "false"
 

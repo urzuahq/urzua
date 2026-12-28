@@ -5,6 +5,7 @@
 set +e
 set -uo pipefail
 SKIP_RULES="${SKIP_RULES:-}"
+AS_OF="${AS_OF:-}"
 out="$RUNNER_TEMP/urzua-gate"
 mkdir -p "$out" || exit 2
 echo "dir=$out" >> "$GITHUB_OUTPUT"
@@ -20,9 +21,20 @@ not_run() {
 cd "$GITHUB_WORKSPACE" || not_run "the workspace $GITHUB_WORKSPACE could not be entered"
 BIN="$(realpath "$BIN")" || not_run "the urzua binary $BIN was not found"
 cd "$WORKDIR" || not_run "the working directory $WORKDIR could not be entered"
+# `as-of` judges both runs at a fixed date. The round trip through jq refuses a
+# day the calendar does not have, whatever the pinned release would do with it.
+as_of_args=()
+if [ -n "$AS_OF" ]; then
+  [ "$(jq -nr --arg d "$AS_OF" '$d | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")' 2>/dev/null)" = "$AS_OF" ] \
+    || not_run "as-of '$AS_OF' is not a calendar date: write it as YYYY-MM-DD"
+  [ "${AS_OF//-/}" -le "$(date -u +%Y%m%d)" ] \
+    || not_run "as-of $AS_OF is in the future (today is $(date -u +%Y-%m-%d), UTC)"
+  echo "::notice::urzua-gate: judged as of $AS_OF, not today; a claim or waiver that expired since is not reported"
+  as_of_args=(--as-of "$AS_OF")
+fi
 # Exit codes: 0 pass, 1 blocking findings, 2 could not run. Every run
 # is kept and reported before the verdict is given.
-"$BIN" check >"$out/check.json"
+"$BIN" ${as_of_args[@]+"${as_of_args[@]}"} check >"$out/check.json"
 echo "check_code=$?" >> "$GITHUB_OUTPUT"
 if [ -n "$BASE_REF" ]; then
   # Who made the change, for `diff.decider-required`.
@@ -66,6 +78,6 @@ if [ -n "$BASE_REF" ]; then
     echo "::notice::urzua-gate: check --base skips $SKIP_RULES; another check judges it"
     rules_args=(--rules "$selected")
   fi
-  "$BIN" check --base "refs/remotes/origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} ${rules_args[@]+"${rules_args[@]}"} >"$out/base.json"
+  "$BIN" ${as_of_args[@]+"${as_of_args[@]}"} check --base "refs/remotes/origin/$BASE_REF" ${actors_args[@]+"${actors_args[@]}"} ${rules_args[@]+"${rules_args[@]}"} >"$out/base.json"
   echo "base_code=$?" >> "$GITHUB_OUTPUT"
 fi

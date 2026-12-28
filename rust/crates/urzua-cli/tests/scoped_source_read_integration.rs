@@ -312,9 +312,10 @@ fn a_scoped_run_over_this_repositorys_corpus_equals_a_whole_run_restricted_to_th
     // asked about, plus, for the decision rule, the back-pointers that cite a
     // record in scope (a finding about that record).
     let (root, rejected) = own_corpus_copy();
+    let as_of = common::own_corpus_as_of(&root);
     let run = |args: &[&str]| -> serde_json::Value {
         let out = common::urzua()
-            .args(["--as-of", common::OWN_CORPUS_AS_OF, "check"])
+            .args(["--as-of", &as_of, "check"])
             .args(["--rules", &JUDGED.join(",")])
             .args(args)
             .current_dir(&root)

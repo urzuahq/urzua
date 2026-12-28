@@ -91,6 +91,16 @@ inputs:
       says so. An id that is not a rule of the run fails the gate as not run.
     required: false
     default: ""
+  as-of:
+    description: >-
+      Judge the records as of this date (YYYY-MM-DD) instead of today, in both
+      runs. Only for a corpus that is itself frozen, such as the checkout of an
+      old release tag. On records that still change, a fixed date hides every
+      claim and waiver that has expired since, so the gate passes what `urzua
+      check` fails. The run prints a notice naming the date. A value that is
+      not a calendar date, or is in the future, fails the gate as not run.
+    required: false
+    default: ""
   annotate:
     description: Emit inline annotations for findings ("true" or "false").
     required: false
@@ -159,6 +169,7 @@ runs:
         ACTORS: ${{ inputs.actors }}
         PR_NUMBER: ${{ inputs.pr-number }}
         SKIP_RULES: ${{ inputs.skip-rules }}
+        AS_OF: ${{ inputs.as-of }}
         REPO: ${{ github.repository }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: '"$GITHUB_ACTION_PATH/run-check.sh"'

@@ -607,6 +607,29 @@ fn an_edit_that_moves_a_child_is_allowed_and_names_the_parent_it_contradicts() {
     );
 }
 
+/// A corpus with a tracked record that is a link out of its tree is refused by
+/// every reader but `check`, so no parent's state is read from it.
+#[test]
+#[cfg(unix)]
+fn an_edit_says_nothing_about_the_parent_when_a_tracked_record_is_an_escaping_link() {
+    let dir = harness_repo(
+        "edit-escaping",
+        "rules:\n  header.required-fields: error\n  status.children-agreement: error\n",
+        &[(1, "Planned", ""), (2, "Planned", "WORK-1")],
+    );
+    let moved = record(2, "Active", "WORK-1");
+    let note = |v: &Value| v["message"].as_str().unwrap().contains("WORK-1 is still");
+    let (_, v) = edit(&dir, 2, &moved);
+    assert!(note(&v), "{v}");
+
+    std::fs::write(dir.join("outside.md"), record(3, "Planned", "")).unwrap();
+    std::os::unix::fs::symlink("../../outside.md", dir.join(path(3))).unwrap();
+    common::commit_all(&dir, 0);
+    let (code, v) = edit(&dir, 2, &moved);
+    assert_eq!(code, 0, "{v}");
+    assert!(!note(&v), "{v}");
+}
+
 #[test]
 fn an_edit_says_nothing_about_the_parent_when_the_rule_is_off() {
     let dir = harness_repo(

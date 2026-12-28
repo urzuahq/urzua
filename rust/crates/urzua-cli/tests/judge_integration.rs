@@ -743,3 +743,28 @@ fn a_check_asked_something_else_is_a_run_of_its_own() {
     assert_eq!(report["examined"]["records"], 1, "{report}");
     assert_eq!(checks, 2);
 }
+
+/// Two paths of one query that reach one record are each judged by their own
+/// text: the check kept for the first never answers for the second.
+#[test]
+#[cfg(unix)]
+fn two_paths_that_reach_one_record_are_each_judged_by_their_own_text() {
+    let dir = repo("one-record", "");
+    std::os::unix::fs::symlink(ADR, dir.join("link.md")).unwrap();
+    let bad = PROPOSED.replace("Status: Proposed", "Status: Proposed\nAccepted-on: never");
+    let alone = query(json!(null), json!(null), ADR, &body_edit());
+    let mut both = query(json!(null), json!(null), "link.md", &bad);
+    both["paths"]
+        .as_array_mut()
+        .unwrap()
+        .push(alone["paths"][0].clone());
+
+    let (report, _) = judge(&dir, &both);
+    assert_eq!(
+        report["verdict"]["reasons"][0]["path"], "link.md",
+        "{report}"
+    );
+    let (expected, _) = judge(&dir, &alone);
+    assert_eq!(expected["verdict"]["kind"], "allow", "{expected}");
+    assert_eq!(report["findings"], expected["findings"], "{report}");
+}

@@ -349,6 +349,54 @@ skip_step "a.one,diff.decider-required,c.two"
 { [ ! -s "$tmp/base.txt" ] && grep -qx 'base_code=2' "$tmp/output.txt"; }
 expect "skip-rules: skipping every enabled rule is recorded as not run" $?
 
+# ---- the run step: as-of ----
+# Both runs are judged at the date given. Unset, the commands are exactly the
+# ones without the input. A date that is not one, or lies ahead, is recorded as
+# not run and urzua is never started.
+as_of_step() { # AS_OF, or "unset" -> calls.txt, output.txt, step.txt
+  rm -rf "$tmp/runner" && mkdir -p "$tmp/runner/ws"
+  : >"$tmp/output.txt" && : >"$tmp/calls.txt"
+  local as_of=(AS_OF="$1")
+  [ "$1" = unset ] && as_of=(-u AS_OF)
+  env "${as_of[@]}" ACTORS=false PR_NUMBER=7 REPO=o/r BASE_REF=main WORKDIR=. \
+    BIN="$tmp/fakebin/urzua-fake" FAKE_URZUA_LOG="$tmp/calls.txt" \
+    GITHUB_WORKSPACE="$tmp/runner/ws" RUNNER_TEMP="$tmp/runner" GITHUB_OUTPUT="$tmp/output.txt" \
+    GITHUB_ACTION_PATH="$here" \
+    bash -e -o pipefail -c '"$GITHUB_ACTION_PATH/run-check.sh"' >"$tmp/step.txt" 2>&1
+}
+
+as_of_step 2026-11-20
+{ [ "$(cat "$tmp/calls.txt")" = "--as-of 2026-11-20 check
+--as-of 2026-11-20 check --base refs/remotes/origin/main --actors-expected" ] \
+  && grep -qx 'check_code=0' "$tmp/output.txt" && grep -qx 'base_code=0' "$tmp/output.txt"; }
+expect "as-of: both runs are judged at the date given" $?
+grep -q '^::notice::.*2026-11-20' "$tmp/step.txt"
+expect "as-of: a notice names the date the runs are judged at" $?
+
+for unset in unset ""; do
+  as_of_step "$unset"
+  { [ "$(cat "$tmp/calls.txt")" = "check
+check --base refs/remotes/origin/main --actors-expected" ] && [ ! -s "$tmp/step.txt" ]; }
+  expect "as-of: ${unset:-empty}, the commands are the ones without the input and nothing is printed" $?
+done
+
+as_of_step "$(date -u +%Y-%m-%d)"
+{ [ "$(wc -l <"$tmp/calls.txt")" -eq 2 ] && grep -qx 'check_code=0' "$tmp/output.txt"; }
+expect "as-of: today is not in the future" $?
+
+for bad in 2026-02-30 2026-13-01 2026-1-2 20261120 "2026-11-20 " " " bogus 2026-11-20T00:00:00Z --help; do
+  as_of_step "$bad"
+  { [ ! -s "$tmp/calls.txt" ] && grep -qx 'check_code=2' "$tmp/output.txt" && grep -q '::error::.*as-of' "$tmp/step.txt"; }
+  expect "as-of: '$bad' is no date, so the gate is recorded as not run" $?
+done
+
+as_of_step "$(($(date -u +%Y) + 1))-01-01"
+{ [ ! -s "$tmp/calls.txt" ] && grep -qx 'check_code=2' "$tmp/output.txt" && grep -q '::error::.*future' "$tmp/step.txt"; }
+expect "as-of: a date in the future is recorded as not run" $?
+
+grep -q 'AS_OF: \${{ inputs.as-of }}' "$here/action.yml"
+expect "as-of: the action hands the input to the run step" $?
+
 # ---- base resolution ----
 base() { # event, input, queue base
   EVENT_NAME="$1" BASE_REF="$2" QUEUE_BASE="$3" "$here/resolve-base.sh"
