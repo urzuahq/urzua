@@ -45,6 +45,17 @@ struct Opened {
     prospective: Option<Prospective>,
 }
 
+impl Opened {
+    /// Puts the proposed content of `path` (read from stdin when not given) in
+    /// the corpus and narrows the run to it.
+    fn propose(&mut self, path: &Path, content: Option<String>) -> Result<(), Failure> {
+        let proposal = propose(&mut self.session, path, content).failing(FailureKind::Usage)?;
+        self.requested_scopes = vec![proposal.path.clone()];
+        self.prospective = Some(proposal);
+        Ok(())
+    }
+}
+
 /// One record's proposed content (`--stdin-path`, `MILE-191`). It replaces the
 /// record's on-disk copy (or adds a record) in the session before any rule
 /// runs, so `urzua-core` only ever sees records and text, never a path to read.
@@ -572,6 +583,50 @@ pub(crate) fn judge_proposed(
     )
 }
 
+/// The corpus one proposal was judged in, kept to judge another text of the
+/// same record: loading it again would read the same files.
+pub(crate) struct JudgedCorpus {
+    opened: Opened,
+    /// Whether a tracked record was a symlink out of its tree before the
+    /// proposal joined the corpus.
+    had_escaping_records: bool,
+}
+
+impl JudgedCorpus {
+    /// The report of `judge_proposed`, and the corpus it was judged in.
+    pub(crate) fn judge(
+        config_path: Option<PathBuf>,
+        path: &Path,
+        content: String,
+    ) -> Result<(CheckReport, JudgedCorpus), Failure> {
+        let opened = open_session((&[], &[]), config_path, (None, false), None, None)?;
+        let mut corpus = JudgedCorpus {
+            had_escaping_records: !opened.session.escaping_records.is_empty(),
+            opened,
+        };
+        let report = corpus.judge_again(path, content)?;
+        Ok((report, corpus))
+    }
+
+    /// Judges `content` at `path`, the path the corpus was first asked about,
+    /// in place of the text judged before.
+    pub(crate) fn judge_again(
+        &mut self,
+        path: &Path,
+        content: String,
+    ) -> Result<CheckReport, Failure> {
+        self.opened.propose(path, Some(content))?;
+        let cache_root = self.opened.session.repo_root.clone();
+        run_proposal(&mut self.opened, &cache_root, CheckArgs::default())
+    }
+
+    /// The corpus with the text judged last in place; `None` where
+    /// `Session::open` refuses to read it.
+    pub(crate) fn session(&self) -> Option<&Session> {
+        (!self.had_escaping_records).then_some(&self.opened.session)
+    }
+}
+
 /// Runs `check PATHS` in process, as the post-command check does: a named file
 /// is examined whether or not git tracks it (`BUG-24`), and nothing is staged.
 pub(crate) fn check_paths(
@@ -686,7 +741,7 @@ pub(crate) fn execute(
         Some(c) => vec![c.path().to_path_buf()],
         None => args.paths.clone(),
     };
-    let opened = open_session(
+    let mut opened = open_session(
         (&args.paths, &root_hint),
         config_path,
         (
@@ -696,14 +751,24 @@ pub(crate) fn execute(
         args.stdin_path.as_deref(),
         args.proposed.take(),
     )?;
-    // A proposal is judged one record at a time, so it alone keeps the scope
-    // index between runs (`MILE-398`); under `--at` the index is the
-    // repository's, not the temporary checkout's.
     if args.stdin_path.is_none() {
-        return run_opened(opened, args);
+        return run_opened(&mut opened, args);
     }
+    // Under `--at` the scope index is the repository's, not the temporary
+    // checkout's.
     let cache_root = at_root.unwrap_or_else(|| opened.session.repo_root.clone());
-    let (cache, opened_notice) = crate::scope_cache::open(&cache_root);
+    run_proposal(&mut opened, &cache_root, args)
+}
+
+/// Judges the proposal in `opened`. A proposal is judged one record at a time,
+/// so it alone keeps the scope index between runs (`MILE-398`), the one of the
+/// repository at `cache_root`.
+fn run_proposal(
+    opened: &mut Opened,
+    cache_root: &Path,
+    args: CheckArgs,
+) -> Result<CheckReport, Failure> {
+    let (cache, opened_notice) = crate::scope_cache::open(cache_root);
     let result = run_opened(opened, args);
     let closed_notice = cache.and_then(crate::scope_cache::ScopeCache::close);
     let mut report = result?;
@@ -738,17 +803,17 @@ fn check_out(
 /// `check` over a session the caller already opened, with the default scope: the
 /// report is of the configuration and records that session holds.
 pub(crate) fn execute_on(session: Session) -> Result<CheckReport, Failure> {
-    let opened = Opened {
+    let mut opened = Opened {
         session,
         requested_scopes: Vec::new(),
         changed: None,
         reads: None,
         prospective: None,
     };
-    run_opened(opened, CheckArgs::default())
+    run_opened(&mut opened, CheckArgs::default())
 }
 
-fn run_opened(opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+fn run_opened(opened: &mut Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let prefixes = opened.session.config.name_id_prefixes();
     rules::with_name_id_prefix_list(prefixes, || run_opened_in_scope(opened, args))
 }
@@ -779,7 +844,7 @@ fn attachment_count(session: &Session, scope: &ReportScope) -> Option<usize> {
     ))
 }
 
-fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
+fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let CheckArgs {
         base,
         fail_on,
@@ -798,9 +863,9 @@ fn run_opened_in_scope(mut opened: Opened, args: CheckArgs) -> Result<CheckRepor
     let baseline_commit = resolve_drift_baseline(session, selection.as_deref())?;
     let scope = narrow(
         session,
-        opened.requested_scopes,
-        opened.changed,
-        opened.prospective,
+        std::mem::take(&mut opened.requested_scopes),
+        opened.changed.take(),
+        opened.prospective.take(),
     )
     .failing(urzua_core::report::FailureKind::Environment)?;
     let (mut context, mut notices) = load_context(session, &scope, selection.as_deref())
@@ -1610,23 +1675,17 @@ fn open_session(
         }
         Ok(())
     })?;
-    let mut session = session;
-    let prospective = match stdin_path {
-        Some(p) => Some(
-            propose(&mut session, p, proposed).failing(urzua_core::report::FailureKind::Usage)?,
-        ),
-        None => None,
-    };
-    if let Some(p) = &prospective {
-        requested_scopes = vec![p.path.clone()];
-    }
-    Ok(Opened {
+    let mut opened = Opened {
         session,
         requested_scopes,
         changed,
         reads,
-        prospective,
-    })
+        prospective: None,
+    };
+    if let Some(p) = stdin_path {
+        opened.propose(p, proposed)?;
+    }
+    Ok(opened)
 }
 
 /// Puts records that exist only in memory into the session, as `propose` does
