@@ -19,28 +19,33 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 use urzua_core::config::Config;
 use urzua_core::harness::{OnUnjudged, OutputParts};
 use urzua_core::report::{
-    ActionKind, CheckReport, Finding, FindingSeverity, Notice, Report, ReportStatus, RuleStatus,
+    ActionKind, CheckReport, Failure, Finding, FindingSeverity, Notice, Report, ReportStatus,
+    RuleStatus,
 };
 
 use super::gate;
 use super::lock;
 use super::settings;
-use crate::commands::check::judge_proposed;
+use crate::commands::check::JudgedCorpus;
 use crate::emit_verdict;
 use crate::session::Workspace;
 
 mod ask;
+mod checks;
 mod judge;
 mod outside;
 pub(super) mod question;
 pub(super) mod unjudged;
 
 pub use judge::run_judge;
+
+use checks::{Proposal, ProposalChecks};
 
 /// Who is acting. An absent actor is treated as an agent: the safer reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +117,10 @@ struct Request {
     /// copy of the request, added to the verdict it ends with.
     #[serde(skip)]
     judge_notes: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    /// The checks of proposed content the verdict was made from, shared by
+    /// every copy of the request.
+    #[serde(skip)]
+    checks: ProposalChecks,
 }
 
 impl Request {
@@ -1389,18 +1398,17 @@ const EDIT_P: &str = "urzua harness (editor-hook)";
 
 fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict {
     let rel = j.rel_text;
-    let kept = super::parent_state::enabled(j.config).then(|| content.clone());
-    let report = match proposed_report(j, content) {
+    let (report, mut corpus) = match proposed_report(j, content, &request.checks) {
         Ok(r) => r,
         Err(verdict) => return *verdict,
     };
-    let parent_note = kept.map_or_else(String::new, |c| parent_note(j, &c));
+    let parent_note = parent_note(j, &corpus);
 
     let histnote = history_note(&report);
     let (errors, others): (Vec<&Finding>, Vec<&Finding>) = live(&report)
         .into_iter()
         .partition(|f| f.severity == FindingSeverity::Error);
-    let (introduced, existing) = split_introduced(j, errors);
+    let (introduced, existing) = split_introduced(j, errors, &mut corpus);
     let (still_accepted, introduced) = let_acceptance_through(j, introduced);
     let (pending, introduced): (Vec<&Finding>, Vec<&Finding>) = introduced
         .into_iter()
@@ -1553,21 +1561,15 @@ fn with_parent_note(
 /// What the proposed record does to the state of the record it is part of, as a
 /// note under the verdict; empty when `status.children-agreement` is off or the
 /// parent agrees. Never blocks: the finding is on the parent's file.
-fn parent_note(j: &Judging<'_>, content: &str) -> String {
+fn parent_note(j: &Judging<'_>, corpus: &JudgedCorpus) -> String {
     if !super::parent_state::enabled(j.config) {
         return String::new();
     }
-    let Ok(mut session) = crate::session::Session::open(j.config_arg.clone()) else {
+    let Some(session) = corpus.session() else {
         return String::new();
     };
-    let Ok(record) = crate::discovery::parse_prospective_record(&session.config, &j.rel, content)
-    else {
-        return String::new();
-    };
-    session.records.retain(|r| r.path != j.rel);
-    session.records.push(record);
     let changed = HashSet::from([j.rel.clone()]);
-    let lines = super::parent_state::lines(&session, &changed, &HashSet::new());
+    let lines = super::parent_state::lines(session, &changed, &HashSet::new());
     if lines.is_empty() {
         return String::new();
     }
@@ -1697,9 +1699,20 @@ fn follow_up(pending: &[&Finding], allowed: bool) -> String {
 
 /// The check report of the proposed content, or the verdict when it cannot
 /// be had.
-fn proposed_report(j: &Judging<'_>, content: String) -> Result<CheckReport, Box<Verdict>> {
+fn proposed_report(
+    j: &Judging<'_>,
+    content: String,
+    checks: &ProposalChecks,
+) -> Result<(Rc<CheckReport>, JudgedCorpus), Box<Verdict>> {
     let rel = j.rel_text;
-    match judge_proposed(j.config_arg.clone(), j.rel.clone(), content) {
+    let asked = Proposal::at(j.repo_root, j.config_arg.clone(), &j.rel, &content);
+    let judged = JudgedCorpus::judge(j.config_arg.clone(), &j.rel, content)
+        .map(|(report, corpus)| (Rc::new(report), corpus));
+    if let Some(asked) = asked {
+        let outcome = judged.as_ref().map(|(r, _)| Rc::clone(r));
+        checks.keep(asked, outcome.map_err(Failure::clone));
+    }
+    match judged {
         Err(e) if e.message.starts_with("no record type governs ") => Err(Box::new(Verdict::new(
             "not-governed",
             Some(rel),
@@ -1711,13 +1724,13 @@ fn proposed_report(j: &Judging<'_>, content: String) -> Result<CheckReport, Box<
             Some(rel),
             &format!("urzua reported not-run: {}", e.message),
         ))),
-        Ok(r) if r.status == ReportStatus::NotRun => Err(Box::new(unjudged(
+        Ok((r, _)) if r.status == ReportStatus::NotRun => Err(Box::new(unjudged(
             j.on,
             j.actor,
             Some(rel),
             "urzua reported not-run: no enabled rule examined the record",
         ))),
-        Ok(r) => Ok(r),
+        Ok(judged) => Ok(judged),
     }
 }
 
@@ -1730,12 +1743,13 @@ fn proposed_report(j: &Judging<'_>, content: String) -> Result<CheckReport, Box<
 fn split_introduced<'a>(
     j: &Judging<'_>,
     errors: Vec<&'a Finding>,
+    corpus: &mut JudgedCorpus,
 ) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
     let block_all = j.config.block_on.as_deref() == Some("all");
     let (mut introduced, mut existing) = (errors.clone(), Vec::<&Finding>::new());
     if !block_all && !errors.is_empty() {
         if let Ok(on_disk) = std::fs::read_to_string(j.repo_root.join(&j.rel)) {
-            if let Ok(baseline) = judge_proposed(j.config_arg.clone(), j.rel.clone(), on_disk) {
+            if let Ok(baseline) = corpus.judge_again(&j.rel, on_disk) {
                 if matches!(
                     baseline.status,
                     ReportStatus::Ok | ReportStatus::FindingsPresent
