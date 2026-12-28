@@ -903,6 +903,8 @@ rules:
   # makes a renewal refuse code or test evidence that is not hash-pinned. The
   # first expiry of a record with no `Last-audited` is spread by `spread_days`,
   # an offset from its Stable-Id, so the corpus does not expire on two days.
+  # A lapse on finished work is listed and never fails the check; a change to what a claim
+  # cites still does (embodiment.pin-stale). A decision's or a spec's lapse fails it.
   embodiment.claim-expired:
     level: warn
     anchor_field: "Last-audited"
@@ -915,8 +917,8 @@ rules:
     drift: {code: block, test: block, spec: acknowledge}
     max_batch: 10
     periods:
-      - {type: milestone, status: [Done], days: 45, spread_days: 45}
-      - {type: bug, status: [Fixed], days: 60, spread_days: 60}
+      - {type: milestone, status: [Done], days: 45, spread_days: 45, level: info}
+      - {type: bug, status: [Fixed], days: 60, spread_days: 60, level: info}
       - {type: spec, status: [Shipped, Accepted], days: 60, spread_days: 60}
       - {type: adr, status: [Accepted], days: 90, spread_days: 90}
   # ADR-96: a Done item's evidence is shape-checked (a leading checkbox, an unknown kind, a
