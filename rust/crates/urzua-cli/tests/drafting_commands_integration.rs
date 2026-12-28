@@ -116,7 +116,7 @@ fn run_step(dir: &Path, script: &str, title: &str, record: &str) -> Output {
     run_step_with_bin(dir, script, title, record, env!("CARGO_BIN_EXE_urzua"))
 }
 
-/// A `urzua` that pins `check` to `OWN_CORPUS_AS_OF` and passes every other command
+/// A `urzua` that pins `check` to the own-corpus date and passes every other command
 /// through. The finish step runs the hook, which checks the record with no way to pass
 /// `--as-of`, and the fixture borrows this repository's configuration, whose waivers
 /// lapse on a known date; the real clock would turn the test red then with no code change.
@@ -126,7 +126,7 @@ fn pinned_bin(dir: &Path) -> String {
     let script = format!(
         "#!/usr/bin/env bash\nif [ \"$1\" = check ]; then shift; exec \"{bin}\" --as-of {as_of} check \"$@\"; fi\nexec \"{bin}\" \"$@\"\n",
         bin = env!("CARGO_BIN_EXE_urzua"),
-        as_of = common::OWN_CORPUS_AS_OF
+        as_of = common::own_corpus_as_of(&repo_root())
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
