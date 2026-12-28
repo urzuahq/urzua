@@ -1951,8 +1951,9 @@ pub const DEFAULT_SUPPRESSION_TYPE: &str = "waiver";
 ///
 /// `required` (`MILE-159`) says whether `urzua fix --apply` needs the section:
 /// `true` (the default) refuses a write that has no log to record itself in,
-/// `false` writes the field without a log row. It may stand alone, leaving the
-/// identity at its default.
+/// `false` lets a record with no log be written without a row. A log that is
+/// there takes the row either way. It may stand alone, leaving the identity at
+/// its default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RevisionLogDecl {
