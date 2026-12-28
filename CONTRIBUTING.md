@@ -116,9 +116,28 @@ document-change` (interactive) or write the file by hand, named anything ending 
 PR with neither a changeset nor the `no-changeset` label (for changes with nothing to tell an
 installer — CI config, internal refactors, docs fixes).
 
-A maintainer cuts a release by running the `prepare release` GitHub Action manually: it consumes
-every fragment, bumps the version, compiles `CHANGELOG.md`, tags, and pushes — the existing
-tag-triggered release workflow takes it from there.
+Every push to `main` that carries a changeset opens or updates the release pull request: it consumes
+every fragment, bumps the version and compiles `CHANGELOG.md`. A maintainer cuts the release by merging
+that pull request; `publish-release.yml` tags and publishes from there (`ADR-45`).
+
+**Before it is merged, read five finished records** to see whether their claims are still true. This is a
+step for whoever prepares the release, person or agent, not a gate: no check looks for it. Draw them from
+the `Done` milestones and `Fixed` bugs, in a throwaway clone of `main`:
+
+```sh
+seed=$(git rev-parse HEAD); echo "seed $seed"
+git grep -lE '^Status: (Done|Fixed)$' "$seed" -- docs/milestones docs/bugs | while read -r f; do
+  echo "$(printf %s "$f" | git hash-object --stdin) $f"; done | sort | head -5 | cut -d' ' -f2
+```
+
+The seed is the commit, so the same commit draws the same five anywhere. Note it, the five and what you
+found in a comment on the release pull request. `git show <line>` prints a record.
+
+Reading is not re-running the record's tests: those already pass in CI. Look for what was added since that
+the claim's words cover and its tests don't. `MILE-267` said "each built-in profile" and had a test for
+each one there was; it became false when two profiles were added, and every test still passed.
+
+A claim that no longer holds becomes a `bug`. It doesn't stop the release unless the defect itself should.
 
 ## Ground rules
 
