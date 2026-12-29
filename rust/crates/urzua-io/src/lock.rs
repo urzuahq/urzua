@@ -1,17 +1,39 @@
 //! The lock a writing command holds, what it says of its holder, and the
 //! temporary files a stopped command leaves.
 
-use std::io::Write as _;
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use crate::process::{own_start_unix, Life, Process, PLACE_LEN};
 
-/// Whether this process holds the lock, which is what lets it remove another's
-/// leftover temporary file.
-static HELD: AtomicBool = AtomicBool::new(false);
+/// The repository whose lock this process holds, which is what lets it remove
+/// another's leftover temporary file there.
+static HELD: Mutex<Option<PathBuf>> = Mutex::new(None);
 static TIDIED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn held() -> MutexGuard<'static, Option<PathBuf>> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The commands that take the lock. A refusal names one of these and prints no
+/// other word of the file, which anybody may have written.
+const COMMANDS: &[&str] = &[
+    "fix --apply",
+    "fix --rebaseline --apply",
+    "fix --pin --apply",
+    "fix --from-commit --apply",
+    "fix --conflicts --apply",
+    "reverify --apply",
+    "supersede --apply",
+    "migrate ids --apply",
+    "migrate filenames --apply",
+];
+
+/// How often a lock that was just released is tried for, and the pause between.
+const TRIES: u32 = 5;
+const PAUSE: Duration = Duration::from_millis(5);
 
 /// A corpus-level lock for every command that writes records (RFC-0008 §4):
 /// a second one must fail loud rather than interleave writes. `create_new` is
@@ -26,47 +48,116 @@ pub struct FixLock {
 }
 
 impl FixLock {
-    pub fn acquire(repo_root: &Path) -> Result<Self, String> {
+    /// Takes the lock for `command`, one of [`COMMANDS`].
+    pub fn acquire(repo_root: &Path, command: &'static str) -> Result<Self, String> {
+        debug_assert!(COMMANDS.contains(&command), "{command}");
         let dir = repo_root.join(".urzua/cache");
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         let path = dir.join("fix.lock");
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    refusal(&path, std::fs::read_to_string(&path).ok().as_deref())
-                } else {
-                    format!("could not create {}: {e}", path.display())
-                }
-            })?;
-        let text = Holder::own().to_text();
-        if let Err(e) = file.write_all(text.as_bytes()) {
-            let _ = std::fs::remove_file(&path);
-            return Err(format!("could not write {}: {e}", path.display()));
-        }
-        HELD.store(true, Ordering::SeqCst);
+        let text = Holder::own(command).to_text();
+        take(&path, &text, &Process::life)?;
+        *held() = Some(repo_root.to_path_buf());
         Ok(FixLock { path, text })
     }
 }
 
 impl Drop for FixLock {
     fn drop(&mut self) {
-        HELD.store(false, Ordering::SeqCst);
+        *held() = None;
         // A person may have removed this lock and another command taken its own.
-        if std::fs::read_to_string(&self.path).is_ok_and(|now| now == self.text) {
+        if matches!(read(&self.path), Seen::Text(now) if now == self.text) {
             let _ = std::fs::remove_file(&self.path);
         }
     }
 }
 
-/// What the lock file says of the command that took it.
+fn take(path: &Path, text: &str, life: &dyn Fn(&Process) -> Life) -> Result<(), String> {
+    let mut refused = String::new();
+    for attempt in 0..TRIES {
+        if attempt > 0 {
+            std::thread::sleep(PAUSE);
+        }
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Ok(mut file) => {
+                return file.write_all(text.as_bytes()).map_err(|e| {
+                    let _ = std::fs::remove_file(path);
+                    format!("could not write {}: {e}", path.display())
+                });
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("could not create {}: {e}", path.display())),
+        }
+        refused = match standing(path, life) {
+            Standing::Held(why) => return Err(why),
+            Standing::Released => changes_hands(path),
+            Standing::Empty => unknown(path),
+        };
+    }
+    Err(refused)
+}
+
+/// What a lock that could not be taken turns out to be.
+enum Standing {
+    /// Held or left behind, with the reason to refuse.
+    Held(String),
+    /// Gone, or another command's, since it was found.
+    Released,
+    /// Just being taken, or an older urzua's.
+    Empty,
+}
+
+fn standing(path: &Path, life: &dyn Fn(&Process) -> Life) -> Standing {
+    let text = match read(path) {
+        Seen::Nothing => return Standing::Released,
+        Seen::Other => return Standing::Held(unknown(path)),
+        Seen::Text(text) if text.is_empty() => return Standing::Empty,
+        Seen::Text(text) => text,
+    };
+    let Some(holder) = Holder::read(&text) else {
+        return Standing::Held(unknown(path));
+    };
+    let life = holder.process.as_ref().map_or(Life::Unknown, life);
+    // A holder that ends its work normally removes the lock and then its process
+    // is gone too, so only a lock that is still there was left behind.
+    if life != Life::Running && !matches!(read(path), Seen::Text(now) if now == text) {
+        return Standing::Released;
+    }
+    Standing::Held(refusal(path, &holder, life))
+}
+
+enum Seen {
+    Nothing,
+    Text(String),
+    /// Something that is no lock urzua writes.
+    Other,
+}
+
+/// Reads the lock: a regular file, not through a link, of no more than a few KB.
+fn read(path: &Path) -> Seen {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Seen::Nothing,
+        Ok(meta) if meta.file_type().is_file() && meta.len() <= MOST_BYTES => {}
+        _ => return Seen::Other,
+    }
+    let mut text = String::new();
+    match std::fs::File::open(path)
+        .and_then(|file| file.take(MOST_BYTES + 1).read_to_string(&mut text))
+    {
+        Ok(_) => Seen::Text(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Seen::Nothing,
+        Err(_) => Seen::Other,
+    }
+}
+
+/// What the lock file says of the command that took it, as far as urzua reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Holder {
-    /// The command's words after `urzua`.
-    args: Vec<String>,
+    command: &'static str,
     id: u32,
     taken: String,
     started: Option<String>,
@@ -76,14 +167,14 @@ struct Holder {
 
 const FIRST_LINE: &str = "urzua-lock 1";
 const LAST_LINE: &str = "end";
+const MOST_BYTES: u64 = 4096;
+/// Leaves room for the other lines.
+const MOST_WORDS: usize = 3000;
 
 impl Holder {
-    fn own() -> Holder {
+    fn own(command: &'static str) -> Holder {
         Holder {
-            args: std::env::args_os()
-                .skip(1)
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect(),
+            command,
             id: std::process::id(),
             taken: crate::read_instant(),
             started: own_start_unix().map(crate::instant_text),
@@ -92,21 +183,41 @@ impl Holder {
     }
 
     fn to_text(&self) -> String {
-        let mut lines = vec![
-            FIRST_LINE.to_string(),
-            format!("process: {}", self.id),
-            format!("taken: {}", self.taken),
-        ];
-        lines.extend(self.started.iter().map(|s| format!("started: {s}")));
-        if let Some(p) = &self.process {
-            lines.push(format!("started-ticks: {}", p.started));
-            lines.push(format!("place: {}", p.place));
+        let folder = std::env::current_dir().unwrap_or_default();
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        self.to_text_with(&folder, &args)
+    }
+
+    /// The folder and the arguments are for a person who opens the file. urzua
+    /// never reads them back.
+    fn to_text_with(&self, folder: &Path, args: &[std::ffi::OsString]) -> String {
+        let mut text = format!(
+            "{FIRST_LINE}\ncommand: {}\nprocess: {}\ntaken: {}\n",
+            self.command, self.id, self.taken
+        );
+        if let Some(started) = &self.started {
+            text += &format!("started: {started}\n");
         }
-        // One line for each word, so what is read back is words and never a
-        // shell line somebody else wrote.
-        lines.extend(self.args.iter().map(|a| format!("word: {}", escaped(a))));
-        lines.push(LAST_LINE.to_string());
-        lines.join("\n") + "\n"
+        if let Some(p) = &self.process {
+            text += &format!("started-ticks: {}\nplace: {}\n", p.started, p.place);
+        }
+        let folder = format!(
+            "folder: {}\n",
+            folder.display().to_string().escape_default()
+        );
+        let words = args
+            .iter()
+            .map(|a| format!("argument: {}\n", a.to_string_lossy().escape_default()));
+        let mut room = MOST_WORDS;
+        for line in std::iter::once(folder).chain(words) {
+            if line.len() > room {
+                text += "the rest is left out: it is too long\n";
+                break;
+            }
+            room -= line.len();
+            text += &line;
+        }
+        text + LAST_LINE + "\n"
     }
 
     /// `None` for a file an older urzua wrote, one cut short, or anything else.
@@ -115,28 +226,20 @@ impl Holder {
         if lines.next()? != FIRST_LINE || lines.next_back()? != LAST_LINE {
             return None;
         }
-        let mut args = Vec::new();
-        let mut one = std::collections::BTreeMap::new();
-        for line in lines {
-            match line.split_once(": ")? {
-                ("word", word) => args.push(unescaped(word)?),
-                (key, value) => {
-                    one.insert(key, value);
-                }
-            }
-        }
-        let instant = |key| -> Option<String> {
-            let value: &str = one.get(key)?;
-            let plain = |c: char| c.is_ascii_digit() || "-:TZ".contains(c);
-            value.chars().all(plain).then(|| value.to_string())
+        let lines: Vec<&str> = lines.collect();
+        let value = |key: &str| {
+            lines
+                .iter()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix(": "))
         };
-        let id = one.get("process")?.parse().ok()?;
-        let process = one.get("started-ticks").zip(one.get("place"));
+        let named = value("command")?;
+        let id = value("process")?.parse().ok()?;
+        let process = value("started-ticks").zip(value("place"));
         Some(Holder {
-            args,
+            command: COMMANDS.iter().find(|c| **c == named)?,
             id,
-            taken: instant("taken")?,
-            started: instant("started"),
+            taken: instant(value("taken")?)?,
+            started: value("started").and_then(instant),
             process: match process {
                 Some((ticks, place)) => Some(Process {
                     id,
@@ -147,91 +250,65 @@ impl Holder {
             },
         })
     }
-
-    /// The command line in backticks, for a shell; cut when it names very many
-    /// records.
-    fn command(&self) -> String {
-        const SHOWN: usize = 400;
-        let mut line = "urzua".to_string();
-        for arg in &self.args {
-            line.push(' ');
-            line.push_str(&shell_word(arg));
-            if line.chars().count() > SHOWN {
-                let cut: String = line.chars().take(SHOWN).collect();
-                return format!("`{cut}...` (cut short; the lock file has the whole command)");
-            }
-        }
-        format!("`{line}`")
-    }
 }
 
-fn escaped(word: &str) -> String {
-    word.replace('\\', "\\\\").replace('\n', "\\n")
-}
-
-fn unescaped(line: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        out.push(match c {
-            '\\' => match chars.next()? {
-                'n' => '\n',
-                '\\' => '\\',
-                _ => return None,
-            },
-            c => c,
+/// `value` when it has the shape `YYYY-MM-DDTHH:MM:SSZ`.
+fn instant(value: &str) -> Option<String> {
+    const SHAPE: &str = "0000-00-00T00:00:00Z";
+    let fits = value.len() == SHAPE.len()
+        && value.bytes().zip(SHAPE.bytes()).all(|(v, s)| match s {
+            b'0' => v.is_ascii_digit(),
+            s => v == s,
         });
-    }
-    Some(out)
+    fits.then(|| value.to_string())
 }
 
-fn shell_word(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=@%+,#".contains(c);
-    if !word.is_empty() && !word.starts_with('#') && word.chars().all(plain) {
-        return word.to_string();
-    }
-    format!("'{}'", word.replace('\'', r"'\''"))
+fn changes_hands(path: &Path) -> String {
+    format!(
+        "the lock {} changed hands each time this command tried to take it, so other urzua commands are writing here. Nothing is written; run this command again",
+        path.display()
+    )
 }
 
-/// Why the command does not run while the lock at `path`, holding `text`, is there.
-fn refusal(path: &Path, text: Option<&str>) -> String {
-    let holder = text.and_then(Holder::read);
-    let life = holder
-        .as_ref()
-        .map(|h| h.process.as_ref().map_or(Life::Unknown, Process::life));
-    refusal_for(path, holder.as_ref().zip(life))
-}
-
-fn refusal_for(path: &Path, holder: Option<(&Holder, Life)>) -> String {
+fn unknown(path: &Path) -> String {
     let path = path.display();
-    let Some((holder, life)) = holder else {
-        return format!(
-            "the lock {path} already exists and does not say which command took it: an older urzua did, or one that was stopped as it took it, or one that is starting now. Make sure that no urzua command is running here, then remove {path} and run the command that was stopped again: a change it was making may be half written"
-        );
-    };
-    let command = holder.command();
+    format!(
+        "the lock {path} already exists and does not say which command took it; the lock of an older urzua does not. Make sure that no urzua command is running here. Then look at what was written (`git status`, `git diff`), remove {path}, and run the command that was stopped again for what is missing"
+    )
+}
+
+/// Why the command does not run while the lock at `path` is `holder`'s.
+fn refusal(path: &Path, holder: &Holder, life: Life) -> String {
+    let path = path.display();
+    let command = holder.command;
     let started = holder
         .started
         .as_ref()
         .map(|s| format!(", started {s}"))
         .unwrap_or_default();
     let who = format!(
-        "the lock {path} already exists: {command} (process {}{started}) took it at {}",
+        "the lock {path} already exists: `urzua {command}` (process {}{started}) took it at {}",
         holder.id, holder.taken
     );
-    let again = format!("a change it was making may be half written. Remove {path} and run the same command again to finish it: {command}");
+    // Renewing a record twice writes a second attested row.
+    let only = if command.starts_with("reverify") {
+        ", naming only the records it has not renewed"
+    } else {
+        ""
+    };
+    let finish = format!("look at what it wrote (`git status`, `git diff`), read the folder it ran in and its arguments in {path}, remove that file, and run the command again for what is missing{only}");
     match life {
         Life::Running => format!(
             "{who} and is still running. Wait for it to finish, then run this command again"
         ),
         Life::Gone => format!(
-            "{who} and no longer runs. It was stopped before it finished, so {again}"
+            "{who} and no longer runs, so it was stopped before it finished. Its change may be half written: {finish}"
         ),
         Life::Elsewhere => format!(
-            "{who}, on another machine, in another container or before this machine last started, so whether it still runs cannot be told from here. Make sure that it does not; then {again}"
+            "{who}, on another machine, in another container or before this machine last started, so whether it still runs cannot be told from here. Make sure that it does not; then its change may be half written: {finish}"
         ),
         Life::Unknown => format!(
-            "{who}, and this system does not say whether it still runs. Make sure that it does not; then {again}"
+            "{who}, and this system does not say whether it still runs. Make sure that it does not; then its change may be half written: {finish}"
         ),
     }
 }
@@ -287,9 +364,9 @@ fn process_of(mark: &str) -> Option<Process> {
 /// Removes from `folder` each temporary file whose process is certainly gone,
 /// while this process holds the lock.
 pub(crate) fn tidy(folder: &Path) {
-    if !HELD.load(Ordering::SeqCst) || Process::own().is_none() {
+    let Some(root) = held().clone() else {
         return;
-    }
+    };
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
@@ -300,12 +377,14 @@ pub(crate) fn tidy(folder: &Path) {
             .is_some_and(|p| p.life() == Life::Gone);
         let file = || std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file());
         if left && file() && std::fs::remove_file(&path).is_ok() {
-            TIDIED.lock().unwrap_or_else(|e| e.into_inner()).push(path);
+            let shown = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
+            TIDIED.lock().unwrap_or_else(|e| e.into_inner()).push(shown);
         }
     }
 }
 
-/// The leftover temporary files this command removed since the last call.
+/// The leftover temporary files this command removed since the last call, named
+/// from the repository.
 pub fn tidied() -> Vec<PathBuf> {
     std::mem::take(&mut *TIDIED.lock().unwrap_or_else(|e| e.into_inner()))
 }
@@ -313,12 +392,11 @@ pub fn tidied() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     fn holder() -> Holder {
         Holder {
-            args: ["supersede", "ADR-1", "--reason", "it's\\n\nnew"]
-                .map(String::from)
-                .to_vec(),
+            command: "supersede --apply",
             id: 7,
             taken: "2026-01-01T00:00:01Z".to_string(),
             started: Some("2026-01-01T00:00:00Z".to_string()),
@@ -330,60 +408,211 @@ mod tests {
         }
     }
 
+    fn text_of(holder: &Holder, args: &[&str]) -> String {
+        let args: Vec<_> = args.iter().map(Into::into).collect();
+        holder.to_text_with(Path::new("/r/docs"), &args)
+    }
+
+    /// A folder of its own for one test, removed when dropped.
+    struct Place(PathBuf);
+
+    impl Place {
+        fn new(name: &str) -> Place {
+            let at = format!("urzua-io-lock-{name}-{}", std::process::id());
+            let dir = std::env::temp_dir().join(at);
+            std::fs::create_dir_all(&dir).unwrap();
+            Place(dir)
+        }
+
+        fn lock(&self) -> PathBuf {
+            self.0.join("fix.lock")
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
-    fn a_lock_reads_back_as_written_and_one_cut_short_does_not_read() {
+    fn a_lock_released_between_the_read_and_the_lookup_is_taken_and_not_called_stopped() {
+        let place = Place::new("race");
+        let path = place.lock();
+        let looked = Cell::new(0);
+        std::fs::write(&path, text_of(&holder(), &[])).unwrap();
+        // The holder ends its work while its process is looked up.
+        let released = |_: &Process| {
+            looked.set(looked.get() + 1);
+            std::fs::remove_file(&path).unwrap();
+            Life::Gone
+        };
+        assert_eq!(take(&path, "mine", &released), Ok(()));
+        assert_eq!(looked.get(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+    }
+
+    #[test]
+    fn a_lock_a_third_command_took_meanwhile_is_judged_as_that_one_s() {
+        let place = Place::new("third");
+        let path = place.lock();
+        let third = Holder {
+            id: 8,
+            process: Some(Process {
+                id: 8,
+                ..holder().process.unwrap()
+            }),
+            ..holder()
+        };
+        std::fs::write(&path, text_of(&holder(), &[])).unwrap();
+        let life = |p: &Process| match p.id {
+            7 => {
+                std::fs::write(&path, text_of(&third, &[])).unwrap();
+                Life::Gone
+            }
+            _ => Life::Running,
+        };
+        let why = take(&path, "mine", &life).unwrap_err();
+        assert!(why.contains("(process 8,"), "{why}");
+        assert!(why.contains("is still running"), "{why}");
+
+        // One that is another's at every look is not called stopped either.
+        let at = Cell::new(0);
+        let always = |_: &Process| {
+            at.set(at.get() + 1);
+            std::fs::write(&path, text_of(&holder(), &[&at.get().to_string()])).unwrap();
+            Life::Gone
+        };
+        let why = take(&path, "mine", &always).unwrap_err();
+        assert!(why.contains("changed hands"), "{why}");
+        assert!(!why.contains("remove"), "{why}");
+        assert_eq!(at.get(), TRIES);
+    }
+
+    #[test]
+    fn a_lock_that_is_gone_when_it_is_read_is_released_and_an_empty_one_may_be_just_taken() {
+        let place = Place::new("gone");
+        let never = |_: &Process| -> Life { panic!("no process to look up") };
+        assert!(matches!(
+            standing(&place.lock(), &never),
+            Standing::Released
+        ));
+        std::fs::write(place.lock(), "").unwrap();
+        assert!(matches!(standing(&place.lock(), &never), Standing::Empty));
+        let why = take(&place.lock(), "mine", &never).unwrap_err();
+        assert!(why.contains("does not say which command took it"), "{why}");
+        assert_eq!(std::fs::read_to_string(place.lock()).unwrap(), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_short_regular_file_is_read() {
+        let place = Place::new("kinds");
+        let real = place.0.join("real");
+        std::fs::write(&real, text_of(&holder(), &[])).unwrap();
+        let life = |_: &Process| Life::Gone;
+        let unknown = |what: &str| {
+            let Standing::Held(why) = standing(&place.lock(), &life) else {
+                panic!("{what}: not refused");
+            };
+            assert!(why.contains("does not say which command"), "{what}: {why}");
+        };
+        std::os::unix::fs::symlink(&real, place.lock()).unwrap();
+        unknown("a link to a lock");
+        std::fs::remove_file(place.lock()).unwrap();
+
+        let made = std::process::Command::new("mkfifo")
+            .arg(place.lock())
+            .status()
+            .unwrap();
+        assert!(made.success());
+        unknown("a FIFO");
+        std::fs::remove_file(place.lock()).unwrap();
+
+        std::fs::create_dir(place.lock()).unwrap();
+        unknown("a folder");
+        std::fs::remove_dir(place.lock()).unwrap();
+
+        let mut long = text_of(&holder(), &[]);
+        long.insert_str(
+            FIRST_LINE.len() + 1,
+            &"note\n".repeat(MOST_BYTES as usize / 5),
+        );
+        std::fs::write(place.lock(), long).unwrap();
+        unknown("a long file");
+    }
+
+    #[test]
+    fn a_lock_reads_back_as_written_and_one_cut_short_or_changed_does_not_read() {
         let written = holder();
-        let text = written.to_text();
+        let text = text_of(&written, &["--reason", "a\nprocess: 1"]);
         assert_eq!(Holder::read(&text), Some(written.clone()));
         let bare = Holder {
             process: None,
             started: None,
             ..written
         };
-        assert_eq!(Holder::read(&bare.to_text()), Some(bare));
+        assert_eq!(Holder::read(&text_of(&bare, &[])), Some(bare));
         for cut in 0..text.len() {
-            if text.is_char_boundary(cut) {
-                assert_eq!(Holder::read(&text[..cut]), None, "{:?}", &text[..cut]);
-            }
+            assert_eq!(Holder::read(&text[..cut]), None, "{:?}", &text[..cut]);
         }
-        let forged = text.replace("2026-01-01T00:00:01Z", "`rm -rf .`");
-        assert_eq!(Holder::read(&forged), None);
+        for (from, to) in [
+            ("2026-01-01T00:00:01Z", "`rm -rf .`"),
+            ("2026-01-01T00:00:01Z", "2026-01-01T00:00:01Z2026"),
+            ("supersede --apply", "supersede --apply; rm -rf ."),
+            ("supersede --apply", "check"),
+            ("process: 7", "process: 77777777777"),
+        ] {
+            assert_eq!(Holder::read(&text.replace(from, to)), None, "{to}");
+        }
     }
 
     #[test]
-    fn a_refusal_names_the_command_and_says_what_is_known_of_its_process() {
+    fn what_a_person_reads_is_escaped_and_bounded_and_a_refusal_prints_none_of_it() {
+        let place = Place::new("words");
+        let args = ["--reason", "\u{202e}gnol\u{2028}\u{9b}31m", "docs/adr/é.md"];
+        let text = text_of(&holder(), &args);
+        assert!(text.is_ascii(), "{text}");
+        assert!(!text.contains('\u{1b}'));
+        assert!(text.contains("folder: /r/docs\n"), "{text}");
+        assert!(text.contains("argument: --reason\n"), "{text}");
+        std::fs::write(place.lock(), text).unwrap();
+        let why = take(&place.lock(), "mine", &|_| Life::Gone).unwrap_err();
+        assert!(!why.contains("gnol") && !why.contains("/r/docs"), "{why}");
+
+        let many = vec!["docs/adr/a-record.md"; 1000];
+        let text = text_of(&holder(), &many);
+        assert!(text.len() as u64 <= MOST_BYTES, "{}", text.len());
+        assert!(text.contains("the rest is left out"));
+        assert_eq!(Holder::read(&text), Some(holder()));
+    }
+
+    #[test]
+    fn a_refusal_says_what_is_known_of_the_process_and_how_to_go_on() {
         let path = Path::new("/r/.urzua/cache/fix.lock");
-        let h = holder();
-        let who = "`urzua supersede ADR-1 --reason 'it'\\''s\\n\nnew'` (process 7, started 2026-01-01T00:00:00Z) took it at 2026-01-01T00:00:01Z";
-        let remove = "Remove /r/.urzua/cache/fix.lock and run the same command again";
-        for (life, says, removes) in [
+        let who = "`urzua supersede --apply` (process 7, started 2026-01-01T00:00:00Z) took it at 2026-01-01T00:00:01Z";
+        let finish = "look at what it wrote (`git status`, `git diff`), read the folder it ran in and its arguments in /r/.urzua/cache/fix.lock, remove that file, and run the command again for what is missing";
+        for (life, says, finishes) in [
             (Life::Running, "is still running", false),
             (Life::Gone, "no longer runs", true),
             (Life::Elsewhere, "cannot be told from here", true),
             (Life::Unknown, "does not say whether it still runs", true),
         ] {
-            let message = refusal_for(path, Some((&h, life)));
+            let message = refusal(path, &holder(), life);
             assert!(message.contains(who), "{message}");
             assert!(message.contains(says), "{message}");
-            assert_eq!(message.contains(remove), removes, "{message}");
+            assert_eq!(message.contains(finish), finishes, "{message}");
+            assert!(!message.contains("renewed"), "{message}");
         }
-        for unread in [None, Some(""), Some("anything\n")] {
-            let message = refusal(path, unread);
-            assert!(message.contains("does not say which command took it"));
-            assert!(message.contains("remove /r/.urzua/cache/fix.lock"));
-        }
-    }
-
-    #[test]
-    fn a_long_command_is_cut_and_says_where_the_whole_is() {
-        let long = Holder {
-            args: vec!["docs/adr/x.md".to_string(); 100],
+        let reverify = Holder {
+            command: "reverify --apply",
             ..holder()
         };
-        assert!(long
-            .command()
-            .contains("the lock file has the whole command"));
-        assert!(long.command().len() < 600);
+        let message = refusal(path, &reverify, Life::Gone);
+        assert!(
+            message.ends_with("for what is missing, naming only the records it has not renewed"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -424,18 +653,16 @@ mod tests {
 
     #[test]
     fn a_lock_another_command_has_taken_since_is_left_alone() {
-        let root = std::env::temp_dir().join(format!("urzua-io-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let lock = FixLock::acquire(&root).unwrap();
-        let path = root.join(".urzua/cache/fix.lock");
-        let refused = FixLock::acquire(&root).err().unwrap();
+        let place = Place::new("left");
+        let lock = FixLock::acquire(&place.0, "fix --apply").unwrap();
+        let path = place.0.join(".urzua/cache/fix.lock");
+        let refused = FixLock::acquire(&place.0, "fix --apply").err().unwrap();
         assert!(refused.contains(&format!("process {}", std::process::id())));
         std::fs::write(&path, "another's").unwrap();
         drop(lock);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "another's");
         std::fs::remove_file(&path).unwrap();
-        drop(FixLock::acquire(&root).unwrap());
+        drop(FixLock::acquire(&place.0, "fix --apply").unwrap());
         assert!(!path.exists());
-        std::fs::remove_dir_all(&root).unwrap();
     }
 }

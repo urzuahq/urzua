@@ -142,7 +142,7 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
     );
     let notices = notices_for(&planned, &unscanned, apply);
     let results = if apply && !planned.renames.is_empty() {
-        let _lock = urzua_io::FixLock::acquire(&session.repo_root)
+        let _lock = urzua_io::FixLock::acquire(&session.repo_root, "migrate filenames --apply")
             .failing(urzua_core::report::FailureKind::Environment)?;
         gated_plan(
             &session.repo_root,

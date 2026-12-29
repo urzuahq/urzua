@@ -38,8 +38,7 @@ const SUPERSEDE: &[&str] = &[
     "--by",
     "a-person",
 ];
-const SHOWN: &str =
-    "`urzua supersede ADR-1 --with ADR-2 --apply --reason 'it'\\''s the new one' --by a-person`";
+const SHOWN: &str = "`urzua supersede --apply` (process";
 
 struct Repo {
     dir: common::TempDir,
@@ -185,6 +184,8 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
 
     let before = std::fs::read_to_string(repo.dir.join(OLD)).unwrap();
     let lock = std::fs::read_to_string(repo.lock()).unwrap();
+    assert_eq!(repo.lock_line("folder"), repo.dir.display().to_string());
+    assert!(lock.contains("\nargument: ADR-1\nargument: --with\nargument: ADR-2\n"));
     for args in [SUPERSEDE, &["migrate", "ids", "--apply"]] {
         let why = repo.refused(args);
         for says in [
@@ -193,10 +194,12 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
             format!("took it at {}", repo.lock_line("taken")),
             "no longer runs".to_string(),
             "may be half written".to_string(),
+            "look at what it wrote (`git status`, `git diff`)".to_string(),
             format!(
-                "Remove {} and run the same command again",
+                "its arguments in {}, remove that file",
                 repo.lock().display()
             ),
+            "run the command again for what is missing".to_string(),
         ] {
             assert!(why.contains(&says), "lacks {says:?}: {why}");
         }
@@ -221,7 +224,7 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
     assert_eq!(said.len(), 1, "{report}");
     assert_eq!(
         said[0]["detail"]["files"],
-        serde_json::json!([left.display().to_string()])
+        serde_json::json!([format!("docs/adr/.ADR-1-old.md.urzua-tmp-{mark}")])
     );
     for path in keep {
         assert!(path.exists(), "{} was removed", path.display());
@@ -244,7 +247,7 @@ fn a_running_holder_is_said_to_run_and_a_reused_process_id_is_not_it() {
     assert!(why.contains(SHOWN), "{why}");
     assert!(why.contains(&format!("(process {},", child.id())), "{why}");
     assert!(why.contains("is still running. Wait for it"), "{why}");
-    assert!(!why.contains("Remove"), "{why}");
+    assert!(!why.contains("remove"), "{why}");
 
     // The same id with another start time is another process.
     let text = std::fs::read_to_string(repo.lock()).unwrap();
@@ -272,16 +275,18 @@ fn a_running_holder_is_said_to_run_and_a_reused_process_id_is_not_it() {
 fn a_lock_that_names_nobody_says_so_and_a_command_leaves_it() {
     let repo = repo("older");
     std::fs::create_dir_all(repo.dir.join(".urzua/cache")).unwrap();
-    for text in ["", "not a lock\n"] {
+    let forged = "urzua-lock 1\ncommand: check; rm -rf .\nprocess: 7\ntaken: 2026-01-01T00:00:01Z\nargument: rm\nend\n";
+    for text in ["", "not a lock\n", forged] {
         std::fs::write(repo.lock(), text).unwrap();
         let why = repo.refused(SUPERSEDE);
         for says in [
-            "does not say which command took it: an older urzua did",
+            "does not say which command took it; the lock of an older urzua does not",
             &format!("remove {}", repo.lock().display()),
-            "run the command that was stopped again",
+            "run the command that was stopped again for what is missing",
         ] {
             assert!(why.contains(says), "lacks {says:?}: {why}");
         }
+        assert!(!why.contains("rm"), "{why}");
         assert_eq!(std::fs::read_to_string(repo.lock()).unwrap(), text);
     }
 }

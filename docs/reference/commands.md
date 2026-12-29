@@ -75,8 +75,10 @@ two of them never write at once. A command that was killed leaves it. The next o
 took the lock, its process id, when it started and when it took the lock, and whether it still runs:
 
 - **It still runs**: wait for it, then run your command again.
-- **It no longer runs**: some of its files may be written and others not. Remove the lock file and run the same command again,
-  which finishes the change. The message gives the path and the command.
+- **It no longer runs**: some of its files may be written and others not. Look at them with `git status` and `git diff`. The lock
+  file lists the folder the command ran in and its arguments. Remove the file, then run the command again for what is
+  missing: `supersede` and `migrate` as they were, `fix` and `reverify` with only the records not yet written in `--ids`. A
+  record named to `reverify` twice is renewed twice.
 - **It cannot be told**: the lock was taken on another machine, in another container or before a restart, the system does
   not say (only Linux does), or an older urzua wrote the lock. Make sure that no urzua command is running first.
 
