@@ -4,6 +4,16 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.4 (2026-12-29)
+
+### Fixes
+
+- `urzua judge` takes about half the time on an allowed record edit and about a third less on a refused one: it runs the check once and gives both the verdict and the findings from it. The editor hook is a little faster on a record edit too, because the checks of one edit share one loaded corpus. On records that nothing else is changing, the output and the exit codes are the same. While another program is writing, 0.5.3 could refuse an edit with an empty list of findings, or name in the verdict a finding that the list did not have (53 and 77 of 300 test runs); neither happened in 300 runs of this version.
+
+#### A record made from the built-in `skill` or `command` profile takes `urzua fix --apply`. `urzua init --types skill,command` writes `revision_log: {required: false}` on both types, because their templates carry no revision log. A configuration you already have is not rewritten: add the line `revision_log: {required: false}` to each `skill` and `command` type under `record_types`.
+
+If a type declares `revision_log: {required: false}`, `urzua fix --apply` and `urzua supersede --apply` now append their revision row to a record that has a log; before, they wrote none. Such a type now also refuses a record whose log is not in the expected form, naming the record and the reason: a table with no column left for the text (two columns), a bulleted log, or a line of prose that is only `**Revision log**`. 0.5.3 wrote the change and skipped the log. Give the log a `| Date | Change | Class |` table, or reword the line. A record with no log is still written without a row, and the report has a `revision-log-absent` notice that names it.
+
 ## 0.5.3 (2026-12-28)
 
 ### Features
