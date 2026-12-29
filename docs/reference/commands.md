@@ -57,6 +57,14 @@ Four commands do:
 - `urzua new` with `new.check_open_prs: true` runs `git fetch` against the configured remote to read
   pull request head refs.
 
+### When a write is done
+
+A command that replaces a file writes the whole new text beside it and renames it into place, so a stopped command leaves
+the old file or the new one, never half of one. Before the report is printed, each folder a file was renamed in is synced to disk, once. A
+folder that cannot be synced is named in a `folder-not-synced` warning notice (`detail.folders`): the files are in place and
+the exit code does not change, but a power cut soon after could bring the old ones back. `new` and `waive` create their
+files without these steps.
+
 | Command | Does what | Writes? |
 |---|---|---|
 | [`init`](#init) | Propose and write the config, for an existing corpus or from built-in profiles | `.urzua/config.yaml`, templates |

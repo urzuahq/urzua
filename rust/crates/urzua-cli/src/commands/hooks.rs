@@ -1971,7 +1971,9 @@ fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
                 "it is no longer a regular file with one name; nothing was written",
             ));
         }
-        std::fs::rename(&tmp, path)
+        std::fs::rename(&tmp, path)?;
+        urzua_io::renamed(path);
+        Ok(())
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);

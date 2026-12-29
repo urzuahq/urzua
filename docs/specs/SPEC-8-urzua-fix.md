@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.101'
+Version: '0.102'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -293,6 +293,16 @@ Every one of the following is a hard gate — none are optional, none are defaul
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
+- **The folder is synced before the report** (`BUG-328`). The new file is synced before the rename. The rename is an
+  entry in a folder, so each folder a command renamed a file in is synced too, once, when the command has written
+  everything and before it prints its report. This holds for every command that replaces a file. `migrate filenames` also
+  syncs the folders of the rewritten citations before it renames a record, so a rename is not kept without them.
+  - A folder that cannot be synced is named in a `folder-not-synced` warning notice with the system's error. The files
+    are in place and every reader sees them, so `status` and the exit code do not change; only their survival of a
+    power cut is not known.
+  - Only Unix syncs a folder. Elsewhere this step does nothing and the filesystem's own journal decides; there is no
+    Windows build. A folder a command creates is not synced into the folder above it, and `urzua new` and `urzua waive`
+    sync neither the file they create nor its folder.
 - **The edit touches only the one field's line.** Every other field and all prose is untouched,
   byte-for-byte — verified by test, not just intended.
   That includes the file's line endings and trailing-newline state, and the new revision-log row
@@ -1019,3 +1029,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` b48b7f5f4b39 -> 2f9a0c807bfb. Reason: apply_remove refuses, writing nothing, when a copy of the pin would remain in the field or item it edits, and leaves a copy in another field alone; which copy it removes first is unchanged (BUG-232). fix_rebaseline_integration.rs gains a test of that; its other tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Bumped to `0.102`. A command syncs each folder it renamed a file in, once, before its report, and names one that cannot be synced in a `folder-not-synced` notice. **Why:** `BUG-328`: the file was synced and its rename was not. | **substantive** |

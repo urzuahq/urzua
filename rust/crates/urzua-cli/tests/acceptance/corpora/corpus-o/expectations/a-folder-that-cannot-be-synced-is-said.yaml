@@ -1,0 +1,13 @@
+id: a-folder-that-cannot-be-synced-is-said
+corpus: corpus-o
+bugs: [BUG-328]
+# The record is written; its folder cannot be opened, so the rename cannot be synced.
+write_only: [docs/adr]
+invocation: [migrate, ids, --apply]
+expect_exit: 0
+expect_json:
+  - {at: /status, equals: ok}
+  - {at: /written, gt: 0}
+expect_notices:
+  - {subject: folder-not-synced, message_contains: "docs/adr (Permission denied"}
+mutation_exempt: migrate runs no rule, so there is none to switch off.
