@@ -314,10 +314,12 @@ not read back as written.
 Output: `status` (`repairs-available`, `applied`, `ok`, `partial-failure` or `not-run`), `mode` (`detect` or
 `apply`), `old` and `new` (each `id`, `record` and the `status` it had), `proposal`, `writes` (each `record`, `id`
 and `edits` of `field`, `line`, `current_value` and `value`), `failed`, `notices` and, with `--apply`, `reason` and
-`identity`. `partial-failure` (exit 1) means the second file was not written and the first is not put back: that failed,
-or another program changed the file after this command wrote it, and its edit is kept. `failed` names the record and says
-what to do, and `writes` lists only its edits. Other programs do not take urzua's lock, so do not edit the two records
-while the command runs: an edit saved in the moment before a write is still lost.
+`identity`. `partial-failure` (exit 1) means one of two things. The second file was not written and the first is not put
+back: that failed, or another program changed the file after this command wrote it, and its edit is kept. Or both were
+written, and another program then saved over one and took the command's edits out. `failed` names the record and says what
+to do, and `writes` lists only edits the files hold. Other programs do not take urzua's lock, so do not edit the two
+records while the command runs: an edit saved in the moment before a write is still lost, and a save after the command's
+last look at the files is not seen.
 
 ## waive
 

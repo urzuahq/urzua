@@ -63,12 +63,20 @@ pub fn run(config_path: Option<PathBuf>, args: SupersedeArgs) -> ExitCode {
     }
 }
 
-/// `before_write` runs with each record about to be written; only a test's does
-/// anything.
+/// The points of a run between which another program may save a record.
+#[cfg_attr(not(test), expect(dead_code, reason = "only a test reads the record"))]
+enum Moment<'a> {
+    /// The records are read.
+    Loaded,
+    /// This record is about to be written.
+    Writing(&'a Path),
+}
+
+/// `beside` runs at each `Moment`; only a test's does anything.
 fn execute(
     open: impl FnOnce() -> Result<Workspace, Failure>,
     args: &SupersedeArgs,
-    before_write: &dyn Fn(&Path),
+    beside: &dyn Fn(Moment),
 ) -> Result<SupersedeReport, Failure> {
     let reason = validate_reason(
         args.apply,
@@ -104,6 +112,7 @@ fn execute(
         None => None,
     };
     let session = Session::load(workspace, |_, _, _| Ok(()))?.refusing_escaping_records()?;
+    beside(Moment::Loaded);
     let old = named(&session, &args.old)?;
     let new = named(&session, &args.new)?;
     for record in [old, new] {
@@ -133,15 +142,12 @@ fn execute(
                     session: &session,
                     attestation: &identity.attestation,
                     reason,
-                    before_write,
+                    beside,
                 };
-                let (failed, mut unlogged) = write.apply(&plan, old, new)?;
+                let (failed, unlogged) = write.apply(&mut plan, old, new)?;
                 report.status = if failed.is_empty() {
                     FixStatus::Applied
                 } else {
-                    let left = |record: &Path| failed.iter().any(|f| f.record == record);
-                    plan.writes.retain(|w| left(&w.record));
-                    unlogged.retain(|r| left(r));
                     FixStatus::PartialFailure
                 };
                 report.failed = failed;
@@ -286,7 +292,7 @@ struct Applying<'a> {
     session: &'a Session,
     attestation: &'a Attestation,
     reason: &'a str,
-    before_write: &'a dyn Fn(&Path),
+    beside: &'a dyn Fn(Moment),
 }
 
 /// One record's file with its text before and after.
@@ -296,12 +302,24 @@ struct Change {
     after: String,
 }
 
+impl Change {
+    /// Whether every line the edit added is in `text`, as often as it was
+    /// written: another line of the record may read the same.
+    fn stands_in(&self, text: &str) -> bool {
+        let count = |text: &str, line: &str| text.lines().filter(|l| *l == line).count();
+        self.after.lines().all(|line| {
+            let written = count(&self.after, line);
+            written <= count(&self.before, line) || written <= count(text, line)
+        })
+    }
+}
+
 impl Applying<'_> {
-    /// The records left changed though not every write landed, and the ones
-    /// given no revision row.
+    /// The records not left as the run meant, and the ones given no revision
+    /// row. With any of the first, `plan` keeps only the edits the files hold.
     fn apply(
         &self,
-        plan: &Plan,
+        plan: &mut Plan,
         old: &Record,
         new: &Record,
     ) -> Result<(Vec<FixFailure>, BTreeSet<PathBuf>), Failure> {
@@ -309,11 +327,13 @@ impl Applying<'_> {
         if let Some(why) = supersede::gate_refusal(config, plan, Some(self.attestation)) {
             return Err(refuse_usage(format!("{why}; neither record is changed")));
         }
+        for record in [old, new] {
+            self.refuse_changed(&record.path)?;
+        }
         let mut changes = Vec::new();
         let mut unlogged = BTreeSet::new();
         for write in &plan.writes {
-            let before = read_for_edit(&self.session.repo_root, &write.record)
-                .map_err(|e| refuse_environment(format!("{}: {e}", write.record.display())))?;
+            let before = self.loaded(&write.record).to_string();
             let form = RecordForm::of(config, &write.record_type);
             let after = supersede::apply(
                 &before,
@@ -345,12 +365,54 @@ impl Applying<'_> {
             &Files {
                 read: &|record| urzua_io::read_to_string(&root.join(record)),
                 write: &|record, text| {
-                    (self.before_write)(record);
+                    (self.beside)(Moment::Writing(record));
                     urzua_io::write_atomic_in(root, &root.join(record), text)
                 },
             },
         )?;
+        if !failed.is_empty() {
+            for write in &mut plan.writes {
+                let change = changes.iter().find(|c| c.record == write.record);
+                write
+                    .edits
+                    .retain(|edit| change.is_some_and(|c| self.holds(c, &edit.field)));
+            }
+            plan.writes.retain(|w| !w.edits.is_empty());
+            unlogged.retain(|r| plan.writes.iter().any(|w| w.record == *r));
+        }
         Ok((failed, unlogged))
+    }
+
+    fn loaded(&self, record: &Path) -> &str {
+        let text = self.session.full_text.get(record);
+        text.map(String::as_str).unwrap_or_default()
+    }
+
+    /// Refuses a record that no longer holds the text the plan was made from.
+    fn refuse_changed(&self, record: &Path) -> Result<(), Failure> {
+        let text = read_for_edit(&self.session.repo_root, record).map_err(|e| {
+            refuse_environment(format!(
+                "{}: {e}; neither record is changed by this command",
+                record.display()
+            ))
+        })?;
+        if text == self.loaded(record) {
+            Ok(())
+        } else {
+            Err(Unwritten::changed(record).refusal())
+        }
+    }
+
+    /// Whether the record's file reads `field` as the change wrote it.
+    fn holds(&self, change: &Change, field: &str) -> bool {
+        let config = &self.session.config;
+        let value = |text: &str| {
+            let record =
+                crate::discovery::parse_prospective_record(config, &change.record, text).ok()?;
+            record.header.get(field).map(str::to_string)
+        };
+        urzua_io::read_to_string(&self.session.repo_root.join(&change.record))
+            .is_ok_and(|text| value(&text).is_some() && value(&text) == value(&change.after))
     }
 
     /// Plans again from the text about to be written: anything still missing is
@@ -387,68 +449,128 @@ struct Files<'a> {
     write: &'a dyn Fn(&Path, &str) -> std::io::Result<()>,
 }
 
-impl Files<'_> {
-    /// Writes a change over the text it was made from; the error says why not.
-    fn write_over(&self, change: &Change) -> Result<(), String> {
-        let record = change.record.display();
-        match (self.read)(&change.record) {
-            Ok(text) if text == change.before => (self.write)(&change.record, &change.after)
-                .map_err(|e| format!("could not write {record}: {e}")),
-            Ok(_) => Err(format!(
-                "{record} changed after this command read it, so it is not written: run the command again"
-            )),
-            Err(e) => Err(format!("could not read {record} again: {e}")),
+/// Why a record is not written, and what to do about it.
+struct Unwritten {
+    why: String,
+    advice: &'static str,
+}
+
+impl Unwritten {
+    fn changed(record: &Path) -> Self {
+        Unwritten {
+            why: format!(
+                "{} changed after this command read it, so it is not written",
+                record.display()
+            ),
+            advice: ". Run the command again",
         }
     }
 
-    /// Puts a written change back where the file still holds it; the error says
-    /// what the file is left as.
-    fn put_back(&self, change: &Change) -> Result<(), String> {
+    /// The refusal of a run that leaves neither record changed.
+    fn refusal(&self) -> Failure {
+        refuse_environment(format!(
+            "{}; neither record is changed by this command{}",
+            self.why, self.advice
+        ))
+    }
+}
+
+const TO_COMPLETE: &str = "then run the command again to write the link or status that is missing; a lost revision row alone is not written again";
+
+impl Files<'_> {
+    /// Writes a change over the text it was made from.
+    fn write_over(&self, change: &Change) -> Result<(), Unwritten> {
+        let record = change.record.display();
+        let why = match (self.read)(&change.record) {
+            Ok(text) if text == change.before => {
+                match (self.write)(&change.record, &change.after) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => format!("could not write {record}: {e}"),
+                }
+            }
+            Ok(_) => return Err(Unwritten::changed(&change.record)),
+            Err(e) => format!("could not read {record} again: {e}"),
+        };
+        Err(Unwritten { why, advice: "" })
+    }
+
+    /// Puts a written change back where the file still holds it, because the
+    /// other record is not written; the error says what the file is left as
+    /// and what to do.
+    fn put_back(&self, change: &Change, other: &Unwritten) -> Result<(), String> {
+        let record = change.record.display();
+        let state = match (self.read)(&change.record) {
+            Ok(text) if text == change.before => return Ok(()),
+            Ok(text) if text == change.after => {
+                match (self.write)(&change.record, &change.before) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => format!(
+                        "{record} holds this command's edits and could not be put back ({e})"
+                    ),
+                }
+            }
+            Ok(_) => format!(
+                "{record} changed again after this command wrote it, so it is left as it is, not put back"
+            ),
+            Err(e) => {
+                return Err(format!(
+                    "{record} could not be read again after this command wrote it ({e}), so it is not put back. The other record is not written: {}. Restore {record} first, then run the command again once both files can be written",
+                    other.why
+                ))
+            }
+        };
+        Err(format!(
+            "{state}. The other record is not written: {}. Read {record}, then run the command again once both files can be written, or take out by hand any of this command's edits it still holds",
+            other.why
+        ))
+    }
+
+    /// Reads a change again once all are written; the error says what became
+    /// of it and what to do.
+    fn still_stands(&self, change: &Change) -> Result<(), String> {
         let record = change.record.display();
         match (self.read)(&change.record) {
-            Ok(text) if text == change.before => Ok(()),
-            Ok(text) if text == change.after => (self.write)(&change.record, &change.before)
-                .map_err(|e| {
-                    format!("{record} holds this command's edits and could not be put back ({e})")
-                }),
+            Ok(text) if change.stands_in(&text) => Ok(()),
             Ok(_) => Err(format!(
-                "{record} changed again after this command wrote it, so it is left as it is, not put back"
+                "{record} changed again after this command wrote it and no longer holds all of its edits. Read it, {TO_COMPLETE}"
             )),
             Err(e) => Err(format!(
-                "{record} could not be read again after this command wrote it ({e}), so it is left as it is, not put back"
+                "{record} could not be read again after this command wrote it ({e}). Restore {record} first, {TO_COMPLETE}"
             )),
         }
     }
 }
 
+/// The failure of each change `outcome` gives an error for.
+fn failures(
+    changes: &[Change],
+    outcome: impl Fn(&Change) -> Result<(), String>,
+) -> Vec<FixFailure> {
+    let failed = |c: &Change| {
+        Some(FixFailure {
+            record: c.record.clone(),
+            error: outcome(c).err()?,
+        })
+    };
+    changes.iter().filter_map(failed).collect()
+}
+
 /// Writes every change, or puts back the ones written when a later one fails.
-/// A change that is not put back is returned as a failure naming it.
+/// A change that is not put back, or that another program undid before the last
+/// write was made, is returned as a failure naming it.
 fn write_all_or_none(changes: &[Change], files: &Files) -> Result<Vec<FixFailure>, Failure> {
     for (at, change) in changes.iter().enumerate() {
         let Err(why) = files.write_over(change) else {
             continue;
         };
-        let left: Vec<FixFailure> = changes[..at]
-            .iter()
-            .filter_map(|c| {
-                let state = files.put_back(c).err()?;
-                Some(FixFailure {
-                    record: c.record.clone(),
-                    error: format!(
-                        "{state}. The other record is not written: {why}. Read this one, then run the command again once both files can be written, or take out by hand the edits `writes` lists and their revision row"
-                    ),
-                })
-            })
-            .collect();
+        let left = failures(&changes[..at], |c| files.put_back(c, &why));
         return if left.is_empty() {
-            Err(refuse_environment(format!(
-                "{why}; neither record is changed by this command"
-            )))
+            Err(why.refusal())
         } else {
             Ok(left)
         };
     }
-    Ok(Vec::new())
+    Ok(failures(changes, |c| files.still_stands(c)))
 }
 
 #[cfg(test)]
@@ -548,18 +670,48 @@ mod tests {
         }
     }
 
-    /// The whole command over real files: another program saves NEW while OLD
-    /// is about to be written, and OLD cannot be.
-    #[cfg(unix)]
-    #[test]
-    fn a_save_between_the_two_writes_is_kept_and_the_report_says_what_is_left() {
-        use std::os::unix::fs::PermissionsExt;
-        const OLD: &str = "docs/adr/ADR-1-old.md";
-        const NEW: &str = "docs/adr/ADR-2-new.md";
-        const THEIRS: &str = "\nA paragraph saved by an editor.\n";
-        let dir = Scratch(
-            std::env::temp_dir().join(format!("urzua-supersede-race-{}", std::process::id())),
-        );
+    const OLD: &str = "docs/adr/ADR-1-old.md";
+    const NEW: &str = "docs/adr/ADR-2-new.md";
+    const BEFORE: &str = "---\nStatus: Accepted\n---\n# T\n";
+    const NEW_AFTER: &str = "---\nStatus: Accepted\nSwap: ADR-1\n---\n# T\n";
+
+    /// What a run over real files left, with `beside` given the repository root.
+    struct Raced {
+        result: Result<SupersedeReport, Failure>,
+        /// OLD and NEW as the run left them; empty where one cannot be read.
+        old: String,
+        new: String,
+    }
+
+    impl Raced {
+        /// The run's one failure's message, and the records `writes` lists.
+        fn partial(self) -> (String, Vec<PathBuf>) {
+            let report = self.result.unwrap();
+            assert_eq!(report.status, FixStatus::PartialFailure);
+            let failed: Vec<_> = report.failed.iter().map(|f| f.record.as_path()).collect();
+            assert_eq!(failed, [Path::new(NEW)]);
+            let writes: Vec<_> = report.writes.iter().map(|w| w.record.clone()).collect();
+            let unlogged: Vec<_> = report
+                .notices
+                .iter()
+                .filter(|n| n.subject == urzua_core::report::NOTICE_LOG_ABSENT)
+                .collect();
+            for record in [OLD, NEW] {
+                assert_eq!(
+                    unlogged.iter().any(|n| n.message.contains(record)),
+                    writes.iter().any(|w| w == Path::new(record)),
+                    "{record}: {unlogged:?}"
+                );
+            }
+            (report.failed[0].error.clone(), writes)
+        }
+    }
+
+    fn raced(name: &str, beside: &dyn Fn(&Path, Moment)) -> Raced {
+        let dir = Scratch(std::env::temp_dir().join(format!(
+            "urzua-supersede-race-{name}-{}",
+            std::process::id()
+        )));
         let _ = std::fs::remove_dir_all(&dir.0);
         std::fs::create_dir_all(dir.0.join("docs/adr")).unwrap();
         std::fs::create_dir_all(dir.0.join(".urzua")).unwrap();
@@ -567,12 +719,11 @@ mod tests {
         let config_path = root.join(".urzua/config.yaml");
         std::fs::write(
             &config_path,
-            "schema_version: 2\nrules: {relation.supersession-reciprocity: error}\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [Swap]\n    relation_fields: {supersession: Swap}\n    revision_log: {required: false}\n    statuses: {values: [Accepted, Superseded], success: [Accepted], failure: [Superseded], superseded: Superseded, initial: [Accepted], transitions: {Accepted: [Superseded]}}\n",
+            "schema_version: 2\nrules: {relation.supersession-reciprocity: error}\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [Swap]\n    relation_fields: {supersession: Swap}\n    revision_log: {required: false}\n    statuses: {values: [Proposed, Accepted, Superseded], success: [Accepted], failure: [Superseded], superseded: Superseded, initial: [Proposed], transitions: {Proposed: [Accepted], Accepted: [Superseded]}}\n",
         )
         .unwrap();
-        let before = "---\nStatus: Accepted\n---\n# T\n";
         for record in [OLD, NEW] {
-            std::fs::write(root.join(record), before).unwrap();
+            std::fs::write(root.join(record), BEFORE).unwrap();
         }
         for args in [&["init", "-q"][..], &["add", "-A"]] {
             let mut git = std::process::Command::new("git");
@@ -598,38 +749,184 @@ mod tests {
                 config_path: config_path.clone(),
             })
         };
-        let report = execute(open, &args, &|record| {
-            if record == Path::new(OLD) {
-                let text = std::fs::read_to_string(root.join(NEW)).unwrap();
-                std::fs::write(root.join(NEW), text + THEIRS).unwrap();
-                let read_only = std::fs::Permissions::from_mode(0o444);
-                std::fs::set_permissions(root.join(OLD), read_only).unwrap();
+        let result = execute(open, &args, &|moment| beside(&root, moment));
+        let text = |record| std::fs::read_to_string(root.join(record)).unwrap_or_default();
+        Raced {
+            result,
+            old: text(OLD),
+            new: text(NEW),
+        }
+    }
+
+    /// Runs `theirs` between the two writes.
+    fn between(theirs: impl Fn(&Path)) -> impl Fn(&Path, Moment) {
+        move |root, moment| {
+            if matches!(moment, Moment::Writing(record) if record == Path::new(OLD)) {
+                theirs(root);
             }
-        })
-        .unwrap();
-        let text = |record| std::fs::read_to_string(root.join(record)).unwrap();
-        assert_eq!(text(OLD), before);
-        assert_eq!(
-            text(NEW),
-            format!("---\nStatus: Accepted\nSwap: ADR-1\n---\n# T\n{THEIRS}")
+        }
+    }
+
+    #[cfg(unix)]
+    fn make_read_only(path: PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+
+    /// Another program saves NEW while OLD is about to be written, and OLD
+    /// cannot be.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_between_the_two_writes_is_kept_and_the_report_says_what_is_left() {
+        let theirs = format!("{NEW_AFTER}\nA paragraph saved by an editor.\n");
+        let run = raced(
+            "kept",
+            &between(|root| {
+                std::fs::write(root.join(NEW), &theirs).unwrap();
+                make_read_only(root.join(OLD));
+            }),
         );
-        assert_eq!(report.status, FixStatus::PartialFailure);
-        let failed: Vec<_> = report.failed.iter().map(|f| f.record.as_path()).collect();
-        let writes: Vec<_> = report.writes.iter().map(|w| w.record.as_path()).collect();
-        assert_eq!(
-            (failed, writes),
-            (vec![Path::new(NEW)], vec![Path::new(NEW)])
+        assert_eq!((run.old.as_str(), &run.new), (BEFORE, &theirs));
+        let (message, writes) = run.partial();
+        assert_eq!(message, format!(
+            "{NEW} changed again after this command wrote it, so it is left as it is, not put back. The other record is not written: could not write {OLD}: the file is read-only. Read {NEW}, then run the command again once both files can be written, or take out by hand any of this command's edits it still holds"
+        ));
+        assert_eq!(writes, [PathBuf::from(NEW)]);
+    }
+
+    /// An editor saves the text it opened before the run over NEW, and OLD is
+    /// written: `applied` would claim an edit that no file holds.
+    #[test]
+    fn a_stale_save_over_a_written_record_is_not_reported_applied() {
+        let run = raced(
+            "stale",
+            &between(|root| std::fs::write(root.join(NEW), BEFORE).unwrap()),
         );
-        let message = &report.failed[0].error;
-        assert!(message.starts_with(&format!(
-            "{NEW} changed again after this command wrote it, so it is left as it is, not put back. The other record is not written: could not write {OLD}: the file is read-only."
-        )), "{message}");
-        let unlogged = report.notices.iter().map(|n| &n.message);
-        assert!(
-            !unlogged.into_iter().any(|m| m.contains(OLD)),
-            "{:?}",
-            report.notices
+        assert_eq!(run.new, BEFORE);
+        assert!(run.old.contains("Status: Superseded\nSwap: ADR-2\n"));
+        let (message, writes) = run.partial();
+        assert_eq!(message, format!(
+            "{NEW} changed again after this command wrote it and no longer holds all of its edits. Read it, then run the command again to write the link or status that is missing; a lost revision row alone is not written again"
+        ));
+        assert_eq!(writes, [PathBuf::from(OLD)]);
+    }
+
+    /// A save that keeps the edits leaves the report true.
+    #[test]
+    fn a_save_that_keeps_the_edits_is_still_applied() {
+        let theirs = format!("{NEW_AFTER}\nMore.\n");
+        let run = raced(
+            "added",
+            &between(|root| std::fs::write(root.join(NEW), &theirs).unwrap()),
         );
+        assert_eq!(run.new, theirs);
+        assert_eq!(run.result.unwrap().status, FixStatus::Applied);
+    }
+
+    /// Either record saved between the load, which the plan is made from, and
+    /// the read its edit is made in.
+    #[test]
+    fn a_save_after_the_load_is_refused_before_a_write() {
+        let theirs = BEFORE.replace("Accepted", "Proposed");
+        for (name, record) in [("load-new", NEW), ("load-old", OLD)] {
+            let run = raced(name, &|root, moment| {
+                if matches!(moment, Moment::Loaded) {
+                    std::fs::write(root.join(record), &theirs).unwrap();
+                }
+            });
+            let (old, new) = match record {
+                NEW => (BEFORE, theirs.as_str()),
+                _ => (theirs.as_str(), BEFORE),
+            };
+            assert_eq!((run.old.as_str(), run.new.as_str()), (old, new));
+            assert_eq!(run.result.unwrap_err().message, format!(
+                "{record} changed after this command read it, so it is not written; neither record is changed by this command. Run the command again"
+            ));
+        }
+    }
+
+    /// NEW can no longer be read after its write: the advice is to restore it,
+    /// and `writes` claims nothing of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_cannot_be_read_again_is_to_be_restored_first() {
+        type Spoil = fn(PathBuf);
+        let spoils: [(&str, Spoil); 3] = [
+            ("gone", |p| std::fs::remove_file(p).unwrap()),
+            ("folder", |p| {
+                std::fs::remove_file(&p).unwrap();
+                std::fs::create_dir(p).unwrap();
+            }),
+            ("bytes", |p| std::fs::write(p, [0xff, 0xfe]).unwrap()),
+        ];
+        for (name, spoil) in spoils {
+            let run = raced(
+                &format!("{name}-refused"),
+                &between(|root| {
+                    spoil(root.join(NEW));
+                    make_read_only(root.join(OLD));
+                }),
+            );
+            let (message, writes) = run.partial();
+            let unread = format!("{NEW} could not be read again after this command wrote it (");
+            assert!(message.starts_with(&unread), "{message}");
+            assert!(
+                message.ends_with(&format!(
+                    "could not write {OLD}: the file is read-only. Restore {NEW} first, then run the command again once both files can be written"
+                )),
+                "{message}"
+            );
+            assert!(writes.is_empty(), "{name}: {writes:?}");
+
+            let run = raced(
+                &format!("{name}-written"),
+                &between(|root| spoil(root.join(NEW))),
+            );
+            let (message, writes) = run.partial();
+            assert!(message.starts_with(&unread), "{message}");
+            assert!(
+                message.ends_with(&format!(
+                    "Restore {NEW} first, then run the command again to write the link or status that is missing; a lost revision row alone is not written again"
+                )),
+                "{message}"
+            );
+            assert_eq!(writes, [PathBuf::from(OLD)], "{name}");
+        }
+    }
+
+    #[test]
+    fn the_command_is_to_be_run_again_only_once() {
+        for (when, theirs) in [(0, "old"), (1, "new")] {
+            let (result, _) = written_beside(&[3], &|n, disk| {
+                if n == when {
+                    disk.insert(theirs.into(), "theirs".into());
+                }
+                if n == 1 {
+                    disk.insert("old".into(), "theirs".into());
+                }
+            });
+            let error = match result {
+                Ok(left) => left[0].error.clone(),
+                Err(e) => e.message,
+            };
+            let times = error
+                .to_lowercase()
+                .matches("run the command again")
+                .count();
+            assert_eq!(times, 1, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_lost_line_is_seen_though_the_text_has_its_like_elsewhere() {
+        let change = Change {
+            record: "new".into(),
+            before: "a: x\n\na: 1\n".into(),
+            after: "a: 1\n\na: 1\nrow\n".into(),
+        };
+        assert!(change.stands_in("a: 1\n\na: 1\nrow\nmore\n"));
+        assert!(!change.stands_in("a: x\n\na: 1\nrow\n"));
+        assert!(!change.stands_in("a: 1\n\na: 1\n"));
     }
 
     #[test]
