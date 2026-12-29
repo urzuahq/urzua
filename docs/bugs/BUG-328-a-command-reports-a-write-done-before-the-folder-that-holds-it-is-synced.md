@@ -20,7 +20,7 @@ to have been lost.
 **The fix.** Each folder in which a command renamed or removed a file, or made a folder, is synced once, after the last
 write and before the report. The same trace now ends with one sync for each of the three folders, then the report. A
 folder that cannot be synced is named in a `folder-not-synced` warning; the files are in place, so the status and the exit
-code stay as they are. A command that panics prints no report and exits without the sync, so what it had written is as
+code stay as they are. A command that panics reports `not-run` and exits without the sync, so what it had written is as
 uncertain as before.
 
 One sync for each folder, not for each file, because of the cost. The same command over the same records, five runs
