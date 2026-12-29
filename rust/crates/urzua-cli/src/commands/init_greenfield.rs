@@ -945,7 +945,7 @@ fn write_templates(
         } else {
             if let Some(parent) = full.parent() {
                 urzua_io::confine_to_root(repo_root, &full)?;
-                std::fs::create_dir_all(parent)
+                urzua_io::create_folders(parent)
                     .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
             }
             urzua_io::write_atomic_in(repo_root, &full, p.template)
@@ -991,7 +991,7 @@ fn write_directories(
             "would-write"
         } else {
             urzua_io::confine_to_root(repo_root, &full)?;
-            std::fs::create_dir_all(&full)
+            urzua_io::create_folders(&full)
                 .map_err(|e| format!("could not create {}: {e}", full.display()))?;
             let keep = full.join(".gitkeep");
             urzua_io::write_atomic_in(repo_root, &keep, "")

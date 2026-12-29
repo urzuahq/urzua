@@ -60,10 +60,13 @@ Four commands do:
 ### When a write is done
 
 A command that replaces a file writes the whole new text beside it and renames it into place, so a stopped command leaves
-the old file or the new one, never half of one. Before the report is printed, each folder a file was renamed in is synced to disk, once. A
-folder that cannot be synced is named in a `folder-not-synced` warning notice (`detail.folders`): the files are in place and
-the exit code does not change, but a power cut soon after could bring the old ones back. `new` and `waive` create their
-files without these steps.
+the old file or the new one, never half of one. Before the report is printed, each folder in which the command wrote or removed a
+file, or made a folder, is synced to disk. A folder that cannot be synced is named in a `folder-not-synced` warning notice
+(`detail.folders`): the change is in place and the exit code does not change, but a power cut soon after could undo it. On a
+file system that has no folder sync, as some network and shared ones, there is no warning and the same can happen.
+
+`new` and `waive` create their files without these steps, and `board` and `roadmap --format html` write their page straight into
+its file.
 
 | Command | Does what | Writes? |
 |---|---|---|

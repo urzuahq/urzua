@@ -4,7 +4,7 @@ Version: '0.36'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:7efb8d83d94326ced52a33ca0813578aee25fc46ea519ff72aab722601dca080, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
+Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:d30450fb0c2943900c244bf5deb1404eebda504ede7fc08d6eb3997fb95bd766, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
 Author: beauwilliams
 Subject: 'The corpus acceptance suite -- documented bug classes `check` must reproduce against real corpora.'
 Parent: SPEC-1
@@ -529,3 +529,4 @@ when an own-corpus case lacks the date. A case over a fixture corpus needs neith
 > | 2026-12-28 | Bumped to `0.35`. Says which lapsed claims fail the records gate: a decision's or a spec's, not a finished milestone's or bug's. The cases are unchanged. **Why:** The maintainer's decision 6443 (the project's page, 2026-12-28), option "(A) Only list them", recorded in `ADR-97`'s amendment. | **substantive** |
 > | 2026-12-29 | Bumped to `0.36`. A case may close folders to reading for its run (`write_only`). **Why:** `BUG-328`, which no corpus with open folders can show. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` d217f6279eeb -> 7efb8d83d943. Reason: acceptance.rs: a case may list folders it closes to reading while its command runs (write_only), for BUG-328; every case without that key runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 7efb8d83d943 -> d30450fb0c29. Reason: acceptance.rs: a case that closes folders is skipped, saying so, where permission bits do not bind the user, and fails there in CI (BUG-328); every other case runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

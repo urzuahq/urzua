@@ -126,6 +126,98 @@ fn a_folder_that_cannot_be_synced_is_named_and_the_write_stands() {
     }
 }
 
+/// Runs `args` and returns its report and the folders it synced, in order, named
+/// from `dir`. The build under test writes each one down as it syncs it.
+fn synced(dir: &Path, args: &[&str]) -> (serde_json::Value, Vec<String>) {
+    let logs = common::TempDir::new("urzua-durable-log");
+    let log = logs.join("log");
+    let out = common::urzua()
+        .args(args)
+        .current_dir(dir)
+        .env("URZUA_SYNC_LOG_FOR_TESTS", &log)
+        .output()
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+    assert_eq!(out.status.code(), Some(0), "{args:?}: {report}");
+    let folders = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let folder = Path::new(line.strip_suffix(" true").expect(line));
+            let folder = folder.strip_prefix(dir).unwrap_or(folder);
+            folder.display().to_string()
+        })
+        .collect();
+    (report, folders)
+}
+
+/// The citations and the renames share a folder, so it is synced before the first
+/// rename and again after the last.
+#[test]
+fn migrate_filenames_syncs_the_citations_before_it_renames() {
+    let dir = repo("order");
+    std::fs::rename(
+        dir.join("docs/adr/ADR-1-old.md"),
+        dir.join("docs/adr/0001-old.md"),
+    )
+    .unwrap();
+    let cites = "---\nStatus: Accepted\n---\n# 2 - T\n\nsee docs/adr/0001-old.md\n";
+    for path in ["docs/adr/ADR-2-new.md", "docs/note/n.md"] {
+        std::fs::write(dir.join(path), cites).unwrap();
+    }
+    common::git(&dir, &["add", "-A"]);
+    let (report, folders) = synced(&dir, &["migrate", "filenames", "--apply"]);
+    assert!(dir.join("docs/adr/ADR-0001-old.md").exists(), "{report}");
+    assert_eq!(folders, ["docs/adr", "docs/note", "docs/adr"]);
+}
+
+#[test]
+fn a_folder_is_synced_once_however_many_files_it_got() {
+    let dir = repo("once");
+    let (report, folders) = synced(&dir, &["migrate", "ids", "--apply"]);
+    assert_eq!(report["written"], 3, "{report}");
+    assert_eq!(folders, ["docs/adr", "docs/note"]);
+}
+
+#[test]
+fn hooks_and_the_harness_sync_the_folders_they_write_in_and_remove_from() {
+    let dir = repo("hooks");
+    let hooks = dir.join(".git/hooks");
+    std::fs::remove_dir_all(&hooks).unwrap();
+    for (args, wanted) in [
+        (&["hooks", "install"], &[".git", ".git/hooks"][..]),
+        (&["hooks", "uninstall"], &[".git/hooks"]),
+    ] {
+        let (report, folders) = synced(&dir, args);
+        assert_eq!(folders, wanted, "{args:?}: {report}");
+    }
+    assert_eq!(std::fs::read_dir(&hooks).unwrap().count(), 0);
+
+    let dir = repo("harness");
+    let install = &["harness", "install", "--adapter", "claude-code"];
+    let (report, folders) = synced(&dir, install);
+    let wanted = ["", ".claude", ".claude/commands", ".urzua"];
+    assert_eq!(folders, wanted, "{report}");
+    // The folders it empties are removed, so only those above them are left to sync.
+    let (report, folders) = synced(&dir, &["harness", "uninstall"]);
+    assert_eq!(folders, ["", ".urzua"], "{report}");
+    assert!(!dir.join(".urzua/harness.lock").exists());
+    assert!(not_synced(&report).is_empty(), "{report}");
+}
+
+#[test]
+fn init_syncs_the_folder_above_each_one_it_makes() {
+    let dir = common::TempDir::new("urzua-durable-init");
+    common::git(&dir, &["init", "-q"]);
+    let (report, folders) = synced(&dir, &["init", "--types", "adr"]);
+    assert_eq!(
+        folders,
+        ["", ".urzua", ".urzua/templates", "docs", "docs/adr"],
+        "{report}"
+    );
+}
+
 /// A rename of a record is one too, and a failure met between the citations and
 /// the renames is still in the report at the end.
 #[test]

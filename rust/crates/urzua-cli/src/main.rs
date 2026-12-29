@@ -106,11 +106,11 @@ fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
     code
 }
 
-/// Syncs the folders this command renamed files in, and the notice naming the
-/// ones that could not be. The files are in place either way, so the report and
-/// its exit code stand.
+/// Syncs the folders this command changed an entry of, and the notice naming the
+/// ones of which any sync failed. The change is in place either way, so the
+/// report and its exit code stand.
 fn folders_not_synced() -> Option<Notice> {
-    let failed = urzua_io::sync_folders();
+    let failed = urzua_io::folders_not_synced();
     if failed.is_empty() {
         return None;
     }
