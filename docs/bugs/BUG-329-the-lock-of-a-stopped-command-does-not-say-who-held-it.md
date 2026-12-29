@@ -2,7 +2,7 @@
 Stable-Id: 01MB14VQCMMRSC44JPPK7CY7HJ
 Status: Fixed
 Found-in: 0.5.3
-Realized-by: test:rust/crates/urzua-cli/tests/lock_holder_integration.rs@sha256:538e4f072a68ebb7b5d894445d19ad2ef4bc6fe74ee3c62571a0b6e2e6449a9b, test:rust/crates/urzua-io/src/lock.rs@sha256:e76c15e99d0a8be550129e1924f93865d14c6d5e41dd821c5844a8606e0c1e91, test:rust/crates/urzua-io/src/process.rs@sha256:1d7a1c0340547605811fdf896c09bf36ad5ebf097d1675a143b44bc44d50c872
+Realized-by: test:rust/crates/urzua-cli/tests/lock_holder_integration.rs@sha256:cb36580853afa33cb2f5650572e2252d7518cff53bb918fffeb03055b5d69cc6, test:rust/crates/urzua-io/src/lock.rs@sha256:e41dc871b629e34de0232763c40d00045ec27664c7d56a0376dee190673da685, test:rust/crates/urzua-io/src/process.rs@sha256:1d7a1c0340547605811fdf896c09bf36ad5ebf097d1675a143b44bc44d50c872
 Implements:
 ---
 # 329 — The lock of a stopped command does not say who held it
@@ -33,7 +33,9 @@ concluded and nothing is removed.
 A lock can be released between the look at the file and the look at the process. The first version of this fix then called
 a command stopped that had ended normally: 17 of 504 refusals with 24 loops of `fix --conflicts --apply` over 40 seconds,
 and 474 more did not say who held the lock. The command now reads the lock again and tries for one that was released. The
-same run gave 71 refusals, each for a holder that was running.
+same run gave 71 refusals, and none called a finished command stopped. A refusal can still name nobody: a lock is created
+empty and filled a moment later, and in a longer run 95 of 2043 refusals met one that was empty. That message says that
+the lock may belong to a command that is starting now.
 
 ## Why nothing caught it
 
@@ -53,3 +55,4 @@ none showed what is left or what a reader needs in order to go on.
 > | 2026-12-29 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: test:rust/crates/urzua-cli/tests/lock_holder_integration.rs@sha256:24c73cc021cc, test:rust/crates/urzua-io/src/lock.rs@sha256:2deaa93bed1a, test:rust/crates/urzua-io/src/process.rs@sha256:1d7a1c034054 Reason: all four integration tests fail on the binary built from main and pass on the fix; the unit tests of lock.rs and process.rs show what is said and kept where a process cannot be known to be gone **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
 > | 2026-12-29 | Adds the released lock, the advice on what to run again, and what is read of a file anybody may have written. **Why:** the review of the fix. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/lock_holder_integration.rs` 24c73cc021cc -> 538e4f072a68, `rust/crates/urzua-io/src/lock.rs` 2deaa93bed1a -> e76c15e99d0a. Reason: lock_holder_integration.rs: the tests expect the changed wording, the folder and the arguments in the lock file, and a forged lock that is not printed; what they do is unchanged; lock.rs: a lock released while it is looked at is tried for again and never called stopped, only a short regular file is read, the refusal names a command from a fixed list and says to run it again for what is missing, and removed temporary files are named from the repository (BUG-329). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: git-config, actor: agent): re-pinned `rust/crates/urzua-cli/tests/lock_holder_integration.rs` 538e4f072a68 -> cb36580853af, `rust/crates/urzua-io/src/lock.rs` e76c15e99d0a -> e41dc871b629. Reason: lock.rs: a lock with a character or a line name urzua does not write is refused as one that does not say who took it, and that message says again that the command may be starting now; lock_holder_integration.rs: the forged lock comes first in its list and the test expects that hint. What this record claims of them still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

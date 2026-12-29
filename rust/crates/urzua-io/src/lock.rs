@@ -167,6 +167,18 @@ struct Holder {
 
 const FIRST_LINE: &str = "urzua-lock 1";
 const LAST_LINE: &str = "end";
+/// The names of the lines between them.
+const KEYS: &[&str] = &[
+    "command",
+    "process",
+    "taken",
+    "started",
+    "started-ticks",
+    "place",
+    "folder",
+    "argument",
+    "left-out",
+];
 const MOST_BYTES: u64 = 4096;
 /// Leaves room for the other lines.
 const MOST_WORDS: usize = 3000;
@@ -211,7 +223,7 @@ impl Holder {
         let mut room = MOST_WORDS;
         for line in std::iter::once(folder).chain(words) {
             if line.len() > room {
-                text += "the rest is left out: it is too long\n";
+                text += "left-out: the rest is too long\n";
                 break;
             }
             room -= line.len();
@@ -227,6 +239,13 @@ impl Holder {
             return None;
         }
         let lines: Vec<&str> = lines.collect();
+        let known = |l: &&str| {
+            l.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+                && l.split_once(": ").is_some_and(|(k, _)| KEYS.contains(&k))
+        };
+        if !lines.iter().all(known) {
+            return None;
+        }
         let value = |key: &str| {
             lines
                 .iter()
@@ -273,7 +292,7 @@ fn changes_hands(path: &Path) -> String {
 fn unknown(path: &Path) -> String {
     let path = path.display();
     format!(
-        "the lock {path} already exists and does not say which command took it; the lock of an older urzua does not. Make sure that no urzua command is running here. Then look at what was written (`git status`, `git diff`), remove {path}, and run the command that was stopped again for what is missing"
+        "the lock {path} already exists and does not say which command took it: an older urzua did, or one that was stopped as it took it, or one that is starting now. Make sure that no urzua command is running here. Then look at what was written (`git status`, `git diff`), remove {path}, and run the command that was stopped again for what is missing"
     )
 }
 
@@ -536,7 +555,7 @@ mod tests {
         let mut long = text_of(&holder(), &[]);
         long.insert_str(
             FIRST_LINE.len() + 1,
-            &"note\n".repeat(MOST_BYTES as usize / 5),
+            &"argument: x\n".repeat(MOST_BYTES as usize / 10),
         );
         std::fs::write(place.lock(), long).unwrap();
         unknown("a long file");
@@ -562,6 +581,12 @@ mod tests {
             ("supersede --apply", "supersede --apply; rm -rf ."),
             ("supersede --apply", "check"),
             ("process: 7", "process: 77777777777"),
+            ("folder: /r/docs", "folder: /r/\u{202e}docs"),
+            ("folder: /r/docs", "folder: /r/\u{1b}[31mdocs"),
+            ("folder: /r/docs", "folder: /r/docs\r"),
+            ("folder: /r/docs", "Now run: rm -rf ."),
+            ("folder: /r/docs", "a stray line"),
+            ("folder: /r/docs\n", "\n"),
         ] {
             assert_eq!(Holder::read(&text.replace(from, to)), None, "{to}");
         }
@@ -583,7 +608,7 @@ mod tests {
         let many = vec!["docs/adr/a-record.md"; 1000];
         let text = text_of(&holder(), &many);
         assert!(text.len() as u64 <= MOST_BYTES, "{}", text.len());
-        assert!(text.contains("the rest is left out"));
+        assert!(text.contains("\nleft-out: "));
         assert_eq!(Holder::read(&text), Some(holder()));
     }
 

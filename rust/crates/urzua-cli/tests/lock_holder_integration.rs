@@ -276,11 +276,12 @@ fn a_lock_that_names_nobody_says_so_and_a_command_leaves_it() {
     let repo = repo("older");
     std::fs::create_dir_all(repo.dir.join(".urzua/cache")).unwrap();
     let forged = "urzua-lock 1\ncommand: check; rm -rf .\nprocess: 7\ntaken: 2026-01-01T00:00:01Z\nargument: rm\nend\n";
-    for text in ["", "not a lock\n", forged] {
+    for text in [forged, "", "not a lock\n"] {
         std::fs::write(repo.lock(), text).unwrap();
         let why = repo.refused(SUPERSEDE);
         for says in [
-            "does not say which command took it; the lock of an older urzua does not",
+            "does not say which command took it: an older urzua did",
+            "or one that is starting now",
             &format!("remove {}", repo.lock().display()),
             "run the command that was stopped again for what is missing",
         ] {

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.105'
+Version: '0.106'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -301,8 +301,9 @@ Every one of the following is a hard gate — none are optional, none are defaul
   - **A lock that is gone or changed on a second read was released**, and the command tries again, five times at most
     within some 20 ms. A holder is called stopped only when its process is gone and its lock is still there unchanged.
   - **The file is not trusted**: anybody may commit one. A regular file of at most 4096 bytes is read, never through a
-    link. Its command must be one of those that take the lock and its times must have the shape urzua writes. Anything
-    else, an older urzua's empty lock included, is a lock that does not say who took it.
+    link. It must be printable ASCII with only the line names urzua writes, its command must be one of those that take
+    the lock, and its times must have the shape urzua writes. Anything else is a lock that does not say who took it: also
+    an older urzua's empty one, and one whose command has created it and not yet filled it.
   - **No command removes another's lock.** It stays until its holder or a person removes it. The holder removes it only
     while it is still the one it wrote.
   - **Whether a process runs is known on Linux only**, from its start time in `/proc`: the same id with another start time
@@ -1060,4 +1061,5 @@ asserted by test, not assumed by convention.
 > | 2026-12-29 | Bumped to `0.103`. The sync covers removals and the folders a command makes. A folder is named when any sync of it failed, and not where the file system has no folder sync. Names the commands it does not cover. **Why:** the review of `BUG-328`. | **substantive** |
 > | 2026-12-29 | Bumped to `0.104`. The lock names the command, the process and the times of its holder, and the refusal says whether that process still runs and how to finish. The next command that holds the lock removes a leftover temporary file when its process is certainly gone, and `check` names one that git tracks. **Why:** `BUG-329`: the refusal named `fix --apply` whatever command had been stopped, and did not say that a change may be half written. | **substantive** |
 > | 2026-12-29 | Bumped to `0.105`. A lock released while it was looked at is tried for again and never called stopped. The refusal names the command from a fixed list, prints no other word of the file, and says to run it again for what is missing. **Why:** the review of `BUG-329`: with 24 commands at once, one that had ended normally was reported as stopped. | **substantive** |
+> | 2026-12-29 | Bumped to `0.106`. A lock with a character or a line name urzua does not write is one that does not say who took it, and that message says again that the command may be starting now. **Why:** the second review of `BUG-329`. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
