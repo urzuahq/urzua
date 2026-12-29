@@ -1650,7 +1650,7 @@ new texts are computed, read back and planned again before either file is touche
 is refused; a comment after a value is kept), and NEW is written before OLD. Both records are first
 compared with the text the plan was made from, and each write reads its file again: nothing is written over a file that
 changed. When a write is not made, the one before it is put back, but only where its file still holds exactly what this
-command wrote. After the last write both files are read again. A record that is not put back, or that no longer holds
+command wrote. After the last write each written file is read again. A record that is not put back, or that no longer holds
 every line the command added, is left as it is: the run is `partial-failure`, exit 1, `failed` names the record and what
 to do, and `writes` lists only edits the files hold. Other programs do not take the write lock, so an edit saved between
 a read and the write after it is still lost, and a save after the last read is not seen: the checks narrow the gap and

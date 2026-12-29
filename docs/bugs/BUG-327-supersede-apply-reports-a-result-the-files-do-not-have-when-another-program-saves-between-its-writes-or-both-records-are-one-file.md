@@ -29,7 +29,7 @@ replaced OLD.
 
 **The fix.** Both records are compared with the text the plan was made from, and each write first reads its file again. A
 file that changed is not written, and a record already written is put back only where it still holds exactly what the
-command wrote. After the last write both files are read once more: a record that lost any of the command's edits is not
+command wrote. After the last write each written file is read once more: a record that lost any of the command's edits is not
 `applied`. In each of these cases where a record is left changed the run is `partial-failure`, `failed` names the record
 and says what to do, and `writes` lists only edits the files hold. Two records that are one file are refused before any
 write, in the preview too, whatever the rule says.
