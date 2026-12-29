@@ -507,6 +507,9 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
             "a case cannot be both shallow and merge: a depth-1 clone has no merge state".into(),
         );
     }
+    if !case.write_only.is_empty() && !common::permission_test_can_run(&case.id) {
+        return Ok(Vec::new());
+    }
     let (cwd, temp) = if case.corpus == "@repo" {
         (repo_root(), None)
     } else {

@@ -18,7 +18,7 @@ mod revision;
 
 pub use as_committed::{NotAsCommitted, Reads};
 pub use commit_checkout::CommitCheckout;
-pub use folders::{renamed, sync_folders};
+pub use folders::{create_folders, entry_changed, folders_not_synced, sync_folders};
 pub use lock::{is_temporary, tidied, FixLock};
 pub use revision::{remedy, resolve_revision, Revision, RevisionError};
 
@@ -1657,7 +1657,7 @@ pub fn write_atomic_in(root: &Path, path: &Path, text: &str) -> std::io::Result<
 /// existing file's permissions are kept; a symlink is written through, so the
 /// link stays a link. A read-only file is refused, as a plain write would.
 /// The temporary file is removed on failure. The rename itself is on disk only
-/// after [`sync_folders`], which the command calls once before it reports.
+/// after [`folders_not_synced`], which the command calls before it reports.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let target = match std::fs::symlink_metadata(path) {
@@ -1694,7 +1694,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         std::fs::rename(&temp, &target)
     })();
     match result {
-        Ok(()) => renamed(&target),
+        Ok(()) => entry_changed(&target),
         Err(_) => {
             let _ = std::fs::remove_file(&temp);
         }

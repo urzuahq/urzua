@@ -118,7 +118,7 @@ fn write_atomically(
     urzua_io::confine_to_root(repo_root, path)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        urzua_io::create_folders(parent)?;
     }
     urzua_io::write_atomic(path, text)
 }

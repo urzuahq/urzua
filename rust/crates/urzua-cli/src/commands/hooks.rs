@@ -1943,7 +1943,7 @@ fn would(state: &str) -> String {
 fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write as _;
     let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
+    urzua_io::create_folders(dir)?;
     let existing = std::fs::symlink_metadata(path).ok();
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("hook");
     let tmp = dir.join(format!(".{name}.urzua-{}", random_hex()));
@@ -1972,7 +1972,7 @@ fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
             ));
         }
         std::fs::rename(&tmp, path)?;
-        urzua_io::renamed(path);
+        urzua_io::entry_changed(path);
         Ok(())
     })();
     if written.is_err() {
@@ -2280,7 +2280,7 @@ fn uninstall_one(
         return report.item(hook, path, &would(state));
     }
     let done = if delete {
-        std::fs::remove_file(path)
+        std::fs::remove_file(path).map(|()| urzua_io::entry_changed(path))
     } else {
         write_atomic(path, &rest)
     };
