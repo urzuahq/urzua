@@ -12,6 +12,8 @@ use std::sync::Mutex;
 static RENAMED_IN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// Notes that `path` was renamed, so its folder is synced by [`sync_folders`].
+/// The first time, a command that holds the lock also removes from the folder
+/// the temporary files a stopped command left.
 pub fn renamed(path: &Path) {
     let folder = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
@@ -20,6 +22,7 @@ pub fn renamed(path: &Path) {
     let mut noted = RENAMED_IN.lock().unwrap_or_else(|e| e.into_inner());
     if !noted.contains(folder) {
         noted.insert(folder.to_path_buf());
+        crate::lock::tidy(folder);
     }
 }
 

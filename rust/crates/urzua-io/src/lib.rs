@@ -12,11 +12,14 @@ mod commit_checkout;
 mod date;
 mod folders;
 pub mod git;
+mod lock;
+mod process;
 mod revision;
 
 pub use as_committed::{NotAsCommitted, Reads};
 pub use commit_checkout::CommitCheckout;
 pub use folders::{renamed, sync_folders};
+pub use lock::{is_temporary, tidied, FixLock};
 pub use revision::{remedy, resolve_revision, Revision, RevisionError};
 
 use date::{Date, ParseError};
@@ -1580,44 +1583,6 @@ fn gh_authenticated_login() -> Option<String> {
     }
 }
 
-/// A corpus-level lock for `urzua fix --apply` (RFC-0008 §4): apply is
-/// single-process, and a second concurrent apply must fail loud rather than
-/// interleave writes. `create_new` is atomic -- two processes racing to
-/// create the same file, only one succeeds.
-pub struct FixLock {
-    path: PathBuf,
-}
-
-impl FixLock {
-    pub fn acquire(repo_root: &Path) -> Result<Self, String> {
-        let dir = repo_root.join(".urzua/cache");
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-        let path = dir.join("fix.lock");
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    format!(
-                        "{} already exists -- another `urzua fix --apply` may be running; remove it if that's not the case",
-                        path.display()
-                    )
-                } else {
-                    format!("could not create {}: {e}", path.display())
-                }
-            })?;
-        Ok(FixLock { path })
-    }
-}
-
-impl Drop for FixLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 /// The one confinement check for every path the tool reads or writes on
 /// behalf of a user-supplied or config-supplied name: resolve `path` (relative
 /// paths are taken from `root`), following symlinks, and refuse anything that
@@ -1707,7 +1672,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let temp = dir.join(format!(".{name}.urzua-tmp-{}", std::process::id()));
+    let temp = dir.join(lock::temporary_name(&name));
     let result = (|| {
         // A file made read-only on purpose stays unwritable: rename would
         // replace it regardless of its own mode.
@@ -3282,7 +3247,7 @@ mod tests {
         fs::write(&path, "old\n").unwrap();
         // The temporary name is taken by a directory, so creating it fails
         // before anything is renamed: the target must be untouched.
-        let temp = tmp.join(format!(".record.md.urzua-tmp-{}", std::process::id()));
+        let temp = tmp.join(lock::temporary_name("record.md"));
         fs::create_dir(&temp).unwrap();
         assert!(write_atomic(&path, "new\n").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "old\n");

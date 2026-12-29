@@ -1006,6 +1006,11 @@ fn session_notices(
     (with_base, selection): (bool, Option<&[String]>),
 ) -> Vec<Notice> {
     let mut notices = untracked_notices(session, scope, &context.drift);
+    if scope.prospective.is_none() {
+        notices.extend(crate::discovery::temporary_tracked_notice(
+            &session.discovered,
+        ));
+    }
     notices.extend(crate::discovery::grace_notice(
         &context.drift,
         &session.records,

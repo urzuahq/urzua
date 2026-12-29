@@ -65,6 +65,23 @@ folder that cannot be synced is named in a `folder-not-synced` warning notice (`
 the exit code does not change, but a power cut soon after could bring the old ones back. `new` and `waive` create their
 files without these steps.
 
+### When a command was stopped part way
+
+`fix`, `reverify`, `supersede`, `migrate ids` and `migrate filenames` take the lock `.urzua/cache/fix.lock` with `--apply`, so
+two of them never write at once. A command that was killed leaves it. The next one writes nothing, exits 2 and says which command
+took the lock, its process id, when it started and when it took the lock, and whether it still runs:
+
+- **It still runs**: wait for it, then run your command again.
+- **It no longer runs**: some of its files may be written and others not. Remove the lock file and run the same command again,
+  which finishes the change. The message gives the path and the command.
+- **It cannot be told**: the lock was taken on another machine, in another container or before a restart, the system does
+  not say (only Linux does), or an older urzua wrote the lock. Make sure that no urzua command is running first.
+
+No command removes another's lock. A temporary file the stopped command left beside a record (`.<record>.urzua-tmp-...`)
+is removed by the next locked command that writes in that folder, when its process is certainly gone, and named in a
+`temporary-removed` notice. Otherwise it stays: delete it by hand. It is never read as a record, and `check` warns
+(`temporary-tracked`) when git tracks or has staged one.
+
 | Command | Does what | Writes? |
 |---|---|---|
 | [`init`](#init) | Propose and write the config, for an existing corpus or from built-in profiles | `.urzua/config.yaml`, templates |

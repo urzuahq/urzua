@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.102'
+Version: '0.103'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -287,9 +287,25 @@ Every one of the following is a hard gate — none are optional, none are defaul
   the pure `apply_repair` function itself fails if the value it expects to replace is no longer
   present — the shape a concurrent edit since detect ran would take.
 - **A corpus-level lock** (`.urzua/cache/fix.lock`, atomic `create_new`) serializes concurrent
-  `--apply` invocations; a second process fails loud rather than interleaving writes. No stale-lock
-  cleanup exists yet — a crashed process leaves the lock file behind, requiring manual removal. A
-  real, named gap, not silently accepted as fine.
+  `--apply` invocations; a second process fails loud rather than interleaving writes. `fix --apply` (with `--rebaseline`,
+  `--pin` and `--conflicts` too), `reverify`, `supersede`, `migrate ids` and `migrate filenames` take it.
+  - **It names its holder** (`BUG-329`): the command with its arguments, the process id, when the process started and
+    when the lock was taken. It also holds a hash of the boot, the process namespace and the time namespace, because a
+    process id says nothing outside them.
+  - **The refusal** (`not-run`, exit 2) says all of that and one of four things: the holder still runs, so wait; it no
+    longer runs, so a change may be half written; it ran on another machine, in another container or before a restart,
+    so nothing can be told from here; or the system does not say. In the last three it gives the path to remove and the
+    command to run again. A lock that does not read (an older urzua's, or one cut short) gets a message that says so.
+  - **No command removes another's lock.** It stays until its holder or a person removes it. The holder removes it only
+    while it is still the one it wrote.
+  - **Whether a process runs is known on Linux only**, from its start time in `/proc`: the same id with another start time
+    is another process. Elsewhere, and where `/proc` hides processes, the refusal says that it is not known.
+- **A stopped command's temporary file is removed by the next one that writes in its folder and holds the lock**
+  (`BUG-329`), and named in a `temporary-removed` notice. The name of the file carries what the lock does of its process,
+  `.<record>.urzua-tmp-<id>-<start>-<place>`, and it is removed only when that process is certainly gone. A file of a running
+  command, of another machine or container, from before a restart, or with a name an older urzua gave it, stays.
+  - No record type reads such a file, so it is never a record and `check` does not list it as an untracked one. `check` names
+    one that git tracks or has staged in a `temporary-tracked` warning notice; nothing stops the commit.
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
@@ -822,7 +838,8 @@ asserted by test, not assumed by convention.
 
 - **Tiers 2 and 3** — additive relationship completion and locator repointing. Ship only once a
   real case needs them.
-- **Stale-lock cleanup** — a crashed `--apply` process's lock file requires manual removal today.
+- **Stale-lock cleanup** — a stopped `--apply` command's lock is explained and never removed by another command: which
+  command finishes the change is a person's to say.
 - **`migrate schema --apply`'s delegation to `fix`** — named as a consequence of apply mode existing
   (ADR-20), not yet wired; blocked on deciding which newly-required fields are ever tool-writable
   (structurally, almost none — see SPEC-14).
@@ -1030,3 +1047,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.102`. A command syncs each folder it renamed a file in, once, before its report, and names one that cannot be synced in a `folder-not-synced` notice. **Why:** `BUG-328`: the file was synced and its rename was not. | **substantive** |
+> | 2026-12-29 | Bumped to `0.103`. The lock names the command, the process and the times of its holder, and the refusal says whether that process still runs and how to finish. The next command that holds the lock removes a leftover temporary file when its process is certainly gone, and `check` names one that git tracks. **Why:** `BUG-329`: the refusal named `fix --apply` whatever command had been stopped, and did not say that a change may be half written. | **substantive** |
