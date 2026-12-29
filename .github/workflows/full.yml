@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: urzuahq/platform/ci/actions/workflow-lint@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/workflow-lint@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
 
   full:
     name: full
@@ -142,6 +142,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/ci-gate@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
         with:
           needs: ${{ toJSON(needs) }}
