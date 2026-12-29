@@ -2,7 +2,7 @@
 Stable-Id: 01M7CAZQKGYF9A90V9MZ27KC42
 Status: Fixed
 Found-in: 'an external review of urzua, item 1.1 (2026-11-14)'
-Realized-by: test:rust/crates/urzua-cli/tests/fix_missing_locator_integration.rs, code:rust/crates/urzua-core/src/fix.rs, code:rust/crates/urzua-core/src/rules/status.rs
+Realized-by: test:rust/crates/urzua-cli/tests/fix_missing_locator_integration.rs@sha256:86dcb2572ebb41493fae04290c0949e874284e848862f7dd7615d9dfbb07c976, code:rust/crates/urzua-core/src/fix.rs@sha256:b00ffb85e318a35c27b619d208a41ffe109e509e7284d7080688519c8d88f27c, code:rust/crates/urzua-core/src/rules/status.rs@sha256:ff8442168df5b276502212d3ed65c1ae2a1030f0b347b78f0e3705ca871db456
 ---
 # 196 — fix computes an Embodiment from a Realized-by locator to a file that does not exist and --apply writes it
 
@@ -23,3 +23,4 @@ Fixed in `fix`'s Embodiment repair and in the delivery judgement (`status.delive
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-14 | Filed and fixed in one pass. **Why:** an external review reproduced `fix --apply` writing `Verified` from a locator to a file that did not exist; the fix is in the same pull request. | **substantive** |
+> | 2026-12-28 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 3 locators pinned, 3 file-level, 0 scoped. Evidence: test:rust/crates/urzua-cli/tests/fix_missing_locator_integration.rs@sha256:86dcb2572ebb, code:rust/crates/urzua-core/src/fix.rs@sha256:b00ffb85e318, code:rust/crates/urzua-core/src/rules/status.rs@sha256:ff8442168df5 Reason: fix.rs computes Embodiment and status.rs judges delivery from the locators resolving_realized_by keeps, so a missing file is no evidence; later changes to both files leave that alone. The test file covers a missing test file not written as Verified and a missing code file not setting Done, and passes **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |

@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.100'
+Version: '0.101'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:2e1757d4f885a04875a1ba973084ed600ea3c8bbf3862e39d3c454bebb0e4b34, code:rust/crates/urzua-core/src/fix.rs@sha256:8b169cd9f60cefa84cd8db57844514d41bc81c6e178ffd5d289a8bbea85d8b7f, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:a737a0626d93a7f2b516a4356bd9693ba85398d37db6add25ceb715a5f778f29, code:rust/crates/urzua-core/src/fix.rs@sha256:b00ffb85e318a35c27b619d208a41ffe109e509e7284d7080688519c8d88f27c, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -274,8 +274,9 @@ Every one of the following is a hard gate — none are optional, none are defaul
   person or an agent held it: `RFC-2`, `BUG-16`). An agent passes `--actor agent` (`AGENTS.md`); the lifecycle
   commands `ADR-89` section 1 adds (`MILE-199`) are to pass it when built.
 - **A missing Revision log section refuses that record's write outright, where the log is required.**
-  A type declares `revision_log: {required: false}` (`MILE-159`, SPEC-3) to be written without a row;
-  `true` is the default. The error names the record and the identity looked for. ADR-14's reversibility
+  A type declares `revision_log: {required: false}` (`MILE-159`, SPEC-3) to let a record with no log be written without a
+  row: the report's `revision-log-absent` notice names each such record in `detail.records`. A log that is there takes the row
+  whatever the type declares, and one that cannot take it fails that record. `true` is the default. The error names the record and the identity looked for. ADR-14's reversibility
   clause is enforced per write, not assumed. A log whose table has its header and separator but no
   row yet takes the tool's row as its first, after the separator, in the table's own prefix (`fix
   --apply`, `fix --rebaseline --apply` and `reverify --apply`, `MILE-267`); a section with no table
@@ -1016,3 +1017,5 @@ asserted by test, not assumed by convention.
 > | 2026-12-23 | Bumped to `0.100`. A header field is written only on its own line inside the header the type declares, matched as parsed, with a comment after it kept, and the text is read back before a write (`BUG-307`); a record that still has conflict markers is refused by every mode but `--conflicts` (`BUG-309`). **Why:** `fix` edited a body line, left the header and reported `applied`, and wrote a revision row beside a conflict. | **substantive** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 9cdb5b0e7dc6 -> 2e1757d4f885, `rust/crates/urzua-core/src/fix.rs` 0ab7f95fb3a0 -> 8b169cd9f60c. Reason: fix.rs (command) refuses a record with conflict markers in every writing mode and passes the type's record form to the writers; selection, gates and rows are unchanged; fix.rs (core) writes header fields through one helper that edits the field's own header line, keeps its comment and reads the text back; ordinary records are written byte for byte as before (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` b48b7f5f4b39 -> 2f9a0c807bfb. Reason: apply_remove refuses, writing nothing, when a copy of the pin would remain in the field or item it edits, and leaves a copy in another field alone; which copy it removes first is unchanged (BUG-232). fix_rebaseline_integration.rs gains a test of that; its other tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
+> | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

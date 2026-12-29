@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.34'
+Version: '0.35'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
@@ -433,7 +433,8 @@ The protocol lives in `rust/crates/urzua-cli/tests/acceptance/sharding.rs`.
 
 A case with `corpus: "@repo"` runs `check` over this repository's live records. Whether a claim has expired
 (`ADR-97`) is judged by the records gate (`make records`, the CI build job), on the real clock, and by nothing
-else: here a lapsed claim would turn every one of these cases red with no code change. So the runner hands them this
+else. That gate fails on the lapse of a decision or a spec and only lists one of a finished milestone or bug (`ADR-97`,
+amendment of 2026-12-28); here a lapse that fails would turn every one of these cases red with no code change. So the runner hands them this
 repository's configuration with one rule, `embodiment.claim-expired`, at `info`. It still runs over every claim,
 which `own-config-embodiment-rules-run` asserts, and never blocks. A finding of any other rule still does.
 
@@ -524,3 +525,4 @@ when an own-corpus case lacks the date. A case over a fixture corpus needs neith
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` f1492230b65f -> 0da811c901f3. Reason: acceptance.rs: @own-corpus-date in the invocation of a case over this repository is replaced by the day of the newest renewal; every other case runs as before (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 0da811c901f3 -> d217f6279eeb. Reason: acceptance.rs: a case over this repository runs with embodiment.claim-expired at info, and an identical run is shared between cases before its config is written; every other case runs as before (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-27 | Bumped to `0.34`. The own-corpus cases run `embodiment.claim-expired` at `info`. **Why:** `BUG-326`: a lapsed claim is the records gate's finding, and here it failed every pull request until it was renewed. | **substantive** |
+> | 2026-12-28 | Bumped to `0.35`. Says which lapsed claims fail the records gate: a decision's or a spec's, not a finished milestone's or bug's. The cases are unchanged. **Why:** The maintainer's decision 6443 (the project's page, 2026-12-28), option "(A) Only list them", recorded in `ADR-97`'s amendment. | **substantive** |

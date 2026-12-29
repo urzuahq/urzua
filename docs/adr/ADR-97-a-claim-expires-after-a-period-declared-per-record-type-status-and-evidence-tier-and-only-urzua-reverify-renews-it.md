@@ -639,6 +639,20 @@ author day of the merge base's commit (less the same day), and a row `reverify` 
 committed is not reported by a local `--base` run. The upper bound, the settable-date caveat and everything else
 in item 6 are unchanged; a row dated two or more UTC days before the branch began is still reported.
 
+## Amendment (2026-12-28): in this repository a lapse on a finished milestone or bug is listed, and does not fail the check
+
+The maintainer's decision 6443 (the project's page, 2026-12-28), option "(A) Only list them". Section 10 says that this
+repository's `level: warn` with `fail_on: warning` makes an expiry fail CI. That now holds for a decision and a spec
+only. The entries for a milestone at `Done` and a bug at `Fixed` carry `level: info` (section 1's per-entry level), so
+`check` lists their lapse and passes. A change to what such a claim cites still fails the check, through
+`embodiment.pin-stale`. The periods, the spread, `urzua reverify` and what the engine does are unchanged, and so is the
+Decision text.
+
+## Amendment (2026-12-28, what still fails): only a change to hash-pinned evidence fails the check
+
+The amendment above says that a change to what such a claim cites still fails the check. That is a change to hash-pinned code or test evidence. A `spec:`
+entry carries no pin, so a change to it does not fail the check.
+
 ## References
 
 - `ADR-67`, `ADR-74` -- pins, the grace window, the claim age, scoped pins and the audit date this extends.
@@ -669,3 +683,5 @@ in item 6 are unchanged; a row dated two or more UTC days before the branch bega
 > | 2026-11-09 | Item 6: the added row's date is compared with the commit that added it, not the merge base. **Why:** Maintainer decision, 2026-11-09. | **substantive** |
 > | 2026-11-10 | Item 6: an added row is accepted between the branch's first commit day and its adding commit's day. **Why:** Maintainer decision, 2026-11-10 (the adding commit's day is the later of its author and committer day, so an amend or fixup, which keeps the author date, is covered). | **substantive** |
 > | 2026-11-10 | Amendment added, accepted by the maintainer on 2026-11-10: the lower bound of item 6's date window is one UTC day before the author day of the branch's first commit (the merge base's author day when the branch has no commit). The Decision text and `Status` are unchanged. **Why:** a row written just before UTC midnight on a single-commit branch authored after midnight was reported, and an uncommitted row dated yesterday was reported by a local `--base` run on a branch with no commit. | **substantive** |
+> | 2026-12-28 | Amendment added: section 10's expiry fails this repository's check for a decision and a spec only; one on a `Done` milestone or a `Fixed` bug is listed at `info`. The Decision text and `Status` are unchanged. **Why:** The maintainer's decision 6443 (the project's page, 2026-12-28), option "(A) Only list them". | **substantive** |
+> | 2026-12-28 | Second amendment of the day added: it says exactly which change to cited evidence still fails the check: one to hash-pinned code or test evidence, not to a `spec:` entry. The Decision text and `Status` are unchanged. **Why:** the review of pull request 940 changed a file cited with no pin, and the check passed. | **structural** |

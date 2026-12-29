@@ -476,6 +476,11 @@ impl Profile {
         self.id_prefix
             .map_or_else(|| self.name.to_ascii_uppercase(), str::to_string)
     }
+
+    fn template_has_log(&self) -> bool {
+        let log = urzua_core::config::RevisionLogId::default();
+        self.template.lines().any(|line| log.opens_at(line))
+    }
 }
 
 fn profile(name: &str) -> Option<&'static Profile> {
@@ -672,6 +677,11 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
             "revision_log".into(),
             Value::Mapping(revision_log_mapping(p.versioned)),
         );
+    } else if !p.template_has_log() {
+        // The engine's default needs a log, which a new record of this type lacks.
+        let mut log = Mapping::new();
+        log.insert("required".into(), Value::Bool(false));
+        entry.insert("revision_log".into(), Value::Mapping(log));
     }
     if !p.structure.required_sections.is_empty() {
         entry.insert(

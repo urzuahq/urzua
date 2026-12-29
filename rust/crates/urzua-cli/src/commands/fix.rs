@@ -551,12 +551,20 @@ fn apply_repairs(
             }
         }));
     }
+    let mut unlogged = std::collections::BTreeSet::new();
     for repair in selected {
         match write_repair(tree, &repair, &today, &identity.attestation) {
-            Ok(()) => applied.push(repair),
+            Ok(logged) => {
+                if !logged {
+                    unlogged.insert(repair.record.clone());
+                }
+                applied.push(repair)
+            }
             Err(e) => failed.push((repair.record.clone(), e)),
         }
     }
+    let mut notices = detected.notices;
+    notices.extend(unlogged_notice(&unlogged));
 
     let mut report = build_fix_report(
         detected.population,
@@ -564,19 +572,43 @@ fn apply_repairs(
         failed,
         Some(identity),
         true,
-        detected.notices,
+        notices,
     );
     report.failure_action = unmatched_action(&report, false);
     Ok(emit(&report))
 }
 
-/// Writes one repair into its record; the error is the failure's message.
+/// The notice naming the records written with no revision row, or none.
+pub(crate) fn unlogged_notice(records: &std::collections::BTreeSet<PathBuf>) -> Option<Notice> {
+    if records.is_empty() {
+        return None;
+    }
+    let ids: Vec<String> = records.iter().map(|p| p.display().to_string()).collect();
+    let message = format!(
+        "no revision row was written into {}: a record with no revision log takes none where its type declares `revision_log: {{required: false}}`",
+        ids.join(", ")
+    );
+    let mut detail = std::collections::BTreeMap::new();
+    detail.insert(
+        "records".to_string(),
+        urzua_core::report::DetailValue::List(ids),
+    );
+    Some(Notice {
+        severity: NoticeSeverity::Info,
+        subject: urzua_core::report::NOTICE_LOG_ABSENT.to_string(),
+        message,
+        detail: Some(detail),
+    })
+}
+
+/// Writes one repair into its record and says whether a revision row records
+/// it; the error is the failure's message.
 fn write_repair(
     tree: &Tree<'_>,
     repair: &Repair,
     today: &str,
     attestation: &Attestation,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (repo_root, config) = (tree.repo_root, tree.config);
     let full_path = repo_root.join(&repair.record);
     // Re-read from disk right before writing (RFC-0008 §4's
@@ -603,7 +635,8 @@ fn write_repair(
     let new_content =
         urzua_core::fix::apply_repair(&fresh_content, repair, today, attestation, &form)?;
     urzua_io::write_atomic_in(repo_root, &full_path, &new_content)
-        .map_err(|e| format!("could not write: {e}"))
+        .map_err(|e| format!("could not write: {e}"))?;
+    Ok(!form.takes_no_row(&fresh_content))
 }
 
 /// The refusal for a repair that would write a status an `authority` gate
