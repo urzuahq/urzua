@@ -711,6 +711,11 @@ mod tests {
     }
 
     fn raced(name: &str, beside: &dyn Fn(&Path, Moment)) -> Raced {
+        raced_from(name, BEFORE, beside)
+    }
+
+    /// The same, with the text NEW has before the run.
+    fn raced_from(name: &str, new: &str, beside: &dyn Fn(&Path, Moment)) -> Raced {
         let dir = Scratch(std::env::temp_dir().join(format!(
             "urzua-supersede-race-{name}-{}",
             std::process::id()
@@ -725,9 +730,8 @@ mod tests {
             "schema_version: 2\nrules: {relation.supersession-reciprocity: error}\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [Swap]\n    relation_fields: {supersession: Swap}\n    revision_log: {required: false}\n    statuses: {values: [Proposed, Accepted, Superseded], success: [Accepted], failure: [Superseded], superseded: Superseded, initial: [Proposed], transitions: {Proposed: [Accepted], Accepted: [Superseded]}}\n",
         )
         .unwrap();
-        for record in [OLD, NEW] {
-            std::fs::write(root.join(record), BEFORE).unwrap();
-        }
+        std::fs::write(root.join(OLD), BEFORE).unwrap();
+        std::fs::write(root.join(NEW), new).unwrap();
         for args in [&["init", "-q"][..], &["add", "-A"]] {
             let mut git = std::process::Command::new("git");
             assert!(git
@@ -846,6 +850,22 @@ mod tests {
                 "{record} changed after this command read it, so it is not written; neither record is changed by this command. Run the command again"
             ));
         }
+    }
+
+    /// NEW has its link, so only OLD is to be written and no write reads NEW
+    /// again: OLD would be replaced by a record that is a proposal once more.
+    #[test]
+    fn a_new_record_that_needs_no_edit_is_refused_too_when_saved_after_the_load() {
+        let theirs = NEW_AFTER.replace("Accepted", "Proposed");
+        let run = raced_from("linked", NEW_AFTER, &|root, moment| {
+            if matches!(moment, Moment::Loaded) {
+                std::fs::write(root.join(NEW), &theirs).unwrap();
+            }
+        });
+        assert_eq!((run.old.as_str(), &run.new), (BEFORE, &theirs));
+        assert_eq!(run.result.unwrap_err().message, format!(
+            "{NEW} changed after this command read it, so it is not written; neither record is changed by this command. Run the command again"
+        ));
     }
 
     /// NEW can no longer be read after its write: the advice is to restore it,

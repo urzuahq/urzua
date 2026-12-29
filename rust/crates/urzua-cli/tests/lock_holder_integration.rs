@@ -231,6 +231,35 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
     }
 }
 
+/// `index --apply` writes in the folder and takes no lock.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_that_writes_without_the_lock_leaves_a_stopped_command_s_file() {
+    let repo = repo("unlocked");
+    let config = CONFIG.replace(
+        "error}",
+        "error, index.freshness: {level: error, indexes: [{path: docs/adr/index.md, type: adr, format: '- {file}', begin: '<!-- begin -->', end: '<!-- end -->'}]}}",
+    );
+    std::fs::write(repo.dir.join(".urzua/config.yaml"), config).unwrap();
+    let id = repo.killed();
+    let (ticks, place) = (repo.lock_line("started-ticks"), repo.lock_line("place"));
+    let name = format!(".ADR-1-old.md.urzua-tmp-{id}-{ticks}-{place}");
+    let left = temporary(&repo.dir, &name);
+    std::fs::remove_file(repo.lock()).unwrap();
+
+    let (exit, report) = repo.run(&["index", "--apply"]);
+    assert_eq!(
+        (exit, &report["indexes"][0]["outcome"]),
+        (0, &"created".into()),
+        "{report}"
+    );
+    assert!(left.exists(), "{report}");
+    assert!(notices(&report, "temporary-removed").is_empty(), "{report}");
+
+    let (_, report) = repo.run(SUPERSEDE);
+    assert!(!left.exists(), "the lock's holder removes it: {report}");
+}
+
 #[cfg(target_os = "linux")]
 fn own_ticks() -> String {
     let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
@@ -314,4 +343,9 @@ fn a_leftover_temporary_file_is_no_record_and_check_says_when_git_tracks_it() {
     let said = notices(&staged, "temporary-tracked");
     assert_eq!(said.len(), 1, "{staged}");
     assert_eq!(said[0]["detail"]["files"], serde_json::json!(names));
+    // The file may be a running command's: `git add -A` stages it during a write.
+    let message = said[0]["message"].as_str().unwrap();
+    let first = message.find("Make sure that no urzua command is running here");
+    let then = message.find("take each out with `git rm --cached` and delete it");
+    assert!(first.is_some() && first < then, "{message}");
 }

@@ -85,7 +85,8 @@ took the lock, its process id, when it started and when it took the lock, and wh
 No command removes another's lock. A temporary file the stopped command left beside a record (`.<record>.urzua-tmp-...`)
 is removed by the next locked command that writes in that folder, when its process is certainly gone, and named in a
 `temporary-removed` notice. Otherwise it stays: delete it by hand. It is never read as a record, and `check` warns
-(`temporary-tracked`) when git tracks or has staged one.
+(`temporary-tracked`) when git tracks or has staged one. `git add -A` can also stage the file of a command that is still
+writing, so make sure that no urzua command is running before you delete one.
 
 | Command | Does what | Writes? |
 |---|---|---|
