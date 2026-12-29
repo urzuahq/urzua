@@ -295,7 +295,7 @@ replacement goes beside the first, and a run with nothing missing writes nothing
 link goes in the field its own type declares, across types where the configuration allows it.
 Records that cite OLD are left as they are: `pointer.target-status`, where you enable it, names them.
 
-- `--apply` writes both records or neither, each with a revision row naming who, on what footing and why. It needs
+- `--apply` writes both records or neither (`partial-failure`, below, is the exception), each with a revision row naming who, on what footing and why. It needs
   `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A record without a log is
   refused, unless its type's `revision_log` is `required: false`: it then takes the edits without a row, and a notice names it.
 - That one decision replaces another is a person's call, never a computation. An agent runs `--apply` only when
@@ -307,14 +307,17 @@ It exits 2, with the reason in `error` and no byte written, when: NEW was reject
 nothing; NEW is retired and OLD would have to move; OLD was never accepted, or its `transitions` do not allow the
 move; the links already say OLD replaced NEW; OLD's type declares no `statuses.superseded`, or computes its status
 from items (`urzua fix` writes those); NEW is a proposal of a type without the key; the configuration does not let
-the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; or a
-header value would not read back as written.
+the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; the
+two are one file, reached through a symbolic link; a record changed after the command read it; or a header value would
+not read back as written.
 
 Output: `status` (`repairs-available`, `applied`, `ok`, `partial-failure` or `not-run`), `mode` (`detect` or
 `apply`), `old` and `new` (each `id`, `record` and the `status` it had), `proposal`, `writes` (each `record`, `id`
 and `edits` of `field`, `line`, `current_value` and `value`), `failed`, `notices` and, with `--apply`, `reason` and
-`identity`. `partial-failure` (exit 1) means the second file could not be written and the first could not be put
-back; `failed` names it.
+`identity`. `partial-failure` (exit 1) means the second file was not written and the first is not put back: that failed,
+or another program changed the file after this command wrote it, and its edit is kept. `failed` names the record and says
+what to do, and `writes` lists only its edits. Other programs do not take urzua's lock, so do not edit the two records
+while the command runs: an edit saved in the moment before a write is still lost.
 
 ## waive
 

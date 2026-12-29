@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.101'
+Version: '0.102'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -289,7 +289,9 @@ Every one of the following is a hard gate — none are optional, none are defaul
 - **A corpus-level lock** (`.urzua/cache/fix.lock`, atomic `create_new`) serializes concurrent
   `--apply` invocations; a second process fails loud rather than interleaving writes. No stale-lock
   cleanup exists yet — a crashed process leaves the lock file behind, requiring manual removal. A
-  real, named gap, not silently accepted as fine.
+  real, named gap, not silently accepted as fine. Only urzua takes the lock. An edit another program saves between the
+  re-read above and the write is lost, in every command that writes. `supersede --apply`, the one command that undoes a
+  write to a record, puts a record back only where it still holds what the command wrote (`SPEC-2`, `BUG-327`).
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
@@ -1019,3 +1021,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` b48b7f5f4b39 -> 2f9a0c807bfb. Reason: apply_remove refuses, writing nothing, when a copy of the pin would remain in the field or item it edits, and leaves a copy in another field alone; which copy it removes first is unchanged (BUG-232). fix_rebaseline_integration.rs gains a test of that; its other tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Bumped to `0.102`. Says that only urzua takes the write lock, so an edit another program saves between the re-read and the write is lost, and that `supersede --apply` puts a record back only where it still holds what the command wrote. **Why:** `BUG-327`. | **substantive** |

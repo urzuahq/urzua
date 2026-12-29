@@ -4,6 +4,7 @@
 //! identity, the reason, the lock and the gates are the ones `fix` and
 //! `reverify` apply under.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -56,20 +57,26 @@ pub struct SupersedeArgs {
 }
 
 pub fn run(config_path: Option<PathBuf>, args: SupersedeArgs) -> ExitCode {
-    match execute(config_path, &args) {
+    match execute(|| Workspace::open(&[], config_path), &args, &|_| {}) {
         Ok(report) => emit(&report),
         Err(e) => emit(&CouldNotRun::from_failure(e)),
     }
 }
 
-fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<SupersedeReport, Failure> {
+/// `before_write` runs with each record about to be written; only a test's does
+/// anything.
+fn execute(
+    open: impl FnOnce() -> Result<Workspace, Failure>,
+    args: &SupersedeArgs,
+    before_write: &dyn Fn(&Path),
+) -> Result<SupersedeReport, Failure> {
     let reason = validate_reason(
         args.apply,
         args.reason.as_deref(),
         &format!("urzua supersede --apply: pass --reason {SUPERSEDE_REASON}; one record replacing another is a decision, never a computation"),
     )
     .map_err(usage_of)?;
-    let workspace = Workspace::open(&[], config_path)?;
+    let workspace = open()?;
     let identity = if args.apply {
         workspace
             .config
@@ -102,7 +109,8 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
     for record in [old, new] {
         refuse_unmerged(&session, record)?;
     }
-    let plan = plan_in(&session.config, &session.records, old, new)?;
+    refuse_one_file(&session.repo_root, old, new)?;
+    let mut plan = plan_in(&session.config, &session.records, old, new)?;
     let mut report = SupersedeReport {
         status: FixStatus::Ok,
         mode: if args.apply { "apply" } else { "detect" },
@@ -125,15 +133,19 @@ fn execute(config_path: Option<PathBuf>, args: &SupersedeArgs) -> Result<Superse
                     session: &session,
                     attestation: &identity.attestation,
                     reason,
+                    before_write,
                 };
-                let (failed, unlogged) = write.apply(&plan, old, new)?;
-                report.failed = failed;
-                report.notices.extend(unlogged);
-                report.status = if report.failed.is_empty() {
+                let (failed, mut unlogged) = write.apply(&plan, old, new)?;
+                report.status = if failed.is_empty() {
                     FixStatus::Applied
                 } else {
+                    let left = |record: &Path| failed.iter().any(|f| f.record == record);
+                    plan.writes.retain(|w| left(&w.record));
+                    unlogged.retain(|r| left(r));
                     FixStatus::PartialFailure
                 };
+                report.failed = failed;
+                report.notices.extend(unlogged_notice(&unlogged));
             }
             None => {
                 let gate = supersede::gate_refusal(&session.config, &plan, None);
@@ -162,6 +174,27 @@ fn refuse_unmerged(session: &Session, record: &Record) -> Result<(), Failure> {
             resolve_action(),
         )),
     }
+}
+
+/// Refuses two records that are one file: the second write would replace the
+/// first. Hard links pass, since a write renames a fresh file over its own name.
+fn refuse_one_file(root: &Path, old: &Record, new: &Record) -> Result<(), Failure> {
+    let file = |record: &Record| {
+        std::fs::canonicalize(root.join(&record.path)).map_err(|e| {
+            refuse_environment(format!(
+                "{}: could not resolve: {e}; neither record is changed",
+                record.path.display()
+            ))
+        })
+    };
+    if old.path == new.path || file(old)? != file(new)? {
+        return Ok(());
+    }
+    Err(refuse_environment(format!(
+        "{} and {} are one file, reached through a symbolic link, so one cannot replace the other: give each record a file of its own first; neither record is changed",
+        old.path.display(),
+        new.path.display()
+    )))
 }
 
 fn plan_in(
@@ -253,6 +286,7 @@ struct Applying<'a> {
     session: &'a Session,
     attestation: &'a Attestation,
     reason: &'a str,
+    before_write: &'a dyn Fn(&Path),
 }
 
 /// One record's file with its text before and after.
@@ -263,20 +297,20 @@ struct Change {
 }
 
 impl Applying<'_> {
-    /// The records that could not be put back, and the notice naming the ones
-    /// written with no revision row.
+    /// The records left changed though not every write landed, and the ones
+    /// given no revision row.
     fn apply(
         &self,
         plan: &Plan,
         old: &Record,
         new: &Record,
-    ) -> Result<(Vec<FixFailure>, Option<Notice>), Failure> {
+    ) -> Result<(Vec<FixFailure>, BTreeSet<PathBuf>), Failure> {
         let config = &self.session.config;
         if let Some(why) = supersede::gate_refusal(config, plan, Some(self.attestation)) {
             return Err(refuse_usage(format!("{why}; neither record is changed")));
         }
         let mut changes = Vec::new();
-        let mut unlogged = std::collections::BTreeSet::new();
+        let mut unlogged = BTreeSet::new();
         for write in &plan.writes {
             let before = read_for_edit(&self.session.repo_root, &write.record)
                 .map_err(|e| refuse_environment(format!("{}: {e}", write.record.display())))?;
@@ -306,10 +340,17 @@ impl Applying<'_> {
         }
         self.reads_back(&changes, old, new)?;
         let root = &self.session.repo_root;
-        let failed = write_all_or_none(&changes, &|record: &Path, text: &str| {
-            urzua_io::write_atomic_in(root, &root.join(record), text)
-        })?;
-        Ok((failed, unlogged_notice(&unlogged)))
+        let failed = write_all_or_none(
+            &changes,
+            &Files {
+                read: &|record| urzua_io::read_to_string(&root.join(record)),
+                write: &|record, text| {
+                    (self.before_write)(record);
+                    urzua_io::write_atomic_in(root, &root.join(record), text)
+                },
+            },
+        )?;
+        Ok((failed, unlogged))
     }
 
     /// Plans again from the text about to be written: anything still missing is
@@ -339,36 +380,72 @@ impl Applying<'_> {
     }
 }
 
+/// The records' files. Other programs do not take the write lock, so each write
+/// reads its file first; an edit saved between that read and the write is lost.
+struct Files<'a> {
+    read: &'a dyn Fn(&Path) -> std::io::Result<String>,
+    write: &'a dyn Fn(&Path, &str) -> std::io::Result<()>,
+}
+
+impl Files<'_> {
+    /// Writes a change over the text it was made from; the error says why not.
+    fn write_over(&self, change: &Change) -> Result<(), String> {
+        let record = change.record.display();
+        match (self.read)(&change.record) {
+            Ok(text) if text == change.before => (self.write)(&change.record, &change.after)
+                .map_err(|e| format!("could not write {record}: {e}")),
+            Ok(_) => Err(format!(
+                "{record} changed after this command read it, so it is not written: run the command again"
+            )),
+            Err(e) => Err(format!("could not read {record} again: {e}")),
+        }
+    }
+
+    /// Puts a written change back where the file still holds it; the error says
+    /// what the file is left as.
+    fn put_back(&self, change: &Change) -> Result<(), String> {
+        let record = change.record.display();
+        match (self.read)(&change.record) {
+            Ok(text) if text == change.before => Ok(()),
+            Ok(text) if text == change.after => (self.write)(&change.record, &change.before)
+                .map_err(|e| {
+                    format!("{record} holds this command's edits and could not be put back ({e})")
+                }),
+            Ok(_) => Err(format!(
+                "{record} changed again after this command wrote it, so it is left as it is, not put back"
+            )),
+            Err(e) => Err(format!(
+                "{record} could not be read again after this command wrote it ({e}), so it is left as it is, not put back"
+            )),
+        }
+    }
+}
+
 /// Writes every change, or puts back the ones written when a later one fails.
-/// A change that cannot be put back is returned as a failure naming it.
-fn write_all_or_none(
-    changes: &[Change],
-    write: &dyn Fn(&Path, &str) -> std::io::Result<()>,
-) -> Result<Vec<FixFailure>, Failure> {
+/// A change that is not put back is returned as a failure naming it.
+fn write_all_or_none(changes: &[Change], files: &Files) -> Result<Vec<FixFailure>, Failure> {
     for (at, change) in changes.iter().enumerate() {
-        let Err(why) = write(&change.record, &change.after) else {
+        let Err(why) = files.write_over(change) else {
             continue;
         };
-        let why = format!("could not write {}: {why}", change.record.display());
-        let stuck: Vec<FixFailure> = changes[..at]
+        let left: Vec<FixFailure> = changes[..at]
             .iter()
             .filter_map(|c| {
-                let e = write(&c.record, &c.before).err()?;
+                let state = files.put_back(c).err()?;
                 Some(FixFailure {
                     record: c.record.clone(),
                     error: format!(
-                        "this record is written and could not be put back ({e}), though {why}: run the command again once both files can be written, or restore this one with git"
+                        "{state}. The other record is not written: {why}. Read this one, then run the command again once both files can be written, or take out by hand the edits `writes` lists and their revision row"
                     ),
                 })
             })
             .collect();
-        return if stuck.is_empty() {
-            Err(Failure::of(
-                FailureKind::Environment,
-                format!("{why}; neither record is changed"),
-            ))
+        return if left.is_empty() {
+            Err(refuse_environment(format!(
+                "{why}; neither record is changed by this command"
+            )))
         } else {
-            Ok(stuck)
+            Ok(left)
         };
     }
     Ok(Vec::new())
@@ -388,24 +465,47 @@ mod tests {
         }
     }
 
+    type Disk = BTreeMap<PathBuf, String>;
+
     /// Two records and a disk on which the writes numbered in `fail` fail.
-    fn written(fail: &[usize]) -> (Result<Vec<FixFailure>, Failure>, BTreeMap<PathBuf, String>) {
+    fn written(fail: &[usize]) -> (Result<Vec<FixFailure>, Failure>, Disk) {
+        written_beside(fail, &|_, _| {})
+    }
+
+    /// The same, with another program that is given the disk after each write.
+    fn written_beside(
+        fail: &[usize],
+        other: &dyn Fn(usize, &mut Disk),
+    ) -> (Result<Vec<FixFailure>, Failure>, Disk) {
         let changes = [change("new"), change("old")];
-        let disk: RefCell<BTreeMap<PathBuf, String>> = RefCell::new(
+        let disk: RefCell<Disk> = RefCell::new(
             changes
                 .iter()
                 .map(|c| (c.record.clone(), c.before.clone()))
                 .collect(),
         );
+        other(0, &mut disk.borrow_mut());
         let n = RefCell::new(0);
-        let result = write_all_or_none(&changes, &|record, text| {
+        let write = |record: &Path, text: &str| {
             *n.borrow_mut() += 1;
             if fail.contains(&n.borrow()) {
                 return Err(std::io::Error::other("full"));
             }
             disk.borrow_mut().insert(record.into(), text.into());
+            other(*n.borrow(), &mut disk.borrow_mut());
             Ok(())
-        });
+        };
+        let read = |record: &Path| {
+            let gone = || std::io::Error::from(std::io::ErrorKind::NotFound);
+            disk.borrow().get(record).cloned().ok_or_else(gone)
+        };
+        let result = write_all_or_none(
+            &changes,
+            &Files {
+                read: &read,
+                write: &write,
+            },
+        );
         (result, disk.into_inner())
     }
 
@@ -431,7 +531,162 @@ mod tests {
         let stuck = result.unwrap();
         assert_eq!(stuck.len(), 1);
         assert_eq!(stuck[0].record, Path::new("new"));
-        assert!(stuck[0].error.contains("could not write old"), "{stuck:?}");
+        for says in [
+            "could not write old",
+            "new holds this command's edits and could not be put back (full)",
+            "take out by hand",
+        ] {
+            assert!(stuck[0].error.contains(says), "{says}: {stuck:?}");
+        }
         assert_eq!(disk[Path::new("new")], "new after");
+    }
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The whole command over real files: another program saves NEW while OLD
+    /// is about to be written, and OLD cannot be.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_between_the_two_writes_is_kept_and_the_report_says_what_is_left() {
+        use std::os::unix::fs::PermissionsExt;
+        const OLD: &str = "docs/adr/ADR-1-old.md";
+        const NEW: &str = "docs/adr/ADR-2-new.md";
+        const THEIRS: &str = "\nA paragraph saved by an editor.\n";
+        let dir = Scratch(
+            std::env::temp_dir().join(format!("urzua-supersede-race-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(dir.0.join("docs/adr")).unwrap();
+        std::fs::create_dir_all(dir.0.join(".urzua")).unwrap();
+        let root = dir.0.canonicalize().unwrap();
+        let config_path = root.join(".urzua/config.yaml");
+        std::fs::write(
+            &config_path,
+            "schema_version: 2\nrules: {relation.supersession-reciprocity: error}\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [Swap]\n    relation_fields: {supersession: Swap}\n    revision_log: {required: false}\n    statuses: {values: [Accepted, Superseded], success: [Accepted], failure: [Superseded], superseded: Superseded, initial: [Accepted], transitions: {Accepted: [Superseded]}}\n",
+        )
+        .unwrap();
+        let before = "---\nStatus: Accepted\n---\n# T\n";
+        for record in [OLD, NEW] {
+            std::fs::write(root.join(record), before).unwrap();
+        }
+        for args in [&["init", "-q"][..], &["add", "-A"]] {
+            let mut git = std::process::Command::new("git");
+            assert!(git
+                .args(args)
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let args = SupersedeArgs {
+            old: "ADR-1".into(),
+            new: "ADR-2".into(),
+            apply: true,
+            reason: Some("the maintainer asked for it".into()),
+            by: Some("ana".into()),
+            actor: Some(crate::ActorArg::Agent),
+        };
+        let open = || {
+            Ok(Workspace {
+                repo_root: root.clone(),
+                config: crate::discovery::load_config(&config_path)?,
+                config_path: config_path.clone(),
+            })
+        };
+        let report = execute(open, &args, &|record| {
+            if record == Path::new(OLD) {
+                let text = std::fs::read_to_string(root.join(NEW)).unwrap();
+                std::fs::write(root.join(NEW), text + THEIRS).unwrap();
+                let read_only = std::fs::Permissions::from_mode(0o444);
+                std::fs::set_permissions(root.join(OLD), read_only).unwrap();
+            }
+        })
+        .unwrap();
+        let text = |record| std::fs::read_to_string(root.join(record)).unwrap();
+        assert_eq!(text(OLD), before);
+        assert_eq!(
+            text(NEW),
+            format!("---\nStatus: Accepted\nSwap: ADR-1\n---\n# T\n{THEIRS}")
+        );
+        assert_eq!(report.status, FixStatus::PartialFailure);
+        let failed: Vec<_> = report.failed.iter().map(|f| f.record.as_path()).collect();
+        let writes: Vec<_> = report.writes.iter().map(|w| w.record.as_path()).collect();
+        assert_eq!(
+            (failed, writes),
+            (vec![Path::new(NEW)], vec![Path::new(NEW)])
+        );
+        let message = &report.failed[0].error;
+        assert!(message.starts_with(&format!(
+            "{NEW} changed again after this command wrote it, so it is left as it is, not put back. The other record is not written: could not write {OLD}: the file is read-only."
+        )), "{message}");
+        let unlogged = report.notices.iter().map(|n| &n.message);
+        assert!(
+            !unlogged.into_iter().any(|m| m.contains(OLD)),
+            "{:?}",
+            report.notices
+        );
+    }
+
+    #[test]
+    fn an_edit_saved_after_the_first_write_is_not_undone() {
+        let (result, disk) = written_beside(&[2], &|n, disk| {
+            if n == 1 {
+                disk.insert("new".into(), "new after, and theirs".into());
+            }
+        });
+        assert_eq!(disk[Path::new("new")], "new after, and theirs");
+        assert_eq!(disk[Path::new("old")], "old before");
+        let left = result.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].record, Path::new("new"));
+        for says in [
+            "new changed again after this command wrote it",
+            "could not write old: full",
+            "run the command again",
+        ] {
+            assert!(left[0].error.contains(says), "{says}: {left:?}");
+        }
+    }
+
+    #[test]
+    fn a_record_that_is_gone_after_its_write_is_not_made_again() {
+        let (result, disk) = written_beside(&[2], &|n, disk| {
+            if n == 1 {
+                disk.remove(Path::new("new"));
+            }
+        });
+        assert!(!disk.contains_key(Path::new("new")));
+        assert!(result.unwrap()[0].error.contains("could not be read again"));
+    }
+
+    #[test]
+    fn an_edit_saved_before_a_write_is_kept_and_refuses_both() {
+        for (when, theirs) in [(0, "new"), (0, "old"), (1, "old")] {
+            let (result, disk) = written_beside(&[], &|n, disk| {
+                if n == when {
+                    disk.insert(theirs.into(), "theirs".into());
+                }
+            });
+            let error = result.unwrap_err().message;
+            for says in [
+                format!("{theirs} changed after this command read it"),
+                "neither record is changed by this command".into(),
+            ] {
+                assert!(error.contains(&says), "{when} {theirs}: {error}");
+            }
+            for record in ["new", "old"] {
+                let kept = if record == theirs {
+                    "theirs".to_string()
+                } else {
+                    format!("{record} before")
+                };
+                assert_eq!(disk[Path::new(record)], kept, "{when} {theirs}");
+            }
+        }
     }
 }
