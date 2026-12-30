@@ -142,7 +142,7 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
     );
     let notices = notices_for(&planned, &unscanned, apply);
     let results = if apply && !planned.renames.is_empty() {
-        let _lock = urzua_io::FixLock::acquire(&session.repo_root)
+        let _lock = urzua_io::FixLock::acquire(&session.repo_root, "migrate filenames --apply")
             .failing(urzua_core::report::FailureKind::Environment)?;
         gated_plan(
             &session.repo_root,
@@ -352,6 +352,10 @@ fn write_plan(
     for (path, text) in &planned.new_texts {
         results.push(rewrite_one(root, path, text, originals.get(path)));
     }
+    // Citations reach the disk before the renames they name, so a power cut
+    // cannot keep a rename and lose them. A failure is in the report at the end,
+    // also when the last sync of that folder succeeds.
+    urzua_io::sync_folders();
     let blocked = results.iter().any(|r| r.outcome == Outcome::Failed);
     for rename in &planned.renames {
         results.push(if blocked {
@@ -437,7 +441,10 @@ fn rename_one(root: &Path, rename: &Rename) -> WriteResult {
                 rename.to.display()
             ));
         }
-        std::fs::rename(&from, &to).map_err(|e| e.to_string())
+        std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+        urzua_io::entry_changed(&from);
+        urzua_io::entry_changed(&to);
+        Ok(())
     })();
     result(&rename.from, Action::Rename, outcome)
 }

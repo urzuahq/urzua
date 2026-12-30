@@ -61,6 +61,7 @@ struct Case {
     corpus: String,
     #[serde(default)]
     setup: Vec<Vec<String>>,
+    /// Over `@repo`, `@own-corpus-date` stands for `common::own_corpus_as_of`.
     invocation: Vec<String>,
     /// What the invocation reads on standard input, for a command that takes a
     /// proposal or a request there. Absent: nothing.
@@ -97,6 +98,10 @@ struct Case {
     /// are made.
     #[serde(default)]
     left_out: Vec<String>,
+    /// Folders the invocation can write and enter but not open, so urzua cannot
+    /// sync them. Needs a user the permission bits bind.
+    #[serde(default)]
+    write_only: Vec<String>,
     /// Run in a `--depth 1` clone of the corpus repository once `commits` are
     /// made, so a case can assert how a truncated history is reported.
     #[serde(default)]
@@ -456,6 +461,25 @@ impl Drop for TempDir {
     }
 }
 
+/// Folders taken out of reach for one run, opened again on every exit path so
+/// the repository around them can be removed.
+struct WriteOnly(Vec<PathBuf>);
+
+impl WriteOnly {
+    fn set(&self, mode: u32) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        self.0
+            .iter()
+            .try_for_each(|d| std::fs::set_permissions(d, std::fs::Permissions::from_mode(mode)))
+    }
+}
+
+impl Drop for WriteOnly {
+    fn drop(&mut self) {
+        let _ = self.set(0o755);
+    }
+}
+
 type SharedRun = std::sync::Arc<std::sync::OnceLock<(Option<i32>, String)>>;
 
 fn repo_runs() -> &'static std::sync::Mutex<std::collections::HashMap<String, SharedRun>> {
@@ -482,6 +506,9 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         return Err(
             "a case cannot be both shallow and merge: a depth-1 clone has no merge state".into(),
         );
+    }
+    if !case.write_only.is_empty() && !common::permission_test_can_run(&case.id) {
+        return Ok(Vec::new());
     }
     let (cwd, temp) = if case.corpus == "@repo" {
         (repo_root(), None)
@@ -598,18 +625,36 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         }
     }
     let mut invocation = case.invocation.clone();
-    let mut mutated_config = None;
-    if let Some(rule) = mutate {
+    let own_corpus = case.corpus == "@repo";
+    if own_corpus {
+        for arg in &mut invocation {
+            if arg == common::OWN_CORPUS_DATE {
+                *arg = common::own_corpus_as_of(&cwd);
+            }
+        }
+    }
+    // Runs over this repository in place are read-only and many cases ask the
+    // same question, so an identical (switched-off rule, invocation) is run once.
+    let shared = own_corpus && case.setup.is_empty();
+    let key = format!("{mutate:?}|{invocation:?}|{}", case.stdin);
+    let mut written_config = None;
+    if mutate.is_some() || own_corpus {
         let at = invocation.iter().position(|a| a == "--config");
         let source = match at {
             Some(i) => cwd.join(invocation.get(i + 1).ok_or("--config has no value")?),
             None => cwd.join(".urzua/config.yaml"),
         };
-        let text = std::fs::read_to_string(&source)
-            .map_err(|e| format!("mutation: cannot read {}: {e}", source.display()))?;
+        let mut text = std::fs::read_to_string(&source)
+            .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+        if own_corpus {
+            text = common::own_corpus_config(&text);
+        }
+        if let Some(rule) = mutate {
+            text = config_with_rule_off(&text, rule)?;
+        }
         let path =
             std::env::temp_dir().join(format!("{}.yaml", scratch_stem(corpus_dir, case, mutate)));
-        std::fs::write(&path, config_with_rule_off(&text, rule)?).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
         let value = path.to_string_lossy().to_string();
         match at {
             Some(i) => invocation[i + 1] = value,
@@ -618,12 +663,10 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
                 invocation.insert(1, value);
             }
         }
-        mutated_config = Some(TempFile(path));
+        written_config = Some(TempFile(path));
     }
-    // Runs over this repository in place are read-only and many cases ask the
-    // same question, so an identical (config, invocation) is run once.
-    let shared = case.corpus == "@repo" && case.setup.is_empty();
-    let key = format!("{mutate:?}|{invocation:?}|{}", case.stdin);
+    let write_only = WriteOnly(case.write_only.iter().map(|d| cwd.join(d)).collect());
+    write_only.set(0o300).map_err(|e| e.to_string())?;
     let out: (Option<i32>, String) = if shared {
         let cell = repo_runs().lock().unwrap().entry(key).or_default().clone();
         cell.get_or_init(|| match run_case(&invocation) {
@@ -641,8 +684,9 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
             String::from_utf8_lossy(&o.stdout).to_string(),
         )
     };
+    drop(write_only);
     drop(temp);
-    drop(mutated_config);
+    drop(written_config);
     if mutate.is_some() && out.0 == Some(2) && case.expect_exit != 2 {
         return Err(format!(
             "switching {} off made the config invalid (exit 2); the mutation proves nothing",

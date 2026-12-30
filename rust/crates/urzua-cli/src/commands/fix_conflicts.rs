@@ -53,7 +53,10 @@ fn run_checked(config_path: Option<PathBuf>, args: ConflictsArgs<'_>) -> Result<
         None
     };
     let _lock = if args.apply {
-        Some(urzua_io::FixLock::acquire(&repo_root).map_err(environment_of)?)
+        Some(
+            urzua_io::FixLock::acquire(&repo_root, "fix --conflicts --apply")
+                .map_err(environment_of)?,
+        )
     } else {
         None
     };

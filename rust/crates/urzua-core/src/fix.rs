@@ -508,8 +508,8 @@ impl Attestation {
 /// When the type requires a revision log (the default), refuses rather than
 /// silently skipping the requirement if the record has no revision-log section
 /// (its type's declared identity) to append to: ADR-0015's reversibility clause
-/// depends on that entry existing. A type declared `revision_log: {required:
-/// false}` (`MILE-159`) takes the field edit alone, with no row.
+/// depends on that entry existing. A record that has no log, of a type declared
+/// `revision_log: {required: false}` (`MILE-159`), takes the field edit alone.
 pub fn apply_repair(
     content: &str,
     repair: &Repair,
@@ -524,7 +524,7 @@ pub fn apply_repair(
         None => edit.set(&repair.field, &repair.current_value, &repair.computed_value)?,
     }
 
-    if !form.log_required {
+    if form.takes_no_row(content) {
         return edit.finish();
     }
     let (log_id, shape) = (&form.log_id, &form.log_shape);

@@ -1350,7 +1350,7 @@ pub(crate) fn write_config(
         urzua_io::confine_to_root(repo_root, config_path)?;
     }
     if let Some(parent) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Err(e) = std::fs::create_dir_all(parent) {
+        if let Err(e) = urzua_io::create_folders(parent) {
             return Err(format!("could not create {}: {e}", parent.display()));
         }
     }

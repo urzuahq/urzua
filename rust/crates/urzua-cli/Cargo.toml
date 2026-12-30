@@ -17,7 +17,7 @@ path = "src/main.rs"
 # package turns the feature on there and nowhere else, so neither `cargo build`
 # nor `cargo install` nor a release archive carries it.
 [features]
-test-seams = []
+test-seams = ["urzua-io/test-seams"]
 
 [lib]
 path = "src/lib.rs"

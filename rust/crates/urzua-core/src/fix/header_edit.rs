@@ -49,6 +49,14 @@ impl RecordForm {
         }
     }
 
+    /// Whether a write into `content` records no revision row: the record has no
+    /// log and its type requires none. A log that is there always takes the row.
+    pub fn takes_no_row(&self, content: &str) -> bool {
+        !self.log_required
+            && crate::rules::find_revision_log_entries(content, &self.log_id, &self.log_shape)
+                .is_none()
+    }
+
     pub fn header(&self, content: &str) -> Header {
         crate::record::read_header(content, self.shape, self.fields)
     }

@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.100'
+Version: '0.108'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:2e1757d4f885a04875a1ba973084ed600ea3c8bbf3862e39d3c454bebb0e4b34, code:rust/crates/urzua-core/src/fix.rs@sha256:8b169cd9f60cefa84cd8db57844514d41bc81c6e178ffd5d289a8bbea85d8b7f, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:7c80cd64d478813769b9d6b4985bc58ebb69bafb950ccad1711b569aa66168e9, code:rust/crates/urzua-core/src/fix.rs@sha256:b00ffb85e318a35c27b619d208a41ffe109e509e7284d7080688519c8d88f27c, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -274,8 +274,9 @@ Every one of the following is a hard gate — none are optional, none are defaul
   person or an agent held it: `RFC-2`, `BUG-16`). An agent passes `--actor agent` (`AGENTS.md`); the lifecycle
   commands `ADR-89` section 1 adds (`MILE-199`) are to pass it when built.
 - **A missing Revision log section refuses that record's write outright, where the log is required.**
-  A type declares `revision_log: {required: false}` (`MILE-159`, SPEC-3) to be written without a row;
-  `true` is the default. The error names the record and the identity looked for. ADR-14's reversibility
+  A type declares `revision_log: {required: false}` (`MILE-159`, SPEC-3) to let a record with no log be written without a
+  row: the report's `revision-log-absent` notice names each such record in `detail.records`. A log that is there takes the row
+  whatever the type declares, and one that cannot take it fails that record. `true` is the default. The error names the record and the identity looked for. ADR-14's reversibility
   clause is enforced per write, not assumed. A log whose table has its header and separator but no
   row yet takes the tool's row as its first, after the separator, in the table's own prefix (`fix
   --apply`, `fix --rebaseline --apply` and `reverify --apply`, `MILE-267`); a section with no table
@@ -286,12 +287,54 @@ Every one of the following is a hard gate — none are optional, none are defaul
   the pure `apply_repair` function itself fails if the value it expects to replace is no longer
   present — the shape a concurrent edit since detect ran would take.
 - **A corpus-level lock** (`.urzua/cache/fix.lock`, atomic `create_new`) serializes concurrent
-  `--apply` invocations; a second process fails loud rather than interleaving writes. No stale-lock
-  cleanup exists yet — a crashed process leaves the lock file behind, requiring manual removal. A
-  real, named gap, not silently accepted as fine.
+  `--apply` invocations; a second process fails loud rather than interleaving writes. `fix --apply` (with `--rebaseline`,
+  `--pin` and `--conflicts` too), `reverify`, `supersede`, `migrate ids` and `migrate filenames` take it.
+  - **It names its holder** (`BUG-329`): the command, the process id, when the process started and when the lock was
+    taken. It also holds a hash of the boot, the process namespace and the time namespace, because a process id says
+    nothing outside them. The folder the command ran in and its arguments are in the file for a person to read, escaped
+    to ASCII and cut at 3000 bytes. urzua never reads them back.
+  - **The refusal** (`not-run`, exit 2) names the command, the process and the times, and says one of four things: the
+    holder still runs, so wait; it no longer runs, so a change may be half written; it ran on another machine, in another
+    container or before a restart, so nothing can be told from here; or the system does not say. In the last three it says
+    to look at what was written, remove the file and run the command again for what is missing. That is not always the same
+    command: `reverify` renews a renewed record again, and `fix` with `--ids` fails for a record with nothing left to write.
+  - **A lock that is gone or changed on a second read was released**, and the command tries again, five times at most
+    within some 20 ms. A holder is called stopped only when its process is gone and its lock is still there unchanged.
+  - **The file is not trusted**: anybody may commit one. A regular file of at most 4096 bytes is read, never through a
+    link. It must be printable ASCII with only the line names urzua writes, its command must be one of those that take
+    the lock, and its times must have the shape urzua writes. Anything else is a lock that does not say who took it: also
+    an older urzua's empty one, and one whose command has created it and not yet filled it.
+  - **No command removes another's lock.** It stays until its holder or a person removes it. The holder removes it only
+    while it is still the one it wrote.
+  - **Whether a process runs is known on Linux only**, from its start time in `/proc`: the same id with another start time
+    is another process. Elsewhere, and where `/proc` hides processes, the refusal says that it is not known.
+  - **Only urzua takes the lock.** An edit another program saves between the re-read above and the write is lost, in every
+    command that writes. `supersede --apply`, the one command that undoes a write to a record, puts a record back only where
+    it still holds what the command wrote (`SPEC-2`, `BUG-327`).
+- **A stopped command's temporary file is removed by the next one that writes in its folder and holds the lock**
+  (`BUG-329`), and named in a `temporary-removed` notice. The name of the file carries what the lock does of its process,
+  `.<record>.urzua-tmp-<id>-<start>-<place>`, and it is removed only when that process is certainly gone. A file of a running
+  command, of another machine or container, from before a restart, or with a name an older urzua gave it, stays.
+  - No record type reads such a file, so it is never a record and `check` does not list it as an untracked one. `check` names
+    one that git tracks or has staged in a `temporary-tracked` warning notice; nothing stops the commit. The file may be a
+    running command's, staged by a `git add -A` during its write, so the notice says to make sure that no urzua command is
+    running before it says to take the file out of git and delete it.
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
+- **The folder is synced before the report** (`BUG-328`). The new file is synced before the rename. The rename is an
+  entry in a folder, so each folder in which a command renamed or removed a file, or made a folder, is synced too, once, when
+  the command has written everything and before it prints its report. This holds for every command that replaces a file
+  but those named below. `migrate filenames` also syncs the folders of the rewritten citations before it renames a record,
+  so a rename is not kept without them.
+  - A folder that cannot be synced is named in a `folder-not-synced` warning notice with the system's error. The files
+    are in place and every reader sees them, so `status` and the exit code do not change; only their survival of a
+    power cut is not known. A folder synced twice is named when either sync failed, with the first error, because the
+    system may report a write error only once.
+  - A file system may have no folder sync. It answers that the call is not supported, there is nothing to repair, and no
+    notice is given. Only Unix has the call at all; there is no Windows build.
+  - Not covered: `urzua new` and `urzua waive` sync neither the file they create nor its folder, and `urzua board` and
+    `urzua roadmap --format html` write their page straight into its file. A command that panics exits without the sync.
 - **The edit touches only the one field's line.** Every other field and all prose is untouched,
   byte-for-byte — verified by test, not just intended.
   That includes the file's line endings and trailing-newline state, and the new revision-log row
@@ -811,7 +854,8 @@ asserted by test, not assumed by convention.
 
 - **Tiers 2 and 3** — additive relationship completion and locator repointing. Ship only once a
   real case needs them.
-- **Stale-lock cleanup** — a crashed `--apply` process's lock file requires manual removal today.
+- **Stale-lock cleanup** — a stopped `--apply` command's lock is explained and never removed by another command: which
+  command finishes the change is a person's to say.
 - **`migrate schema --apply`'s delegation to `fix`** — named as a consequence of apply mode existing
   (ADR-20), not yet wired; blocked on deciding which newly-required fields are ever tool-writable
   (structurally, almost none — see SPEC-14).
@@ -1016,3 +1060,15 @@ asserted by test, not assumed by convention.
 > | 2026-12-23 | Bumped to `0.100`. A header field is written only on its own line inside the header the type declares, matched as parsed, with a comment after it kept, and the text is read back before a write (`BUG-307`); a record that still has conflict markers is refused by every mode but `--conflicts` (`BUG-309`). **Why:** `fix` edited a body line, left the header and reported `applied`, and wrote a revision row beside a conflict. | **substantive** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 9cdb5b0e7dc6 -> 2e1757d4f885, `rust/crates/urzua-core/src/fix.rs` 0ab7f95fb3a0 -> 8b169cd9f60c. Reason: fix.rs (command) refuses a record with conflict markers in every writing mode and passes the type's record form to the writers; selection, gates and rows are unchanged; fix.rs (core) writes header fields through one helper that edits the field's own header line, keeps its comment and reads the text back; ordinary records are written byte for byte as before (BUG-307, BUG-308, BUG-309) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs` b48b7f5f4b39 -> 2f9a0c807bfb. Reason: apply_remove refuses, writing nothing, when a copy of the pin would remain in the field or item it edits, and leaves a copy in another field alone; which copy it removes first is unchanged (BUG-232). fix_rebaseline_integration.rs gains a test of that; its other tests are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
+> | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Bumped to `0.102`. Says that only urzua takes the write lock, so an edit another program saves between the re-read and the write is lost, and that `supersede --apply` puts a record back only where it still holds what the command wrote. **Why:** `BUG-327`. | **substantive** |
+> | 2026-12-29 | Bumped to `0.102`. A command syncs each folder it renamed a file in, once, before its report, and names one that cannot be synced in a `folder-not-synced` notice. **Why:** `BUG-328`: the file was synced and its rename was not. | **substantive** |
+> | 2026-12-29 | Bumped to `0.103`. The sync covers removals and the folders a command makes. A folder is named when any sync of it failed, and not where the file system has no folder sync. Names the commands it does not cover. **Why:** the review of `BUG-328`. | **substantive** |
+> | 2026-12-29 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.104 by this merge, the next number above the higher side's 0.103, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.103 and 0.102, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-29 | Bumped to `0.104`. The lock names the command, the process and the times of its holder, and the refusal says whether that process still runs and how to finish. The next command that holds the lock removes a leftover temporary file when its process is certainly gone, and `check` names one that git tracks. **Why:** `BUG-329`: the refusal named `fix --apply` whatever command had been stopped, and did not say that a change may be half written. | **substantive** |
+> | 2026-12-29 | Bumped to `0.105`. A lock released while it was looked at is tried for again and never called stopped. The refusal names the command from a fixed list, prints no other word of the file, and says to run it again for what is missing. **Why:** the review of `BUG-329`: with 24 commands at once, one that had ended normally was reported as stopped. | **substantive** |
+> | 2026-12-29 | Bumped to `0.106`. A lock with a character or a line name urzua does not write is one that does not say who took it, and that message says again that the command may be starting now. **Why:** the second review of `BUG-329`. | **substantive** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Bumped to `0.107`. This merge puts together the text of `BUG-327`, `BUG-328` and `BUG-329` on the lock and the write; the rows above state the versions their branches had. **Why:** the three were written side by side. | **structural** |
+> | 2026-12-29 | Bumped to `0.108`. The `temporary-tracked` notice says to make sure that no urzua command is running before the file is deleted. **Why:** it called every such file a stopped command's, and `git add -A` during a write can stage a running command's (`BUG-329`). | **substantive** |

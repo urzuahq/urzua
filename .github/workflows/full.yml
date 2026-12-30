@@ -90,6 +90,13 @@ jobs:
           persist-credentials: false
       - run: scripts/test-changed-test.sh
 
+  # The pinned release, installed through the same unit an adopter uses
+  # (checksum and attestation verified), run over this repository's corpus as
+  # of that release. The current corpus cannot be the subject: a release older
+  # than the config.yaml format reads only config.toml and reports not-run on
+  # it. `as-of` is a day that corpus checks clean on: its records never change,
+  # so under today's clock each claim in it expires for good. Bump version,
+  # sha256, ref and as-of together when a release is cut.
   gate-released:
     name: gate (pinned release)
     runs-on: ubuntu-latest
@@ -112,6 +119,7 @@ jobs:
           version: v0.4.7
           sha256: 60454fd80da68e400cbc5da4c1cd24ec226e5d441cfc3b20685ff6b7cfd86472
           working-directory: corpus
+          as-of: "2026-11-20"
           annotate: "false"
           comment: "false"
 
@@ -125,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: urzuahq/platform/ci/actions/workflow-lint@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/workflow-lint@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
 
   full:
     name: full
@@ -134,6 +142,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/ci-gate@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
         with:
           needs: ${{ toJSON(needs) }}

@@ -1,0 +1,33 @@
+id: two-records-that-are-one-file-are-not-superseded
+corpus: corpus-ay
+bugs: [BUG-327]
+# ADR-9 is a symbolic link to ADR-7 and the configuration reads records through links. Both
+# writes once landed in the one file, which then said it was replaced by itself, and the
+# report was `applied`.
+mutation_exempt: "supersede is a command, not a rule, so there is no rule to switch off"
+commits:
+  - write:
+      .urzua/links-read.yaml: |
+        schema_version: 2
+        rules:
+          identity.record-symlink-escapes: off
+        relation_pairs:
+          - {name: supersession, forward: Supersedes, inverse: Superseded-by, reciprocity: required}
+        record_types:
+          adr:
+            dir: "docs/adr"
+            prefix: ADR
+            required_fields: [Status]
+            known_fields: [Supersedes, Superseded-by]
+            relation_fields: {supersession: Supersedes}
+            revision_log: {required: false}
+            statuses: {values: [Proposed, Accepted, Superseded], success: [Accepted], failure: [Superseded], superseded: Superseded, initial: [Proposed], transitions: {Proposed: [Accepted], Accepted: [Superseded]}}
+    symlink:
+      docs/adr/ADR-9-link.md: ADR-7-standing.md
+invocation: [supersede, ADR-9, --with, ADR-7, --apply, --config, .urzua/links-read.yaml, --by, acceptance, --actor, agent, --reason, the maintainer asked for it]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+  - {at: /error_kinds, equals: [environment]}
+expect_stdout_contains:
+  - "docs/adr/ADR-9-link.md and docs/adr/ADR-7-standing.md are one file"

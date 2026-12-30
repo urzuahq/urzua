@@ -57,6 +57,37 @@ Four commands do:
 - `urzua new` with `new.check_open_prs: true` runs `git fetch` against the configured remote to read
   pull request head refs.
 
+### When a write is done
+
+A command that replaces a file writes the whole new text beside it and renames it into place, so a stopped command leaves
+the old file or the new one, never half of one. Before the report is printed, each folder in which the command wrote or removed a
+file, or made a folder, is synced to disk. A folder that cannot be synced is named in a `folder-not-synced` warning notice
+(`detail.folders`): the change is in place and the exit code does not change, but a power cut soon after could undo it. On a
+file system that has no folder sync, as some network and shared ones, there is no warning and the same can happen.
+
+`new` and `waive` create their files without these steps, and `board` and `roadmap --format html` write their page straight into
+its file.
+
+### When a command was stopped part way
+
+`fix`, `reverify`, `supersede`, `migrate ids` and `migrate filenames` take the lock `.urzua/cache/fix.lock` with `--apply`, so
+two of them never write at once. A command that was killed leaves it. The next one writes nothing, exits 2 and says which command
+took the lock, its process id, when it started and when it took the lock, and whether it still runs:
+
+- **It still runs**: wait for it, then run your command again.
+- **It no longer runs**: some of its files may be written and others not. Look at them with `git status` and `git diff`. The lock
+  file lists the folder the command ran in and its arguments. Remove the file, then run the command again for what is
+  missing: `supersede` and `migrate` as they were, `fix` and `reverify` with only the records not yet written in `--ids`. A
+  record named to `reverify` twice is renewed twice.
+- **It cannot be told**: the lock was taken on another machine, in another container or before a restart, the system does
+  not say (only Linux does), or an older urzua wrote the lock. Make sure that no urzua command is running first.
+
+No command removes another's lock. A temporary file the stopped command left beside a record (`.<record>.urzua-tmp-...`)
+is removed by the next locked command that writes in that folder, when its process is certainly gone, and named in a
+`temporary-removed` notice. Otherwise it stays: delete it by hand. It is never read as a record, and `check` warns
+(`temporary-tracked`) when git tracks or has staged one. `git add -A` can also stage the file of a command that is still
+writing, so make sure that no urzua command is running before you delete one.
+
 | Command | Does what | Writes? |
 |---|---|---|
 | [`init`](#init) | Propose and write the config, for an existing corpus or from built-in profiles | `.urzua/config.yaml`, templates |
@@ -183,7 +214,9 @@ findings print this command, `urzua fix --apply --ids <B>`.
 - `--apply` writes the computed value back. It requires `--ids` (repo-relative record paths) or
   `--force` (every detected repair), and an identity: `--by`, or resolved from `gh`/`git config`.
   Each write changes only that field's line in the header, keeping a comment after the value, and appends a
-  structural row to the record's revision log; a record with no revision log is refused, not skipped. The text is read
+  structural row to the record's revision log; a record with no revision log is refused, not skipped,
+  unless its type declares `revision_log: {required: false}`: then the field is written with no row and a
+  `revision-log-absent` notice names the record. The text is read
   back first: a field that is not one `Field: value` line urzua can rewrite is a failure to fix by hand.
 - A record that still has the conflict markers a merge left is not written into, by any mode here or by `reverify`,
   `supersede` or `migrate`; the refusal names `urzua fix --conflicts`. Other records are written during the merge.
@@ -293,9 +326,9 @@ replacement goes beside the first, and a run with nothing missing writes nothing
 link goes in the field its own type declares, across types where the configuration allows it.
 Records that cite OLD are left as they are: `pointer.target-status`, where you enable it, names them.
 
-- `--apply` writes both records or neither, each with a revision row naming who, on what footing and why. It needs
-  `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A type whose `revision_log` is
-  `required: false` takes the edits without a row; any other record without a log is refused.
+- `--apply` writes both records or neither (`partial-failure`, below, is the exception), each with a revision row naming who, on what footing and why. It needs
+  `--reason` (one line, without `|`) and an identity, as `fix --apply` does. A record without a log is
+  refused, unless its type's `revision_log` is `required: false`: it then takes the edits without a row, and a notice names it.
 - That one decision replaces another is a person's call, never a computation. An agent runs `--apply` only when
   the person who decides asked for it, with their words as the reason.
 - A move an `authority` gate names, or a file under a path gate, is written only with `--actor human` under a
@@ -305,14 +338,19 @@ It exits 2, with the reason in `error` and no byte written, when: NEW was reject
 nothing; NEW is retired and OLD would have to move; OLD was never accepted, or its `transitions` do not allow the
 move; the links already say OLD replaced NEW; OLD's type declares no `statuses.superseded`, or computes its status
 from items (`urzua fix` writes those); NEW is a proposal of a type without the key; the configuration does not let
-the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; or a
-header value would not read back as written.
+the two types link; a record is unknown, shares its id with another, is named twice or still has conflict markers; the
+two are one file, reached through a symbolic link; a record changed after the command read it; or a header value would
+not read back as written.
 
 Output: `status` (`repairs-available`, `applied`, `ok`, `partial-failure` or `not-run`), `mode` (`detect` or
 `apply`), `old` and `new` (each `id`, `record` and the `status` it had), `proposal`, `writes` (each `record`, `id`
 and `edits` of `field`, `line`, `current_value` and `value`), `failed`, `notices` and, with `--apply`, `reason` and
-`identity`. `partial-failure` (exit 1) means the second file could not be written and the first could not be put
-back; `failed` names it.
+`identity`. `partial-failure` (exit 1) means one of two things. The second file was not written and the first is not put
+back: that failed, or another program changed the file after this command wrote it, and its edit is kept. Or both were
+written, and another program then saved over one and took the command's edits out. `failed` names the record and says what
+to do, and `writes` lists only edits the files hold. Other programs do not take urzua's lock, so do not edit the two
+records while the command runs: an edit saved in the moment before a write is still lost, and a save after the command's
+last look at the files is not seen.
 
 ## waive
 

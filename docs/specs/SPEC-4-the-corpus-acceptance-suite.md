@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5N2PD9ZYBJPZHN05W7
-Version: '0.32'
+Version: '0.36'
 Date: 2026-08-20
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:f1492230b65f18ab7cfedeed56dcd79490cde46b1a0ad0c0113bc84f477fc6f3, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
+Realized-by: code:rust/crates/urzua-cli/tests/acceptance.rs@sha256:d30450fb0c2943900c244bf5deb1404eebda504ede7fc08d6eb3997fb95bd766, test:rust/crates/urzua-cli/tests/acceptance_property.rs@sha256:776f499ed6f76ab895ab380e38f62e1bacba4613b5dcd49074f31b99662d248e
 Author: beauwilliams
 Subject: 'The corpus acceptance suite -- documented bug classes `check` must reproduce against real corpora.'
 Parent: SPEC-1
@@ -379,7 +379,8 @@ Failing cases for rules that had only a clean run or no case, each with a mutati
   only the one that leaves `Version` alone is reported (`revision-log.version-bump-required`).
 - **`corpus-o` (who decides).** (Two cases commit a submodule's pointer, under a gated path and in place of the record
   directory, with a commit's `submodule` map of path to commit id. One leaves a record out of the checkout, with the case's `left_out` list of
-  paths, which a sparse checkout then excludes. One case writes a configuration with the `acceptance` and `protected-paths` guardrails
+  paths, which a sparse checkout then excludes. One runs with a folder it can write in and not open, with the case's
+  `write_only` list, so urzua cannot sync it. One case writes a configuration with the `acceptance` and `protected-paths` guardrails
   and gives `harness run edit` a write to a record that is a link to a protected file.) A move to `Accepted` authored outside the deciders group, read from an
   actors file in the corpus, is reported, and the same move authored by a decider is not
   (`diff.decider-required`).
@@ -431,15 +432,21 @@ The protocol lives in `rust/crates/urzua-cli/tests/acceptance/sharding.rs`.
 
 ## Cases over this repository's own corpus pin the evaluation date
 
-A case with `corpus: "@repo"` runs `check` over this repository's live records. Claim expiry (`ADR-97`)
-is judged against the real clock by the records gate (`make records`, the CI build job) and by nothing
-else, so the first claim to expire would turn every one of these cases red with no code change, which
-is a flaky test by this repository's own definition. Each such case therefore starts its invocation
-with the global `--as-of 2026-11-09`, a date inside the validity window of every claim and one past which no
-record is dated that `check` would read as an error. The same date is `OWN_CORPUS_AS_OF` in
-`tests/common/mod.rs` for the integration tests that judge the repository root, and
-`every_own_corpus_acceptance_case_pins_the_evaluation_date` in `check_rules_selection_integration.rs` fails when an
-own-corpus case lacks the flag. A case over a fixture corpus needs none.
+A case with `corpus: "@repo"` runs `check` over this repository's live records. Whether a claim has expired
+(`ADR-97`) is judged by the records gate (`make records`, the CI build job), on the real clock, and by nothing
+else. That gate fails on the lapse of a decision or a spec and only lists one of a finished milestone or bug (`ADR-97`,
+amendment of 2026-12-28); here a lapse that fails would turn every one of these cases red with no code change. So the runner hands them this
+repository's configuration with one rule, `embodiment.claim-expired`, at `info`. It still runs over every claim,
+which `own-config-embodiment-rules-run` asserts, and never blocks. A finding of any other rule still does.
+
+Each case also starts its invocation with the global `--as-of @own-corpus-date`. The runner puts the day of the
+newest renewal there: the latest `Last-audited` in the records' headers, never before 2026-11-09 and never after
+today. A fixed date would fail, because `embodiment.consistency` reads a `Last-audited` after the date it judges by
+as an error (`BUG-326`); a date after today is passed over so that `check` still reports it.
+
+`tests/common/mod.rs` holds both, for the runner and for the integration tests that judge this repository's
+records. `every_own_corpus_acceptance_case_pins_the_evaluation_date` in `check_rules_selection_integration.rs` fails
+when an own-corpus case lacks the date. A case over a fixture corpus needs neither.
 
 ## Success criteria
 
@@ -515,3 +522,11 @@ own-corpus case lacks the flag. A case over a fixture corpus needs none.
 > | 2026-12-24 | Bumped to `0.31`. `URZUA_BUG_GATE_BASE` defaults to the full ref. **Why:** `BUG-318`: a short name can mean another ref. | **substantive** |
 > | 2026-12-24 | Bumped to `0.32`. A case may leave files out of the checkout (`left_out`). **Why:** `BUG-320`, which no corpus with a full checkout can show. | **substantive** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 513beade0457 -> f1492230b65f. Reason: acceptance.rs: a case may leave files out of the checkout; a case without that key runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-27 | Bumped to `0.33`. The own-corpus cases run at the day of the newest renewal in the records instead of at 2026-11-09. **Why:** `BUG-326`: the first renewal is dated after a fixed date, and `check` reads that as an error. | **substantive** |
+> | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` f1492230b65f -> 0da811c901f3. Reason: acceptance.rs: @own-corpus-date in the invocation of a case over this repository is replaced by the day of the newest renewal; every other case runs as before (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 0da811c901f3 -> d217f6279eeb. Reason: acceptance.rs: a case over this repository runs with embodiment.claim-expired at info, and an identical run is shared between cases before its config is written; every other case runs as before (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-27 | Bumped to `0.34`. The own-corpus cases run `embodiment.claim-expired` at `info`. **Why:** `BUG-326`: a lapsed claim is the records gate's finding, and here it failed every pull request until it was renewed. | **substantive** |
+> | 2026-12-28 | Bumped to `0.35`. Says which lapsed claims fail the records gate: a decision's or a spec's, not a finished milestone's or bug's. The cases are unchanged. **Why:** The maintainer's decision 6443 (the project's page, 2026-12-28), option "(A) Only list them", recorded in `ADR-97`'s amendment. | **substantive** |
+> | 2026-12-29 | Bumped to `0.36`. A case may close folders to reading for its run (`write_only`). **Why:** `BUG-328`, which no corpus with open folders can show. | **substantive** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` d217f6279eeb -> 7efb8d83d943. Reason: acceptance.rs: a case may list folders it closes to reading while its command runs (write_only), for BUG-328; every case without that key runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/acceptance.rs` 7efb8d83d943 -> d30450fb0c29. Reason: acceptance.rs: a case that closes folders is skipped, saying so, where permission bits do not bind the user, and fails there in CI (BUG-328); every other case runs as before. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

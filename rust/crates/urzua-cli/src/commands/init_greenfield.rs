@@ -476,6 +476,11 @@ impl Profile {
         self.id_prefix
             .map_or_else(|| self.name.to_ascii_uppercase(), str::to_string)
     }
+
+    fn template_has_log(&self) -> bool {
+        let log = urzua_core::config::RevisionLogId::default();
+        self.template.lines().any(|line| log.opens_at(line))
+    }
 }
 
 fn profile(name: &str) -> Option<&'static Profile> {
@@ -672,6 +677,11 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
             "revision_log".into(),
             Value::Mapping(revision_log_mapping(p.versioned)),
         );
+    } else if !p.template_has_log() {
+        // The engine's default needs a log, which a new record of this type lacks.
+        let mut log = Mapping::new();
+        log.insert("required".into(), Value::Bool(false));
+        entry.insert("revision_log".into(), Value::Mapping(log));
     }
     if !p.structure.required_sections.is_empty() {
         entry.insert(
@@ -935,7 +945,7 @@ fn write_templates(
         } else {
             if let Some(parent) = full.parent() {
                 urzua_io::confine_to_root(repo_root, &full)?;
-                std::fs::create_dir_all(parent)
+                urzua_io::create_folders(parent)
                     .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
             }
             urzua_io::write_atomic_in(repo_root, &full, p.template)
@@ -981,7 +991,7 @@ fn write_directories(
             "would-write"
         } else {
             urzua_io::confine_to_root(repo_root, &full)?;
-            std::fs::create_dir_all(&full)
+            urzua_io::create_folders(&full)
                 .map_err(|e| format!("could not create {}: {e}", full.display()))?;
             let keep = full.join(".gitkeep");
             urzua_io::write_atomic_in(repo_root, &keep, "")

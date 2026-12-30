@@ -4,6 +4,54 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.5 (2026-12-30)
+
+### Fixes
+
+#### A command that replaces or removes files (`fix`, `reverify`, `supersede`, `migrate`, `index`, `init`, `refs refresh`, `harness install`, `update` and `uninstall`, `hooks install` and `uninstall`) syncs the folders it changed before it prints its report. Until now it synced each file and not the folder, so a change reported as done could be missing after a power cut. A trace showed the missing step; no lost change is known. Each folder is synced once at the end: `migrate ids --apply` over 3000 records in three folders takes the same time as before, and longer only where there are very many folders. `new` and `waive` do not do this for the file they create, nor `board` and `roadmap --format html` for their page.
+
+If a folder cannot be synced, the report names it in a new `folder-not-synced` warning. The files are in place then, so the status and the exit code do not change. A file system that has no folder sync gives no warning.
+
+#### When a command that writes records was killed, the next one says what happened. The lock file `.urzua/cache/fix.lock` now records the command, its process id, when it started and when it took the lock. The refusal gives them and says whether that process still runs. If it does not, it says to look at what was written, remove the file, and run the command again for what is missing. Until now it said only that another `urzua fix --apply` may be running, whichever command it was. A lock left by an older urzua gets its own message. No command removes another's lock, and one that finds a lock just released takes it instead of refusing.
+
+A temporary file that a killed command left beside a record is removed by the next locked command that writes in that folder, and named in a `temporary-removed` notice. It is removed only when its process is certainly gone, which only Linux can tell. `check` warns with `temporary-tracked` when git tracks or has staged such a file.
+
+#### `urzua supersede --apply` no longer overwrites an edit another program saves while it runs, as far as it can see one. It writes two records and puts the first back when the second cannot be written. It now does that only where the first still holds what it wrote. Otherwise it leaves that record as it is, exits 1 with `partial-failure`, and says which record is changed and what to do; before, it overwrote the edit and said "neither record is changed". A record that changed after the command read it is refused, not overwritten. If another program saves over a record after it was written and takes the command's edits out, the run is `partial-failure` and names that record; before, it said `applied`. An edit saved in the moment between a check and the write is still lost, and a save after the command's last look at the files is not seen.
+
+Two records that are one file, one a symbolic link to the other, are refused even with `identity.record-symlink-escapes: off`. Before, both writes were reported `applied` and the record said it was replaced by itself.
+
+On `partial-failure`, `writes` now lists only edits the files hold, where it listed those of both records.
+
+## 0.5.4 (2026-12-29)
+
+### Fixes
+
+- `urzua judge` takes about half the time on an allowed record edit and about a third less on a refused one: it runs the check once and gives both the verdict and the findings from it. The editor hook is a little faster on a record edit too, because the checks of one edit share one loaded corpus. On records that nothing else is changing, the output and the exit codes are the same. While another program is writing, 0.5.3 could refuse an edit with an empty list of findings, or name in the verdict a finding that the list did not have (53 and 77 of 300 test runs); neither happened in 300 runs of this version.
+
+#### A record made from the built-in `skill` or `command` profile takes `urzua fix --apply`. `urzua init --types skill,command` writes `revision_log: {required: false}` on both types, because their templates carry no revision log. A configuration you already have is not rewritten: add the line `revision_log: {required: false}` to each `skill` and `command` type under `record_types`.
+
+If a type declares `revision_log: {required: false}`, `urzua fix --apply` and `urzua supersede --apply` now append their revision row to a record that has a log; before, they wrote none. Such a type now also refuses a record whose log is not in the expected form, naming the record and the reason: a table with no column left for the text (two columns), a bulleted log, or a line of prose that is only `**Revision log**`. 0.5.3 wrote the change and skipped the log. Give the log a `| Date | Change | Class |` table, or reword the line. A record with no log is still written without a row, and the report has a `revision-log-absent` notice that names it.
+
+## 0.5.3 (2026-12-28)
+
+### Features
+
+- Every `diff.decider-required` finding of `check --base` carries `needs`: the decider group that must approve the change, its logins, and the full id of the commit the `authority` table was read from. It is the object `urzua judge` prints on `status.decider-group-needed`. It is left out where no commit holds the table that was judged, such as one with an uncommitted edit. No severity, message or exit code changes.
+
+### Fixes
+
+- The gate action takes `as-of`, a date (`YYYY-MM-DD`) to judge the records by instead of today, for a job that checks a frozen set of records such as the checkout of an old release tag. The run prints a notice naming the date, and a value that is not a calendar date, or is in the future, fails the gate as not run. Without it nothing changes. Do not set it on records that still change: it hides every claim and waiver that has expired since that date.
+- The gate action passes the base branch to `urzua check --base` by its full name, `refs/remotes/origin/<branch>`, so a tag or a branch with the short name cannot stop a pull request run, and the base is the right one with an older `version` too.
+
+#### `check --base` no longer passes over records in silence:
+
+- A committed record that is missing because git was told to leave it out of the checkout, as a sparse checkout does, or to take it as unchanged, is refused (exit 2) in a local run too. The error names the record and the git command that puts it right.
+- A change that makes a directory of records a submodule or a symbolic link gets a `record-directory-replaced` warning notice with the directory and how many records it held.
+
+A refusal for files that are not as committed gives each reason once, with five files named and the rest counted.
+
+`urzua new` sees the numbers taken on other branches when the record directory's name holds a space followed by the word `tree`, as `my tree` does, or a line break.
+
 ## 0.5.2 (2026-12-24)
 
 ### Features

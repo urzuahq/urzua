@@ -39,6 +39,16 @@ pub(crate) struct PinArgs<'a> {
     pub from_commit: Option<&'a str>,
 }
 
+impl PinArgs<'_> {
+    /// The command the lock names.
+    fn command(&self) -> &'static str {
+        match self.from_commit {
+            Some(_) => "fix --from-commit --apply",
+            None => "fix --pin --apply",
+        }
+    }
+}
+
 #[derive(serde::Serialize)]
 pub(super) struct PinEntryReport {
     pub(super) record: PathBuf,
@@ -210,7 +220,7 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
     };
     let _lock = args
         .apply
-        .then(|| urzua_io::FixLock::acquire(repo_root).map_err(environment_of))
+        .then(|| urzua_io::FixLock::acquire(repo_root, args.command()).map_err(environment_of))
         .transpose()?;
     let texts = crate::file_texts::FileTexts::new(repo_root.clone(), config);
     let read = |l: &Locator| crate::pins::read_pin(repo_root, config, &texts, l);

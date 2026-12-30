@@ -2,23 +2,27 @@
 //! contract's RFC-7 on stdin, its judge report on stdout. The verdict of each
 //! path is the editor hook's own (`judge_edit`, as `urzua harness run edit`
 //! gives it), and the findings are `check --stdin-path` (with `--at <base>` for
-//! a commit base), so the two cannot drift. Read-only: the override and the
-//! question route, the two parts of the editor hook that write, are refused.
+//! a commit base), so the two cannot drift. Where the verdict was made from the
+//! very check the findings need, that check's report gives both. Read-only: the
+//! override and the question route, the two parts of the editor hook that write,
+//! are refused.
 
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use urzua_core::report::{
-    is_full_commit, CouldNotRun, DetailValue, FailureKind, Finding, Needs, Notice, NoticeSeverity,
-    Report,
+    is_full_commit, CheckReport, CouldNotRun, DetailValue, Failure, FailureKind, Finding, Needs,
+    Notice, NoticeSeverity, Report,
 };
 use urzua_core::rules::RULE_STATUS_DECIDER_GROUP_NEEDED;
 
 use super::super::gate;
+use super::checks::{Proposal, ProposalChecks};
 use super::{judge_edit, Request, Verdict};
 use crate::commands::check::{execute, CheckArgs};
 
@@ -170,12 +174,16 @@ fn verdict_for(
     roots: &Roots<'_>,
     rel: &str,
     text: &str,
+    checks: &ProposalChecks,
 ) -> Result<Verdict, Refusal> {
     let judge_at = |alias: &Path| -> Result<Verdict, Refusal> {
         let _ = std::env::set_current_dir(roots.judging);
         let mut v = judge_edit(
             config.clone(),
-            request(query, &roots.judging.join(alias), text)?,
+            Request {
+                checks: checks.clone(),
+                ..request(query, &roots.judging.join(alias), text)?
+            },
         );
         if let Some(p) = v.path.as_deref() {
             if let Ok(inside) = Path::new(p).strip_prefix(roots.judging) {
@@ -235,9 +243,11 @@ fn judge_paths(
     for (rel, bytes) in &query.paths {
         let text = String::from_utf8(bytes.clone())
             .map_err(|_| usage(format!("the content of '{rel}' is not UTF-8")))?;
-        let verdict = verdict_for(config.clone(), query, roots, rel, &text)?;
+        let checks = ProposalChecks::default();
+        let verdict = verdict_for(config.clone(), query, roots, rel, &text, &checks)?;
         let _ = std::env::set_current_dir(repo_root);
-        let mine = proposed_findings(config.clone(), query, repo_root, rel, text, &mut notices);
+        let report = proposed_check(config.clone(), query, repo_root, (rel, text), &checks);
+        let mine = proposed_findings(report, rel, &mut notices);
         if mine.is_some() {
             records += 1;
         }
@@ -334,24 +344,41 @@ fn request(query: &Query, abs: &Path, content: &str) -> Result<Request, Refusal>
     })
 }
 
-/// The findings `check --stdin-path` (with `--at <base>`) gives the proposed
-/// content, each needs-finding carrying RFC-7's `needs`; `None` when no record
-/// type governs the path.
-fn proposed_findings(
+/// What `check --stdin-path` (with `--at <base>`) gives the proposed content:
+/// the check the verdict was made from when it was asked the same, else a run
+/// of its own. A commit base is never the same: the verdict is judged in a
+/// checkout and names no commit in its findings.
+fn proposed_check(
     config: Option<PathBuf>,
     query: &Query,
     repo_root: &Path,
-    rel: &str,
-    content: String,
-    notices: &mut Vec<Notice>,
-) -> Option<Vec<Value>> {
+    (rel, content): (&str, String),
+    checks: &ProposalChecks,
+) -> Result<Rc<CheckReport>, Failure> {
+    let path = repo_root.join(rel);
+    if query.base.is_none() {
+        let asked = Proposal::at(repo_root, config.clone(), &path, &content);
+        if let Some(outcome) = asked.and_then(|a| checks.of(&a)) {
+            return outcome;
+        }
+    }
     let args = CheckArgs {
-        stdin_path: Some(repo_root.join(rel)),
+        stdin_path: Some(path),
         proposed: Some(content),
         at: query.base.clone(),
         ..CheckArgs::default()
     };
-    match execute(config, args) {
+    execute(config, args).map(Rc::new)
+}
+
+/// The findings of the check of the proposed content, each needs-finding
+/// carrying RFC-7's `needs`; `None` when no record type governs the path.
+fn proposed_findings(
+    checked: Result<Rc<CheckReport>, Failure>,
+    rel: &str,
+    notices: &mut Vec<Notice>,
+) -> Option<Vec<Value>> {
+    match checked {
         Ok(report) => Some(report.findings.iter().map(with_needs).collect()),
         Err(e) if e.message.starts_with("no record type governs ") => None,
         Err(e) => {

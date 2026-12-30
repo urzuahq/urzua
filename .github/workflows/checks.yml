@@ -48,7 +48,7 @@ jobs:
   # The acceptance runner is one custom-harness process nextest cannot
   # partition, so the filter leaves it to the acceptance jobs below.
   rust:
-    uses: urzuahq/platform/.github/workflows/rust.yml@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+    uses: urzuahq/platform/.github/workflows/rust.yml@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
     permissions:
       contents: read
     with:
@@ -95,7 +95,7 @@ jobs:
       # The release tool must tolerate the structured claim field a changeset
       # fragment carries (`closes`). The knope pin and its checksum are written
       # once, in the platform install-knope unit the two release workflows use too.
-      - uses: urzuahq/platform/ci/actions/install-knope@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/install-knope@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
       - name: knope tolerates the closes key (ADR-85)
         run: .github/scripts/knope-closes-compat.test.sh
       # Guards that previously ran only under `make ci`, so a broken release
@@ -230,7 +230,7 @@ jobs:
       # vendored contract (SPEC-20; agent-cli-kit MILE-6). A `uses:` step runs at
       # the repository root, which is the fixture `make conform` uses.
       - name: agent CLI contract conformance
-        uses: urzuahq/platform/ci/actions/agent-cli-contract@2e4d95fb8c9f1ffd8d26c260365709c319fd2331 # v0.11.2
+        uses: urzuahq/platform/ci/actions/agent-cli-contract@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
         with:
           binary: rust/target/release/urzua
           schemas-dir: rust/crates/urzua-cli/tests/fixtures/agent-cli-contract/schemas
@@ -331,6 +331,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: urzuahq/platform/ci/actions/ci-gate@9682b81b3a90e091ddb859b2906a5dd88a8d2aa7 # v0.11.1
+      - uses: urzuahq/platform/ci/actions/ci-gate@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
         with:
           needs: ${{ toJSON(needs) }}

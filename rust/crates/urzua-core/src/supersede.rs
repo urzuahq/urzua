@@ -380,9 +380,9 @@ pub fn gate_refusal(
     })
 }
 
-/// `content` with `write` applied and its revision row appended. A type that
-/// requires no revision log takes the edits alone, as `urzua fix` applies a
-/// repair to one.
+/// `content` with `write` applied and its revision row appended. A record with
+/// no revision log, of a type that requires none, takes the edits alone, as
+/// `urzua fix` applies a repair to one.
 pub fn apply(
     content: &str,
     write: &Write,
@@ -399,7 +399,7 @@ pub fn apply(
             EditKind::AppendId(id) => header.append_ids(&edit.field, std::slice::from_ref(id))?,
         }
     }
-    if form.log_required {
+    if !form.takes_no_row(content) {
         let wrote: Vec<String> = write
             .edits
             .iter()

@@ -357,7 +357,7 @@ fn read(root: &Path, rel: &str) -> Result<Option<String>, String> {
 fn write(root: &Path, rel: &str, text: &str) -> Result<(), String> {
     let path = root.join(rel);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
+        urzua_io::create_folders(dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
     urzua_io::write_atomic(&path, text).map_err(|e| format!("could not write {rel}: {e}"))
@@ -367,11 +367,13 @@ fn write(root: &Path, rel: &str, text: &str) -> Result<(), String> {
 fn delete(root: &Path, rel: &str) -> Result<(), String> {
     let path = root.join(rel);
     std::fs::remove_file(&path).map_err(|e| format!("could not remove {rel}: {e}"))?;
+    urzua_io::entry_changed(&path);
     let mut dir = path.parent();
     while let Some(d) = dir {
         if d == root || std::fs::remove_dir(d).is_err() {
             break;
         }
+        urzua_io::entry_changed(d);
         dir = d.parent();
     }
     Ok(())

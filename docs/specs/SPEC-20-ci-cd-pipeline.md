@@ -2,9 +2,9 @@
 Stable-Id: 01M25Z28TWN477D6XASYT4TKW7
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:.github/workflows/ci.yml@sha256:ba50a67ea0be5fb069dd7926f627fee7a45020623d89dce709f46d1f5433a256, code:.github/workflows/checks.yml@sha256:3bae80e7eea0adc3b35dfc28bf529c5b77c8da6957e1a2b7639142c83f789b6c, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:0cea617c1ea1ead81694d6f073299c8dfb82acd01ac8868f9476bfda9d3a601d, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
+Realized-by: code:.github/workflows/ci.yml@sha256:a023f610d5389bf006b9223becef574c5b13f6f6907ddf1c92f0ff8cb90aea02, code:.github/workflows/checks.yml@sha256:95c32708b292efdd58440c16f95c1ca9c1b482f0b36127d9be6077017d746f23, code:.github/workflows/prepare-release.yml@sha256:feeb1717a47e3c3a037051446600256345c95b62db3aba3849977f121731e105, code:.github/workflows/publish-release.yml@sha256:b1eef1b1e6cf6b4b87cf91e7e1cd543d3d297ebf3ed45864622ef245c1298e50, test:.github/scripts/release-guard.test.sh@sha256:5fca6fe029d9bc486b023e4a401d0ae297f0e4e57ed9bb7a4f54fe62f9ceb82f, test:.github/scripts/release-invariants.test.sh@sha256:bad4e928f6ec418e1ddd6595b734597841c20ad2cef881359898e5899f44dad7, test:.github/scripts/test-no-leak.test.sh@sha256:36c44d3cd4c56c6483e31d10e31ce44b29db039518446a3f305a1f1f4a2bce9d, test:.github/actions/urzua-gate/test.sh@sha256:f5af91596a809d0d7b6b8d1ac8d779f7dbf3daa2e15468ac52da5712d4f599f1, code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
 Date: 2026-09-10
-Version: '0.41'
+Version: '0.44'
 Author: beauwilliams
 Subject: 'This repo''s own CI/CD pipeline -- gating, release cutting, and distribution, as one buildable reference.'
 Implements: ADR-13, ADR-45
@@ -53,15 +53,17 @@ is `full`, never `ci`, so it never satisfies the required check.
 
 The required check is the aggregate job **`ci`**. It `needs` every other job, runs `if: always()`, and
 runs platform's `ci-gate` unit, which fails when any of them failed, was cancelled or was skipped; the one
-allowed skip is `changeset` outside a pull request; `changes` is a need like any other. `ci` judges
-the build and the tests only, never who may make a change: that is the second required check,
-**`decider gate`** (below), so a red `ci` is always a defect and a ruleset needs no bypass for a change
-waiting on a person's approval (`BUG-295`). `ci` and `decider gate` are the only names a ruleset should
+allowed skip is `changeset` outside a pull request; `changes` is a need like any other. The unit also fails
+a pull request into any branch but the default one, such as one stacked on another pull request: retarget
+it to the default branch, then push or reopen it, since a re-run keeps the old base. `ci` judges
+the build, the tests and that base only, never who may make a change: that is the second required check,
+**`decider gate`** (below), so a red `ci` is a defect or a pull request into another branch, and a ruleset
+needs no bypass for a change waiting on a person's approval (`BUG-295`). `ci` and `decider gate` are the only names a ruleset should
 require; the jobs nested inside a called workflow have unstable names (`ADR-95`).
 
 Shared units. The aggregate gate, the changeset gate, the workflow lint and the knope install are the
-org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha (`v0.11.0`, `736dd7eb`);
-the nextest, cargo-deny and cargo-machete installs are pinned inside platform's reusable `rust.yml`
+org's shared CI units, `urzuahq/platform/ci/actions/<unit>`, pinned by commit sha; the workflow files name
+each sha and its version. The nextest, cargo-deny and cargo-machete installs are pinned inside platform's reusable `rust.yml`
 (below), which this repository pins by its own sha. Their own tests (the gate's planted-violation cases and
 the one-place tool pins) run in that repository's CI; this one trusts the pinned shas, and a bump is a
 change to those shas alone. **`workflow-lint`** runs the org standard's workflow lint (RFC-1 R1, R2, R4, R5) over every
@@ -75,7 +77,7 @@ workflow file.
 `fetch-depth: 0` (`embodiment.consistency`'s drift check
   (`ADR-32`) reads git blame/log history on locators, and a shallow checkout makes it silently unable to
   detect anything, not an error):
-  - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha (`v0.11.0`, `736dd7eb`), which
+  - **`rust`**: calls platform's reusable `rust.yml`, pinned by commit sha, which
     runs its own lint and test jobs. Lint: `cargo fmt --check`, `cargo clippy -- -D warnings`, and
     `cargo machete` and `cargo deny check` as pinned prebuilt binaries verified by checksum. Build:
     `cargo build --workspace --locked`. Test: the
@@ -100,8 +102,8 @@ workflow file.
     (`merge_group`), so the diff rules run for the commit about to merge; it is empty on a push and on a
     tag, where only the whole-tree check runs. The workflow's `comment` input (default `"true"`) lets a
     caller keep the gate from commenting; then `urzua harness status` (the installed hooks and commands have
-    not drifted); then platform's **agent CLI contract** action (`agent-cli-contract` at `v0.11.2`,
-    `2e4d95fb`) over the binary just built: it checks the vendored schemas in
+    not drifted); then platform's **agent CLI contract** action (`agent-cli-contract`,
+    pinned by commit sha) over the binary just built: it checks the vendored schemas in
     `rust/crates/urzua-cli/tests/fixtures/agent-cli-contract` against the kit's tag that `VERSION` names, then
     runs the kit's conformance runner with `--require-run`. It accepts a final tag only; vendoring a release
     candidate again needs its `allow-prerelease` input (`MILE-369`). `make conform` runs the same runner
@@ -119,7 +121,8 @@ workflow file.
     discovery, or when the shards ran fewer cases than were discovered;
   - **`result`** (`rust (fmt, clippy, test, build)`): needs every job above, runs `if: always()` and
     runs the `ci-gate` unit, which fails unless every needed job's result is `success`. A failure, a
-    cancellation, a skip (a shard that never started) and a missing result are all red.
+    cancellation, a skip (a shard that never started), a missing result and a pull request into a branch
+    other than the default one are all red.
 
   Caches: one `rust-cache` key per kind of work (`release` and `test` in `checks.yml`, the second used by
   the acceptance jobs; platform's `rust.yml` keeps its own for lint, build and test, and a cache of the
@@ -150,7 +153,12 @@ workflow file.
   `make homebrew-formula-test`, the install script's and the Homebrew formula renderer's tests.
 - **`gate-released`** (`gate (pinned release)`): the pinned release, installed through the same unit an
   adopter uses (checksum and attestation verified), run over this repository's corpus as of that release
-  tag. Its version, sha256 and ref are bumped together by hand when a release is cut.
+  tag, judged as of a day those records check clean on (`as-of`): they never change, so under today's clock
+  each claim in them expires for good (`BUG-326`). `as-of` is only for records that are themselves frozen; on
+  others it hides every claim and waiver that has expired since. The action prints a notice naming the date, and
+  records a date that is not one, or lies ahead, as not run. The job is written in both
+  `ci.yml` and `full.yml`, with the same values; its version, sha256, ref and `as-of` are bumped together by hand, in
+  both files, when a release is cut.
 - **`decider gate`** (the `decider` workflow, `BUG-265`, `BUG-295`): its own workflow and its own
   required check, never a need of `ci`. It runs on a pull request (`opened`, `synchronize`, `reopened`),
   on a review (`pull_request_review`: `submitted`, `dismissed`) and in a merge queue, so the decider's
@@ -507,5 +515,11 @@ so the workflow runs, but a dispatch from any branch can reach the token.
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/scripts/base-authority-gate.sh` c20c64df89bd -> 0158097b2958. Reason: base-authority-gate.sh: one comment reworded; the script does the same **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-25 | Bumped to `0.40`. The gate action and the base authority gate name the base branch in full, `refs/remotes/origin/<base>`; both commands above say so. **Why:** a tag or a branch with the short name makes 0.5.2 refuse the run (`BUG-318`); the maintainer applied the action's change on 2026-12-25. | **substantive** |
 > | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/actions/urzua-gate/test.sh` bdf072195e2b -> 0cea617c1ea1. Reason: the gate action passes the base branch as refs/remotes/origin/<branch> instead of origin/<branch>: run-check.sh and action.yml, the name test.sh expects, and ci.md where it quotes the command; the steps, inputs and results these records describe are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-27 | Bumped to `0.41`. The gate action takes `as-of`, and `gate-released` passes the day its frozen records are judged by. **Why:** `BUG-326`: a claim in the records of `v0.4.7` expired on 2026-12-27, and they cannot be renewed. | **substantive** |
+> | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` ba50a67ea0be -> 949b97b74ac3, `.github/actions/urzua-gate/test.sh` 0cea617c1ea1 -> f5af91596a80. Reason: ci.yml: the gate (pinned release) job passes as-of 2026-11-20 and its comment says why; no other job, trigger or step changed; test.sh: cases for the as-of input added; the existing cases are unchanged (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-28 | Bumped to `0.42`. `gate-released` passes the same `as-of` in `full.yml` as in `ci.yml`. **Why:** `BUG-326`'s fix gave the date to `ci.yml` alone, so the nightly run would have failed on the same expired claim. | **substantive** |
+> | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 949b97b74ac3 -> a023f610d538, `.github/workflows/checks.yml` 3bae80e7eea0 -> 95c32708b292. Reason: checks.yml, ci.yml and full.yml: only the platform SHA moved, v0.11.1 (agent-cli-contract v0.11.2) to v0.11.8; no job, trigger, step or input changed. The final gate is stricter by one case, a pull request into a branch other than the default one. What this record claims of the file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-29 | Bumped to `0.43`. `ci-gate` also fails a pull request into a branch other than the default one, and the text no longer repeats the shared units' versions, which the workflow files name. **Why:** platform v0.11.8 added that case, and the versions given here were out of date after each bump. | **substantive** |
 > | 2026-12-24 | Bumped to `0.39`. Describes `rerun-no-runner.yml`. **Why:** the maintainer applied it (task 5002) after `v0.5.0`'s macOS build found no runner. | **substantive** |
 > | 2026-12-25 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.41 by this merge, the next number above the higher side's 0.40, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.39 and 0.40, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
+> | 2026-12-30 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.44 by this merge, the next number above the higher side's 0.43, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.41 and 0.43, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

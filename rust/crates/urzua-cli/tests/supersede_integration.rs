@@ -626,6 +626,29 @@ fn a_record_without_a_revision_log_is_handled_as_fix_handles_it() {
     );
 }
 
+/// `BUG-325`: where no log is required, the record that has one takes its row
+/// and the one that has none is named.
+#[test]
+fn a_log_that_is_not_required_takes_its_row_and_a_missing_one_is_said() {
+    let free = config(TWO, KEY, "").replace(
+        "required_fields: [Status]",
+        "required_fields: [Status]\n    revision_log: {required: false}",
+    );
+    let bare = "---\nStatus: Accepted\n---\n# 1 - T\n".to_string();
+    let files = [(OLD, bare), (NEW, record(2, "Accepted", ""))];
+    let dir = repo("log-mixed", &free, &files);
+    let (code, report) = apply(&dir, "ADR-1", "ADR-2");
+    assert_eq!(code, 0, "{report}");
+    assert!(text(&dir, NEW).contains("Tool-authored"), "{report}");
+    let notice = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["subject"] == "revision-log-absent")
+        .unwrap_or_else(|| panic!("no notice: {report}"));
+    assert_eq!(notice["detail"]["records"], serde_json::json!([OLD]));
+}
+
 /// The second file cannot be written: the first is put back.
 #[test]
 fn a_write_that_fails_leaves_neither_record_changed() {
@@ -658,6 +681,74 @@ fn a_write_that_fails_leaves_neither_record_changed() {
         assert_eq!(all(&dir), before, "{file}");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
+}
+
+const LINKS_READ: &str = "rules:\n  identity.record-symlink-escapes: off\n";
+
+/// Where the configuration reads records through links, two names of one file
+/// are refused in the preview and the apply, whichever of the two is the link.
+#[test]
+fn two_records_that_are_one_file_are_refused_before_a_write() {
+    let config = config(TWO, KEY, "").replace("rules:\n", LINKS_READ);
+    let dir = repo(
+        "one-file",
+        &config,
+        &[
+            (NEW, record(2, "Accepted", "")),
+            (THIRD, record(3, "Accepted", "")),
+        ],
+    );
+    std::os::unix::fs::symlink("ADR-2-new.md", dir.join(OLD)).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    let before = all(&dir);
+    let refused = |(code, report): (i32, serde_json::Value), first: &str, second: &str| {
+        assert_eq!(
+            (code, &report["error_kinds"]),
+            (2, &serde_json::json!(["environment"])),
+            "{report}"
+        );
+        let error = report["error"].as_str().unwrap();
+        assert!(
+            error.contains(&format!("{first} and {second} are one file")),
+            "{error}"
+        );
+        assert!(error.contains("neither record is changed"), "{error}");
+        assert_eq!(all(&dir), before);
+    };
+    for (old, new, first, second) in [("ADR-1", "ADR-2", OLD, NEW), ("ADR-2", "ADR-1", NEW, OLD)] {
+        refused(apply(&dir, old, new), first, second);
+        refused(run(&dir, &["supersede", old, "--with", new]), first, second);
+    }
+
+    let (code, report) = apply(&dir, "ADR-1", "ADR-3");
+    assert_eq!(
+        (code, &report["status"]),
+        (0, &"applied".into()),
+        "{report}"
+    );
+    assert!(text(&dir, NEW).contains("Status: Superseded\nReplaced-by: ADR-3\n"));
+}
+
+/// Each write makes a file of its own, so two hard-linked records each keep
+/// their own edit.
+#[test]
+fn hard_linked_records_each_take_their_own_edit() {
+    let dir = repo(
+        "hard-link",
+        &config(TWO, KEY, ""),
+        &[(NEW, record(2, "Accepted", ""))],
+    );
+    std::fs::hard_link(dir.join(NEW), dir.join(OLD)).unwrap();
+    common::git(&dir, &["add", "-A"]);
+    let (code, report) = apply(&dir, "ADR-1", "ADR-2");
+    assert_eq!(
+        (code, &report["status"]),
+        (0, &"applied".into()),
+        "{report}"
+    );
+    assert!(text(&dir, OLD).contains("Status: Superseded\nReplaced-by: ADR-2\n"));
+    assert!(text(&dir, NEW).contains("Status: Accepted\nReplaces: ADR-1\n"));
+    assert_clean(&dir, "hard-link");
 }
 
 /// A comment after a value stays; a header no line edit can keep whole is

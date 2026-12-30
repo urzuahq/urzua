@@ -923,6 +923,33 @@ pub(crate) fn grace_notice(
     })
 }
 
+/// The warning naming urzua's temporary files that git tracks or has staged. None
+/// is ever a record, so nothing else would name them. `git add -A` during a write
+/// stages a running command's file, so the message does not call it left behind.
+pub(crate) fn temporary_tracked_notice(
+    discovered: &urzua_io::DiscoveredFiles,
+) -> Option<urzua_core::report::Notice> {
+    let tracked: Vec<String> = discovered
+        .paths
+        .iter()
+        .filter(|p| urzua_io::is_temporary(p) && !discovered.staged_deletions.contains(*p))
+        .map(|p| p.display().to_string())
+        .collect();
+    (!tracked.is_empty()).then(|| urzua_core::report::Notice {
+        severity: urzua_core::report::NoticeSeverity::Warning,
+        subject: crate::NOTICE_TEMPORARY_TRACKED.to_string(),
+        message: format!(
+            "git tracks or has staged {} temporary file(s) of an urzua command that was stopped or is still writing: {}. Make sure that no urzua command is running here. Then take each out with `git rm --cached` and delete it; none is a record",
+            tracked.len(),
+            tracked.join(", ")
+        ),
+        detail: Some(std::collections::BTreeMap::from([(
+            "files".to_string(),
+            urzua_core::report::DetailValue::List(tracked),
+        )])),
+    })
+}
+
 /// The info notice naming the untracked records a run skipped (`ADR-92`
 /// clause 4): at most [`SKIPPED_SHOWN`] paths, and the count. `None` when there
 /// are none.

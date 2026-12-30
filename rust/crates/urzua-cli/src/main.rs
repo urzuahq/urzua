@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 use urzua_core::report::FailureKind;
-use urzua_core::report::{CouldNotRun, Report};
+use urzua_core::report::{CouldNotRun, DetailValue, Notice, NoticeSeverity, Report};
 
 mod base_config;
 mod commands;
@@ -47,6 +47,12 @@ pub(crate) const NOTICE_HEADER_SHAPE: &str = "header-shape";
 /// `init` warning that a proposed config leaves a command's rule set entirely
 /// undeclared (`BUG-99`).
 pub(crate) const NOTICE_RULE_APPLICABILITY: &str = "rule-applicability";
+/// Any writing command's warning that a folder it wrote in was not synced (`BUG-328`).
+const NOTICE_FOLDER_NOT_SYNCED: &str = "folder-not-synced";
+/// Any writing command's note of the leftover temporary files it removed (`BUG-329`).
+const NOTICE_TEMPORARY_REMOVED: &str = "temporary-removed";
+/// `check` warning that git tracks a temporary file of a stopped command (`BUG-329`).
+pub(crate) const NOTICE_TEMPORARY_TRACKED: &str = "temporary-tracked";
 
 /// The one place every command prints (ADR-0046) -- printing is I/O, so this
 /// lives here, not in `urzua-core::report` (which stays pure and defines
@@ -89,7 +95,16 @@ fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
     // end the run quietly, not panic (MILE-176). The reader leaving is not an
     // error of ours, so the write result is dropped and the exit code stays
     // the report's.
-    let (text, code) = match serde_json::to_string_pretty(&with_next_action(report)) {
+    let last: Vec<Notice> = temporaries_removed()
+        .into_iter()
+        .chain(folders_not_synced())
+        .collect();
+    let printed = if last.is_empty() {
+        serde_json::to_string_pretty(&with_next_action(report))
+    } else {
+        with_notices(report, &last)
+    };
+    let (text, code) = match printed {
         Ok(text) if inline => (compact_json::inline_flat(&text), report.exit_code()),
         Ok(text) => (text, report.exit_code()),
         // A report that cannot be written as a JSON object (the two keys are
@@ -98,6 +113,71 @@ fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
     };
     let _ = writeln!(std::io::stdout().lock(), "{text}");
     code
+}
+
+/// Syncs the folders this command changed an entry of, and the notice naming the
+/// ones of which any sync failed. The change is in place either way, so the
+/// report and its exit code stand.
+fn folders_not_synced() -> Option<Notice> {
+    let failed = urzua_io::folders_not_synced();
+    if failed.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = failed
+        .iter()
+        .map(|(folder, e)| format!("{} ({e})", folder.display()))
+        .collect();
+    Some(Notice {
+        severity: NoticeSeverity::Warning,
+        subject: NOTICE_FOLDER_NOT_SYNCED.to_string(),
+        message: format!(
+            "the files this command wrote are in place, but these folders could not be synced to disk: {}; a power cut soon after could bring the old files back, so if there is one, look for the change with `git status` and run the command again if it is missing",
+            named.join(", ")
+        ),
+        detail: Some(std::collections::BTreeMap::from([(
+            "folders".to_string(),
+            DetailValue::List(failed.iter().map(|(f, _)| f.display().to_string()).collect()),
+        )])),
+    })
+}
+
+/// The notice naming the temporary files of a stopped command that this one removed.
+fn temporaries_removed() -> Option<Notice> {
+    let removed: Vec<String> = urzua_io::tidied()
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect();
+    (!removed.is_empty()).then(|| Notice {
+        severity: NoticeSeverity::Info,
+        subject: NOTICE_TEMPORARY_REMOVED.to_string(),
+        message: format!(
+            "removed {} temporary file(s) that a stopped urzua command had left: {}",
+            removed.len(),
+            removed.join(", ")
+        ),
+        detail: Some(std::collections::BTreeMap::from([(
+            "files".to_string(),
+            DetailValue::List(removed),
+        )])),
+    })
+}
+
+/// `report` with `last` after its own notices. It goes through a `Value`, which
+/// sorts the keys: these are known only after the report is built.
+fn with_notices<T: Report>(report: &T, last: &[Notice]) -> serde_json::Result<String> {
+    let mut value = serde_json::to_value(with_next_action(report))?;
+    if let Some(keys) = value.as_object_mut() {
+        if let Some(notices) = keys
+            .entry("notices")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+        {
+            for notice in last {
+                notices.push(serde_json::to_value(notice)?);
+            }
+        }
+    }
+    serde_json::to_string_pretty(&value)
 }
 
 fn could_not_serialise(e: &serde_json::Error) -> String {

@@ -145,7 +145,7 @@ fn regenerate_artifact(
                 return fail(e);
             }
             if let Some(parent) = full.parent() {
-                if let Err(e) = std::fs::create_dir_all(parent) {
+                if let Err(e) = urzua_io::create_folders(parent) {
                     return fail(format!("could not create {}: {e}", parent.display()));
                 }
             }

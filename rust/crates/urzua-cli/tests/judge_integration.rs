@@ -87,11 +87,14 @@ fn query(base: Value, person: Value, path: &str, content: &str) -> Value {
 }
 
 fn run_judge_with(mut cmd: Command, dir: &Path, input: &str) -> (Value, i32) {
+    cmd.arg("judge").current_dir(dir);
+    run_with_stdin(cmd, input)
+}
+
+fn run_with_stdin(mut cmd: Command, input: &str) -> (Value, i32) {
     use std::io::Write;
     let mut child = cmd
-        .arg("judge")
         .env_remove("URZUA_HOOK_OVERRIDE")
-        .current_dir(dir)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -631,4 +634,137 @@ fn non_canonical_base64_is_not_run() {
     q["paths"][0]["content"] = json!("TR==");
     let (report, code) = judge(&dir, &q);
     assert_not_run(&report, code, "usage");
+}
+
+/// The arguments of every git process `run` starts, one line each: the binary
+/// finds a `git` that notes them first on its PATH, then runs the real one.
+#[cfg(unix)]
+fn git_runs(dir: &Path, run: impl FnOnce(Command)) -> Vec<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = common::TempDir::new("urzua-judge-git");
+    let (shim, log) = (bin.join("git"), bin.join("log"));
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|d| d.join("git"))
+        .find(|g| g.is_file())
+        .unwrap();
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real.display()
+    );
+    std::fs::write(&shim, script).unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dirs = std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path));
+    let mut cmd = common::urzua();
+    cmd.env("PATH", std::env::join_paths(dirs).unwrap())
+        .current_dir(dir);
+    run(cmd);
+    let text = std::fs::read_to_string(&log).unwrap();
+    text.lines().map(str::to_string).collect()
+}
+
+/// How often a check of a proposal ran, and how often a corpus was loaded, each
+/// read from the git process that step starts once.
+#[cfg(unix)]
+fn checks_and_loads(runs: &[String]) -> (usize, usize) {
+    let of = |tail: &str| runs.iter().filter(|r| r.ends_with(tail)).count();
+    (of("rev-parse --git-common-dir"), of("ls-files -s -z"))
+}
+
+#[cfg(unix)]
+fn judge_counted(dir: &Path, q: &Value) -> (Value, (usize, usize)) {
+    let mut report = Value::Null;
+    let runs = git_runs(dir, |cmd| {
+        report = run_judge_with(cmd, dir, &q.to_string()).0;
+    });
+    (report, checks_and_loads(&runs))
+}
+
+/// `MILE-445`: the check the verdict is made from also gives the findings.
+/// Runs are counted, not timed; `check --stdin-path`, one run by definition,
+/// shows that the count is one per run.
+#[test]
+#[cfg(unix)]
+fn one_plain_record_edit_is_checked_once() {
+    let dir = repo("once", "");
+    let alone = git_runs(&dir, |mut cmd| {
+        cmd.args(["check", "--stdin-path", ADR]);
+        let (_, code) = run_with_stdin(cmd, &body_edit());
+        assert_eq!(code, 0);
+    });
+    assert_eq!(checks_and_loads(&alone), (1, 1), "{alone:#?}");
+
+    let (report, counted) =
+        judge_counted(&dir, &query(json!(null), json!(null), ADR, &body_edit()));
+    assert_eq!(report["verdict"]["kind"], "allow", "{report}");
+    assert_eq!(report["examined"]["records"], 1, "{report}");
+    assert_eq!(counted, (1, 1));
+}
+
+/// A refused edit is checked as proposed and as it is now, over one loaded
+/// corpus, and a path no type governs loads the corpus once.
+#[test]
+#[cfg(unix)]
+fn a_refused_edit_is_checked_twice_over_one_loaded_corpus() {
+    let dir = repo("refused-once", "");
+    let bad = PROPOSED.replace("Status: Proposed", "Status: Proposed\nAccepted-on: never");
+    let (report, counted) = judge_counted(&dir, &query(json!(null), json!(null), ADR, &bad));
+    assert_eq!(report["verdict"]["kind"], "refuse", "{report}");
+    assert_eq!(counted, (2, 1));
+
+    let (report, counted) = judge_counted(&dir, &query(json!(null), json!(null), "a.md", "x\n"));
+    assert_eq!(report["examined"]["records"], 0, "{report}");
+    assert_eq!(counted, (0, 1));
+}
+
+/// Where the two checks are asked different things, both run: under a commit
+/// `base` the findings name the commit, and through a link the verdict judges
+/// the file the write reaches.
+#[test]
+#[cfg(unix)]
+fn a_check_asked_something_else_is_a_run_of_its_own() {
+    let dir = repo("own-run", "");
+    let base = json!(head(&dir));
+    let (report, (checks, _)) = judge_counted(&dir, &query(base, json!(null), ADR, &body_edit()));
+    assert_eq!(report["verdict"]["kind"], "allow", "{report}");
+    assert_eq!(checks, 2);
+
+    let config = std::fs::read_to_string(dir.join(".urzua/config.yaml")).unwrap();
+    let off = config.replace(
+        "rules:\n",
+        "rules:\n  identity.record-symlink-escapes: off\n",
+    );
+    std::fs::write(dir.join(".urzua/config.yaml"), off).unwrap();
+    let link = "docs/adr/ADR-9-link.md";
+    std::os::unix::fs::symlink("ADR-1-a.md", dir.join(link)).unwrap();
+    let (report, (checks, _)) =
+        judge_counted(&dir, &query(json!(null), json!(null), link, &body_edit()));
+    assert_eq!(report["examined"]["records"], 1, "{report}");
+    assert_eq!(checks, 2);
+}
+
+/// Two paths of one query that reach one record are each judged by their own
+/// text: the check kept for the first never answers for the second.
+#[test]
+#[cfg(unix)]
+fn two_paths_that_reach_one_record_are_each_judged_by_their_own_text() {
+    let dir = repo("one-record", "");
+    std::os::unix::fs::symlink(ADR, dir.join("link.md")).unwrap();
+    let bad = PROPOSED.replace("Status: Proposed", "Status: Proposed\nAccepted-on: never");
+    let alone = query(json!(null), json!(null), ADR, &body_edit());
+    let mut both = query(json!(null), json!(null), "link.md", &bad);
+    both["paths"]
+        .as_array_mut()
+        .unwrap()
+        .push(alone["paths"][0].clone());
+
+    let (report, _) = judge(&dir, &both);
+    assert_eq!(
+        report["verdict"]["reasons"][0]["path"], "link.md",
+        "{report}"
+    );
+    let (expected, _) = judge(&dir, &alone);
+    assert_eq!(expected["verdict"]["kind"], "allow", "{expected}");
+    assert_eq!(report["findings"], expected["findings"], "{report}");
 }
