@@ -2,7 +2,7 @@
 Stable-Id: 01M9AZH28500BPNCMA2DPQSEJH
 Status: Fixed
 Found-in: "A review of the records gate in .github/workflows/checks.yml on main at 357ec5e1, 2026-12-08"
-Realized-by: code:.github/workflows/ci.yml@sha256:a023f610d5389bf006b9223becef574c5b13f6f6907ddf1c92f0ff8cb90aea02, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
+Realized-by: code:.github/workflows/decider.yml@sha256:c60f2460cb54fbf206c151a46fcb2e8447835988385aa922e83545a40e1591ff, code:.github/scripts/base-authority-gate.sh@sha256:0158097b2958d1f719d924b2b9e61c96717e9a69b9545bd29e782e7d7615f409, test:.github/scripts/base-authority-gate.test.sh@sha256:8c2d6c776450b6a3d928e642543e3598fd3e08a49e05ecb1713c39ea8f6b4931
 Implements:
 ---
 # 265 — The records gate judges diff.decider-required with the pull request's own build, so a pull request can change the rule and pass its own authority gate
@@ -38,7 +38,8 @@ Nothing ran the rule from a build the pull request could not change.
 ## References
 
 - The fix is a CI change under `.github/`, a protected path, so it arrives as a patch the
-  maintainer applies: a `ci.yml` job, `authority-base`, required by `ci`, that on a pull request
+  maintainer applies: a job, first `authority-base` in `ci.yml` and since 2026-12-16 the `decider gate`
+  of `.github/workflows/decider.yml`, a required check of its own, that on a pull request
   and in a merge queue builds urzua from the base branch, loads the base branch's
   `.urzua/config.yaml`, and runs `check --base origin/<base> --rules diff.decider-required
   --actors FILE` on the head checkout. The verdict script (`.github/scripts/base-authority-gate.sh`)
@@ -81,3 +82,5 @@ Nothing ran the rule from a build the pull request could not change.
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/scripts/base-authority-gate.sh` c20c64df89bd -> 0158097b2958. Reason: base-authority-gate.sh: one comment reworded; the script does the same **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` ba50a67ea0be -> 949b97b74ac3. Reason: ci.yml: the gate (pinned release) job passes as-of 2026-11-20 and its comment says why; no other job, trigger or step changed (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 949b97b74ac3 -> a023f610d538. Reason: checks.yml, ci.yml and full.yml: only the platform SHA moved, v0.11.1 (agent-cli-contract v0.11.2) to v0.11.8; no job, trigger, step or input changed. The final gate is stricter by one case, a pull request into a branch other than the default one. What this record claims of the file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-30 | The fix's text names the job that judges today, `decider gate` in `decider.yml`, and the pin follows it. **Why:** the job moved on 2026-12-16 and the text and pin did not; found by reading finished records before release 0.5.5. | **structural** |
+> | 2026-12-30 | Pin moved to another locator (attested by beauwilliams, identity: gh-verified, actor: agent): `code:.github/workflows/ci.yml`@sha256:a023f610d5389bf006b9223becef574c5b13f6f6907ddf1c92f0ff8cb90aea02 -> `code:.github/workflows/decider.yml`@sha256:c60f2460cb54fbf206c151a46fcb2e8447835988385aa922e83545a40e1591ff. Reason: the job that judges diff.decider-required with the base branch's build is decider gate in decider.yml since 2026-12-16; ci.yml no longer holds it **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
