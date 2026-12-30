@@ -410,7 +410,7 @@ pub(crate) fn run_event(config: Option<PathBuf>, answered: bool) -> std::process
         return quiet();
     };
     const P: &str = "urzua harness (acceptance)";
-    let v = if answered {
+    let mut v = if answered {
         match after(&dir, &r) {
             Ok(None) => Verdict::new("allow", None, String::new()),
             Ok(Some((c, true))) => Verdict::new("allow", None, format!("{P}: recorded the person's approval of {} moving {} to '{}' (question {}). Retry the same edit unchanged within {} minutes; it is written with its receipt row.", c.id, c.field, c.to, c.nonce, APPROVED_TTL / 60)),
@@ -427,6 +427,7 @@ pub(crate) fn run_event(config: Option<PathBuf>, answered: bool) -> std::process
             ),
         }
     };
+    v.message = super::super::receipt::one_line(&v.message).into_owned();
     crate::emit_verdict(&v)
 }
 

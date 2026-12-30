@@ -545,7 +545,7 @@ pub fn judge(run: &mut Run, tool: &str, target: Target, cwd: Option<&str>, caps:
         if kind == "block" {
             return run.decide(&[(Kind::Block, message.to_string())]);
         }
-        if let Some(r) = super::relayed(&verdict) {
+        if let Some(r) = super::relayed(&verdict, path) {
             results.push(r);
         } else if ALLOWED_NOTES.contains(&kind) {
             results.push((Kind::Note, message.to_string()));
