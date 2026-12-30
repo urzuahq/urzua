@@ -860,18 +860,18 @@ fn an_untouched_default_outside_the_repository_judges_a_configuration_the_base_l
 
 /// A link that passes a place the change moved and leaves it again by a `..`
 /// ends somewhere else, though it is not itself changed and its end is not below
-/// the place that is.
+/// the place that is. No two names differ only by case: on macOS they are one.
 #[test]
 fn a_link_that_passes_a_moved_place_refuses_a_relative_path() {
     type Move = fn(&Repo);
     let cases: [(&str, &str, Move); 3] = [
-        ("dots-in-the-target", "A", |r| {
+        ("dots-in-the-target", "E", |r| {
             r.replace_with_link("a/B", "../deep/x")
         }),
-        ("a-link-made-a-directory", "A", |r| {
+        ("a-link-made-a-directory", "E", |r| {
             std::fs::remove_file(r.root().join("a/L")).unwrap();
             r.write("a/L/keep", "");
-            r.replace_with_link("A", "a/L/../w");
+            r.replace_with_link("E", "a/L/../w");
             git(&r.root(), &["add", "-A"]);
         }),
         ("a-link-beside-the-moved-one", "D", |r| {
@@ -888,8 +888,8 @@ fn a_link_that_passes_a_moved_place_refuses_a_relative_path() {
             r.write("deep/conf/u.yaml", &ungated());
             r.write("a/conf/u.yaml", &config(BASE_MODE, "Alice"));
             r.replace_with_link("a/L", "../deep/x");
-            r.replace_with_link("A", "a/B/../w");
-            r.replace_with_link("D", "A");
+            r.replace_with_link("E", "a/B/../w");
+            r.replace_with_link("D", "E");
         });
         let from = repo.root().join(enter);
         let (v, code) = repo.check(&from, Some("../conf/u.yaml"), "mallory");

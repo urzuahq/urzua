@@ -4,14 +4,14 @@
 //! `hold` file are there, and says so in a `held` file.
 //!
 //! Only Linux says when a process started, so only there can a process be known
-//! to be gone; the unit tests of `urzua-io`'s `lock.rs` hold what is said elsewhere.
+//! to run or to be gone. Elsewhere the same lock is kept, and the refusal says so.
 //!
 //! Verifies: SPEC-8
 
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Stdio};
 
 const LOCK: &str = ".urzua/cache/fix.lock";
@@ -39,6 +39,9 @@ const SUPERSEDE: &[&str] = &[
     "a-person",
 ];
 const SHOWN: &str = "`urzua supersede --apply` (process";
+/// Whether this system says when a process started.
+const KNOWS_PROCESSES: bool = cfg!(target_os = "linux");
+const NOT_KNOWN: &str = "this system does not say whether it still runs";
 
 struct Repo {
     dir: common::TempDir,
@@ -157,31 +160,26 @@ fn notices<'a>(report: &'a serde_json::Value, subject: &str) -> Vec<&'a serde_js
         .collect()
 }
 
-fn temporary(dir: &Path, name: &str) -> PathBuf {
-    let path = dir.join("docs/adr").join(name);
+#[cfg(target_os = "linux")]
+fn temporary(repo: &Repo, name: &str) -> PathBuf {
+    let path = repo.dir.join("docs/adr").join(name);
     std::fs::write(&path, "half").unwrap();
     path
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() {
     let repo = repo("killed");
     let id = repo.killed();
-    let (ticks, place) = (repo.lock_line("started-ticks"), repo.lock_line("place"));
-    let mark = format!("{id}-{ticks}-{place}");
-    let left = temporary(&repo.dir, &format!(".ADR-1-old.md.urzua-tmp-{mark}"));
-    let live = std::process::id();
-    let keep = [
-        // A process that runs, one elsewhere, an older urzua's, and names urzua does not write.
-        format!(".ADR-1-old.md.urzua-tmp-{live}-{}-{place}", own_ticks()),
-        format!(".ADR-1-old.md.urzua-tmp-{id}-{ticks}-0123456789ab"),
-        format!(".ADR-1-old.md.urzua-tmp-{id}"),
-        format!("ADR-1-old.md.urzua-tmp-{mark}"),
-        format!(".ADR-1-old.md.urzua-tmp-{mark}.bak"),
-    ]
-    .map(|name| temporary(&repo.dir, &name));
-
+    let (who, life) = if KNOWS_PROCESSES {
+        let started = repo.lock_line("started");
+        (
+            format!("(process {id}, started {started})"),
+            "no longer runs",
+        )
+    } else {
+        (format!("(process {id})"), NOT_KNOWN)
+    };
     let before = std::fs::read_to_string(repo.dir.join(OLD)).unwrap();
     let lock = std::fs::read_to_string(repo.lock()).unwrap();
     assert_eq!(repo.lock_line("folder"), repo.dir.display().to_string());
@@ -190,9 +188,9 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
         let why = repo.refused(args);
         for says in [
             SHOWN.to_string(),
-            format!("(process {id}, started {})", repo.lock_line("started")),
+            who.clone(),
             format!("took it at {}", repo.lock_line("taken")),
-            "no longer runs".to_string(),
+            life.to_string(),
             "may be half written".to_string(),
             "look at what it wrote (`git status`, `git diff`)".to_string(),
             format!(
@@ -206,10 +204,6 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
     }
     assert_eq!(std::fs::read_to_string(repo.lock()).unwrap(), lock);
     assert_eq!(std::fs::read_to_string(repo.dir.join(OLD)).unwrap(), before);
-    assert!(
-        left.exists(),
-        "only a command that holds the lock removes it"
-    );
 
     std::fs::remove_file(repo.lock()).unwrap();
     let (exit, report) = repo.run(SUPERSEDE);
@@ -219,6 +213,32 @@ fn a_killed_command_s_lock_is_explained_kept_and_finished_by_the_same_command() 
         "{report}"
     );
     assert!(!repo.lock().exists());
+}
+
+/// Elsewhere a file names no process that can be known to be gone, so none is removed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_killed_command_s_temporary_file_goes_with_the_next_write_and_no_other_does() {
+    let repo = repo("leftover");
+    let id = repo.killed();
+    let (ticks, place) = (repo.lock_line("started-ticks"), repo.lock_line("place"));
+    let mark = format!("{id}-{ticks}-{place}");
+    let left = temporary(&repo, &format!(".ADR-1-old.md.urzua-tmp-{mark}"));
+    let live = std::process::id();
+    let keep = [
+        // A process that runs, one elsewhere, an older urzua's, and names urzua does not write.
+        format!(".ADR-1-old.md.urzua-tmp-{live}-{}-{place}", own_ticks()),
+        format!(".ADR-1-old.md.urzua-tmp-{id}-{ticks}-0123456789ab"),
+        format!(".ADR-1-old.md.urzua-tmp-{id}"),
+        format!("ADR-1-old.md.urzua-tmp-{mark}"),
+        format!(".ADR-1-old.md.urzua-tmp-{mark}.bak"),
+    ]
+    .map(|name| temporary(&repo, &name));
+    repo.refused(SUPERSEDE);
+    assert!(left.exists(), "a refused command removes nothing");
+
+    std::fs::remove_file(repo.lock()).unwrap();
+    let (_, report) = repo.run(SUPERSEDE);
     assert!(!left.exists(), "{report}");
     let said = notices(&report, "temporary-removed");
     assert_eq!(said.len(), 1, "{report}");
@@ -244,7 +264,7 @@ fn a_command_that_writes_without_the_lock_leaves_a_stopped_command_s_file() {
     let id = repo.killed();
     let (ticks, place) = (repo.lock_line("started-ticks"), repo.lock_line("place"));
     let name = format!(".ADR-1-old.md.urzua-tmp-{id}-{ticks}-{place}");
-    let left = temporary(&repo.dir, &name);
+    let left = temporary(&repo, &name);
     std::fs::remove_file(repo.lock()).unwrap();
 
     let (exit, report) = repo.run(&["index", "--apply"]);
@@ -267,14 +287,30 @@ fn own_ticks() -> String {
     after.split_whitespace().nth(19).unwrap().to_string()
 }
 
+#[test]
+fn a_running_holder_keeps_its_lock_and_removes_it_itself() {
+    let repo = repo("holder");
+    let mut child = repo.holding();
+    let why = repo.refused(&["migrate", "ids", "--apply"]);
+    assert!(why.contains(SHOWN), "{why}");
+    assert!(why.contains(&format!("(process {}", child.id())), "{why}");
+    let life = if KNOWS_PROCESSES {
+        "is still running. Wait for it"
+    } else {
+        NOT_KNOWN
+    };
+    assert!(why.contains(life), "{why}");
+    repo.release();
+    assert!(child.wait().unwrap().success());
+    assert!(!repo.lock().exists());
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_running_holder_is_said_to_run_and_a_reused_process_id_is_not_it() {
     let repo = repo("running");
     let mut child = repo.holding();
     let why = repo.refused(&["migrate", "ids", "--apply"]);
-    assert!(why.contains(SHOWN), "{why}");
-    assert!(why.contains(&format!("(process {},", child.id())), "{why}");
     assert!(why.contains("is still running. Wait for it"), "{why}");
     assert!(!why.contains("remove"), "{why}");
 
@@ -297,7 +333,6 @@ fn a_running_holder_is_said_to_run_and_a_reused_process_id_is_not_it() {
     std::fs::write(repo.lock(), &text).unwrap();
     repo.release();
     assert!(child.wait().unwrap().success());
-    assert!(!repo.lock().exists(), "the holder removes its own lock");
 }
 
 #[test]
