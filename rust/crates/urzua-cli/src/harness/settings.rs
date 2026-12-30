@@ -124,6 +124,68 @@ pub fn legacy_warning(file: &str, commands: &[String]) -> String {
     )
 }
 
+/// The program the harness moves to (`ADR-109`), whose edit entry holds urzua's
+/// own command as its fallback.
+const KIT: &str = "agent-harness-kit";
+
+/// The state of an edit entry that is the kit's, with urzua's own as the fallback.
+pub const HANDED_OVER: &str = "handed-over";
+
+/// What that state means, for the report.
+pub const HANDED_OVER_DETAIL: &str =
+    "agent-harness-kit decides on each edit, and urzua's own hook command is its fallback";
+
+/// Whether `hook`, which stands in the place of the edit entry `ours`, is the one
+/// the kit prints. `None`: it does not call the kit. `Err`: it does, and what urzua
+/// relies on is missing, with the step that puts it right.
+///
+/// The text around the kit's call is the kit's and differs by its version, so
+/// only the parts that keep an edit judged are read: the call, urzua's current
+/// command as the last group of the pipe, the time for both, and no other
+/// member, since one such as `async` would let the edit go ahead unjudged.
+pub fn handover(hook: &J, ours: &Entry) -> Option<Result<(), String>> {
+    if ours.handler != "edit" {
+        return None;
+    }
+    let command = hook.get("command")?.as_str()?;
+    let own = ours.hook.get("command")?.as_str()?;
+    let adapter: String = own[own.find(HOOK)? + HOOK.len()..]
+        .chars()
+        .take_while(|c| !c.is_whitespace())
+        .collect();
+    let call = format!("{KIT} hook {adapter} {}", ours.handler);
+    if !command.contains(&call) {
+        return None;
+    }
+    let seconds = |h: &J| match h.get("timeout") {
+        Some(J::Num(n)) => n.parse::<f64>().ok(),
+        _ => None,
+    };
+    let why = match command.strip_suffix(&format!("| {{ {own}; }}")) {
+        None => "its fallback is not the hook command of this urzua",
+        Some(kit) if kit.contains("--shadow") => {
+            "it runs the kit with --shadow, which decides nothing"
+        }
+        Some(_) if !only_a_timed_command(hook) => {
+            "it is not a plain command hook with a timeout and nothing else"
+        }
+        Some(_) => match (seconds(hook), seconds(&ours.hook)) {
+            (Some(has), Some(one)) if has >= 2.0 * one => return Some(Ok(())),
+            _ => "its timeout is less than twice that of urzua's hook",
+        },
+    };
+    Some(Err(format!(
+        "the edit entry calls {KIT}, but {why}: run `{KIT} settings {adapter}` in this repository and put the entry it prints in its place (update {KIT} first if that entry is the same)"
+    )))
+}
+
+fn only_a_timed_command(hook: &J) -> bool {
+    hook.get("type").and_then(J::as_str) == Some("command")
+        && matches!(hook, J::Obj(members) if members
+            .iter()
+            .all(|(k, _)| matches!(k.as_str(), "type" | "command" | "timeout")))
+}
+
 /// The entries a fragment holds, or why it is not a fragment.
 pub fn entries(fragment: &J) -> Result<Vec<Entry>, String> {
     let J::Obj(events) = fragment.get("hooks").ok_or("the fragment has no `hooks`")? else {
@@ -185,6 +247,12 @@ pub fn find<'a>(
         })
         .flatten()
         .find(|h| handler_of(h).as_deref() == Some(handler))
+}
+
+/// `handover` of the entry that stands in `settings` in the place of `ours`.
+pub fn handover_in(settings: &J, ours: &Entry) -> Option<Result<(), String>> {
+    let hook = find(settings, &ours.event, &ours.matcher, &ours.handler)?;
+    handover(hook, ours)
 }
 
 #[derive(Debug, PartialEq, Eq)]
