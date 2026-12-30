@@ -395,7 +395,14 @@ fn a_file_is_compared_whatever_its_name_holds() {
         assert!(on_disk.contains("Status: Proposed"), "{name}: {on_disk}");
         assert_refused_both_ways(&dir, name, name);
     }
+}
+
+/// macOS refuses to make a file whose name is not UTF-8 (`EILSEQ`).
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_file_whose_name_is_not_utf_8_is_refused() {
     use std::os::unix::ffi::OsStrExt;
+    let base = [(".urzua/config.yaml", CONFIG), (ADR, &*record("Proposed"))];
     let dir = repo("bytes", &base);
     let name = std::ffi::OsStr::from_bytes(b"docs/adr/ADR-9-a\xff.md");
     std::fs::write(dir.join(name), record("Accepted")).unwrap();

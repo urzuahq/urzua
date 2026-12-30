@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.107'
+Version: '0.108'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -316,7 +316,9 @@ Every one of the following is a hard gate — none are optional, none are defaul
   `.<record>.urzua-tmp-<id>-<start>-<place>`, and it is removed only when that process is certainly gone. A file of a running
   command, of another machine or container, from before a restart, or with a name an older urzua gave it, stays.
   - No record type reads such a file, so it is never a record and `check` does not list it as an untracked one. `check` names
-    one that git tracks or has staged in a `temporary-tracked` warning notice; nothing stops the commit.
+    one that git tracks or has staged in a `temporary-tracked` warning notice; nothing stops the commit. The file may be a
+    running command's, staged by a `git add -A` during its write, so the notice says to make sure that no urzua command is
+    running before it says to take the file out of git and delete it.
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
@@ -1069,3 +1071,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-29 | Bumped to `0.106`. A lock with a character or a line name urzua does not write is one that does not say who took it, and that message says again that the command may be starting now. **Why:** the second review of `BUG-329`. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.107`. This merge puts together the text of `BUG-327`, `BUG-328` and `BUG-329` on the lock and the write; the rows above state the versions their branches had. **Why:** the three were written side by side. | **structural** |
+> | 2026-12-29 | Bumped to `0.108`. The `temporary-tracked` notice says to make sure that no urzua command is running before the file is deleted. **Why:** it called every such file a stopped command's, and `git add -A` during a write can stage a running command's (`BUG-329`). | **substantive** |

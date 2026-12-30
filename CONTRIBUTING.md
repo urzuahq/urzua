@@ -125,13 +125,14 @@ step for whoever prepares the release, person or agent, not a gate: no check loo
 the `Done` milestones and `Fixed` bugs, in a throwaway clone of `main`:
 
 ```sh
-seed=$(git rev-parse HEAD); echo "seed $seed"
-git grep -lE '^Status: (Done|Fixed)$' "$seed" -- docs/milestones docs/bugs | while read -r f; do
-  echo "$(printf %s "$f" | git hash-object --stdin) $f"; done | sort | head -5 | cut -d' ' -f2
+seed=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1); echo "seed $seed"
+[ -n "$seed" ] && git grep -lE '^Status: (Done|Fixed)$' -- docs/milestones docs/bugs | while read -r f; do
+  echo "$(printf %s "$seed:$f" | git hash-object --stdin) $f"; done | sort | head -5 | cut -d' ' -f2-
 ```
 
-The seed is the commit, so the same commit draws the same five anywhere. Note it, the five and what you
-found in a comment on the release pull request. `git show <line>` prints a record.
+The seed is the last release's tag, so another commit changes the five only where a record it finished is among
+them. An empty seed means the clone has no tags: run `git fetch --tags`. Note the seed, the five and what you
+found in a comment on the release pull request.
 
 Reading is not re-running the record's tests: those already pass in CI. Look for what was added since that
 the claim's words cover and its tests don't. `MILE-267` said "each built-in profile" and had a test for
