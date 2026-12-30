@@ -16,7 +16,9 @@ By default `check` examines the records git tracks (and staged files) under the 
 directories. An untracked file is not examined; instead `check` adds an `info` notice named
 `discovery.untracked-skipped` that lists up to 20 of them. Run `git add` on a new record, or set
 `discovery.include_untracked: true` in the config, to have it examined before it is staged. A file
-you name directly on the command line is always examined.
+you name directly on the command line is always examined. A temporary file a stopped urzua command left beside a record is
+never one; a `temporary-tracked` warning names it when git tracks or has staged it
+(see [When a command was stopped part way](commands.md#when-a-command-was-stopped-part-way)).
 
 `check` needs a git repository with the history the config's rules read. Drift detection reads
 history, so a shallow checkout cannot detect drift; the CI gate refuses a shallow checkout for that

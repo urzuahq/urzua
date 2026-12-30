@@ -1,0 +1,15 @@
+id: a-lock-left-by-a-stopped-command-names-it
+corpus: corpus-o
+bugs: [BUG-329]
+# A lock taken on a machine that is not this one, so nothing is concluded of its process.
+commits:
+  - write:
+      .urzua/cache/fix.lock: "urzua-lock 1\ncommand: reverify --apply\nprocess: 7\ntaken: 2026-01-01T00:00:01Z\nstarted: 2026-01-01T00:00:00Z\nstarted-ticks: 9\nplace: 0123456789ab\nfolder: /r\nargument: reverify\nargument: --apply\nend\n"
+invocation: [migrate, ids, --apply]
+expect_exit: 2
+expect_json:
+  - {at: /status, equals: not-run}
+expect_stdout_contains:
+  - "`urzua reverify --apply` (process 7, started 2026-01-01T00:00:00Z) took it at 2026-01-01T00:00:01Z"
+  - "run the command again for what is missing, naming only the records it has not renewed"
+mutation_exempt: the run is refused before any rule, so there is none to switch off.

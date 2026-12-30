@@ -515,7 +515,8 @@ fn apply_repairs(
 ) -> Result<ExitCode, Refusal> {
     let identity = resolve_attestation(args.by.as_deref(), args.actor, tree.repo_root, tree.config)
         .map_err(usage_of)?;
-    let _lock = urzua_io::FixLock::acquire(tree.repo_root).map_err(environment_of)?;
+    let _lock =
+        urzua_io::FixLock::acquire(tree.repo_root, "fix --apply").map_err(environment_of)?;
 
     let today = urzua_io::today();
     let selected: Vec<_> = detected
@@ -1019,7 +1020,10 @@ fn rebaseline_checked(mut args: RebaselineArgs<'_>) -> Result<ExitCode, Refusal>
         None
     };
     let _lock = if args.apply {
-        Some(urzua_io::FixLock::acquire(repo_root).map_err(environment_of)?)
+        Some(
+            urzua_io::FixLock::acquire(repo_root, "fix --rebaseline --apply")
+                .map_err(environment_of)?,
+        )
     } else {
         None
     };

@@ -38,7 +38,8 @@ impl Folders {
 }
 
 /// Notes that the entry `path` was made, renamed or removed, so the folder that
-/// holds it is synced.
+/// holds it is synced. The first time, a command that holds the lock also removes
+/// from the folder the temporary files a stopped command left.
 pub fn entry_changed(path: &Path) {
     let folder = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
@@ -47,6 +48,7 @@ pub fn entry_changed(path: &Path) {
     let mut noted = folders();
     if !noted.changed.contains(folder) {
         noted.changed.insert(folder.to_path_buf());
+        crate::lock::tidy(folder);
     }
 }
 

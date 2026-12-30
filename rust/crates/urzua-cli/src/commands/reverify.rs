@@ -105,7 +105,7 @@ fn run_checked(config_path: Option<PathBuf>, mut args: ReverifyArgs) -> Result<E
     // (as `fix --rebaseline` does): evidence edited between a review and the
     // lock would otherwise be hashed stale and attested as current.
     let _lock = if args.apply {
-        Some(urzua_io::FixLock::acquire(&repo_root).map_err(environment_of)?)
+        Some(urzua_io::FixLock::acquire(&repo_root, "reverify --apply").map_err(environment_of)?)
     } else {
         None
     };

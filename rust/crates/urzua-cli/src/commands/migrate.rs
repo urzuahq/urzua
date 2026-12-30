@@ -129,7 +129,7 @@ fn run_ids_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, 
 
     // The lock `fix --apply` takes: two writers on one record must not
     // interleave.
-    let _lock = urzua_io::FixLock::acquire(&repo_root)
+    let _lock = urzua_io::FixLock::acquire(&repo_root, "migrate ids --apply")
         .failing(urzua_core::report::FailureKind::Environment)?;
     let missing_paths: Vec<PathBuf> = missing.iter().map(|r| r.path.clone()).collect();
     let results: Vec<MigrateIdsResult> = missing

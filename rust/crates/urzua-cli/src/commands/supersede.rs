@@ -108,7 +108,10 @@ fn execute(
     // Taken before the records are read, so what is written was planned from
     // the text the lock protects.
     let _lock = match identity {
-        Some(_) => Some(urzua_io::FixLock::acquire(&workspace.repo_root).map_err(environment_of)?),
+        Some(_) => Some(
+            urzua_io::FixLock::acquire(&workspace.repo_root, "supersede --apply")
+                .map_err(environment_of)?,
+        ),
         None => None,
     };
     let session = Session::load(workspace, |_, _, _| Ok(()))?.refusing_escaping_records()?;
