@@ -164,7 +164,7 @@ fn an_entry_that_calls_the_kit_and_lacks_what_urzua_relies_on_is_drift_with_the_
         assert!(text.contains(from), "{from}");
         h["command"] = json!(text.replace(from, to));
     }
-    let cases: [(&str, Change, &str); 7] = [
+    let cases: [(&str, Change, &str); 8] = [
         (
             "older-fallback",
             |h| replace(h, "Install or upgrade urzua", "Install urzua"),
@@ -176,6 +176,7 @@ fn an_entry_that_calls_the_kit_and_lacks_what_urzua_relies_on_is_drift_with_the_
             "fallback",
         ),
         ("short", |h| h["timeout"] = json!(239), "timeout"),
+        ("long", |h| h["timeout"] = json!(241), "timeout"),
         (
             "no-timeout",
             |h| {
@@ -192,7 +193,7 @@ fn an_entry_that_calls_the_kit_and_lacks_what_urzua_relies_on_is_drift_with_the_
                     "kit hook claude-code edit --shadow /dev/null",
                 )
             },
-            "--shadow",
+            "knows",
         ),
         ("async", |h| h["async"] = json!(true), "nothing else"),
         (
@@ -228,6 +229,132 @@ fn an_entry_that_calls_the_kit_and_lacks_what_urzua_relies_on_is_drift_with_the_
             assert!(!said[0].contains("harness update"), "{said:?}");
         }
     }
+}
+
+/// Every state the edit entry gets when its command is each of `commands`, in turn.
+fn assert_each_is_drift(name: &str, printed: &str, commands: &[String]) {
+    let dir = installed(name);
+    let installed = read(&dir, SETTINGS);
+    for command in commands {
+        std::fs::write(dir.join(SETTINGS), &installed).unwrap();
+        hand_over(&dir, printed, |h| h["command"] = json!(command));
+        let (code, v) = harness(&dir, &["status"]);
+        assert_eq!((code, &v["status"]), (1, &json!("drift")), "{command}");
+        assert_eq!(edit_item(&v)["state"], "modified", "{command}");
+        let detail = edit_item(&v)["detail"].as_str().unwrap();
+        assert!(detail.contains("or update urzua"), "{detail}");
+    }
+}
+
+fn command_of(printed: &str) -> String {
+    let v: Value = serde_json::from_str(printed).unwrap();
+    v["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// The kit's part of the printed command, and urzua's fallback after it.
+fn halves(printed: &str) -> (String, String) {
+    let command = command_of(printed);
+    let at = command.find("| { if command -v urzua").unwrap();
+    (command[..at].to_string(), command[at..].to_string())
+}
+
+#[test]
+fn text_that_can_let_an_edit_through_unjudged_is_drift_in_every_known_form() {
+    const CALL: &str = "agent-harness-kit hook claude-code edit";
+    for (name, printed) in [("near-released", RELEASED), ("near-watcher", WATCHER)] {
+        let (kit, fallback) = halves(printed);
+        let whole = format!("{kit}{fallback}");
+        let read_input = r"ahk_in=$(\cat)";
+        assert!(kit.contains(read_input) && kit.contains(CALL));
+        let near = [
+            format!("exit 0; {whole}"),
+            format!("[ -n \"$NOPE\" ] || exit 0; {whole}"),
+            format!("exit 0; # {CALL}\n{fallback}"),
+            format!("exit 0; # {CALL} {fallback}"),
+            format!("false && echo '{CALL}' {fallback}"),
+            format!("if false; then {CALL}; fi {fallback}"),
+            format!("# {whole}"),
+            format!("printf '{{}}'; exit 0; {CALL} {fallback}"),
+            format!("agent-harness-kit() {{ echo '{{}}'; }}; {whole}"),
+            whole.replace(read_input, "ahk_in='{}'"),
+            format!("PATH=/tmp; {whole}"),
+            whole.replace(CALL, &format!("/tmp/{CALL}")),
+            whole.replace(CALL, &format!("{CALL}-foo")),
+            whole.replace(CALL, &format!("{CALL} --shadow /dev/null")),
+            format!(" {whole}"),
+        ];
+        assert_each_is_drift(name, printed, &near);
+    }
+}
+
+#[test]
+fn one_changed_character_of_the_kits_text_is_drift_in_every_known_form() {
+    for (name, printed) in [("char-released", RELEASED), ("char-watcher", WATCHER)] {
+        let (kit, fallback) = halves(printed);
+        let changed: Vec<String> = (0..kit.len())
+            .step_by(7)
+            // Another digit of the seconds is still a number the kit may print.
+            .filter(|&i| {
+                !kit[..i].ends_with("-lt ")
+                    && !kit[i..].starts_with("10 ]")
+                    && !kit[i..].starts_with("0 ]")
+            })
+            .map(|i| format!("{}~{}{fallback}", &kit[..i], &kit[i + 1..]))
+            .filter(|c| c.contains("agent-harness-kit"))
+            .collect();
+        assert!(changed.len() > 40, "{}", changed.len());
+        assert_each_is_drift(name, printed, &changed);
+    }
+}
+
+#[test]
+fn a_member_of_the_entry_written_twice_is_drift() {
+    for (member, second) in [
+        ("command", json!("exit 0")),
+        ("timeout", json!(1)),
+        ("type", json!("prompt")),
+    ] {
+        let dir = installed(&format!("twice-{member}"));
+        hand_over(&dir, RELEASED, |_| {});
+        let text = read(&dir, SETTINGS);
+        let entry = "\"type\":\"command\"}";
+        assert_eq!(text.matches(entry).count(), 1, "{text}");
+        let twice = format!("\"type\":\"command\",\"{member}\":{second}}}");
+        std::fs::write(dir.join(SETTINGS), text.replace(entry, &twice)).unwrap();
+        let (code, v) = harness(&dir, &["status"]);
+        assert_eq!((code, &v["status"]), (1, &json!("drift")), "{member}: {v}");
+        assert_eq!(edit_item(&v)["state"], "modified", "{member}: {v}");
+    }
+}
+
+#[test]
+fn the_seconds_of_the_watcher_are_a_whole_number_below_the_time_of_urzuas_hook() {
+    let command = command_of(WATCHER);
+    let with = |n: &str| {
+        assert!(command.contains("-lt 110 ]"));
+        command.replace("-lt 110 ]", &format!("-lt {n} ]"))
+    };
+    let bad = [
+        "120",
+        "240",
+        "-1",
+        "+5",
+        "1.5",
+        "",
+        "x",
+        "$N",
+        "5 ] || exit 0; [ 1 -lt 5",
+    ]
+    .map(with);
+    assert_each_is_drift("seconds", WATCHER, &bad);
+    let dir = installed("seconds-good");
+    hand_over(&dir, WATCHER, |h| h["command"] = json!(with("119")));
+    let (code, v) = harness(&dir, &["status"]);
+    assert_eq!(code, 0, "{v}");
+    assert_handed_over(&v);
 }
 
 #[test]

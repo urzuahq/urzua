@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:5ab2eaec8a7861a00e945647ed0392696b27d23888946e897d699836ebccafc4, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:71f917e207354dbb7755d6ace17882c3a22f835a630b2f0e51d81c4660c940d1, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:61d53afa1da85cedd9c308a98c56423e183a9b25acca642ef2ee7ae270c34587, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:b56ffc77ae937c4e0f90e0db44f2268213c6d0ccb4fa2215967912f6ad48f6ba, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:3e89915e3f67666f2326040a368a8c2f290d4060d778fa9e5f14d26027c9ba64, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:0a42a5148fcb9d3e21e5b0b52615850d201a5f037b039d006470203726e6f3b1, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:48ce08f5a2b8b801f61769ca39feb7d05ec8342e77ed1948350936de9607bf32, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:463c151100bc218a88dce4e60b7a345293af1d032c0ea48b74acba6504e17189, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.80'
+Version: '0.81'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -311,15 +311,18 @@ out of the shared files, and deletes the lock last.
 
 While the harness moves (`ADR-109`), the edit entry may be the one `agent-harness-kit settings <adapter>`
 prints: it asks the kit, and runs urzua's own hook command when the kit gives no answer. It is recognised
-from the settings file alone, by the parts that keep an edit judged, since the rest differs by the kit's
-version. All of these must hold:
+from the settings file alone, and only as the exact entry that a version of the kit known to this binary
+prints, since any other text could end or answer before the kit or the fallback judges the edit. All of
+these must hold:
 
 - it has the event, matcher and handler of the bundle's `edit` entry;
-- its command calls `agent-harness-kit hook <adapter> edit`, without `--shadow`;
-- its command ends with this binary's own command for that entry, unchanged, as `| { <command>; }`;
-- its `timeout` is at least twice the one the configuration gives urzua's entry;
-- it is of type `command` and has no other member, since one such as `async` would let the edit go ahead
-  unjudged.
+- its command begins with the text of a known version, character for character: 0.2.0, or the form of the
+  version after it, which also stops a kit that hangs. The seconds after which that form does so may be any
+  whole number below the `timeout` of urzua's entry;
+- the rest of its command is this binary's own command for that entry, unchanged, as `| { <command>; }`;
+- its `timeout` is exactly twice the one the configuration gives urzua's entry, as the kit prints it;
+- it holds `type` (`command`), `command` and `timeout`, each once, and no other member: one such as `async`
+  would let the edit go ahead unjudged, and of a doubled member the host may read the other one.
 
 Its item then has the state `handed-over` and a `detail` that names the kit. The lock keeps the hash of
 urzua's own entry.
@@ -330,11 +333,15 @@ urzua's own entry.
 | `install`, `update` | Leaves it as it is, with `--force` too, and does the rest. |
 | `uninstall` | Leaves it, says so in `detail`, and exits 0. A person put it there, the kit decides without the install, and its fallback needs only the binary. |
 
-An entry that calls the kit and has urzua's hook in it, but fails one of the other conditions, is
+**Who adds a form.** The binary holds the known texts (`KIT_FORMS` in `harness/settings.rs`). The pull
+request that takes a new entry of the kit into use here adds its text there. Any other repository needs an
+urzua release that knows the text before it changes its entry.
+
+An entry that names the kit and has urzua's hook in it, but fails one of the other conditions, is
 `modified`, as any edited entry is: `status` exits 1, `install` ends `not-run`, and `update` leaves it
 (`kept-modified`, exit 1) unless `--force`, which puts urzua's own entry back. The `detail`, or the
 `problems` of `install`, says which condition fails and to put in its place what
-`agent-harness-kit settings <adapter>` prints. That is also how a fallback that is older than this
+`agent-harness-kit settings <adapter>` prints, or to update urzua if the kit is newer than it. That is also how a fallback that is older than this
 binary's command shows. An entry that calls the kit without urzua's hook is not found, so urzua's entry is
 `missing`. An entry of the kit for another event is not urzua's and is not looked at.
 
@@ -575,3 +582,4 @@ with this amendment records the correction.
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/mod.rs` 216eff052271 -> 4394ec95566a. Reason: harness/mod.rs: a file it removes and a folder it makes or removes are noted for the folder sync (BUG-328); what is installed, changed and removed is the same. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-30 | Bumped to `0.80`. An edit entry that is the one agent-harness-kit prints, with urzua's own command as its fallback, has the state `handed-over`: `status` and `session-start` count it as in order, `install` and `update` leave it alone, `uninstall` leaves it and says so, and an item may carry a `detail`. **Why:** this repository's edit hook moves to the kit (`MILE-395`), and without this state `status` reports drift and `install` ends `not-run`. The maintainer in chat on 2026-12-30, relayed by central: "Switch to harness kit now why wait". | **substantive** |
 > | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 13280471ab9d -> 5ab2eaec8a78, `rust/crates/urzua-cli/src/harness/mod.rs` 4394ec95566a -> b56ffc77ae93. Reason: harness/mod.rs, run.rs and settings.rs, where pinned: an edit entry that is the one agent-harness-kit prints, with urzua's own command as its fallback, is the known state handed-over in status, install, update, uninstall, doctor and the session-start check; every other entry is judged as before, and no edit verdict changes. What this record claims still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-30 | Bumped to `0.81`. An edit entry is `handed-over` only when its text is exactly what a known version of the kit prints and its timeout is exactly twice urzua's; who adds a new form is stated. **Why:** garita's review of 7b5e7cb7 showed entries that name the kit, end with urzua's command and still let an edit through unjudged, such as `exit 0;` before the printed text, and a second review showed a doubled member. This state is an exception to the freeze of the harness in `AGENTS.md`: this repository's switch to the kit needs it, since `status` in CI and `install` would fail without it. | **substantive** |

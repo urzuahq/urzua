@@ -135,14 +135,34 @@ pub const HANDED_OVER: &str = "handed-over";
 pub const HANDED_OVER_DETAIL: &str =
     "agent-harness-kit decides on each edit, and urzua's own hook command is its fallback";
 
-/// Whether `hook`, which stands in the place of the edit entry `ours`, is the one
-/// the kit prints. `None`: it does not call the kit. `Err`: it does, and what urzua
-/// relies on is missing, with the step that puts it right.
-///
-/// The text around the kit's call is the kit's and differs by its version, so
-/// only the parts that keep an edit judged are read: the call, urzua's current
-/// command as the last group of the pipe, the time for both, and no other
-/// member, since one such as `async` would let the edit go ahead unjudged.
+/// What each known version of the kit prints before urzua's command: `<adapter>` is
+/// the adapter's name and `<seconds>` when the entry stops a kit that hangs. Only
+/// these texts are accepted, since any other could end or answer before the kit or
+/// the fallback judges the edit (`SPEC-24` says who adds one).
+const KIT_FORMS: [&str; 2] = [
+    // 0.2.0
+    r#"set +aeu; unset ahk_in ahk_out; unset -f cat printf 2>/dev/null; ahk_in=$(\cat); if ahk_out=$(\printf '%s' "$ahk_in" | agent-harness-kit hook <adapter> edit); then case $ahk_out in '{}'|'{"hookSpecificOutput": {"hookEventName": "'*'}}'|'{"systemMessage": "'*'}') \printf '%s\n' "$ahk_out"; exit 0;; esac; fi; \printf '%s' "$ahk_in" "#,
+    // The version after it, printed at e0e6c95c.
+    r#"set +aeu; unset ahk_in ahk_out; unset -f cat printf sleep kill 2>/dev/null; ahk_in=$(\cat); if ahk_out=$(\printf '%s' "$ahk_in" | { agent-harness-kit hook <adapter> edit <&3 & set -- $!; (ahk_n=0; while sleep 1 && kill -0 $1; do ahk_n=$((ahk_n+1)); [ $ahk_n -lt <seconds> ] || kill -9 $1; done) </dev/null >/dev/null 2>&1 3<&- & wait $1; exit; } 3<&0); then case $ahk_out in '{}'|'{"hookSpecificOutput": {"hookEventName": "'*'}}'|'{"systemMessage": "'*'}') \printf '%s\n' "$ahk_out"; exit 0;; esac; fi; \printf '%s' "$ahk_in" "#,
+];
+
+/// Whether `before` is `form` for `adapter`, its seconds a whole number below `limit`.
+fn is_form(before: &str, form: &str, adapter: &str, limit: u64) -> bool {
+    let form = form.replace("<adapter>", adapter);
+    let Some((head, tail)) = form.split_once("<seconds>") else {
+        return before == form;
+    };
+    before
+        .strip_prefix(head)
+        .and_then(|rest| rest.strip_suffix(tail))
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse::<u64>().ok())
+        .is_some_and(|n| n < limit)
+}
+
+/// Whether `hook`, which stands in the place of the edit entry `ours`, is the one a
+/// known version of the kit prints. `None`: it does not name the kit. `Err`: it does
+/// and is not, with the step that puts it right.
 pub fn handover(hook: &J, ours: &Entry) -> Option<Result<(), String>> {
     if ours.handler != "edit" {
         return None;
@@ -153,37 +173,42 @@ pub fn handover(hook: &J, ours: &Entry) -> Option<Result<(), String>> {
         .chars()
         .take_while(|c| !c.is_whitespace())
         .collect();
-    let call = format!("{KIT} hook {adapter} {}", ours.handler);
-    if !command.contains(&call) {
+    if !command.contains(KIT) {
         return None;
     }
     let seconds = |h: &J| match h.get("timeout") {
-        Some(J::Num(n)) => n.parse::<f64>().ok(),
+        Some(J::Num(n)) => n.parse::<u64>().ok(),
         _ => None,
     };
+    let one = seconds(&ours.hook)?;
     let why = match command.strip_suffix(&format!("| {{ {own}; }}")) {
         None => "its fallback is not the hook command of this urzua",
-        Some(kit) if kit.contains("--shadow") => {
-            "it runs the kit with --shadow, which decides nothing"
+        Some(before) if !KIT_FORMS.iter().any(|f| is_form(before, f, &adapter, one)) => {
+            "the text before its fallback is not what a version of it that this urzua knows prints"
         }
         Some(_) if !only_a_timed_command(hook) => {
-            "it is not a plain command hook with a timeout and nothing else"
+            "it is not a plain command hook with a timeout, each once, and nothing else"
         }
-        Some(_) => match (seconds(hook), seconds(&ours.hook)) {
-            (Some(has), Some(one)) if has >= 2.0 * one => return Some(Ok(())),
-            _ => "its timeout is less than twice that of urzua's hook",
-        },
+        Some(_) if one.checked_mul(2) != seconds(hook) => {
+            "its timeout is not twice that of urzua's hook"
+        }
+        Some(_) => return Some(Ok(())),
     };
     Some(Err(format!(
-        "the edit entry calls {KIT}, but {why}: run `{KIT} settings {adapter}` in this repository and put the entry it prints in its place (update {KIT} first if that entry is the same)"
+        "the edit entry calls {KIT}, but {why}: run `{KIT} settings {adapter}` in this repository and put the entry it prints in its place (update {KIT} first if that entry is the same, or update urzua, if {KIT} is newer than it)"
     )))
 }
 
+/// The three members, each once: of a doubled one this parser reads the first and
+/// the host may read the last.
 fn only_a_timed_command(hook: &J) -> bool {
-    hook.get("type").and_then(J::as_str) == Some("command")
-        && matches!(hook, J::Obj(members) if members
-            .iter()
-            .all(|(k, _)| matches!(k.as_str(), "type" | "command" | "timeout")))
+    let J::Obj(members) = hook else {
+        return false;
+    };
+    let mut keys: Vec<&str> = members.iter().map(|(k, _)| k.as_str()).collect();
+    keys.sort_unstable();
+    keys == ["command", "timeout", "type"]
+        && hook.get("type").and_then(J::as_str) == Some("command")
 }
 
 /// The entries a fragment holds, or why it is not a fragment.
