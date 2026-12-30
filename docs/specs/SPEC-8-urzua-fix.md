@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.102'
+Version: '0.104'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -295,6 +295,19 @@ Every one of the following is a hard gate — none are optional, none are defaul
 - **A write replaces the file whole or not at all.** The new text is written to a temporary file in
   the record's directory and renamed over it, keeping the mode, so a full disk or a killed process
   leaves the old record, never an empty or truncated one. A read-only record is refused.
+- **The folder is synced before the report** (`BUG-328`). The new file is synced before the rename. The rename is an
+  entry in a folder, so each folder in which a command renamed or removed a file, or made a folder, is synced too, once, when
+  the command has written everything and before it prints its report. This holds for every command that replaces a file
+  but those named below. `migrate filenames` also syncs the folders of the rewritten citations before it renames a record,
+  so a rename is not kept without them.
+  - A folder that cannot be synced is named in a `folder-not-synced` warning notice with the system's error. The files
+    are in place and every reader sees them, so `status` and the exit code do not change; only their survival of a
+    power cut is not known. A folder synced twice is named when either sync failed, with the first error, because the
+    system may report a write error only once.
+  - A file system may have no folder sync. It answers that the call is not supported, there is nothing to repair, and no
+    notice is given. Only Unix has the call at all; there is no Windows build.
+  - Not covered: `urzua new` and `urzua waive` sync neither the file they create nor its folder, and `urzua board` and
+    `urzua roadmap --format html` write their page straight into its file. A command that panics exits without the sync.
 - **The edit touches only the one field's line.** Every other field and all prose is untouched,
   byte-for-byte — verified by test, not just intended.
   That includes the file's line endings and trailing-newline state, and the new revision-log row
@@ -1022,3 +1035,6 @@ asserted by test, not assumed by convention.
 > | 2026-12-28 | Bumped to `0.101`. A log that is there takes the row of `fix --apply` where the type declares `required: false` too, and the `revision-log-absent` notice names each record written without one. **Why:** `BUG-325`. `--rebaseline`, `--pin`, `--conflicts` and `reverify` already wrote their row into a log that was not required. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2e1757d4f885 -> a737a0626d93, `rust/crates/urzua-core/src/fix.rs` 8b169cd9f60c -> b00ffb85e318. Reason: commands/fix.rs: fix --apply reports in a revision-log-absent notice each record it wrote with no revision row; what it repairs and refuses is otherwise unchanged; core fix.rs: apply_repair skips the row only for a record that has no log, where before required: false skipped it for every record of the type (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.102`. Says that only urzua takes the write lock, so an edit another program saves between the re-read and the write is lost, and that `supersede --apply` puts a record back only where it still holds what the command wrote. **Why:** `BUG-327`. | **substantive** |
+> | 2026-12-29 | Bumped to `0.102`. A command syncs each folder it renamed a file in, once, before its report, and names one that cannot be synced in a `folder-not-synced` notice. **Why:** `BUG-328`: the file was synced and its rename was not. | **substantive** |
+> | 2026-12-29 | Bumped to `0.103`. The sync covers removals and the folders a command makes. A folder is named when any sync of it failed, and not where the file system has no folder sync. Names the commands it does not cover. **Why:** the review of `BUG-328`. | **substantive** |
+> | 2026-12-29 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.104 by this merge, the next number above the higher side's 0.103, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.103 and 0.102, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

@@ -98,6 +98,10 @@ struct Case {
     /// are made.
     #[serde(default)]
     left_out: Vec<String>,
+    /// Folders the invocation can write and enter but not open, so urzua cannot
+    /// sync them. Needs a user the permission bits bind.
+    #[serde(default)]
+    write_only: Vec<String>,
     /// Run in a `--depth 1` clone of the corpus repository once `commits` are
     /// made, so a case can assert how a truncated history is reported.
     #[serde(default)]
@@ -457,6 +461,25 @@ impl Drop for TempDir {
     }
 }
 
+/// Folders taken out of reach for one run, opened again on every exit path so
+/// the repository around them can be removed.
+struct WriteOnly(Vec<PathBuf>);
+
+impl WriteOnly {
+    fn set(&self, mode: u32) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        self.0
+            .iter()
+            .try_for_each(|d| std::fs::set_permissions(d, std::fs::Permissions::from_mode(mode)))
+    }
+}
+
+impl Drop for WriteOnly {
+    fn drop(&mut self) {
+        let _ = self.set(0o755);
+    }
+}
+
 type SharedRun = std::sync::Arc<std::sync::OnceLock<(Option<i32>, String)>>;
 
 fn repo_runs() -> &'static std::sync::Mutex<std::collections::HashMap<String, SharedRun>> {
@@ -483,6 +506,9 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         return Err(
             "a case cannot be both shallow and merge: a depth-1 clone has no merge state".into(),
         );
+    }
+    if !case.write_only.is_empty() && !common::permission_test_can_run(&case.id) {
+        return Ok(Vec::new());
     }
     let (cwd, temp) = if case.corpus == "@repo" {
         (repo_root(), None)
@@ -639,6 +665,8 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
         }
         written_config = Some(TempFile(path));
     }
+    let write_only = WriteOnly(case.write_only.iter().map(|d| cwd.join(d)).collect());
+    write_only.set(0o300).map_err(|e| e.to_string())?;
     let out: (Option<i32>, String) = if shared {
         let cell = repo_runs().lock().unwrap().entry(key).or_default().clone();
         cell.get_or_init(|| match run_case(&invocation) {
@@ -656,6 +684,7 @@ fn evaluate(case: &Case, corpus_dir: &Path, mutate: Option<&str>) -> Result<Vec<
             String::from_utf8_lossy(&o.stdout).to_string(),
         )
     };
+    drop(write_only);
     drop(temp);
     drop(written_config);
     if mutate.is_some() && out.0 == Some(2) && case.expect_exit != 2 {

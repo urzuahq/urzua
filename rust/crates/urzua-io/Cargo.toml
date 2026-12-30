@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Turned on by `urzua-cli`'s feature of the same name, so only by `cargo test`.
+[features]
+test-seams = []
+
 [dependencies]
 thiserror = { workspace = true }
 sha2 = "0.10"
