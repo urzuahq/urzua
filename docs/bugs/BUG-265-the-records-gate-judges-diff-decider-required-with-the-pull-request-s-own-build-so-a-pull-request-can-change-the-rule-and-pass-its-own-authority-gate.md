@@ -38,7 +38,7 @@ Nothing ran the rule from a build the pull request could not change.
 ## References
 
 - The fix is a CI change under `.github/`, a protected path, so it arrives as a patch the
-  maintainer applies: a job, first `authority-base` in `ci.yml` and since 2026-12-16 the `decider gate`
+  maintainer applies: a job, first `authority-base` in `ci.yml` and since 2026-12-22 the `decider gate`
   of `.github/workflows/decider.yml`, a required check of its own, that on a pull request
   and in a merge queue builds urzua from the base branch, loads the base branch's
   `.urzua/config.yaml`, and runs `check --base origin/<base> --rules diff.decider-required
@@ -84,3 +84,4 @@ Nothing ran the rule from a build the pull request could not change.
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `.github/workflows/ci.yml` 949b97b74ac3 -> a023f610d538. Reason: checks.yml, ci.yml and full.yml: only the platform SHA moved, v0.11.1 (agent-cli-contract v0.11.2) to v0.11.8; no job, trigger, step or input changed. The final gate is stricter by one case, a pull request into a branch other than the default one. What this record claims of the file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-30 | The fix's text names the job that judges today, `decider gate` in `decider.yml`, and the pin follows it. **Why:** the job moved on 2026-12-16 and the text and pin did not; found by reading finished records before release 0.5.5. | **structural** |
 > | 2026-12-30 | Pin moved to another locator (attested by beauwilliams, identity: gh-verified, actor: agent): `code:.github/workflows/ci.yml`@sha256:a023f610d5389bf006b9223becef574c5b13f6f6907ddf1c92f0ff8cb90aea02 -> `code:.github/workflows/decider.yml`@sha256:c60f2460cb54fbf206c151a46fcb2e8447835988385aa922e83545a40e1591ff. Reason: the job that judges diff.decider-required with the base branch's build is decider gate in decider.yml since 2026-12-16; ci.yml no longer holds it **Why:** the evidence a claim rests on changed and a person or agent attested why, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-30 | The text says the `decider gate` job judges since 2026-12-22, not 2026-12-16; the two rows above this one give the earlier date. **Why:** `decider.yml` reached `main` on 2026-12-22 with pull request 887, as `git log --first-parent` of that file shows. | **structural** |

@@ -64,13 +64,13 @@ fn twice(value: &str) -> String {
 }
 
 /// What a scenario changes in the configuration.
-struct Setup {
-    level: &'static str,
-    harness: &'static str,
-    editor: &'static str,
-    acceptance: &'static str,
-    protected: &'static str,
-    post: &'static str,
+struct Setup<'a> {
+    level: &'a str,
+    harness: &'a str,
+    editor: &'a str,
+    acceptance: &'a str,
+    protected: &'a str,
+    post: &'a str,
 }
 
 const PLAIN: Setup = Setup {
@@ -361,6 +361,31 @@ fn walk(p: &Planted) -> Vec<(&'static str, Value)> {
         let person = value["systemMessage"].as_str().unwrap_or_default();
         assert!(person.contains("exactly the content on"), "{value}");
         out.push(("gated change that matches the base, path", value));
+    }
+
+    // A base may be a revision expression, which can hold anything: this one finds
+    // the newest commit whose message has an `x`, which is `HEAD`.
+    let base = yaml(&format!("HEAD^{{/x|{}}}", p.raw));
+    for output in ["", ", output: {level: verbose}"] {
+        let post = format!("{{enabled: true, base: {base}{output}}}");
+        let setup = Setup {
+            post: &post,
+            ..PLAIN
+        };
+        let repo = Repo::new(&setup, &good);
+        let value = repo.after(|r| {
+            std::fs::write(r.root.join("ci/a.yml"), "b\n").unwrap();
+            r.commit();
+        });
+        let person = value["systemMessage"].as_str().unwrap_or_default();
+        assert!(person.contains("exactly the content on"), "{value}");
+        out.push(("gated change that matches the base, base", value));
+
+        let repo = Repo::new(&setup, &good);
+        let value = repo.after(|r| std::fs::write(r.root.join("ci/a.yml"), "b\n").unwrap());
+        let person = value["systemMessage"].as_str().unwrap_or_default();
+        assert!(person.contains("is not the one on"), "{value}");
+        out.push(("gated change that differs from the base, base", value));
     }
 
     let repo = Repo::new(&PLAIN, &good);

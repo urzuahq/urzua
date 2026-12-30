@@ -972,7 +972,10 @@ impl Gates {
             return " (the post-command comparison rule changed in this command, so nothing was compared with the base)".to_string();
         }
         match &self.unresolved {
-            None => format!(", and their content is not the one on {}", self.base),
+            None => format!(
+                ", and their content is not the one on {}",
+                one_line(&self.base)
+            ),
             Some(why) => format!(" ({})", one_line(why)),
         }
     }
@@ -984,21 +987,17 @@ impl Gates {
         if n == 0 {
             return None;
         }
+        let base = one_line(&self.base);
         Some(if self.local {
             format!(
-                "{P}: {n} gated change(s) match {}, which proves nothing; a decider must make or approve them, and the person has been told.",
-                self.base
+                "{P}: {n} gated change(s) match {base}, which proves nothing; a decider must make or approve them, and the person has been told."
             )
         } else if self.level == FindingSeverity::Error {
             format!(
-                "{P}: {n} gated change(s) match {}; a decider must make or approve them, and the person has been told.",
-                self.base
+                "{P}: {n} gated change(s) match {base}; a decider must make or approve them, and the person has been told."
             )
         } else {
-            format!(
-                "{P}: {n} gated change(s) match {}; nothing to do.",
-                self.base
-            )
+            format!("{P}: {n} gated change(s) match {base}; nothing to do.")
         })
     }
 
@@ -1061,15 +1060,14 @@ impl Gates {
         } else {
             "; nothing needs doing for them"
         };
+        let base = one_line(&self.base);
         Some(if alone {
             format!(
-                "{P} {level}: the command changed {n} gated path(s) ({names}), and each now holds exactly the content on {}{tail}.",
-                self.base
+                "{P} {level}: the command changed {n} gated path(s) ({names}), and each now holds exactly the content on {base}{tail}."
             )
         } else {
             format!(
-                "{level}: {n} other gated path(s) ({names}) now hold exactly the content on {}{tail}.",
-                self.base
+                "{level}: {n} other gated path(s) ({names}) now hold exactly the content on {base}{tail}."
             )
         })
     }
