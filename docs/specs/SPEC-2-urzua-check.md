@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.247'
+Version: '0.249'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -1647,8 +1647,14 @@ written gains one row in its log, of the type's `tool_class`, naming the attesta
 status, each edit and the reason. A type that requires a revision log refuses a record without one; one declared
 `revision_log: {required: false}` takes the edits alone where it has no log, and a notice names it (`SPEC-8`). The records are read under the write lock, both
 new texts are computed, read back and planned again before either file is touched (an edit YAML would read otherwise
-is refused; a comment after a value is kept), and NEW is written before OLD. When a write fails the other is put back; one that cannot be put back is
-`partial-failure`, exit 1, and named in `failed`.
+is refused; a comment after a value is kept), and NEW is written before OLD. Both records are first
+compared with the text the plan was made from, and each write reads its file again: nothing is written over a file that
+changed. When a write is not made, the one before it is put back, but only where its file still holds exactly what this
+command wrote. After the last write each written file is read again. A record that is not put back, or that no longer holds
+every line the command added, is left as it is: the run is `partial-failure`, exit 1, `failed` names the record and what
+to do, and `writes` lists only edits the files hold. Other programs do not take the write lock, so an edit saved between
+a read and the write after it is still lost, and a save after the last read is not seen: the checks narrow the gap and
+do not close it (`BUG-327`).
 
 **Gates.** A status gate on the superseded status, or a path gate on either file, is met as a path gate is met by
 `fix` (`SPEC-8`): `--actor human` under a `gh`-verified login in the gate's group. Anyone else's `--apply` is
@@ -1671,6 +1677,8 @@ this command does for the decider, because the move is their decision and not a 
 | The two are one record, a record is unknown or its id is shared, its header cannot be read, or its status is not declared | `usage` |
 | A link field holds text that names no record, or an edit would not read back | `usage` |
 | An `authority` gate reserves the write (`--apply` only) | `usage` |
+| The two are one file, reached through a symbolic link, whatever `identity.record-symlink-escapes` says; the second write would replace the first. Hard-linked records are not refused: each write makes a file of its own | `environment` |
+| A record changed after the command read it (`--apply` only) | `environment` |
 | Either record still has the conflict markers a merge left in it; `next_action` is `urzua fix --conflicts` | `environment` |
 
 ## Exit codes
@@ -2184,4 +2192,6 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-25 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` db61ab8776e1 -> 706102aad40f. Reason: check.rs: a refusal gives each reason once with five files named, and the notice of a replaced record directory is worked out from the deleted paths without asking git; the stages and the rules are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 706102aad40f -> 692d980fa50e. Reason: check.rs: the corpus a proposed record is judged in is kept (JudgedCorpus) and can judge another text of the same record, so open_session puts the proposal in through Opened::propose, run_opened borrows what it judges instead of taking it, and the run of a proposal with its scope index is a function of its own. Read whole; no rule, output or exit code changes, and what this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-28 | Bumped to `0.247`. `supersede --apply` writes its row into a log that is there where the type declares `required: false`, and names each record written without one. **Why:** `BUG-325`. | **substantive** |
+> | 2026-12-29 | Bumped to `0.248`. `supersede --apply` reads each file again before it writes or puts one back, leaves a record that changed, and lists in `writes` only what is left written; two records that are one file are refused. **Why:** `BUG-327`: an undo overwrote another program's edit, and two names of one file were both reported `applied`. | **substantive** |
+> | 2026-12-29 | Bumped to `0.249`. `supersede --apply` refuses a record that changed since the plan was made, reads both files again after the last write and is `partial-failure` where a record lost an edit, and lists in `writes` only edits the files hold. **Why:** the review of the fix of `BUG-327`: a stale save was still reported `applied`. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 692d980fa50e -> 47098eee1adc. Reason: check.rs: a run over the repository adds the temporary-tracked notice when git tracks a stopped command's temporary file; the rules, findings and exit codes are unchanged (BUG-329). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
