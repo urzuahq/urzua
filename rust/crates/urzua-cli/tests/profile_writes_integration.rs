@@ -1,7 +1,8 @@
 //! `MILE-267`: a record `urzua new` makes from a built-in profile takes the
 //! commands that write records. The profiles come from the binary's own list,
 //! so one added later is held to this with no edit here. A profile need not ship
-//! a log to pass: `init` then writes that its type requires none.
+//! a log to pass: `init` then writes that its type requires none, and the profile
+//! is named in `WITHOUT_LOG`.
 //!
 //! Verifies: SPEC-5, SPEC-8
 
@@ -162,6 +163,23 @@ fn a_record_from_every_built_in_profile_takes_fix_apply_with_no_hand_edit() {
         }
     }
     assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// The built-in profiles that ship without a revision log on purpose.
+const WITHOUT_LOG: [&str; 2] = ["command", "skill"];
+
+#[test]
+fn the_built_in_profiles_that_ship_without_a_revision_log_are_the_named_ones() {
+    let mut without = built_in_profiles();
+    without.retain(|p| !fixture(p).text().contains(LOG));
+    without.sort();
+    assert_eq!(
+        without, WITHOUT_LOG,
+        "the built-in profiles with no revision log (left) are not the ones named in WITHOUT_LOG \
+         (right). For a profile only on the left, decide whether its records need a history of \
+         changes: if they do, give its template a revision log with a first row; if they don't, \
+         add it to WITHOUT_LOG. Remove a profile only on the right."
+    );
 }
 
 /// The records a report says took no row because they have no log.
