@@ -4,6 +4,24 @@ All notable changes to `urzua` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/). Written for the person installing it — what changed
 for you — not a commit dump.
 
+## 0.5.5 (2026-12-30)
+
+### Fixes
+
+#### A command that replaces or removes files (`fix`, `reverify`, `supersede`, `migrate`, `index`, `init`, `refs refresh`, `harness install`, `update` and `uninstall`, `hooks install` and `uninstall`) syncs the folders it changed before it prints its report. Until now it synced each file and not the folder, so a change reported as done could be missing after a power cut. A trace showed the missing step; no lost change is known. Each folder is synced once at the end: `migrate ids --apply` over 3000 records in three folders takes the same time as before, and longer only where there are very many folders. `new` and `waive` do not do this for the file they create, nor `board` and `roadmap --format html` for their page.
+
+If a folder cannot be synced, the report names it in a new `folder-not-synced` warning. The files are in place then, so the status and the exit code do not change. A file system that has no folder sync gives no warning.
+
+#### When a command that writes records was killed, the next one says what happened. The lock file `.urzua/cache/fix.lock` now records the command, its process id, when it started and when it took the lock. The refusal gives them and says whether that process still runs. If it does not, it says to look at what was written, remove the file, and run the command again for what is missing. Until now it said only that another `urzua fix --apply` may be running, whichever command it was. A lock left by an older urzua gets its own message. No command removes another's lock, and one that finds a lock just released takes it instead of refusing.
+
+A temporary file that a killed command left beside a record is removed by the next locked command that writes in that folder, and named in a `temporary-removed` notice. It is removed only when its process is certainly gone, which only Linux can tell. `check` warns with `temporary-tracked` when git tracks or has staged such a file.
+
+#### `urzua supersede --apply` no longer overwrites an edit another program saves while it runs, as far as it can see one. It writes two records and puts the first back when the second cannot be written. It now does that only where the first still holds what it wrote. Otherwise it leaves that record as it is, exits 1 with `partial-failure`, and says which record is changed and what to do; before, it overwrote the edit and said "neither record is changed". A record that changed after the command read it is refused, not overwritten. If another program saves over a record after it was written and takes the command's edits out, the run is `partial-failure` and names that record; before, it said `applied`. An edit saved in the moment between a check and the write is still lost, and a save after the command's last look at the files is not seen.
+
+Two records that are one file, one a symbolic link to the other, are refused even with `identity.record-symlink-escapes: off`. Before, both writes were reported `applied` and the record said it was replaced by itself.
+
+On `partial-failure`, `writes` now lists only edits the files hold, where it listed those of both records.
+
 ## 0.5.4 (2026-12-29)
 
 ### Fixes
