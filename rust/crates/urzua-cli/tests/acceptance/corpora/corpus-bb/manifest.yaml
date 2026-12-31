@@ -1,0 +1,18 @@
+# Synthetic corpus: lines that look like a code fence and open no code block.
+corpus: corpus-bb
+fixtures:
+  - path: records/ADR-0001-sample-heading.md
+    irregularity: >-
+      no title; a line starting with an inline span of three backticks stands before a real code
+      block whose sample holds a `# ` line.
+  - path: records/ADR-0002-title-after-indented-fence.md
+    irregularity: >-
+      a fence indented four spaces, which opens no block, before a title whose number is not the
+      filename's.
+  - path: records/ADR-0004-citation-after-span.md
+    irregularity: >-
+      a dangling citation and the revision log below a line starting with an inline span of three
+      backticks.
+  - path: .urzua/config.yaml
+    irregularity: >-
+      the config the corpus is validated under; not a record.

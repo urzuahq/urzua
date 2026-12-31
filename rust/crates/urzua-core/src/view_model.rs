@@ -842,23 +842,12 @@ fn compute_in_scope(input: &ViewInput<'_>) -> ViewModel {
 /// outside fenced code.
 pub fn checkbox_counts(content: &str) -> (usize, usize) {
     let (mut ticked, mut unticked) = (0, 0);
-    let mut fence: Option<char> = None;
+    let mut fences = crate::section::Fences::default();
     for line in content.lines() {
+        if !fences.is_prose(line) {
+            continue;
+        }
         let trimmed = line.trim_start();
-        if let Some(marker) = ['`', '~']
-            .into_iter()
-            .find(|m| trimmed.starts_with([*m; 3]))
-        {
-            fence = match fence {
-                Some(open) if open == marker => None,
-                None => Some(marker),
-                other => other,
-            };
-            continue;
-        }
-        if fence.is_some() {
-            continue;
-        }
         let item = trimmed
             .strip_prefix(['-', '*', '+'])
             .filter(|rest| rest.starts_with(' '))
@@ -886,6 +875,18 @@ mod tests {
     fn checkbox_lines_are_counted_outside_fences() {
         let text = "- [x] one\n- [ ] two\n* [X] three\n+ [ ] four\n- [ ]no space\n- plain\n```\n- [ ] in a fence\n```\n  - [x] nested\n";
         assert_eq!(checkbox_counts(text), (3, 2));
+    }
+
+    #[test]
+    fn a_checkbox_after_a_line_that_opens_no_code_block_is_counted() {
+        for not_a_fence in ["```urzua check``` runs it.", "    ```", "\t```"] {
+            let text = format!("{not_a_fence}\n\n- [x] one\n- [ ] two\n");
+            assert_eq!(checkbox_counts(&text), (1, 1), "{not_a_fence:?}");
+        }
+        assert_eq!(
+            checkbox_counts("1. step\n\n    ```\n    - [ ] sample\n    ```\n- [x] one\n"),
+            (1, 0)
+        );
     }
 
     #[test]

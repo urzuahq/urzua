@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.249'
+Version: '0.250'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -418,6 +418,14 @@ Status applicability is part of the declaration rather than an `if` inside each 
 legitimately hold a number without stating a decision — a tombstone (RFC-13) — and a check that
 presupposes a decision is not wrong, it is *scoped*. A corpus that cannot express that forces its
 records to invent content or its linters to be switched off.
+
+### Code blocks in a record
+
+Every rule that skips fenced code reads a fence the same way (`BUG-332`), as CommonMark does: three or more backticks or
+tildes open a block, and a backtick fence's info string holds no backtick, so a line starting with an inline span of
+three backticks opens nothing. A block closes on a run of the same character, at least as long, with nothing after it.
+A fence indented by four columns or more (a tab goes to the next multiple of four) is code too, in a list item or
+outside one, but ends at the first line indented too little to belong to it.
 
 ### Rules that are on by default
 
@@ -2195,3 +2203,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-29 | Bumped to `0.248`. `supersede --apply` reads each file again before it writes or puts one back, leaves a record that changed, and lists in `writes` only what is left written; two records that are one file are refused. **Why:** `BUG-327`: an undo overwrote another program's edit, and two names of one file were both reported `applied`. | **substantive** |
 > | 2026-12-29 | Bumped to `0.249`. `supersede --apply` refuses a record that changed since the plan was made, reads both files again after the last write and is `partial-failure` where a record lost an edit, and lists in `writes` only edits the files hold. **Why:** the review of the fix of `BUG-327`: a stale save was still reported `applied`. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 692d980fa50e -> 47098eee1adc. Reason: check.rs: a run over the repository adds the temporary-tracked notice when git tracks a stopped command's temporary file; the rules, findings and exit codes are unchanged (BUG-329). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-31 | Bumped to `0.250`. Adds "Code blocks in a record": every rule reads a fence the same way, and an inline span of three backticks or a fence indented by four columns opens no block that runs on. **Why:** `BUG-332`: such a line hid a title, a revision log or a citation after it. | **substantive** |

@@ -5,7 +5,7 @@
 
 use crate::config::{RevisionLogId, RevisionLogShape};
 use crate::line_edit::LineDoc;
-use crate::rules::Fences;
+use crate::section::{unquoted, Fences};
 
 /// What an evidence write does about the record's revision log.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,7 +180,7 @@ fn body_headings(content: &str) -> Body {
     let mut opened = None;
     for (i, line) in lines.iter().enumerate().skip(start) {
         let was_open = fences.is_open();
-        if !fences.is_prose(line) {
+        if !fences.is_prose(unquoted(line)) {
             if !was_open && fences.is_open() {
                 opened = Some(i + 1);
             }

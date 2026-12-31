@@ -1,0 +1,18 @@
+schema_version: 2
+record_types:
+  adr:
+    dir: records
+    prefix: ADR
+    required_fields: [Status]
+    header_shape: yaml-frontmatter
+    pointer_fields: []
+    narrative_fields: []
+    statuses:
+      values: [Proposed, Accepted]
+      success: [Accepted]
+    revision_log: {required: true}
+rules:
+  header.required-fields: error
+  filename.title-consistency: error
+  citation.resolution: error
+  revision-log.change-class-required: error

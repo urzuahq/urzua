@@ -56,7 +56,7 @@ pub fn parse_sections_to_depth(body: &str, first_line: usize, depth: u8) -> Vec<
     let mut sections: Vec<Section> = Vec::new();
     // Indexes of the sections still open, shallowest first.
     let mut open: Vec<usize> = Vec::new();
-    let mut fence: Option<Fence> = None;
+    let mut fences = Fences::default();
     let mut in_comment = false;
     for (i, raw) in lines.iter().enumerate() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
@@ -66,12 +66,7 @@ pub fn parse_sections_to_depth(body: &str, first_line: usize, depth: u8) -> Vec<
             // Everything up to the closing `-->` is comment text, a `##` line
             // included.
             in_comment = still_in_comment(line, true);
-        } else if let Some(f) = fence {
-            if f.is_closed_by(line) {
-                fence = None;
-            }
-        } else if let Some(f) = Fence::opening(line) {
-            fence = Some(f);
+        } else if !fences.is_prose(line) {
         } else if let Some(unclosed) = html_comment_opening(line) {
             in_comment = unclosed;
         } else {
@@ -125,32 +120,97 @@ fn still_in_comment(mut rest: &str, mut inside: bool) -> bool {
     }
 }
 
-/// An open fenced code block: the marker character and its run length.
-#[derive(Clone, Copy)]
+/// Fenced code blocks, read line by line as CommonMark reads them, so every
+/// reader of a record's structure skips the same lines. A fence opens on three
+/// or more backticks or tildes, and a backtick fence's info string holds no
+/// backtick (`` ```urzua check``` runs `` is prose). It closes on a run of the
+/// same character at least as long with nothing after it.
+///
+/// A fence indented four or more columns is a block only inside a list item, or
+/// a line of indented code: either way it ends at the first line indented too
+/// little to belong to it, so it never takes the lines after it.
+#[derive(Debug, Default)]
+pub(crate) struct Fences {
+    open: Option<Fence>,
+}
+
+impl Fences {
+    /// Whether `line`, read next, is outside every fence and not a fence line.
+    pub(crate) fn is_prose(&mut self, line: &str) -> bool {
+        if let Some(open) = self.open {
+            if open.holds(line) {
+                if open.is_closed_by(line) {
+                    self.open = None;
+                }
+                return false;
+            }
+        }
+        self.open = Fence::opening(line);
+        self.open.is_none()
+    }
+
+    /// Whether the lines read so far end inside a fence.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+}
+
+/// An open fenced code block: the marker character, its run length and its indent.
+#[derive(Debug, Clone, Copy)]
 struct Fence {
     marker: char,
     len: usize,
+    indent: usize,
 }
 
 impl Fence {
     fn opening(line: &str) -> Option<Fence> {
-        let rest = indented_at_most_three(line)?;
+        let (indent, rest) = indented(line);
         let marker = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
         let len = rest.chars().take_while(|c| *c == marker).count();
-        // An info string after a backtick fence may not itself contain one.
         if len < 3 || (marker == '`' && rest[len..].contains('`')) {
             return None;
         }
-        Some(Fence { marker, len })
+        Some(Fence {
+            marker,
+            len,
+            indent,
+        })
+    }
+
+    fn holds(self, line: &str) -> bool {
+        let (indent, rest) = indented(line);
+        self.indent < 4 || rest.trim().is_empty() || indent + 3 >= self.indent
     }
 
     fn is_closed_by(self, line: &str) -> bool {
-        let Some(rest) = indented_at_most_three(line) else {
-            return false;
-        };
+        let (indent, rest) = indented(line);
         let run = rest.chars().take_while(|c| *c == self.marker).count();
-        run >= self.len && rest[run..].trim().is_empty()
+        (indent < 4 || self.indent >= 4) && run >= self.len && rest[run..].trim().is_empty()
     }
+}
+
+/// The columns `line` is indented by, a tab going to the next multiple of four,
+/// and the text after them.
+fn indented(line: &str) -> (usize, &str) {
+    let mut width = 0;
+    for (at, c) in line.char_indices() {
+        match c {
+            ' ' => width += 1,
+            '\t' => width += 4 - width % 4,
+            _ => return (width, &line[at..]),
+        }
+    }
+    (width, "")
+}
+
+/// `line` without its blockquote marks, each with the one space that belongs to it.
+pub(crate) fn unquoted(line: &str) -> &str {
+    let mut rest = line;
+    while let Some(quoted) = indented_at_most_three(rest).and_then(|r| r.strip_prefix('>')) {
+        rest = quoted.strip_prefix(' ').unwrap_or(quoted);
+    }
+    rest
 }
 
 /// `line` without its leading spaces, or `None` when it has four or more
@@ -339,6 +399,60 @@ mod tests {
         assert_eq!(s.len(), 1, "a #### is beyond depth 2 (levels 2..=3)");
         let s = tree("## A\n#### Deep\n", 3);
         assert_eq!(s[1], (4, "Deep".into(), Some(0), 2, 2));
+    }
+
+    fn prose(text: &str) -> Vec<bool> {
+        let mut f = Fences::default();
+        text.lines().map(|l| f.is_prose(l)).collect()
+    }
+
+    #[test]
+    fn a_shorter_fence_inside_a_longer_one_does_not_close_it() {
+        assert_eq!(
+            prose("````\n```\n# x\n````\n# y"),
+            [false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn a_fence_line_with_an_info_string_does_not_close_a_fence() {
+        assert_eq!(
+            prose("```\n```rust\n# x\n```\n# y"),
+            [false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn a_line_that_starts_with_an_inline_span_of_three_backticks_opens_nothing() {
+        assert_eq!(prose("```urzua check``` runs it.\nx"), [true, true]);
+        assert_eq!(prose("~~~ a `b` ~~~\nx"), [false, false]);
+    }
+
+    #[test]
+    fn an_indented_fence_ends_with_the_lines_indented_under_it() {
+        for indent in ["    ", "\t", " \t"] {
+            assert_eq!(
+                prose(&format!("{indent}```\n{indent}x\n\n{indent}y\nz")),
+                [false, false, false, false, true],
+                "{indent:?}"
+            );
+            assert_eq!(
+                prose(&format!("{indent}```\n{indent}x\n{indent}```\n{indent}y")),
+                [false, false, false, true],
+                "{indent:?}"
+            );
+        }
+        assert_eq!(
+            prose("   ```\nx\n    ```\n   ```\ny")[1..],
+            [false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn blockquote_marks_are_taken_off_with_the_space_that_belongs_to_them() {
+        assert_eq!(unquoted("> > ```"), "```");
+        assert_eq!(unquoted(">     x"), "    x");
+        assert_eq!(unquoted("    > x"), "    > x");
     }
 
     #[test]
