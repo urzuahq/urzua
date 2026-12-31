@@ -442,7 +442,7 @@ follows is hidden until the next closing line, or until the list item around the
 
 | Shape | Why it stays |
 |---|---|
-| A closing line four or more columns to the right of the opening line, or of the margin for a fence in no list item | It may be a line of the sample. 0.5.6 closed there for the title and the revision log only. |
+| A closing line four or more columns to the right of the opening line, or of the margin for a fence in no list item | It may be a line of the sample. 0.5.6 closed there for some readers, among them the title, the revision log and paths under References. |
 | A fence in no list item indented by four columns or more, with content and closing line further left | The first line is indented code, which opens no block; the closing line then opens one. |
 | Content too far left for its list item, then a line of fence marks that is too short or has text after it | That line is no closing line, and outside the fence it can open a block. |
 | A fence in a list item that nobody closed, opened less than four columns in, then another item, then a whole block | The block's first line may be the closing line, as 0.5.6 read it. |
