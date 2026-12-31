@@ -725,6 +725,8 @@ pub fn status_done_items_shape(
                 }
             }
             for issue in &items.issues {
+                let item = issue.item.and_then(|n| items.items.get(n - 1));
+                let text = item.map_or(&issue.text, |i| &i.text);
                 let place = issue.item.map_or(String::new(), |n| format!("item {n}: "));
                 findings.push(
                     Finding::new(
@@ -736,7 +738,8 @@ pub fn status_done_items_shape(
                             .line(issue.line),
                         format!("{place}{}", issue.message),
                     )
-                    .at(issue.line),
+                    .at(issue.line)
+                    .known_by([format!("{text}\n{}", issue.message)]),
                 );
             }
             Outcome::Examined
@@ -829,7 +832,8 @@ pub fn status_waived_item_stale(
                                 waiver.category
                             ),
                         )
-                        .at(waiver.line),
+                        .at(waiver.line)
+                        .known_by([format!("{}\n{message}", standing.text)]),
                     );
                 }
             }

@@ -106,15 +106,18 @@ fn judge_change_class(
     let declared_columns = shape.class_column.is_some() || shape.date_column.is_some();
     for entry in log.entries {
         if declared_columns && entry.cells > log.layout.width {
-            findings.push(change_class_finding(
-                record,
-                Some(entry.line),
-                ActionSource::new("change-class-missing").section(id.name()),
-                format!(
-                    "revision log row at line {} has {} cells but the header has {}; a pipe inside a cell must be written \\| (the declared columns cannot be placed in this row)",
-                    entry.line, entry.cells, log.layout.width
-                ),
-            ));
+            findings.push(
+                change_class_finding(
+                    record,
+                    Some(entry.line),
+                    ActionSource::new("change-class-missing").section(id.name()),
+                    format!(
+                        "revision log row at line {} has {} cells but the header has {}; a pipe inside a cell must be written \\| (the declared columns cannot be placed in this row)",
+                        entry.line, entry.cells, log.layout.width
+                    ),
+                )
+                .known_by([format!("{} cells: {}", entry.cells, entry.row)]),
+            );
             continue;
         }
         let class = strip_emphasis(&entry.change_class);

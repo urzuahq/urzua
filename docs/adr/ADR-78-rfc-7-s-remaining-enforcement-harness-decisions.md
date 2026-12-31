@@ -266,6 +266,17 @@ pointer, which is this repository's own change and can sit at a gated or protect
 `--ignore-submodules=dirty` instead: it compares the pointer and does not look inside the submodule, so a broken
 submodule gitfile still does not fail the check and a moved pointer is still reported.
 
+## Amendment (2026-12-31): which errors count as already on disk
+
+*Status of this amendment: drafted by an agent with the fix of `BUG-331`, pending maintainer review. `Status` stays
+`Accepted` and the Decision text above is unchanged.*
+
+The amendment of 2026-11-05 told a new error from an old one by its rule and message alone. This one replaces that.
+
+An error counts as already on disk, and so does not block under `block_on: introduced`, while the copy before the edit
+has at least as many errors of the same rule with the same message or, for the rules that `SPEC-24` lists under "Which
+findings are new", with the same text. Every other error is new and blocks.
+
 ## References
 
 - `RFC-7` -- the enforcement harness; sections 2 to 6 and its open questions.
@@ -291,3 +302,4 @@ submodule gitfile still does not fail the check and a moved pointer is still rep
 > | 2026-12-14 | Amendment added: the editor hook's output is set by `editor-hook.output`, `short` by default (one pass line, warnings one line each to the agent alone, no skipped-rule list); item 2's "a warning is shown" becomes the default; blocks and unjudged edits are never hidden. **Why:** the maintainer's direction, relayed by the central session on 2026-12-14 (ref 3664): "short by default, configurable" (`MILE-426`); text pending maintainer review. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |
 > | 2026-12-14 | Amendment added: the post-command check judges through the governed repository with `git status --ignore-submodules`, so a shell inside a broken submodule is judged, and an unjudged reason (and the file-cap note) is said once per session per cause, shaped by `post-command.output` (`short` by default); a gated change is always reported. **Why:** the maintainer's direction relayed by the central session on 2026-12-14 (ref 3712): "configurable, but correct by default"; #854. | **substantive** |
 > | 2026-12-14 | Amendment added: a submodule's pointer is still compared (`--ignore-submodules=dirty`, not `all`), so an uncommitted pointer move at a gated or protected path is reported; it narrows the amendment above. **Why:** review of #854. | **substantive** |
+> | 2026-12-31 | Amendment added: which errors count as already on disk, where the amendment of 2026-11-05 compares by rule and message. **Why:** `BUG-331`: a new error could pass for an old one; text pending maintainer review. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |
