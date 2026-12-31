@@ -736,7 +736,8 @@ pub fn status_done_items_shape(
                             .line(issue.line),
                         format!("{place}{}", issue.message),
                     )
-                    .at(issue.line),
+                    .at(issue.line)
+                    .known_by([issue.message.clone()]),
                 );
             }
             Outcome::Examined
@@ -829,7 +830,8 @@ pub fn status_waived_item_stale(
                                 waiver.category
                             ),
                         )
-                        .at(waiver.line),
+                        .at(waiver.line)
+                        .known_by([format!("{}\n{message}", standing.text)]),
                     );
                 }
             }

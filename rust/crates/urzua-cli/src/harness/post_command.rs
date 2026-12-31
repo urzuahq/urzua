@@ -46,12 +46,14 @@ use std::process::ExitCode;
 
 use serde::{Deserialize, Serialize};
 use urzua_core::config::Config;
-use urzua_core::report::{CheckReport, Finding, FindingSeverity, Notice, Report, ReportStatus};
+use urzua_core::report::{
+    edited_lines, introduced, CheckReport, Finding, FindingSeverity, Notice, Report, ReportStatus,
+};
 use urzua_io::git::GitRun;
 
 use super::gate::GateEvent;
 use super::receipt::one_line;
-use super::run::{key, live, to_json};
+use super::run::{live, to_json};
 use crate::commands::check::{check_paths, judge_proposed};
 use crate::emit_verdict;
 use crate::session::Workspace;
@@ -2271,21 +2273,26 @@ fn partition_by_head<'a>(
     all: &[&'a Finding],
     base: &str,
 ) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
-    let mut baselines: BTreeMap<PathBuf, HashSet<String>> = BTreeMap::new();
-    let files: HashSet<PathBuf> = all.iter().map(|f| f.file.clone()).collect();
-    for file in files {
-        let Some(text) = head_text(&file, base) else {
+    let mut by_file: BTreeMap<&Path, Vec<&'a Finding>> = BTreeMap::new();
+    for f in all {
+        by_file.entry(&f.file).or_default().push(f);
+    }
+    let mut old: Vec<&Finding> = Vec::new();
+    for (file, findings) in by_file {
+        let Some(text) = head_text(file, base) else {
             continue;
         };
-        if let Ok(r) = judge_proposed(config.clone(), file.clone(), text) {
+        let now = std::fs::read_to_string(file).unwrap_or_default();
+        let edited = edited_lines(&text, &now);
+        if let Ok(r) = judge_proposed(config.clone(), file.to_path_buf(), text) {
             if matches!(r.status, ReportStatus::Ok | ReportStatus::FindingsPresent) {
-                baselines.insert(file, live(&r).into_iter().map(key).collect());
+                old.extend(introduced(&findings, &live(&r), &edited).1);
             }
         }
     }
     all.iter()
         .copied()
-        .partition(|f| baselines.get(&f.file).is_some_and(|b| b.contains(&key(f))))
+        .partition(|f| old.iter().any(|o| std::ptr::eq(*o, *f)))
 }
 
 fn head_text(rel: &Path, base: &str) -> Option<String> {

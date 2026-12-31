@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.108'
+Version: '0.109'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -158,7 +158,7 @@ proposed full content and the record path (absolute or repo-relative); stdout is
 rule of its own: it reports the findings of the enabled rules.
 
 - `block`: by default (`block_on: introduced`, `SPEC-3`), an unwaived error finding the edit introduced. An error is introduced when the record as it
-  is on disk, judged the same way, does not already report it (same rule and message). The message
+  is on disk, judged the same way, does not already report it (`SPEC-24`, "Which findings are new"). The message
   lists each as `file:line: [rule] message`. A `run-command` suggested action's command is shown only for an error already on disk or a warning, never for one this edit introduced, since the command repairs the record on disk and answers `matched no pending repair` for a proposed edit.
   An error already on disk is listed as "Already failing on disk", not blocked, so the edit that fixes
   something else is not refused. A baseline that cannot be judged leaves every error introduced. With
@@ -1072,3 +1072,4 @@ asserted by test, not assumed by convention.
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.107`. This merge puts together the text of `BUG-327`, `BUG-328` and `BUG-329` on the lock and the write; the rows above state the versions their branches had. **Why:** the three were written side by side. | **structural** |
 > | 2026-12-29 | Bumped to `0.108`. The `temporary-tracked` notice says to make sure that no urzua command is running before the file is deleted. **Why:** it called every such file a stopped command's, and `git add -A` during a write can stage a running command's (`BUG-329`). | **substantive** |
+> | 2026-12-31 | Bumped to `0.109`. The record-edit hook's introduced error points to `SPEC-24` for what makes one new. **Why:** `BUG-331`: compared by rule and message, a new error with the message of an old one was let through. | **substantive** |

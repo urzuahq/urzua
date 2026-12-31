@@ -1,6 +1,7 @@
 use super::*;
 use crate::section::{parse_sections, Section};
 use regex::Regex;
+use std::collections::BTreeMap;
 
 /// `section.decided-body-changed` (`MILE-350`, `MILE-88`): a record whose status
 /// at the merge base was one its type declares decided (`decision_types`) has
@@ -57,8 +58,8 @@ pub fn section_decided_body_changed(
                 Verdict::Absent => Outcome::Absent,
                 Verdict::Unreadable => Outcome::Unreadable,
                 Verdict::Clean => Outcome::Examined,
-                Verdict::Changed(change) => {
-                    findings.push(finding(record, &change));
+                Verdict::Changed(first, known) => {
+                    findings.push(finding(record, &first).known_by(known));
                     Outcome::Examined
                 }
             }
@@ -81,13 +82,17 @@ enum Verdict {
     Absent,
     Unreadable,
     Clean,
-    Changed(Change),
+    /// The first change, and what each change is known by.
+    Changed(Change, Vec<String>),
 }
 
-/// The first change, in the current copy.
+/// A change, in the current copy.
 struct Change {
     line: usize,
     what: String,
+    /// Every word or row added or gone, of which `what` shows the first; empty
+    /// where `what` says it all. Undoing a part of a change only shortens it.
+    parts: Vec<String>,
 }
 
 fn finding(record: &Record, change: &Change) -> Finding {
@@ -134,8 +139,16 @@ fn judge(record: &Record, ctx: &Judging<'_>, now: &str, then: &str) -> Verdict {
     };
     let after = Doc::read(now, record.header.region, &now_log);
     let base = Doc::read(then, before.header.region, &then_log);
-    match first_change(ctx, &base, &after, &then_log, &now_log) {
-        Some(change) => Verdict::Changed(change),
+    let found = changes(ctx, &base, &after, &then_log, &now_log);
+    let known = found
+        .iter()
+        .flat_map(|c| match c.parts.as_slice() {
+            [] => vec![c.what.clone()],
+            parts => parts.to_vec(),
+        })
+        .collect();
+    match found.into_iter().min_by_key(|c| c.line) {
+        Some(first) => Verdict::Changed(first, known),
         None => Verdict::Clean,
     }
 }
@@ -264,13 +277,13 @@ fn is_separator_row(line: &str) -> bool {
             .all(|c| matches!(c, '|' | '-' | ':') || c.is_whitespace())
 }
 
-fn first_change(
+fn changes(
     ctx: &Judging<'_>,
     base: &Doc,
     now: &Doc,
     then_log: &LogRows,
     now_log: &LogRows,
-) -> Option<Change> {
+) -> Vec<Change> {
     let mut found: Vec<Change> = Vec::new();
     if let Some(change) = words_differ(
         &base.preamble,
@@ -290,6 +303,7 @@ fn first_change(
             found.push(Change {
                 line,
                 what: format!("the section `## {}` was removed or renamed", old.heading),
+                parts: Vec::new(),
             });
             continue;
         };
@@ -305,7 +319,7 @@ fn first_change(
         found.extend(unlisted(ctx, added));
     }
     found.extend(log_change(then_log, now_log, now.last_line));
-    found.into_iter().min_by_key(|c| c.line)
+    found
 }
 
 fn key(heading: &str) -> String {
@@ -322,6 +336,7 @@ fn unlisted(ctx: &Judging<'_>, added: &Part) -> Option<Change> {
                 added.heading,
                 ctx.opts.appendable_sections.join(", ")
             ),
+            parts: Vec::new(),
         })
 }
 
@@ -353,29 +368,60 @@ fn words_differ(old: &[Word], new: &[Word], section_line: usize, label: &str) ->
     Some(Change {
         line,
         what: format!("{label} changed: {} became {}", context(old), context(new)),
+        parts: parts(
+            label,
+            old.iter().map(|w| w.0.as_str()),
+            new.iter().map(|w| w.0.as_str()),
+        ),
     })
+}
+
+/// What `old` holds more often than `new`, and the reverse, each under `label`.
+fn parts<'a>(
+    label: &str,
+    old: impl Iterator<Item = &'a str>,
+    new: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut counts: BTreeMap<&str, i64> = BTreeMap::new();
+    new.for_each(|part| *counts.entry(part).or_default() += 1);
+    old.for_each(|part| *counts.entry(part).or_default() -= 1);
+    counts
+        .into_iter()
+        .flat_map(|(part, n)| {
+            let sign = if n < 0 { "gone" } else { "added" };
+            let one = format!("{label} {sign}: {part}");
+            std::iter::repeat_n(one, n.unsigned_abs() as usize)
+        })
+        .collect()
 }
 
 /// An existing revision-log row that changed or went, or a row added before
 /// the end of the log.
 fn log_change(then: &LogRows, now: &LogRows, last_line: usize) -> Option<Change> {
-    then.rows
+    let (i, _) = then
+        .rows
         .iter()
         .enumerate()
-        .find_map(|(i, (_, row))| match now.rows.get(i) {
-            Some((_, current)) if current == row => None,
-            Some((line, _)) => Some(Change {
-                line: *line,
-                what: format!(
-                    "revision-log row {} changed or a row was added before it",
-                    i + 1
-                ),
-            }),
-            None => Some(Change {
-                line: now.rows.last().map_or(last_line, |(line, _)| *line),
-                what: format!("revision-log row {} was removed", i + 1),
-            }),
-        })
+        .find(|(i, (_, row))| now.rows.get(*i).is_none_or(|(_, current)| current != row))?;
+    let (line, what) = match now.rows.get(i) {
+        Some((line, _)) => (*line, "changed or a row was added before it"),
+        None => (
+            now.rows.last().map_or(last_line, |(line, _)| *line),
+            "was removed",
+        ),
+    };
+    Some(Change {
+        line,
+        what: format!("revision-log row {} {what}", i + 1),
+        parts: parts(
+            "revision-log row",
+            then.rows.iter().map(|(_, row)| row.as_str()),
+            now.rows
+                .iter()
+                .take(then.rows.len())
+                .map(|(_, row)| row.as_str()),
+        ),
+    })
 }
 
 #[cfg(test)]

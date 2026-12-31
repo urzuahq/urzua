@@ -38,7 +38,8 @@ pub fn filename_title_consistency(
                 return Outcome::Absent;
             };
 
-            let mut push = |line: Option<usize>, message: String| {
+            if let Some((line, whole, message)) = title_problem(record, content, &filename_number) {
+                let identity = format!("{message}\n{whole}");
                 findings.push(
                     Finding::new(
                         RULE_ID,
@@ -47,56 +48,9 @@ pub fn filename_title_consistency(
                         ActionSource::new("title-mismatch"),
                         message,
                     )
-                    .at_opt(line),
+                    .at_opt(line)
+                    .known_by([identity]),
                 );
-            };
-
-            // Skipping instead would drop a record the rule was asked about.
-            let Ok(filename_number) = filename_number.parse::<u64>() else {
-                push(
-                    None,
-                    format!("filename number {filename_number} is too large to compare"),
-                );
-                return Outcome::Examined;
-            };
-
-            match first_h1(content, record.header.region) {
-                None => push(
-                    None,
-                    "no H1 title found to check against the filename's number".to_string(),
-                ),
-                Some(h1) => match h1_id(h1.first_token, record.identity.as_ref()) {
-                    H1Id::Absent => {
-                        let declared_form = record
-                            .identity
-                            .as_ref()
-                            .and_then(|declared| title_form_problem(declared, h1.first_token));
-                        push(
-                            Some(h1.line),
-                            declared_form.unwrap_or_else(|| {
-                                format!(
-                                    "H1 title '{}' carries no record id to check against the filename's number {filename_number}",
-                                    elided(h1.text)
-                                )
-                            }),
-                        );
-                    }
-                    H1Id::Overflow => push(
-                        Some(h1.line),
-                        format!(
-                            "H1 title '{}' claims a number too large to compare",
-                            elided(h1.text)
-                        ),
-                    ),
-                    H1Id::Number(n) if n != filename_number => push(
-                        Some(h1.line),
-                        format!(
-                            "filename claims number {filename_number}, but the H1 title '{}' claims {n}",
-                            elided(h1.text)
-                        ),
-                    ),
-                    H1Id::Number(_) => {}
-                },
             }
             Outcome::Examined
         },
@@ -106,6 +60,49 @@ pub fn filename_title_consistency(
         RuleExecution::ran(RULE_ID, population, examined_records),
         findings,
     )
+}
+
+/// Why a record's title does not carry its filename's number: the title's
+/// line, the whole text the message shortens, and the message.
+fn title_problem<'a>(
+    record: &Record,
+    content: &'a str,
+    filename_number: &str,
+) -> Option<(Option<usize>, &'a str, String)> {
+    // Skipping instead would drop a record the rule was asked about.
+    let Ok(filename_number) = filename_number.parse::<u64>() else {
+        let message = format!("filename number {filename_number} is too large to compare");
+        return Some((None, "", message));
+    };
+    let Some(h1) = first_h1(content, record.header.region) else {
+        let message = "no H1 title found to check against the filename's number";
+        return Some((None, "", message.to_string()));
+    };
+    let title = elided(h1.text);
+    let (whole, message) = match h1_id(h1.first_token, record.identity.as_ref()) {
+        H1Id::Absent => {
+            let identity = record.identity.as_ref();
+            match identity.and_then(|declared| title_form_problem(declared, h1.first_token)) {
+                Some(form) => (h1.first_token, form),
+                None => (
+                    h1.text,
+                    format!("H1 title '{title}' carries no record id to check against the filename's number {filename_number}"),
+                ),
+            }
+        }
+        H1Id::Overflow => (
+            h1.text,
+            format!("H1 title '{title}' claims a number too large to compare"),
+        ),
+        H1Id::Number(n) if n != filename_number => (
+            h1.text,
+            format!(
+                "filename claims number {filename_number}, but the H1 title '{title}' claims {n}"
+            ),
+        ),
+        H1Id::Number(_) => return None,
+    };
+    Some((Some(h1.line), whole, message))
 }
 
 /// The field a name-id type declares must equal the id (`identity.field`).

@@ -423,6 +423,7 @@ fn item_locator_findings(
         let place = format!("a {section} item (line {})", clause.line);
         for entry in crate::locator::realized_by_locators(&clause.text) {
             if let Some((variant, message)) = locator_defect(&entry, &place, env) {
+                let identity = message.replace(&place, &section);
                 findings.push(
                     Finding::new(
                         RULE_EMBODIMENT_LOCATOR_EXISTS,
@@ -435,7 +436,8 @@ fn item_locator_findings(
                         }),
                         message,
                     )
-                    .at(clause.line),
+                    .at(clause.line)
+                    .known_by([identity]),
                 );
             }
         }
