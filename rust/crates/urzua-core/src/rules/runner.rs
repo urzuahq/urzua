@@ -470,6 +470,7 @@ mod tests {
             needs: None,
             action_source: ActionSource::default(),
             message: String::new(),
+            identity: Vec::new(),
         }
     }
 

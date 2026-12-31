@@ -358,6 +358,7 @@ pub fn header_case_variant_key(
                     .map(|(key, line)| format!("'{key}' (line {line})"))
                     .collect::<Vec<_>>()
                     .join(", ");
+                let keys: Vec<&str> = spellings.iter().map(|(key, _)| *key).collect();
                 findings.push(Finding::new(
                     RULE_ID,
                     FindingSeverity::Error,
@@ -367,7 +368,8 @@ pub fn header_case_variant_key(
                         "header writes keys differing only by case: {named} -- field names compare exactly (ADR-57), so these are different fields; this reports the difference, not which spelling is right"
                     ),
                 )
-                .at(spellings[0].1));
+                .at(spellings[0].1)
+                .known_by([keys.join(", ")]));
             }
             Outcome::Examined
         },

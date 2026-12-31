@@ -79,6 +79,99 @@ pub struct Finding {
     /// serialized.
     #[serde(skip)]
     pub action_source: ActionSource,
+    /// What the finding is about, where `message` does not say it: a value the
+    /// message shortens, or a place it names that moves when lines are added
+    /// above it. One entry per value the finding holds. Empty where `message`
+    /// is enough. Never serialized; read by [`introduced`].
+    #[serde(skip)]
+    pub identity: Vec<Known>,
+}
+
+/// One entry of [`Finding::identity`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Known {
+    what: String,
+    /// The entry is old too where the copy before has this one instead.
+    or: Option<String>,
+}
+
+impl From<String> for Known {
+    fn from(what: String) -> Self {
+        Known { what, or: None }
+    }
+}
+
+impl Known {
+    pub fn or(self, other: String) -> Self {
+        Known {
+            or: Some(other),
+            ..self
+        }
+    }
+}
+
+/// Splits `now` into the findings that are not in `before` and those that are,
+/// in that order. A finding is known by its rule, file and `identity` (its
+/// message without one), never by its line, and equal ones are counted: where
+/// `before` holds two of three equal findings, one is new. `edited` is the
+/// lines the edit touched ([`edited_lines`]): it says which of the equal ones
+/// is named as new, never how many are.
+pub fn introduced<'a>(
+    now: &[&'a Finding],
+    before: &[&Finding],
+    edited: &std::ops::Range<usize>,
+) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
+    let mut left: std::collections::HashMap<_, usize> = std::collections::HashMap::new();
+    for (f, (what, _)) in before
+        .iter()
+        .flat_map(|f| identities(f).map(move |k| (f, k)))
+    {
+        *left.entry((&f.rule, &f.file, what)).or_default() += 1;
+    }
+    let touched = |f: &Finding| f.line.is_some_and(|l| edited.contains(&l));
+    let mut is_new = vec![false; now.len()];
+    let mut order: Vec<usize> = (0..now.len()).collect();
+    order.sort_by_key(|&i| touched(now[i]));
+    for i in order {
+        let f = now[i];
+        for (what, or) in identities(f) {
+            let mut take = |what: &'a str| match left.get_mut(&(&f.rule, &f.file, what)) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    true
+                }
+                _ => false,
+            };
+            is_new[i] |= !(take(what) || or.is_some_and(take));
+        }
+    }
+    let (new, old): (Vec<_>, Vec<_>) = now.iter().zip(is_new).partition(|(_, new)| *new);
+    let findings = |of: Vec<(&&'a Finding, bool)>| of.into_iter().map(|(f, _)| *f).collect();
+    (findings(new), findings(old))
+}
+
+/// The 1-based lines of `now` between the lines it starts with and ends with in
+/// common with `before`.
+pub fn edited_lines(before: &str, now: &str) -> std::ops::Range<usize> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (before.lines().collect(), now.lines().collect());
+    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let end = old[start..]
+        .iter()
+        .rev()
+        .zip(new[start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    start + 1..new.len() - end + 1
+}
+
+/// What `f` is known by, each with what may stand for it.
+fn identities(f: &Finding) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let message = f.identity.is_empty().then_some((f.message.as_str(), None));
+    let own = f
+        .identity
+        .iter()
+        .map(|k| (k.what.as_str(), k.or.as_deref()));
+    message.into_iter().chain(own)
 }
 
 /// Who must approve a change: a decider group, its logins, and the full id of
@@ -131,7 +224,15 @@ impl Finding {
             detail: None,
             needs: None,
             action_source,
+            identity: Vec::new(),
         }
+    }
+
+    /// What the finding is about, where its message does not say it in full
+    /// (see the field).
+    pub fn known_by<K: Into<Known>>(mut self, identity: impl IntoIterator<Item = K>) -> Self {
+        self.identity = identity.into_iter().map(Into::into).collect();
+        self
     }
 
     /// One computed value, carried in `detail` as its own field.
@@ -2803,6 +2904,7 @@ mod tests {
                 detail: None,
                 needs: None,
                 action_source: ActionSource::default(),
+                identity: Vec::new(),
             }],
             notices: vec![],
             fail_on,
@@ -2822,6 +2924,7 @@ mod tests {
             detail: None,
             needs: None,
             action_source: ActionSource::default(),
+            identity: Vec::new(),
         })
         .unwrap()
     }

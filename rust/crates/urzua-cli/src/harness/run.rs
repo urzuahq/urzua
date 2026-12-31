@@ -1259,10 +1259,6 @@ pub(super) fn live(report: &CheckReport) -> Vec<&Finding> {
         .collect()
 }
 
-pub(super) fn key(f: &Finding) -> String {
-    format!("{}|{}", f.rule, f.message)
-}
-
 /// One finding per line, as the old hook listed them; `hint` adds the
 /// `urzua` command that repairs a record already on disk.
 fn describe(findings: &[&Finding], hint: bool) -> String {
@@ -1410,7 +1406,7 @@ const EDIT_P: &str = "urzua harness (editor-hook)";
 
 fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict {
     let rel = j.rel_text;
-    let (report, mut corpus) = match proposed_report(j, content, &request.checks) {
+    let (report, mut corpus) = match proposed_report(j, content.clone(), &request.checks) {
         Ok(r) => r,
         Err(verdict) => return *verdict,
     };
@@ -1420,7 +1416,7 @@ fn judge_record(j: &Judging<'_>, content: String, request: &Request) -> Verdict 
     let (errors, others): (Vec<&Finding>, Vec<&Finding>) = live(&report)
         .into_iter()
         .partition(|f| f.severity == FindingSeverity::Error);
-    let (introduced, existing) = split_introduced(j, errors, &mut corpus);
+    let (introduced, existing) = split_introduced(j, errors, &content, &mut corpus);
     let (still_accepted, introduced) = let_acceptance_through(j, introduced);
     let (pending, introduced): (Vec<&Finding>, Vec<&Finding>) = introduced
         .into_iter()
@@ -1757,24 +1753,25 @@ fn proposed_report(
 fn split_introduced<'a>(
     j: &Judging<'_>,
     errors: Vec<&'a Finding>,
+    content: &str,
     corpus: &mut JudgedCorpus,
 ) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
     let block_all = j.config.block_on.as_deref() == Some("all");
     let (mut introduced, mut existing) = (errors.clone(), Vec::<&Finding>::new());
     if !block_all && !errors.is_empty() {
         if let Ok(on_disk) = std::fs::read_to_string(j.repo_root.join(&j.rel)) {
+            let edited = urzua_core::report::edited_lines(&on_disk, content);
             if let Ok(baseline) = corpus.judge_again(&j.rel, on_disk) {
                 if matches!(
                     baseline.status,
                     ReportStatus::Ok | ReportStatus::FindingsPresent
                 ) {
-                    let keys: HashSet<String> = live(&baseline)
+                    let before: Vec<&Finding> = live(&baseline)
                         .into_iter()
                         .filter(|f| f.severity == FindingSeverity::Error)
-                        .map(key)
                         .collect();
-                    (existing, introduced) =
-                        errors.iter().copied().partition(|f| keys.contains(&key(f)));
+                    (introduced, existing) =
+                        urzua_core::report::introduced(&errors, &before, &edited);
                 }
             }
         }

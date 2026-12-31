@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.252'
+Version: '0.253'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -445,6 +445,7 @@ follows is hidden until the next closing line, or until the list item around the
 | A closing line four or more columns to the right of the opening line, or of the margin for a fence in no list item | It may be a line of the sample. 0.5.6 closed there for some readers, among them the title, the revision log and paths under References. |
 | A fence in no list item indented by four columns or more, with content and closing line further left | The first line is indented code, which opens no block; the closing line then opens one. |
 | Content too far left for its list item, then a line of fence marks that is too short or has text after it | That line is no closing line, and outside the fence it can open a block. |
+| Other fence marks at the left margin inside a fence in a list item | The line leaves the list item and opens a block of its own, as in CommonMark. 0.5.6 read what follows. |
 | A fence in a list item that nobody closed, opened less than four columns in, then another item, then a whole block | The block's first line may be the closing line, as 0.5.6 read it. |
 
 Only the search for the revision log, for a place for a new one and for conflict markers looks for fences in a
@@ -2229,3 +2230,4 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-31 | Bumped to `0.250`. Adds "Code blocks in a record": every rule reads a fence the same way, and an inline span of three backticks or a fence indented by four columns opens no block that runs on. **Why:** `BUG-332`: such a line hid a title, a revision log or a citation after it. | **substantive** |
 > | 2026-12-31 | Bumped to `0.251`. "Code blocks in a record" says that a fence ends with its list item, when a closing line counts, and where the reading differs from CommonMark. **Why:** review of `BUG-332`'s fix: a fence nobody closed hid the checklist items after it, and a quoted sample log in a list item was read as the record's log. | **substantive** |
 > | 2026-12-31 | Bumped to `0.252`. "Code blocks in a record": a closing line further left than its list item closes the fence, and the shapes that still hide what follows are listed. **Why:** review of `BUG-332`'s fix: a fence in a list item closed at the left margin hid every item after it. | **substantive** |
+> | 2026-12-31 | Bumped to `0.253`. "Code blocks in a record" lists one more shape that hides what follows: other fence marks at the left margin inside a fence in a list item. **Why:** review of `BUG-332`'s fix found it missing from the list. | **substantive** |
