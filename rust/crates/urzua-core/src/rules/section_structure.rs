@@ -42,7 +42,8 @@ pub fn section_duplicate(
                                 s.line
                             ),
                         )
-                        .at(s.line),
+                        .at(s.line)
+                        .known_by([heading_label(s.level, &s.heading)]),
                     ),
                     None => {
                         first.insert(key, s.line);

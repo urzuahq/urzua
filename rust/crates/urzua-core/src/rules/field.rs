@@ -244,6 +244,15 @@ pub fn field_value_format(records: &[Record], config: &Config) -> (RuleExecution
                 }
             }
             for (breach, elements) in broken {
+                let kind = match breach {
+                    Breach::Pattern(_) => "pattern",
+                    Breach::ForbidPattern(_) => "forbid_pattern",
+                    Breach::MaxLength { .. } => "max_length",
+                };
+                let identity: Vec<String> = elements
+                    .iter()
+                    .map(|e| format!("{field} {kind} {e}"))
+                    .collect();
                 let held = elements
                     .iter()
                     .map(|e| shorten(e))
@@ -261,16 +270,19 @@ pub fn field_value_format(records: &[Record], config: &Config) -> (RuleExecution
                         format!("{lengths} characters long, over `max_length` {limit}")
                     }
                 };
-                findings.push(Finding::new(
-                    RULE_ID,
-                    FindingSeverity::Error,
-                    record.path.clone(),
-                    ActionSource::new("field-value-format").field(field.as_str()),
-                    format!(
-                        "field '{field}' holds '{held}', {why} declared in `field_formats.{field}` for type '{}'",
-                        record.record_type
-                    ),
-                ));
+                findings.push(
+                    Finding::new(
+                        RULE_ID,
+                        FindingSeverity::Error,
+                        record.path.clone(),
+                        ActionSource::new("field-value-format").field(field.as_str()),
+                        format!(
+                            "field '{field}' holds '{held}', {why} declared in `field_formats.{field}` for type '{}'",
+                            record.record_type
+                        ),
+                    )
+                    .known_by(identity),
+                );
             }
             Outcome::Examined
         },
