@@ -4,7 +4,7 @@ Status: Shipped
 Embodiment: Verified
 Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:9998f6631427fb8b59202d8337fc2b4216ca94ed40223f0d3b3aaf3897bae86e, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:c6933ce2d54602c204f4018330a15a05851e1e6d06ffe09eff8bada47d5b5daa, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:61d53afa1da85cedd9c308a98c56423e183a9b25acca642ef2ee7ae270c34587, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:b56ffc77ae937c4e0f90e0db44f2268213c6d0ccb4fa2215967912f6ad48f6ba, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:520956063d7bd498bc02b7c58187aef95c1f6ee4c7cbd0b663f24b66412ee7e3, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:0194a58c79a6945e34c0eb2c06970e06be57e09aae4568866b3bb2d1f6a8f5fc, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:48ce08f5a2b8b801f61769ca39feb7d05ec8342e77ed1948350936de9607bf32, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:463c151100bc218a88dce4e60b7a345293af1d032c0ea48b74acba6504e17189, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.84'
+Version: '0.85'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -124,11 +124,21 @@ about are the same. What a finding is about is its message, but for the rules wh
 | `revision-log.change-class-required`, for a row with too many cells | the row's text and count of cells, without its line |
 | `embodiment.locator-exists`, for an item's locator | the item's text and the message, without the item's line |
 | `status.done-items-shape`, `status.waived-item-stale` | the item's text (or the line's, where it belongs to no item) and the message, without the item's number |
-| `section.decided-body-changed` | every changed run of the text: its place in the merge base's copy and what stands there now |
+| `revision-log.change-class-required`, for any other row | the row's text |
+| `section.decided-body-changed` | each changed part of the text by itself, as below |
 
-A change to a decided record is therefore old only where the copy before the edit has the same change at the same place.
-Undoing a whole changed run, a whole added or removed section or a removed revision-log row is not new; any other edit
-of the decided text is, whatever was changed before, and so is putting back only a part of a run.
+A decided record is held against its accepted copy, which is the one at `HEAD` for the editor hook. Its text is
+compared as words, so lines wrapped otherwise are the same text. Each part that differs is old or new by itself:
+
+- a section, or the text before the first one, is old when it is as it was before the edit. An edit may put the whole
+  accepted text back; anything between the two texts is new
+- an accepted revision-log row is judged at its position in the same way. Where the log on disk ends before that
+  position, any row there is an added one. Rows after the last accepted one are never judged, so a row can be added
+  whatever was changed before
+- a section that was added and that `appendable_sections` does not list is old with the same heading, text and order
+  among the other such sections; taking one out is not new
+
+The post-command report does not judge changes to the text of a decided record.
 
 Rewording an item or a row that keeps its error is a new error, as another bad value is.
 
@@ -629,6 +639,7 @@ with this amendment records the correction.
 > | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 13280471ab9d -> cc4e3ecad620, `rust/crates/urzua-cli/src/harness/post_command.rs` 71f917e20735 -> cd01740c54aa, `rust/crates/urzua-cli/src/harness/hook/claude_code.rs` 3e89915e3f67 -> 520956063d7b, `rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs` 0a42a5148fcb -> 0194a58c79a6. Reason: BUG-330: only the text of the Claude Code hook changed: the paths, messages and values it repeats are written on one line, and a text for the agent, but for a bare pass line, ends with a line that says they are data; the hook parity test allows for that line. No finding, decision or output of check and judge changed; what this record claims of the pinned file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/post_command.rs` cd01740c54aa -> 8d6dcd2622f4. Reason: BUG-330: post_command.rs writes the configured base ref on one line in its text; no finding, decision or list of the verdict changed, and what this record claims of the pinned file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-31 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/harness/run.rs` (Realized-by) 5ab2eaec8a78 and cc4e3ecad620 -> 4aada1d99505; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.82 by this merge, the next number above the higher side's 0.81, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.80 and 0.81, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
-> | 2026-12-31 | Bumped to `0.84`. "Which findings are new": a changed decided text is compared run by run with its place, and an item or row by its text. **Why:** review of `BUG-331`'s fix: words moved within a decided section, and an error mended in one item and made in another, passed as old. | **substantive** |
 > | 2026-12-31 | Bumped to `0.83`. Adds "Which findings are new": the editor hook, `judge` and the post-command report compare a finding by its rule, its file and what it is about, and count equal ones. **Why:** `BUG-331`: compared by rule and message, a new error with the message of an old one was let through. | **substantive** |
+> | 2026-12-31 | Bumped to `0.84`. "Which findings are new": a changed decided text is compared run by run with its place, and an item or row by its text. **Why:** review of `BUG-331`'s fix: words moved within a decided section, and an error mended in one item and made in another, passed as old. | **substantive** |
+> | 2026-12-31 | Bumped to `0.85`. "Which findings are new": a section of a decided record is old only as it was on disk or as accepted, an accepted log row is judged at its position, and every row without a class is compared by its text. **Why:** review of `BUG-331`'s fix: a half-restored sentence could say what neither text said, and adding a log row was refused where the last accepted one had been changed. | **substantive** |
 > | 2026-12-31 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 4aada1d99505 -> 9998f6631427, `rust/crates/urzua-cli/src/harness/post_command.rs` 8d6dcd2622f4 -> c6933ce2d546. Reason: BUG-331: findings carry an internal identity and equal ones are counted when the harness tells new errors from old; what each rule reports, its messages and the JSON are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

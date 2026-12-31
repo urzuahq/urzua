@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4S1K3KKMGNV0RC498S
 Status: Superseded
 Embodiment: Deprecated
-Realized-by: code:rust/crates/urzua-core/src/report.rs@sha256:3ccbd894eb715fbc5c2a6abf076e26082fee89adbd6c1605e4784d855a2e1d41, spec:docs/specs/SPEC-2-urzua-check.md
+Realized-by: code:rust/crates/urzua-core/src/report.rs@sha256:0feaadc205bd17b8218922998537631d610b7c3e69348c7b51031bc29d39dc0c, spec:docs/specs/SPEC-2-urzua-check.md
 Date: 2026-09-04
 Accepted-on: 2026-09-05
 Author: beauwilliams
@@ -140,3 +140,4 @@ Cheap to revise before v0 ships to any external user.
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 77e4dc76614f -> 06bf1ec408da. Reason: report.rs: one constant added, the name of the revision-log-absent notice (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-31 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 06bf1ec408da -> 40c943fdfe2a. Reason: BUG-331: findings carry an internal identity and equal ones are counted when the harness tells new errors from old; what each rule reports, its messages and the JSON are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-31 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 40c943fdfe2a -> 3ccbd894eb71. Reason: BUG-331: Finding has an internal identity and equal findings are counted when the harness tells new errors from old; the test fixtures that build a Finding name the field; what is reported and its JSON are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-31 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/report.rs` 3ccbd894eb71 -> 0feaadc205bd. Reason: BUG-331: only what an error is compared by changed, an internal field that is never serialized; what each rule reports, its messages and the JSON are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

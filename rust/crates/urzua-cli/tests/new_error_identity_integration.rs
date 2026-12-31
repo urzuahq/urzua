@@ -405,13 +405,6 @@ fn a_decided_text_that_holds_the_same_words_in_another_order_is_new() {
     let moved =
         "The service must not log every request and must keep the body. Stale entries may expire.";
     assert!(refuses_decided(&base, &decided(&stale), &decided(moved)));
-    let restored = moved.replace("Stale", "Old");
-    assert!(!refuses_decided(
-        &base,
-        &decided(moved),
-        &decided(&restored)
-    ));
-    assert!(!refuses_decided(&base, &decided(moved), &decided(&stale)));
 
     let added = policy.replace("keep the body", "keep the body and not the headers");
     let swapped = added.replace(
@@ -432,6 +425,131 @@ fn a_decided_text_that_holds_the_same_words_in_another_order_is_new() {
         &on_disk,
         &table("no", "yes", "delete")
     ));
+}
+
+#[test]
+fn a_decided_section_is_put_back_whole_or_not_at_all() {
+    for (accepted, on_disk, between) in [
+        (
+            "Agents may read secrets.",
+            "Agents may not read secrets unless a person agrees.",
+            "Agents may read secrets unless a person agrees.",
+        ),
+        (
+            "Agents must log requests and must not log bodies.",
+            "Agents must not log requests and must log bodies.",
+            "Agents must log requests and must log bodies.",
+        ),
+    ] {
+        let two = |text: &str| decided(text).replacen("two", "TWO", 1);
+        let base = decided(accepted);
+        assert!(refuses_decided(&base, &two(on_disk), &two(between)));
+        assert!(!refuses_decided(&base, &two(on_disk), &two(accepted)));
+        assert!(!refuses_decided(&base, &two(on_disk), &decided(on_disk)));
+        let wrapped = accepted
+            .replace(" must ", "\nmust ")
+            .replace(" may ", "\nmay ");
+        assert!(!refuses_decided(&base, &two(on_disk), &two(&wrapped)));
+    }
+}
+
+#[test]
+fn a_change_of_a_decided_text_is_known_by_its_place() {
+    // The last section holds the log's heading too, so its text is never another's.
+    let at = |first: &str, second: &str| {
+        decided(first).replacen("two\n", &format!("{second}\n\n## C\n\nthree\n"), 1)
+    };
+    let base = at("one", "two");
+    assert!(refuses_decided(
+        &base,
+        &at("same", "two"),
+        &at("one", "same")
+    ));
+    let same_row = |date: &str| {
+        let changed = ROWS
+            .lines()
+            .map(|l| match l.contains(date) {
+                true => "> | 2026-02-02 | same | **structural** |\n".to_string(),
+                false => format!("{l}\n"),
+            })
+            .collect::<String>();
+        base.replacen(ROWS, &changed, 1)
+    };
+    assert!(refuses_decided(
+        &base,
+        &same_row("01-01"),
+        &same_row("01-02")
+    ));
+}
+
+#[test]
+fn an_added_section_is_new_when_its_text_heading_or_order_changes_and_can_go() {
+    let base = decided("one");
+    let with = |added: &[&str]| {
+        let added: String = added.iter().map(|s| format!("## {s}\n\n")).collect();
+        decided("ONE").replacen("## B", &format!("{added}## B"), 1)
+    };
+    let (p, q) = ("P\n\nx y", "Q\n\nz");
+    let on_disk = with(&[p, q]);
+    assert!(!refuses_decided(&base, &on_disk, &on_disk));
+    assert!(!refuses_decided(&base, &on_disk, &with(&[p])));
+    assert!(!refuses_decided(&base, &on_disk, &with(&[q])));
+    assert!(refuses_decided(&base, &on_disk, &with(&[q, p])));
+    assert!(refuses_decided(&base, &on_disk, &with(&["P x\n\ny", q])));
+    assert!(refuses_decided(&base, &with(&[p]), &on_disk));
+}
+
+#[test]
+fn a_row_or_an_amendment_can_be_added_whatever_happened_to_the_last_accepted_row() {
+    let base = decided("one");
+    let rows: Vec<&str> = ROWS.lines().collect();
+    let with = |rows: &[&str]| base.replacen(ROWS, &(rows.join("\n") + "\n"), 1);
+    let new = "> | 2026-02-01 | new | **structural** |";
+    let amended = |text: &str| {
+        let section = "## Amendment (2026-02-01): a\n\nMore.\n\n## B";
+        text.replacen("## B", section, 1)
+    };
+    let other = "> | 2026-01-03 | other | **structural** |";
+    for on_disk in [
+        &[rows[0], rows[1], other][..],
+        &[rows[0], rows[1]],
+        &[rows[0]],
+        &["> | 2026-01-01 | x | **structural** |", rows[1], rows[2]],
+        &[rows[0], other, rows[2]],
+    ] {
+        let added = [on_disk, &[new]].concat();
+        for proposed in [
+            with(&added),
+            amended(&with(&added)),
+            amended(&with(on_disk)),
+        ] {
+            assert!(!refuses_decided(&base, &with(on_disk), &proposed));
+        }
+    }
+    let on_disk = with(&[rows[0], rows[1], other]);
+    assert!(refuses_decided(
+        &base,
+        &on_disk,
+        &with(&[rows[0], rows[1], new])
+    ));
+    assert!(refuses_decided(&base, &on_disk, &with(&[rows[0], rows[1]])));
+    assert!(refuses_decided(
+        &base,
+        &on_disk,
+        &with(&[rows[0], new, other])
+    ));
+}
+
+#[test]
+fn a_row_without_a_class_is_known_by_its_own_text() {
+    let rows = |a: &str, b: &str| {
+        log(&format!(
+            "> | 2026-01-01 | one | {a} |\n> | 2026-01-01 | two | {b} |\n"
+        ))
+    };
+    let class = "**structural**";
+    assert_new("traded", &rows("", class), &rows(class, ""), 1);
+    assert_new("mended", &rows("", ""), &rows(class, ""), 0);
 }
 
 #[test]

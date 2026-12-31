@@ -39,8 +39,8 @@ Messages and JSON are unchanged.
 **What stays.** Every rule that is not in that list is compared by its message, as before, only counted. So a message that
 lists several things is new when one of them is fixed: the unresolved items of `status.delivery-agreement`, the values of
 `field.value-not-declared`, the children of `status.children-agreement`, which names only the first few of them. An item
-or a row that keeps its error while its text is edited reads as a new error, and so does a changed passage of a decided
-record that is only partly put back. An edit that removes one error and adds an equal one elsewhere in the record reads
+or a row that keeps its error while its text is edited reads as a new error, and so does a changed section of a decided
+record that is only partly put back. The report after a command does not judge the text of a decided record. An edit that removes one error and adds an equal one elsewhere in the record reads
 as a move.
 
 ## Why nothing caught it
@@ -61,3 +61,4 @@ with one message, and none moved an error whose message names a line.
 > | 2026-12-30 | Filed `Open`. **Why:** found while building the change that marks a record's text in a refusal; both cases reproduced on 0.5.5. The pull request check still reports these errors, so the fix waits for the next work on this code. | **structural** |
 > | 2026-12-31 | `Fixed`, with its tests in `Realized-by`; the text says what the fix covers, that `judge` and the report after a command had the fault too, and what stays. **Why:** the tests fail with the old comparison and pass with the fix. | **substantive** |
 > | 2026-12-31 | "What stays" says exactly what is still compared by message, and what a reworded item or a half-restored passage reads as. **Why:** review found that the first fix let through words moved within a decided section and an error traded from one item to another; both are fixed with tests that fail on it. | **substantive** |
+> | 2026-12-31 | "What stays" says that a section of a decided record is put back whole, and that the report after a command does not judge that text. **Why:** review found that a half-restored sentence could say what neither text said, and that adding a log row was refused where the last accepted one had been changed; both are fixed with tests. | **substantive** |

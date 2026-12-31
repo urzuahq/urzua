@@ -122,15 +122,18 @@ fn judge_change_class(
         }
         let class = strip_emphasis(&entry.change_class);
         if !shape.classes.iter().any(|c| c == class) {
-            findings.push(change_class_finding(
-                record,
-                Some(entry.line),
-                ActionSource::new("change-class-missing").section(id.name()),
-                format!(
-                    "revision log entry dated {} has no real change_class (found {:?}) -- expected {}",
-                    entry.date, entry.change_class, list_classes(&shape.classes)
-                ),
-            ));
+            findings.push(
+                change_class_finding(
+                    record,
+                    Some(entry.line),
+                    ActionSource::new("change-class-missing").section(id.name()),
+                    format!(
+                        "revision log entry dated {} has no real change_class (found {:?}) -- expected {}",
+                        entry.date, entry.change_class, list_classes(&shape.classes)
+                    ),
+                )
+                .known_by([entry.row.clone()]),
+            );
         }
     }
     Outcome::Examined

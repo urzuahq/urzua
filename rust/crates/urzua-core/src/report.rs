@@ -84,7 +84,30 @@ pub struct Finding {
     /// above it. One entry per value the finding holds. Empty where `message`
     /// is enough. Never serialized; read by [`introduced`].
     #[serde(skip)]
-    pub identity: Vec<String>,
+    pub identity: Vec<Known>,
+}
+
+/// One entry of [`Finding::identity`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Known {
+    what: String,
+    /// The entry is old too where the copy before has this one instead.
+    or: Option<String>,
+}
+
+impl From<String> for Known {
+    fn from(what: String) -> Self {
+        Known { what, or: None }
+    }
+}
+
+impl Known {
+    pub fn or(self, other: String) -> Self {
+        Known {
+            or: Some(other),
+            ..self
+        }
+    }
 }
 
 /// Splits `now` into the findings that are not in `before` and those that are,
@@ -99,19 +122,27 @@ pub fn introduced<'a>(
     edited: &std::ops::Range<usize>,
 ) -> (Vec<&'a Finding>, Vec<&'a Finding>) {
     let mut left: std::collections::HashMap<_, usize> = std::collections::HashMap::new();
-    for key in before.iter().flat_map(|f| identities(f)) {
-        *left.entry(key).or_default() += 1;
+    for (f, (what, _)) in before
+        .iter()
+        .flat_map(|f| identities(f).map(move |k| (f, k)))
+    {
+        *left.entry((&f.rule, &f.file, what)).or_default() += 1;
     }
     let touched = |f: &Finding| f.line.is_some_and(|l| edited.contains(&l));
     let mut is_new = vec![false; now.len()];
     let mut order: Vec<usize> = (0..now.len()).collect();
     order.sort_by_key(|&i| touched(now[i]));
     for i in order {
-        for key in identities(now[i]) {
-            match left.get_mut(&key) {
-                Some(n) if *n > 0 => *n -= 1,
-                _ => is_new[i] = true,
-            }
+        let f = now[i];
+        for (what, or) in identities(f) {
+            let mut take = |what: &'a str| match left.get_mut(&(&f.rule, &f.file, what)) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    true
+                }
+                _ => false,
+            };
+            is_new[i] |= !(take(what) || or.is_some_and(take));
         }
     }
     let (new, old): (Vec<_>, Vec<_>) = now.iter().zip(is_new).partition(|(_, new)| *new);
@@ -133,13 +164,14 @@ pub fn edited_lines(before: &str, now: &str) -> std::ops::Range<usize> {
     start + 1..new.len() - end + 1
 }
 
-fn identities(f: &Finding) -> impl Iterator<Item = (&str, &std::path::Path, &str)> {
-    let own = match f.identity.as_slice() {
-        [] => std::slice::from_ref(&f.message),
-        own => own,
-    };
-    own.iter()
-        .map(|what| (f.rule.as_str(), f.file.as_path(), what.as_str()))
+/// What `f` is known by, each with what may stand for it.
+fn identities(f: &Finding) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let message = f.identity.is_empty().then_some((f.message.as_str(), None));
+    let own = f
+        .identity
+        .iter()
+        .map(|k| (k.what.as_str(), k.or.as_deref()));
+    message.into_iter().chain(own)
 }
 
 /// Who must approve a change: a decider group, its logins, and the full id of
@@ -198,8 +230,8 @@ impl Finding {
 
     /// What the finding is about, where its message does not say it in full
     /// (see the field).
-    pub fn known_by(mut self, identity: impl IntoIterator<Item = String>) -> Self {
-        self.identity = identity.into_iter().collect();
+    pub fn known_by<K: Into<Known>>(mut self, identity: impl IntoIterator<Item = K>) -> Self {
+        self.identity = identity.into_iter().map(Into::into).collect();
         self
     }
 
