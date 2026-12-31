@@ -50,6 +50,7 @@ use urzua_core::report::{CheckReport, Finding, FindingSeverity, Notice, Report, 
 use urzua_io::git::GitRun;
 
 use super::gate::GateEvent;
+use super::receipt::one_line;
 use super::run::{key, live, to_json};
 use crate::commands::check::{check_paths, judge_proposed};
 use crate::emit_verdict;
@@ -260,7 +261,8 @@ impl PostVerdict {
 
     fn unjudged(why: &str) -> Self {
         let message = format!(
-            "{P}: the command's effect on records was NOT judged ({why}). Nothing was blocked and no success is claimed; run 'urzua check' before committing."
+            "{P}: the command's effect on records was NOT judged ({}). Nothing was blocked and no success is claimed; run 'urzua check' before committing.",
+            one_line(why)
         );
         let mut v = PostVerdict::quiet(message.clone());
         v.verdict = "allow-unjudged";
@@ -720,7 +722,8 @@ fn with_parent_state(mut v: PostVerdict, lines: Vec<String>) -> PostVerdict {
     if lines.is_empty() {
         return v;
     }
-    let text = lines.join("\n");
+    let shown: Vec<_> = lines.iter().map(|l| one_line(l)).collect();
+    let text = shown.join("\n");
     if v.verdict == "allow" {
         v.verdict = "allow-with-warnings";
         v.message = format!("{}\n{text}", v.message);
@@ -969,8 +972,11 @@ impl Gates {
             return " (the post-command comparison rule changed in this command, so nothing was compared with the base)".to_string();
         }
         match &self.unresolved {
-            None => format!(", and their content is not the one on {}", self.base),
-            Some(why) => format!(" ({why})"),
+            None => format!(
+                ", and their content is not the one on {}",
+                one_line(&self.base)
+            ),
+            Some(why) => format!(" ({})", one_line(why)),
         }
     }
 
@@ -981,21 +987,17 @@ impl Gates {
         if n == 0 {
             return None;
         }
+        let base = one_line(&self.base);
         Some(if self.local {
             format!(
-                "{P}: {n} gated change(s) match {}, which proves nothing; a decider must make or approve them, and the person has been told.",
-                self.base
+                "{P}: {n} gated change(s) match {base}, which proves nothing; a decider must make or approve them, and the person has been told."
             )
         } else if self.level == FindingSeverity::Error {
             format!(
-                "{P}: {n} gated change(s) match {}; a decider must make or approve them, and the person has been told.",
-                self.base
+                "{P}: {n} gated change(s) match {base}; a decider must make or approve them, and the person has been told."
             )
         } else {
-            format!(
-                "{P}: {n} gated change(s) match {}; nothing to do.",
-                self.base
-            )
+            format!("{P}: {n} gated change(s) match {base}; nothing to do.")
         })
     }
 
@@ -1058,15 +1060,14 @@ impl Gates {
         } else {
             "; nothing needs doing for them"
         };
+        let base = one_line(&self.base);
         Some(if alone {
             format!(
-                "{P} {level}: the command changed {n} gated path(s) ({names}), and each now holds exactly the content on {}{tail}.",
-                self.base
+                "{P} {level}: the command changed {n} gated path(s) ({names}), and each now holds exactly the content on {base}{tail}."
             )
         } else {
             format!(
-                "{level}: {n} other gated path(s) ({names}) now hold exactly the content on {}{tail}.",
-                self.base
+                "{level}: {n} other gated path(s) ({names}) now hold exactly the content on {base}{tail}."
             )
         })
     }
@@ -1098,7 +1099,7 @@ fn named<'a>(paths: impl Iterator<Item = &'a str>) -> String {
     let mut text = all
         .iter()
         .take(SHOWN)
-        .copied()
+        .map(|p| one_line(p))
         .collect::<Vec<_>>()
         .join(", ");
     if all.len() > SHOWN {
@@ -1162,10 +1163,11 @@ fn grouped(events: &[&GateEvent]) -> String {
         if gate.is_empty() {
             out.push_str(&format!("\n[{guardrail}] error:"));
         } else {
-            out.push_str(&format!("\n[{guardrail}] error ({gate}):"));
+            out.push_str(&format!("\n[{guardrail}] error ({}):", one_line(gate)));
         }
         for e in list {
-            out.push_str(&format!("\n  {}: the command {}", e.path, e.act));
+            let line = format!("{}: the command {}", e.path, e.act);
+            out.push_str(&format!("\n  {}", one_line(&line)));
         }
     }
     out
@@ -2306,13 +2308,14 @@ fn describe(findings: &[&Finding]) -> String {
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or_default();
-            format!(
+            let line = format!(
                 "  {}:{}: {severity} [{}] {}",
                 f.file.display(),
                 f.line.map_or("-".to_string(), |l| l.to_string()),
                 f.rule,
                 f.message
-            )
+            );
+            one_line(&line).into_owned()
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -2410,7 +2413,8 @@ fn shaped(
         } else if !parts.detail {
             v.person = format!(
                 "{P}: NOT judged ({}); run 'urzua check' before committing.{}",
-                v.cause, v.gated_note
+                one_line(&v.cause),
+                v.gated_note
             );
         }
         return v;

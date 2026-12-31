@@ -36,6 +36,8 @@ use crate::commands::check::JudgedCorpus;
 use crate::emit_verdict;
 use crate::session::Workspace;
 
+use super::receipt::shown;
+
 mod ask;
 mod checks;
 mod judge;
@@ -104,6 +106,10 @@ struct Request {
     /// bound to (`ADR-105`).
     #[serde(default)]
     session: Option<String>,
+    /// Set by an adapter, whose text goes to an agent: what the text repeats is
+    /// written on one line (`receipt::shown`). `urzua judge` does not set it.
+    #[serde(default)]
+    one_line: bool,
     /// Set while the session's own repository judges a file it holds: there an
     /// editor hook its configuration turned off says nothing. Anywhere else (a
     /// linked worktree, an outer repository) the unjudged edit stays loud.
@@ -313,6 +319,7 @@ fn unjudged_as(
     why: &str,
 ) -> Verdict {
     let what = rel.map_or("this edit".to_string(), |r| format!("this edit to {r}"));
+    let (what, why) = (shown(&what), shown(why));
     match (on, actor) {
         (OnUnjudged::Deny, Actor::Agent) => Verdict::new(
             "block",
@@ -351,7 +358,8 @@ fn denied(denial: &gate::Denial, rel: &str, request: &Request) -> Verdict {
         .filter(|n| !n.trim().is_empty());
     let override_note = match named {
         Some(name) => format!(
-            " The override '{name}' you named was NOT applied and nothing was written to the override log."
+            " The override '{}' you named was NOT applied and nothing was written to the override log.",
+            shown(&name)
         ),
         None => String::new(),
     };
@@ -360,7 +368,8 @@ fn denied(denial: &gate::Denial, rel: &str, request: &Request) -> Verdict {
         Some(rel),
         format!(
             "urzua harness ({}): refused. {}. A person makes this change by editing outside the agent harness (a plain editor or a terminal), where no hook runs. The override of ADR-78 is not accepted for this verdict.{override_note}",
-            denial.guardrail, denial.reason
+            denial.guardrail,
+            shown(&denial.reason)
         ),
     );
     if let Some(mv) = denial.gated_move.clone() {
@@ -436,7 +445,7 @@ fn adapter_failure(config: Option<&Path>, request: &Request, why: &str) -> Verdi
     Verdict::new(
         "allow-unjudged",
         path,
-        format!("urzua harness: urzua did NOT judge this call ({why}). It is allowed; run 'urzua harness status' and 'urzua check' before committing."),
+        format!("urzua harness: urzua did NOT judge this call ({}). It is allowed; run 'urzua harness status' and 'urzua check' before committing.", shown(why)),
     )
 }
 
@@ -718,6 +727,7 @@ fn max_paths() -> usize {
 
 fn judge_edit(config: Option<PathBuf>, mut request: Request) -> Verdict {
     let actor = request.actor();
+    super::receipt::speak_to_agent(request.one_line);
     if let Some(cwd) = &request.cwd {
         // A directory that cannot be entered (gone, not a directory, not
         // readable) is replaced by the session's own project directory, where
@@ -898,6 +908,7 @@ fn gate_denial(
     if denial.is_none() {
         let mut kept = request.judge_notes.borrow_mut();
         for note in notes {
+            let note = shown(&note).into_owned();
             if !kept.contains(&note) {
                 kept.push(note);
             }
@@ -1265,14 +1276,15 @@ fn describe(findings: &[&Finding], hint: bool) -> String {
                 .and_then(|a| a.target.argv.as_ref())
                 .map(|argv| format!(" (run: {})", argv.join(" ")))
                 .unwrap_or_default();
-            format!(
+            let line = format!(
                 "  {}:{}: [{}] {}{}",
                 f.file.display(),
                 f.line.map_or("-".to_string(), |l| l.to_string()),
                 f.rule,
                 f.message,
                 run
-            )
+            );
+            shown(&line).into_owned()
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1326,7 +1338,7 @@ impl Allowed<'_> {
             } else {
                 "ok"
             };
-            out = format!("urzua: {} {what}", self.rel);
+            out = format!("urzua: {} {what}", shown(self.rel));
             let mut counts = Vec::new();
             if p.rules_ran {
                 let ran = self
@@ -1348,7 +1360,7 @@ impl Allowed<'_> {
             .flatten()
         {
             if out.is_empty() {
-                out = format!("urzua: {}:", self.rel);
+                out = format!("urzua: {}:", shown(self.rel));
             } else {
                 out.push(';');
             }
@@ -1508,7 +1520,7 @@ fn history_note(report: &CheckReport) -> String {
     if hist.is_empty() {
         String::new()
     } else {
-        format!("\nNOT judged here: embodiment drift (the age of the evidence), because git history is unreadable: {hist}")
+        format!("\nNOT judged here: embodiment drift (the age of the evidence), because git history is unreadable: {}", shown(&hist))
     }
 }
 
@@ -1573,6 +1585,7 @@ fn parent_note(j: &Judging<'_>, corpus: &JudgedCorpus) -> String {
     if lines.is_empty() {
         return String::new();
     }
+    let lines: Vec<_> = lines.iter().map(|l| shown(l)).collect();
     format!(
         "\nParent state (shown, not blocking):\n{}",
         lines.join("\n")
@@ -1623,7 +1636,7 @@ fn still_accepted_note(findings: &[&Finding]) -> String {
     }
     let steps = findings
         .iter()
-        .map(|f| format!("  - {}", f.message))
+        .map(|f| format!("  - {}", shown(&f.message)))
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -1658,7 +1671,7 @@ fn protected_note(protected: &[&Finding]) -> String {
     let records = protected
         .iter()
         .filter_map(|f| f.action_source.target.file.as_deref())
-        .map(|p| p.display().to_string())
+        .map(|p| shown(&p.to_string_lossy()).into_owned())
         .collect::<Vec<_>>()
         .join(", ");
     format!("\nThe other record of the pair is a protected path ({records}): an agent cannot write it, through an edit or `urzua fix`, so a decider must make the paired change.")
@@ -1672,7 +1685,7 @@ fn follow_up(pending: &[&Finding], allowed: bool) -> String {
         .map(|f| {
             let s = &f.action_source;
             if s.target.field.is_none() {
-                return format!("  - {}", f.message);
+                return format!("  - {}", shown(&f.message));
             }
             let target = s.target.file.as_deref().unwrap_or(Path::new("")).display();
             let field = s.target.field.as_deref().unwrap_or_default();
@@ -1680,9 +1693,10 @@ fn follow_up(pending: &[&Finding], allowed: bool) -> String {
                 Some(urzua_core::report::ActionValue::Text(t)) => t.clone(),
                 _ => String::new(),
             };
-            format!(
+            let step = format!(
                 "  - add {id} to {field} in {target}: edit that record, or run `urzua fix --apply --ids {target} --actor agent` (it writes only that field and a revision-log row, never a Status)"
-            )
+            );
+            shown(&step).into_owned()
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -1805,6 +1819,8 @@ fn override_verdict(
             std::env::var("URZUA_HOOK_REASON").unwrap_or_default(),
         ),
     };
+    let written = rel;
+    let (rel, shown_name) = (shown(rel), shown(&name));
     if !given && !detail {
         v.message = format!(
             "urzua: {rel} blocked; this edit introduced:\n{list}\nFix the record, or a person names an override (URZUA_HOOK_OVERRIDE=<name>).{note}"
@@ -1825,14 +1841,16 @@ fn override_verdict(
     }
     let recorded = match j.config.override_log.as_deref() {
         None => format!("{P}: this override is NOT recorded: no override_log is declared in .urzua/config.yaml."),
-        Some(log) => {
+        Some(log_path) => {
+            let log = shown(log_path);
             if reason.trim().is_empty() {
                 v.message = format!(
                     "{P}: blocked. An override is recorded in {log} and needs a reason (URZUA_HOOK_REASON=TEXT).\n{list}"
                 );
                 return v;
             }
-            if let Err(e) = persist_override(j.repo_root, log, &name, rel, introduced, &reason) {
+            if let Err(e) = persist_override(j.repo_root, log_path, &name, written, introduced, &reason)
+            {
                 v.message = format!(
                     "{P}: blocked. The override could not be recorded in {log} ({e}), and an override that is not recorded is not allowed.\n{list}"
                 );
@@ -1844,7 +1862,7 @@ fn override_verdict(
     v.verdict = "allow-override";
     v.override_name = Some(name.clone());
     v.message = format!(
-        "{P}: OVERRIDE '{name}' let this edit to {rel} through despite:\n{list}\n{recorded}{note}"
+        "{P}: OVERRIDE '{shown_name}' let this edit to {rel} through despite:\n{list}\n{recorded}{note}"
     );
     let _ = j.config_path;
     v
@@ -1952,6 +1970,7 @@ pub fn run_answer(config: Option<PathBuf>) -> ExitCode {
 
 pub fn run_session_start(config: Option<PathBuf>) -> ExitCode {
     let request = read_request().unwrap_or_default();
+    super::receipt::speak_to_agent(request.one_line);
     if let Some(cwd) = &request.cwd {
         let _ = std::env::set_current_dir(cwd);
     }
@@ -2225,7 +2244,7 @@ fn session_start(config: Option<PathBuf>) -> Verdict {
                 None,
                 format!(
                     "{P}: the configuration does not load, so the harness cannot be checked: {}",
-                    e.message
+                    shown(&e.message)
                 ),
             )
         }
@@ -2328,7 +2347,7 @@ fn finish(
         problems.len()
     );
     for p in &problems {
-        message.push_str(&format!("\n  - [{}] {}", p.check, p.message));
+        message.push_str(&format!("\n  - [{}] {}", p.check, shown(&p.message)));
     }
     // A git hook that does not run cannot make a harness guardrail refuse an edit.
     if problems.iter().any(|p| p.check != "git-hook")

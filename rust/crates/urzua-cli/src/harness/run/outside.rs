@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use urzua_core::harness::OutsideWrites;
 
-use super::{absolute, gate_denial, resolve_links, Actor, Request, Verdict};
+use super::{absolute, gate_denial, resolve_links, shown, Actor, Request, Verdict};
 use crate::session::Workspace;
 
 /// The verdict that refuses an agent's write outside the session's repository,
@@ -109,8 +109,9 @@ fn deny_outside(
         "block",
         Some(written),
         format!(
-            "urzua harness (outside-writes): refused. {written} is outside the session repository {}, and harness.outside_writes is deny, so an agent's edit through the edit tools may not write there. List its directory under harness.allow_paths in .urzua/config.yaml, or make the change outside the agent harness. The override of ADR-78 is not accepted for this verdict.",
-            session.display()
+            "urzua harness (outside-writes): refused. {} is outside the session repository {}, and harness.outside_writes is deny, so an agent's edit through the edit tools may not write there. List its directory under harness.allow_paths in .urzua/config.yaml, or make the change outside the agent harness. The override of ADR-78 is not accepted for this verdict.",
+            shown(written),
+            shown(&session.to_string_lossy())
         ),
     ))
 }
@@ -162,8 +163,8 @@ fn shared_denial(
     verdict.message = format!(
         "{} (the file is {} in a linked worktree of this repository at {}, judged by this repository's configuration)",
         verdict.message,
-        rel.display(),
-        toplevel.display()
+        shown(&rel.to_string_lossy()),
+        shown(&toplevel.to_string_lossy())
     );
     Some(verdict)
 }

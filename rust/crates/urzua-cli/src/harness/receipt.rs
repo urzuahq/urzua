@@ -6,6 +6,7 @@
 //! the record, written in the same edit. It is text: anything able to edit the
 //! record can write it, so it is never evidence of who approved.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use urzua_core::config::Config;
@@ -35,6 +36,46 @@ fn invisible(c: char) -> bool {
         | '\u{E0100}'..='\u{E01EF}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
         | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
         | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+thread_local! {
+    /// Whether what this process says goes to an agent (`BUG-330`): the
+    /// request's `one_line`. `urzua judge` never sets it.
+    static FOR_AGENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Sets how [`shown`] writes from here on, from the request being answered.
+pub(crate) fn speak_to_agent(yes: bool) {
+    FOR_AGENT.set(yes);
+}
+
+/// `text`, which repeats a path, a message or a value and has no line break of
+/// urzua's own, as the answer's text writes it: [`one_line`] for an agent. Never
+/// for a finding's own message, which is its identity.
+pub(crate) fn shown(text: &str) -> Cow<'_, str> {
+    if FOR_AGENT.get() {
+        one_line(text)
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// `text` on one line, as it reads: line breaks, the other control characters
+/// and the [`invisible`] ones are written as `\u{..}`.
+pub(crate) fn one_line(text: &str) -> Cow<'_, str> {
+    let escaped = |c: char| c.is_control() || invisible(c);
+    if !text.contains(escaped) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if escaped(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// A combining mark (the Unicode blocks of combining diacritics), which stacks

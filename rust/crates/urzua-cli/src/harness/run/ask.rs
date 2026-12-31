@@ -28,7 +28,7 @@ pub(super) struct AskRequest {
 }
 
 fn refuse(mut refused: Verdict, why: &str) -> Verdict {
-    refused.message = format!("{} {why}", refused.message);
+    refused.message = format!("{} {}", refused.message, receipt::shown(why));
     refused.extra = None;
     refused
 }
@@ -157,7 +157,7 @@ fn prepare(
         from.replacen("from '", &format!("from {field} '"), 1),
         receipt::sanitize(&title, 80)
     );
-    let mut v = Verdict::new("ask", Some(path), reason);
+    let mut v = Verdict::new("ask", Some(path), receipt::shown(&reason).into_owned());
     v.extra = Some(Box::new(super::Extra::Ask { content: with }));
     Ok(v)
 }
@@ -359,7 +359,7 @@ fn by_answer(
         let mut v = Verdict::new(
             "approved",
             Some(path),
-            format!("urzua harness (acceptance): the person approved {id} moving to '{to}' by answering urzua's question {}; the edit is written with its receipt row.", c.nonce),
+            format!("urzua harness (acceptance): the person approved {id} moving to '{}' by answering urzua's question {}; the edit is written with its receipt row.", receipt::shown(&to), c.nonce),
         );
         v.extra = Some(Box::new(super::Extra::Ask { content: with }));
         return Ok(v);
