@@ -985,36 +985,10 @@ pub(super) fn cited_prose_identifiers(
     prefixes: &[String],
 ) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    // The open fence: its marker character and length.
-    let mut fence: Option<(char, usize)> = None;
+    let mut fences = crate::section::Fences::default();
     for (i, line) in text.lines().enumerate() {
         let number = i + 1;
-        let trimmed = line.trim_start_matches(' ');
-        let indent_ok = line.len() - trimmed.len() <= 3;
-        let marker = trimmed
-            .chars()
-            .next()
-            .filter(|c| (*c == '`' || *c == '~') && indent_ok);
-        if let Some(m) = marker {
-            let run = trimmed.chars().take_while(|c| *c == m).count();
-            if run >= 3 {
-                match fence {
-                    None => {
-                        fence = Some((m, run));
-                        continue;
-                    }
-                    Some((open, len)) if open == m && run >= len => {
-                        // A closing fence carries no info string.
-                        if trimmed[run..].trim().is_empty() {
-                            fence = None;
-                            continue;
-                        }
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
-        if fence.is_some() {
+        if !fences.is_prose(line) {
             continue;
         }
         if header_region.is_some_and(|(start, end)| (start..=end).contains(&number)) {
@@ -1098,6 +1072,14 @@ mod tests {
         assert_eq!(findings.len(), 2, "{named:?}");
         assert!(named[0].contains("ADR-96") && named[1].contains("ADR-95"));
         assert_eq!(examined(&exec), 2);
+    }
+
+    #[test]
+    fn a_citation_after_an_inline_span_of_three_backticks_is_read() {
+        let body = "# 1\n\n```urzua check``` runs it.\n\nADR-98\n";
+        let (_, findings) = run(&[("docs/adr/ADR-1-y.md", body)]);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].message.contains("ADR-98"));
     }
 
     #[test]

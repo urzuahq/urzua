@@ -1,0 +1,20 @@
+id: a-line-that-opens-no-code-block-hides-nothing
+corpus: corpus-bb
+invocation: [check]
+bugs: [BUG-332]
+expect_exit: 1
+expect_findings:
+  - rule: filename.title-consistency
+    file: records/ADR-0001-sample-heading.md
+    severity: error
+    message_contains: "no H1 title found"
+  - rule: filename.title-consistency
+    file: records/ADR-0002-title-after-indented-fence.md
+    severity: error
+    message_contains: "claims 4"
+  - rule: citation.resolution
+    file: records/ADR-0004-citation-after-span.md
+    severity: error
+    message_contains: "ADR-0099"
+expect_no_findings:
+  - rule: revision-log.change-class-required

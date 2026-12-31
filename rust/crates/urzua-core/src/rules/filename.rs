@@ -256,7 +256,7 @@ pub(super) fn first_h1(content: &str, header_region: Option<(usize, usize)>) -> 
     let skip_through = header_region
         .filter(|&(start, _)| start == 1)
         .map(|(_, end)| end);
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fences = crate::section::Fences::default();
 
     for (idx, line) in content.lines().enumerate() {
         let lineno = idx + 1;
@@ -264,29 +264,9 @@ pub(super) fn first_h1(content: &str, header_region: Option<(usize, usize)>) -> 
             continue;
         }
 
-        let trimmed = line.trim_start();
-        if let Some(marker @ (b'`' | b'~')) = trimmed.bytes().next() {
-            let run = trimmed.bytes().take_while(|&b| b == marker).count();
-            if run >= 3 {
-                match fence {
-                    // A fence closes only on its own marker, at its own
-                    // length or longer, with nothing following. A shorter
-                    // run or the other family is content -- closing on
-                    // either reopens the body mid-block.
-                    Some((open, len))
-                        if marker == open && run >= len && trimmed[run..].trim().is_empty() =>
-                    {
-                        fence = None;
-                    }
-                    None => fence = Some((marker, run)),
-                    Some(_) => {}
-                }
-                continue;
-            }
-        }
         // A fenced `# ` is sample text; matching it fabricates a mismatch
         // against a number that is not a record number.
-        if fence.is_some() || !line.starts_with("# ") {
+        if !fences.is_prose(line) || !line.starts_with("# ") {
             continue;
         }
 
@@ -782,6 +762,20 @@ mod tests {
                 findings[0].message.contains("no H1 title found"),
                 "nested fence {body:?} leaked a heading: {}",
                 findings[0].message
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_that_opens_no_code_block_does_not_move_the_title() {
+        for not_a_fence in ["```urzua check``` runs the linter.", "    ```", "\t```"] {
+            let sample = format!("{not_a_fence}\n\n```\n# 9. install the thing\n```\n");
+            assert_eq!(record_title(&sample, None), None, "{not_a_fence:?}");
+            let titled = format!("{not_a_fence}\n\n# 8. The title\n");
+            assert_eq!(
+                record_title(&titled, None).as_deref(),
+                Some("8. The title"),
+                "{not_a_fence:?}"
             );
         }
     }

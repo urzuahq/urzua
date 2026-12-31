@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.249'
+Version: '0.251'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
@@ -418,6 +418,24 @@ Status applicability is part of the declaration rather than an `if` inside each 
 legitimately hold a number without stating a decision — a tombstone (RFC-13) — and a check that
 presupposes a decision is not wrong, it is *scoped*. A corpus that cannot express that forces its
 records to invent content or its linters to be switched off.
+
+### Code blocks in a record
+
+Every rule that skips fenced code reads a fence the same way (`BUG-332`), as CommonMark does: three or more backticks or
+tildes open a block, and a backtick fence's info string holds no backtick, so a line starting with an inline span of
+three backticks opens nothing. A block closes on a run of the same character, at least as long, with nothing after it and
+indented by at most three columns, or where the list item that holds it ends. Fence marks indented as code, by four
+columns or more (a tab goes to the next multiple of four), are skipped with the lines indented under them.
+
+Three things differ from CommonMark, so that no finding is lost to a small slip:
+
+- a line that opens a fence behind a list marker (`` - ``` ``) is read as a list item; the lines after it are code
+- where a fence's content is indented too little for its list item, a closing line under the opening one closes the
+  fence and opens no other; one column too little is still content
+- the search for the revision log skips every sample behind fence marks, in a blockquote, in a list item or indented
+
+Only the search for the revision log, for a place for a new one and for conflict markers looks for fences in a
+blockquote. The other readers take a quoted line as text, so a citation in a quoted code block is still checked.
 
 ### Rules that are on by default
 
@@ -2195,3 +2213,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-29 | Bumped to `0.248`. `supersede --apply` reads each file again before it writes or puts one back, leaves a record that changed, and lists in `writes` only what is left written; two records that are one file are refused. **Why:** `BUG-327`: an undo overwrote another program's edit, and two names of one file were both reported `applied`. | **substantive** |
 > | 2026-12-29 | Bumped to `0.249`. `supersede --apply` refuses a record that changed since the plan was made, reads both files again after the last write and is `partial-failure` where a record lost an edit, and lists in `writes` only edits the files hold. **Why:** the review of the fix of `BUG-327`: a stale save was still reported `applied`. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 692d980fa50e -> 47098eee1adc. Reason: check.rs: a run over the repository adds the temporary-tracked notice when git tracks a stopped command's temporary file; the rules, findings and exit codes are unchanged (BUG-329). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-31 | Bumped to `0.251`. "Code blocks in a record" says that a fence ends with its list item, when a closing line counts, and where the reading differs from CommonMark. **Why:** review of `BUG-332`'s fix: a fence nobody closed hid the checklist items after it, and a quoted sample log in a list item was read as the record's log. | **substantive** |
+> | 2026-12-31 | Bumped to `0.250`. Adds "Code blocks in a record": every rule reads a fence the same way, and an inline span of three backticks or a fence indented by four columns opens no block that runs on. **Why:** `BUG-332`: such a line hid a title, a revision log or a citation after it. | **substantive** |

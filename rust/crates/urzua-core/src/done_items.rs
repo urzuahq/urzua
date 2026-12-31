@@ -308,27 +308,12 @@ fn after_marker(rest: &str) -> Option<&str> {
     after.strip_prefix(' ')
 }
 
-fn fence_opening(rest_after_indent: &str, indent: usize) -> Option<(char, usize)> {
-    if indent > 3 {
-        return None;
-    }
-    let marker = rest_after_indent
-        .chars()
-        .next()
-        .filter(|c| *c == '`' || *c == '~')?;
-    let len = rest_after_indent
-        .chars()
-        .take_while(|c| *c == marker)
-        .count();
-    (len >= 3).then_some((marker, len))
-}
-
 /// The state of the line-by-line scan of the declared section.
 struct ItemScan {
     builders: Vec<Builder>,
     current: Option<Builder>,
     item_indent: Option<usize>,
-    fence: Option<(char, usize)>,
+    fences: crate::section::Fences,
     orphans: Vec<(usize, String)>,
     issues: Vec<ShapeIssue>,
 }
@@ -339,7 +324,7 @@ impl ItemScan {
             builders: Vec::new(),
             current: None,
             item_indent: None,
-            fence: None,
+            fences: crate::section::Fences::default(),
             orphans: Vec::new(),
             issues: Vec::new(),
         }
@@ -354,18 +339,10 @@ impl ItemScan {
 
     fn line(&mut self, number: usize, raw: &str, decl: &ItemsDecl) {
         let line = raw.trim_end();
+        if !self.fences.is_prose(line) {
+            return;
+        }
         let (indent, rest) = indent_of(line);
-        if let Some((marker, len)) = self.fence {
-            let run = rest.chars().take_while(|c| *c == marker).count();
-            if indent <= 3 && run >= len && rest[run..].trim().is_empty() {
-                self.fence = None;
-            }
-            return;
-        }
-        if let Some(opened) = fence_opening(rest, indent) {
-            self.fence = Some(opened);
-            return;
-        }
         if rest.is_empty() {
             if let Some(b) = self.current.as_mut() {
                 b.lines.push(ItemLine {

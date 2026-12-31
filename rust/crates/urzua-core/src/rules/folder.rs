@@ -373,33 +373,10 @@ pub(crate) fn markdown_link_targets(text: &str) -> Vec<String> {
 /// [`markdown_link_targets`] with the 1-indexed line each target is on.
 pub(super) fn markdown_link_targets_at(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
+    let mut fences = crate::section::Fences::default();
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
-        let trimmed = line.trim_start_matches(' ');
-        let marker = trimmed
-            .chars()
-            .next()
-            .filter(|c| (*c == '`' || *c == '~') && line.len() - trimmed.len() <= 3);
-        if let Some(m) = marker {
-            let run = trimmed.chars().take_while(|c| *c == m).count();
-            if run >= 3 {
-                match fence {
-                    None => {
-                        fence = Some((m, run));
-                        continue;
-                    }
-                    Some((open, len))
-                        if open == m && run >= len && trimmed[run..].trim().is_empty() =>
-                    {
-                        fence = None;
-                        continue;
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
-        if fence.is_some() {
+        if !fences.is_prose(line) {
             continue;
         }
         if let Some(raw) = reference_definition(line) {
@@ -622,6 +599,12 @@ mod tests {
             markdown_link_targets(text),
             ["scripts/a.py", "img/x.png", "../other.md", "my file.md"]
         );
+    }
+
+    #[test]
+    fn a_link_after_an_inline_span_of_three_backticks_is_read() {
+        let text = "```urzua check``` runs it.\n[a](scripts/a.py)\n";
+        assert_eq!(markdown_link_targets(text), ["scripts/a.py"]);
     }
 
     #[test]

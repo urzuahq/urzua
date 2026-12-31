@@ -1137,7 +1137,7 @@ pub fn resolve_action() -> NextAction {
 /// Whether `content` holds conflict markers outside a fenced code block, where
 /// they are not a quotation.
 pub fn has_unquoted_conflict_markers(content: &str) -> bool {
-    let mut fences = crate::rules::Fences::default();
+    let mut fences = crate::section::Fences::for_log();
     let prose: Vec<&str> = content.lines().filter(|l| fences.is_prose(l)).collect();
     has_conflict_markers(&prose.join("\n"))
 }
@@ -1145,6 +1145,17 @@ pub fn has_unquoted_conflict_markers(content: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markers_after_an_inline_span_of_three_backticks_are_not_a_quotation() {
+        let markers = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n";
+        assert!(has_unquoted_conflict_markers(&format!(
+            "```urzua check``` runs it.\n{markers}"
+        )));
+        assert!(!has_unquoted_conflict_markers(&format!(
+            "```\n{markers}```\n"
+        )));
+    }
 
     fn pin(base: &str, ours: &str, theirs: &str) -> PinSides {
         PinSides {
