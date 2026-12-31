@@ -19,8 +19,8 @@ risk:
     - ".github/workflows/prepare-release.yml"
     - ".github/workflows/publish-release.yml"
     - ".github/workflows/homebrew-tap.yml"
-    # Re-runs a release's jobs, with permission to re-run any workflow.
-    - ".github/workflows/rerun-no-runner.yml"
+    # Asks for the maintainer's approval: whoever changes it could switch off the rest.
+    - ".github/workflows/decider.yml"
     # Release and publish configuration.
     - "knope.toml"
     - "rust/release.toml"

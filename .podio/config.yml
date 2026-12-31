@@ -1,6 +1,8 @@
 page:
   merge: true
   apply: true
+  # The user's approval clears this check, so a card does not wait for it.
+  merge_approval_checks: ["decider gate"]
   accept:
     check: "urzua check {record}"
     # urzua's adr and rfc types declare the acceptance date as Accepted-on.
