@@ -105,6 +105,12 @@ for a repository where a person changed them.
 | `urzua harness update [--force] [--dry-run]` | Rewrites the files whose hash still matches the lock. A file a person changed is reported and left alone unless `--force`. Run it after upgrading urzua. |
 | `urzua harness uninstall [--dry-run]` | Removes the files whose hash matches the lock, takes the hook entries and the block out of the shared files, reports what a person changed and leaves it, and deletes the lock last. |
 
+If [agent-harness-kit](https://github.com/urzuahq/agent-harness-kit) decides on edits here, put the whole
+edit entry that `agent-harness-kit settings claude-code` prints in the place of urzua's. These commands
+then show it as `handed-over`, count it as in order and leave it alone. Print and place it again when
+`status` says that its fallback or its timeout no longer fits. [SPEC-24](../specs/SPEC-24-the-harness-request-verdict-and-adapter-layout.md)
+has the exact conditions.
+
 ## The guardrails
 
 A guardrail is on only when named with `enabled: true`. The names are fixed; a name the build does

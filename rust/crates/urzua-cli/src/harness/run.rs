@@ -2107,12 +2107,20 @@ fn hook_entry_problems(
         let found = doc
             .as_ref()
             .and_then(|d| settings::find(d, &e.event, &e.matcher, &e.handler));
+        let handover = wanted
+            .iter()
+            .find(|(file, w)| super::same(e, file, w))
+            .and_then(|(_, w)| settings::handover(found?, w));
         match found {
             None => problems.push(Problem {
                 check: "hook-entry",
                 message: format!("the hook entry '{}' is not wired in {}: the guardrail does not run (run `urzua harness status`, then `urzua harness install`)", e.key(), e.file),
             }),
-            Some(hook) if lock::hash(&hook.compact()) != e.hash => problems.push(Problem {
+            Some(_) if matches!(handover, Some(Err(_))) => problems.push(Problem {
+                check: "hook-entry",
+                message: format!("{}: {}", e.file, handover.and_then(Result::err).unwrap_or_default()),
+            }),
+            Some(hook) if handover.is_none() && lock::hash(&hook.compact()) != e.hash => problems.push(Problem {
                 check: "hook-entry",
                 message: format!("the hook entry '{}' in {} is not the one the install wrote (its hash differs from {}): it may no longer run the guardrail (run `urzua harness status`, then `urzua harness update --force`)", e.key(), e.file, lock::LOCK_PATH),
             }),

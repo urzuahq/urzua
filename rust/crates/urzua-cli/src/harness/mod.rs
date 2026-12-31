@@ -61,8 +61,17 @@ struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<String>,
     /// install: `created`, `unchanged`, `merged`, `would-create`...; status: `ok`,
-    /// `missing`, `modified`, `out-of-date`; update: `updated`, `kept-modified`...
+    /// `missing`, `modified`, `out-of-date`; update: `updated`, `kept-modified`...;
+    /// all: `handed-over` for an edit entry that is agent-harness-kit's.
     state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+}
+
+impl Item {
+    fn settled(&self) -> bool {
+        self.state == "ok" || self.state == settings::HANDED_OVER
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -125,7 +134,20 @@ impl HarnessReport {
             path: path.to_string(),
             key: key.map(str::to_string),
             state: state.to_string(),
+            detail: None,
         });
+    }
+
+    /// Says more about the item added last.
+    fn detail(&mut self, detail: Option<String>) {
+        if let Some(item) = self.items.last_mut() {
+            item.detail = detail;
+        }
+    }
+
+    fn handed_over(&mut self, path: &str, key: &str) {
+        self.item("entry", path, Some(key), settings::HANDED_OVER);
+        self.detail(Some(settings::HANDED_OVER_DETAIL.to_string()));
     }
 
     fn notice(&mut self, severity: NoticeSeverity, message: String) {
@@ -701,6 +723,11 @@ fn plan_install_entries(
     for (file, entry) in &want.entries {
         let s = shared_settings(&env.root, &mut plan.shared, file)?;
         let key = entry.key();
+        let handover = settings::handover_in(&s.doc, entry);
+        if handover == Some(Ok(())) {
+            report.handed_over(file, &key);
+            continue;
+        }
         match settings::add(&mut s.doc, entry) {
             Err(m) => return Err(format!("{file}: {m}")),
             Ok(settings::Merged::Added) => report.item(
@@ -712,9 +739,12 @@ fn plan_install_entries(
             Ok(settings::Merged::Unchanged) => report.item("entry", file, Some(&key), "unchanged"),
             Ok(settings::Merged::Edited) => {
                 report.item("entry", file, Some(&key), "modified");
-                plan.conflicts.push(format!(
-                    "{file} holds an entry for '{key}' that differs from the bundle's (a person edited it, or it is an older bundle's); the install will not guess"
-                ));
+                plan.conflicts.push(match handover {
+                    Some(Err(why)) => format!("{file}: {why}"),
+                    _ => format!(
+                        "{file} holds an entry for '{key}' that differs from the bundle's (a person edited it, or it is an older bundle's); the install will not guess"
+                    ),
+                });
             }
         }
     }
@@ -802,8 +832,8 @@ struct StatusRun {
 
 impl StatusRun {
     fn mark(&mut self, kind: &'static str, path: &str, key: Option<&str>, state: &str) {
-        self.drift |= state != "ok";
         self.report.item(kind, path, key, state);
+        self.drift |= self.report.items.last().is_some_and(|i| !i.settled());
     }
 }
 
@@ -941,18 +971,25 @@ fn status_entries(
             let s = load_settings(&env.root, &e.file)?;
             cache.insert(e.file.clone(), s.text.map(|_| s.doc));
         }
-        let state = match cache[&e.file]
-            .as_ref()
-            .and_then(|doc| settings::find(doc, &e.event, &e.matcher, &e.handler))
+        let doc = cache[&e.file].as_ref();
+        let ours = want.entries.iter().find(|(f, w)| same(e, f, w));
+        let stale = ours.is_some_and(|(_, w)| w.hash() != e.hash);
+        let handover = doc
+            .zip(ours)
+            .and_then(|(doc, (_, w))| settings::handover_in(doc, w));
+        let state = match doc.and_then(|doc| settings::find(doc, &e.event, &e.matcher, &e.handler))
         {
             None => "missing",
-            Some(h) if lock::hash(&h.compact()) != e.hash => "modified",
-            Some(_) => match want.entries.iter().find(|(f, w)| same(e, f, w)) {
-                Some((_, w)) if w.hash() != e.hash => "out-of-date",
-                _ => "ok",
-            },
+            Some(_) if handover == Some(Ok(())) && !stale => {
+                run.report.handed_over(&e.file, &e.key());
+                continue;
+            }
+            Some(h) if handover != Some(Ok(())) && lock::hash(&h.compact()) != e.hash => "modified",
+            Some(_) if stale => "out-of-date",
+            Some(_) => "ok",
         };
         run.mark("entry", &e.file, Some(&e.key()), state);
+        run.report.detail(handover.and_then(Result::err));
     }
     Ok(())
 }
@@ -1182,6 +1219,14 @@ impl UpdateRun<'_> {
             let s = shared_settings(&self.env.root, &mut self.shared, file)?;
             let key = entry.key();
             let locked = self.old.entries.iter().find(|e| same(e, file, entry));
+            let handover = settings::handover_in(&s.doc, entry);
+            if handover == Some(Ok(())) {
+                self.report.handed_over(file, &key);
+                self.lock
+                    .entries
+                    .push(entry_hash(file, entry, entry.hash()));
+                continue;
+            }
             let found =
                 settings::find(&s.doc, &entry.event, &entry.matcher, &entry.handler).cloned();
             let state = match found {
@@ -1205,6 +1250,7 @@ impl UpdateRun<'_> {
             };
             self.report.item("entry", file, Some(&key), state);
             let hash = if state == "kept-modified" {
+                self.report.detail(handover.and_then(Result::err));
                 locked
                     .map(|l| l.hash.clone())
                     .unwrap_or_else(|| entry.hash())
@@ -1411,9 +1457,24 @@ impl UninstallRun<'_> {
         Ok(())
     }
 
+    /// An entry handed over to agent-harness-kit stays: a person put it there, the
+    /// kit decides without the install, and its fallback needs only the binary.
     fn entries(&mut self) -> Result<(), String> {
+        let want = desired(self.env, &self.lock.adapters)
+            .map(|w| w.entries)
+            .unwrap_or_default();
         for e in &self.lock.entries {
             let s = shared_settings(&self.env.root, &mut self.shared, &e.file)?;
+            let ours = want.iter().find(|(f, w)| same(e, f, w));
+            if ours.and_then(|(_, w)| settings::handover_in(&s.doc, w)) == Some(Ok(())) {
+                self.report.handed_over(&e.file, &e.key());
+                self.report.detail(Some(format!(
+                    "{}; it is left in place, and to end its checks too, remove it from {} by hand",
+                    settings::HANDED_OVER_DETAIL,
+                    e.file
+                )));
+                continue;
+            }
             let state = match settings::find(&s.doc, &e.event, &e.matcher, &e.handler) {
                 None => "missing",
                 Some(h) if lock::hash(&h.compact()) == e.hash => {
@@ -1707,13 +1768,16 @@ fn installed_checks(env: &Env) -> Vec<(Level, &'static str, String)> {
             let drifted: Vec<String> = report
                 .items
                 .iter()
-                .filter(|i| i.state != "ok")
+                .filter(|i| !i.settled())
                 .map(|i| {
                     format!(
-                        "{} {} is {}",
+                        "{} {} is {} ({})",
                         i.kind,
                         i.key.as_deref().unwrap_or(&i.path),
-                        i.state
+                        i.state,
+                        i.detail.as_deref().unwrap_or(
+                            "run `urzua harness status`; `urzua harness update` repairs it"
+                        )
                     )
                 })
                 .collect();
@@ -1728,11 +1792,7 @@ fn installed_checks(env: &Env) -> Vec<(Level, &'static str, String)> {
                 ));
             }
             for d in drifted {
-                out.push((
-                    Level::Warn,
-                    "harness-installed",
-                    format!("{d} (run `urzua harness status`; `urzua harness update` repairs it)"),
-                ));
+                out.push((Level::Warn, "harness-installed", d));
             }
         }
     }

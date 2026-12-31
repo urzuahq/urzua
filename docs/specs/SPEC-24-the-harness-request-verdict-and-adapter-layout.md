@@ -2,9 +2,9 @@
 Stable-Id: 01M6Q32HB672E7RB57RFQ9QEB3
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:cc4e3ecad620a8412829faa4321cf11a355a42861013ce2baeb33f0dc7b6bff6, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:8d6dcd2622f4b999500c7214af746f75868299c957cdc7dd3124bd5d989ad5a3, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:61d53afa1da85cedd9c308a98c56423e183a9b25acca642ef2ee7ae270c34587, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:4394ec95566ad3fb8d50eccd2cb6e341b281221e926449e2299882032078a5b2, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:520956063d7bd498bc02b7c58187aef95c1f6ee4c7cbd0b663f24b66412ee7e3, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:0194a58c79a6945e34c0eb2c06970e06be57e09aae4568866b3bb2d1f6a8f5fc, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:48ce08f5a2b8b801f61769ca39feb7d05ec8342e77ed1948350936de9607bf32, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:463c151100bc218a88dce4e60b7a345293af1d032c0ea48b74acba6504e17189, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
+Realized-by: code:rust/crates/urzua-cli/src/harness/run.rs@sha256:4aada1d995057b3703e571036bfde4a4ece94e93992dbec0806190196dbeaa2b, code:rust/crates/urzua-cli/src/harness/post_command.rs@sha256:8d6dcd2622f4b999500c7214af746f75868299c957cdc7dd3124bd5d989ad5a3, code:rust/crates/urzua-cli/src/harness/gate.rs@sha256:61d53afa1da85cedd9c308a98c56423e183a9b25acca642ef2ee7ae270c34587, code:rust/crates/urzua-cli/src/harness/lock.rs@sha256:a0f403b5c9515c2d2001fda8e2640bddc31220a6606de8dc8fb561b35d2b4209, code:rust/crates/urzua-cli/src/harness/mod.rs@sha256:b56ffc77ae937c4e0f90e0db44f2268213c6d0ccb4fa2215967912f6ad48f6ba, code:rust/crates/urzua-cli/src/harness/hook/claude_code.rs@sha256:520956063d7bd498bc02b7c58187aef95c1f6ee4c7cbd0b663f24b66412ee7e3, code:rust/crates/urzua-cli/src/harness/hook/mod.rs@sha256:acc0510e9df54cb5cae404db78854dbc8e73ad78bffa48ad4f7987b01e443c51, test:rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs@sha256:0194a58c79a6945e34c0eb2c06970e06be57e09aae4568866b3bb2d1f6a8f5fc, test:rust/crates/urzua-cli/tests/harness_binary_hook_integration.rs@sha256:f358a92d010490199a6cd6b60e7c7faa9cdacc0e14abb1f5baea2d3c392692d1, test:rust/crates/urzua-cli/tests/harness_integration.rs@sha256:1b856c45963aef1aaaf164151f5cb4c64bc95e2c0f771977947d05d99ec2ea3b, test:rust/crates/urzua-cli/tests/harness_hardening_integration.rs@sha256:48ce08f5a2b8b801f61769ca39feb7d05ec8342e77ed1948350936de9607bf32, test:rust/crates/urzua-cli/tests/harness_post_command_integration.rs@sha256:463c151100bc218a88dce4e60b7a345293af1d032c0ea48b74acba6504e17189, test:rust/crates/urzua-cli/tests/harness_install_report_integration.rs@sha256:2a2aa32c71798e4d8efa5557cfc92c3bfdedf3441523ac6c259803462a355af3
 Date: 2026-11-06
-Version: '0.80'
+Version: '0.82'
 Author: beauwilliams
 Subject: 'The neutral request and verdict `urzua harness run` speaks, the adapter directory layout of the embedded bundle, and the lock file.'
 Implements: ADR-89
@@ -64,7 +64,7 @@ readiness problems, each `{check, message}`. The `version` problem for a bundle 
 `lock`, `version`, `adapter`, `interpreter`, `environment`, `file` (an installed file that is gone, or whose
 hash differs from the lock's; the adapter's commands directory is exempt from the second, since a person may
 customise a drafting command), `hook-entry` (an entry that is not wired, or whose hash differs from the
-lock's), `kill-switch` (a manifest `kill_switches` key set to true in the settings file) and `git-hook`.
+lock's and that is not `handed-over`, see "The lock"), `kill-switch` (a manifest `kill_switches` key set to true in the settings file) and `git-hook`.
 
 | `verdict` | Exit | Meaning |
 |---|---|---|
@@ -321,6 +321,44 @@ reports) a modified one unless `--force`; it keeps the old hash for what it left
 reporting it. `status` also reports `registration`, per adapter: `in_effect` is `repository-settings` (the settings file holds urzua's entries), `plugin` (a settings file the adapter's `plugin` names enables it), `both` or `none`, with `plugin_enabled_in` and a `note`; a plugin enabled in a settings file may still not be installed on the machine, which the binary cannot read, and the note says so. `uninstall` removes what matches the lock, takes only urzua's entries and the marked block
 out of the shared files, and deletes the lock last.
 
+### An edit entry handed over to agent-harness-kit
+
+While the harness moves (`ADR-109`), the edit entry may be the one `agent-harness-kit settings <adapter>`
+prints: it asks the kit, and runs urzua's own hook command when the kit gives no answer. It is recognised
+from the settings file alone, and only as the exact entry that a version of the kit known to this binary
+prints, since any other text could end or answer before the kit or the fallback judges the edit. All of
+these must hold:
+
+- it has the event, matcher and handler of the bundle's `edit` entry;
+- its command begins with the text of a known version, character for character: 0.2.0, or the form of the
+  version after it, which also stops a kit that hangs. The seconds after which that form does so may be any
+  whole number below the `timeout` of urzua's entry;
+- the rest of its command is this binary's own command for that entry, unchanged, as `| { <command>; }`;
+- its `timeout` is exactly twice the one the configuration gives urzua's entry, as the kit prints it;
+- it holds `type` (`command`), `command` and `timeout`, each once, and no other member: one such as `async`
+  would let the edit go ahead unjudged, and of a doubled member the host may read the other one.
+
+Its item then has the state `handed-over` and a `detail` that names the kit. The lock keeps the hash of
+urzua's own entry.
+
+| Command | What it does with a `handed-over` entry |
+|---|---|
+| `status`, `doctor`, `session-start` | Counts it as in order. Where the lock's hash is not this binary's, it is `out-of-date` until `update` writes the lock. |
+| `install`, `update` | Leaves it as it is, with `--force` too, and does the rest. |
+| `uninstall` | Leaves it, says so in `detail`, and exits 0. A person put it there, the kit decides without the install, and its fallback needs only the binary. |
+
+**Who adds a form.** The binary holds the known texts (`KIT_FORMS` in `harness/settings.rs`). The pull
+request that takes a new entry of the kit into use here adds its text there. Any other repository needs an
+urzua release that knows the text before it changes its entry.
+
+An entry that names the kit and has urzua's hook in it, but fails one of the other conditions, is
+`modified`, as any edited entry is: `status` exits 1, `install` ends `not-run`, and `update` leaves it
+(`kept-modified`, exit 1) unless `--force`, which puts urzua's own entry back. The `detail`, or the
+`problems` of `install`, says which condition fails and to put in its place what
+`agent-harness-kit settings <adapter>` prints, or to update urzua if the kit is newer than it. That is also how a fallback that is older than this
+binary's command shows. An entry that calls the kit without urzua's hook is not found, so urzua's entry is
+`missing`. An entry of the kit for another event is not urzua's and is not looked at.
+
 ## What's deliberately not built
 
 - A guardrail no adapter provides. `harness.guardrails` may name one that the chosen adapters do not list in
@@ -556,6 +594,10 @@ with this amendment records the correction.
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/post_command.rs` 3a06f6673cc4 -> 71f917e20735. Reason: post_command.rs resolves the configured base once through the shared function and says why when it names no single commit; when it reports and what it compares is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 670f320ed04c -> 13280471ab9d. Reason: run.rs: the hook keeps the report of the check a verdict came from for urzua judge, and its check of the record as it is now and its note on the parent record use the corpus already loaded instead of loading it again. Read whole; no verdict or message changes, and what this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/mod.rs` 216eff052271 -> 4394ec95566a. Reason: harness/mod.rs: a file it removes and a folder it makes or removes are noted for the folder sync (BUG-328); what is installed, changed and removed is the same. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-30 | Bumped to `0.80`. An edit entry that is the one agent-harness-kit prints, with urzua's own command as its fallback, has the state `handed-over`: `status` and `session-start` count it as in order, `install` and `update` leave it alone, `uninstall` leaves it and says so, and an item may carry a `detail`. **Why:** this repository's edit hook moves to the kit (`MILE-395`), and without this state `status` reports drift and `install` ends `not-run`. The maintainer in chat on 2026-12-30, relayed by central: "Switch to harness kit now why wait". | **substantive** |
+> | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 13280471ab9d -> 5ab2eaec8a78, `rust/crates/urzua-cli/src/harness/mod.rs` 4394ec95566a -> b56ffc77ae93. Reason: harness/mod.rs, run.rs and settings.rs, where pinned: an edit entry that is the one agent-harness-kit prints, with urzua's own command as its fallback, is the known state handed-over in status, install, update, uninstall, doctor and the session-start check; every other entry is judged as before, and no edit verdict changes. What this record claims still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-30 | Bumped to `0.81`. An edit entry is `handed-over` only when its text is exactly what a known version of the kit prints and its timeout is exactly twice urzua's; who adds a new form is stated. **Why:** garita's review of 7b5e7cb7 showed entries that name the kit, end with urzua's command and still let an edit through unjudged, such as `exit 0;` before the printed text, and a second review showed a doubled member. This state is an exception to the freeze of the harness in `AGENTS.md`: this repository's switch to the kit needs it, since `status` in CI and `install` would fail without it. | **substantive** |
 > | 2026-12-30 | Bumped to `0.80`. Adds the request field `one_line` and "What the text repeats". **Why:** `BUG-330`: a record's text could take a line of its own in what the hook tells an agent, and nothing there said it was data. | **substantive** |
 > | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/run.rs` 13280471ab9d -> cc4e3ecad620, `rust/crates/urzua-cli/src/harness/post_command.rs` 71f917e20735 -> cd01740c54aa, `rust/crates/urzua-cli/src/harness/hook/claude_code.rs` 3e89915e3f67 -> 520956063d7b, `rust/crates/urzua-cli/tests/harness_hook_parity_integration.rs` 0a42a5148fcb -> 0194a58c79a6. Reason: BUG-330: only the text of the Claude Code hook changed: the paths, messages and values it repeats are written on one line, and a text for the agent, but for a bare pass line, ends with a line that says they are data; the hook parity test allows for that line. No finding, decision or output of check and judge changed; what this record claims of the pinned file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-30 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/harness/post_command.rs` cd01740c54aa -> 8d6dcd2622f4. Reason: BUG-330: post_command.rs writes the configured base ref on one line in its text; no finding, decision or list of the verdict changed, and what this record claims of the pinned file still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-31 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/harness/run.rs` (Realized-by) 5ab2eaec8a78 and cc4e3ecad620 -> 4aada1d99505; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. `Version` is set to 0.82 by this merge, the next number above the higher side's 0.81, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.80 and 0.81, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
