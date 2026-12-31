@@ -37,8 +37,10 @@ the list items and blockquotes a line sits in. A fence ends with the item or quo
 after it. Fence marks indented as code are skipped with the lines indented under them. `SPEC-2`, "Code blocks in a
 record", says where this differs from CommonMark, always to keep a finding.
 
-A closing line indented by four columns or more no longer closes a fence. In a record that relied on it, the block runs
-on, as it does where the record is shown.
+A closing line further left than the list item closes the fence. One that is four columns or more to the right of the
+opening line does not. In a record that relied on it, the block runs on, as it does where the record is shown. `SPEC-2`
+lists the shapes that still hide what follows. A generated test (`rust/crates/urzua-core/src/section/fence_shapes.rs`)
+reads some 390,000 combinations of list, indent and closing line, and fails when one outside that list hides anything.
 
 **What stays.** The comparison of an installed harness file with what the install wrote
 (`rust/crates/urzua-cli/src/harness/lock.rs`) reads fences in its own way. It reads files urzua wrote, not records, and
@@ -63,3 +65,4 @@ headings had, reached no other.
 > |---|---|---|
 > | 2026-12-31 | Filed `Fixed`, with its tests in `Realized-by`. **Why:** found by reading BUG-30 before release 0.5.6 and reproduced on 0.5.6; the tests fail with the old reading of a fence and pass with the fix. | **structural** |
 > | 2026-12-31 | The fix and what stays are described as changed after review: a fence ends with the list item or quote that holds it. **Why:** the first fix hid the items after a fence nobody closed, and took a quoted sample log in a list item for the record's log; both reproduced, with tests that fail on it. | **substantive** |
+> | 2026-12-31 | The fix says when a closing line at another column closes a fence, and names the generated test. **Why:** review found that a fence in a list item closed at the left margin hid every item after it; the test fails on that reading. | **substantive** |

@@ -281,6 +281,24 @@ fn an_item_after_a_fence_nobody_closed_in_the_item_above_is_read() {
 }
 
 #[test]
+fn an_unmet_item_after_a_fence_closed_at_the_left_margin_is_read() {
+    for (body, count) in [
+        (
+            "- a\n\n  ```\n  x\n```\n- b — waived: nothing\n- c — waived: nothing\n",
+            3,
+        ),
+        (
+            "1. a\n\n   ```\n   x\n```\n2. b — waived: nothing\n3. c — waived: nothing\n",
+            3,
+        ),
+    ] {
+        let d = parse(body);
+        assert_eq!(d.items.len(), count, "{body:?}");
+        assert!(d.items[1..].iter().all(|i| i.waiver.is_none()), "{body:?}");
+    }
+}
+
+#[test]
 fn an_item_after_an_inline_span_of_three_backticks_is_read() {
     let d = parse("```urzua check``` runs it:\n\n- real — evidence: code:b.rs\n");
     assert_eq!(d.items.len(), 1);

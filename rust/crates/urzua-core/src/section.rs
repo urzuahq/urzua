@@ -138,10 +138,13 @@ pub(crate) struct Fences {
     for_log: bool,
     holders: Vec<Holder>,
     open: Option<Fence>,
-    /// A fence whose holder ended before a closing line came. A closing line
-    /// under its opening one still closes it: its content was indented too
-    /// little. CommonMark opens a block there, which would hide what follows.
+    /// A fence whose holder ended before a closing line came, or fence marks
+    /// indented as code in a paragraph. The next closing line still closes it:
+    /// its content or that line was indented too little. CommonMark opens a
+    /// block there, which would hide what follows.
     unclosed: Option<Fence>,
+    /// Whether a list item or a heading came after `unclosed`.
+    passed: bool,
     in_paragraph: bool,
 }
 
@@ -162,6 +165,8 @@ struct Fence {
     indented: bool,
     /// The columns before the opening line's marker, and the quote marks there.
     place: (usize, usize),
+    /// Whether it opened four or more columns in, or behind a list marker.
+    deep: bool,
 }
 
 impl Fences {
@@ -178,13 +183,17 @@ impl Fences {
         let line = expand_tabs(line);
         let (held, mut rest) = self.held(&line);
         let all_held = held == self.holders.len();
-        if let Some(open) = self.open.take() {
+        let ended = self.open.take();
+        if let Some(open) = ended {
             let holds = !open.indented || indent(rest) >= 4 || rest.trim().is_empty();
             if all_held && holds {
-                self.open = (!open.is_closed_by(rest)).then_some(open);
+                let in_item = !self.holders.is_empty() && open.is_near(place(&line, rest));
+                let may_close = open.indented || indent(rest) < 4 || in_item;
+                self.open = (!may_close || !open.is_closed_by(rest)).then_some(open);
                 return false;
             }
-            self.unclosed = (!open.indented).then_some(open);
+            self.unclosed = (!open.indented || !self.holders.is_empty()).then_some(open);
+            self.passed = false;
         }
         if !all_held && self.in_paragraph && continues_paragraph(rest) {
             return true;
@@ -199,18 +208,25 @@ impl Fences {
             rest = inner;
         }
         let place = place(&line, rest);
-        if self
-            .unclosed
-            .is_some_and(|f| !is_item && f.place == place && f.is_closed_by(rest))
-        {
+        let closes = |f: Fence| {
+            let same_depth = ended.is_some() || f.place.1 == place.1;
+            // After another item, marks elsewhere open that item's own block.
+            let own_block = f.deep && self.passed && f.place.0 != place.0;
+            f.is_near(place) && same_depth && !own_block && f.is_closed_by(rest)
+        };
+        if !is_item && self.unclosed.is_some_and(closes) {
             self.unclosed = None;
             self.in_paragraph = false;
             return false;
         }
-        self.open =
-            Fence::opening(rest, place).filter(|f| !f.indented || !in_paragraph || self.for_log);
-        if self.open.is_some_and(|f| !f.indented) {
-            self.unclosed = None;
+        let looks_like_item = list_marker(rest.trim_start_matches(' '), false).is_some();
+        self.passed |= is_item || looks_like_item || atx_heading(rest).is_some();
+        if let Some(mut fence) = Fence::opening(rest, place) {
+            fence.deep |= is_item;
+            let is_text = fence.indented && in_paragraph && !self.for_log;
+            self.open = (!is_text).then_some(fence);
+            self.unclosed = is_text.then_some(fence);
+            self.passed = false;
         }
         self.in_paragraph = self.open.is_none()
             && !rest.trim_matches([' ', '-', '=', '*', '_']).is_empty()
@@ -226,10 +242,13 @@ impl Fences {
     }
 
     /// How many of the open holders `line` belongs to, and its text inside them.
-    /// Code in a fence may be one column short of its item: the next item's
-    /// marker is always at least two short.
+    /// Code in a fence may be one column short of its item, unless a list marker
+    /// starts there: that is the next item, after a fence nobody closed.
     fn held<'a>(&self, line: &'a str) -> (usize, &'a str) {
-        let short = usize::from(self.open.is_some());
+        let short = |rest: &str| {
+            let starts_item = list_marker(rest.trim_start_matches(' '), false).is_some();
+            usize::from(self.open.is_some() && !starts_item)
+        };
         let mut rest = line;
         for (n, holder) in self.holders.iter().enumerate() {
             rest = match holder {
@@ -238,7 +257,7 @@ impl Fences {
                     None => return (n, rest),
                 },
                 Holder::Item(_) if rest.trim().is_empty() => rest,
-                Holder::Item(width) if indent(rest) + short >= *width => {
+                Holder::Item(width) if indent(rest) + short(rest) >= *width => {
                     &rest[indent(rest).min(*width)..]
                 }
                 Holder::Item(_) => return (n, rest),
@@ -275,13 +294,21 @@ impl Fence {
             len,
             indented: indent(rest) >= 4,
             place,
+            deep: place.0 >= 4,
         })
     }
 
+    /// Whether `rest` is a closing line for this fence, wherever it stands.
     fn is_closed_by(self, rest: &str) -> bool {
         let text = fence_text(rest);
         let run = text.chars().take_while(|c| *c == self.marker).count();
-        (self.indented || indent(rest) < 4) && run >= self.len && text[run..].trim().is_empty()
+        run >= self.len && text[run..].trim().is_empty()
+    }
+
+    /// Whether a line at `place` is far enough left to close this fence. Fence
+    /// marks four or more columns further in are a sample inside it.
+    fn is_near(self, place: (usize, usize)) -> bool {
+        place.0 < self.place.0 + 4
     }
 }
 
@@ -378,6 +405,9 @@ fn atx_heading(line: &str) -> Option<(u8, String)> {
     };
     Some((hashes as u8, text.to_string()))
 }
+
+#[cfg(test)]
+mod fence_shapes;
 
 #[cfg(test)]
 mod tests {
