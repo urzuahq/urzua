@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.229'
+Version: '0.230'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:dda794c33eefba97db420c7639f60f487d1f81e76c0f10814d35e6f4f014394b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1809,7 +1809,8 @@ block_on: introduced   # the default
 ```
 
 - **`introduced`** blocks only on an unwaived error the edit introduces: one the record as it is on disk
-  does not already report with the same rule and message. An error already on disk is listed, not blocked.
+  does not already report, equal ones counted (`SPEC-24`, "Which findings are new"). An error already on disk is
+  listed, not blocked.
 - **`all`** blocks on any unwaived error in the proposed content of the edited record, whether or not
   the record already had it. The hook then skips its second, on-disk `check` run, and lists nothing as
   already failing. The named override and the `override_log` work the same under both values.
@@ -3775,3 +3776,4 @@ proves this configuration produces the three findings.
 > | 2026-12-24 | Bumped to `0.228`. Reading the base's configuration: with nothing at a relative path, only a moved place on the way to the file refuses; an untouched default that cannot be read refuses; the caller has to run urzua at the repository's root as well as give an absolute path. **Why:** the fourth review of pull request 928. `BUG-312`. | **substantive** |
 > | 2026-12-28 | Bumped to `0.229`. `required: false` says that a record may have no log, not that a log it has is passed over: the row is appended where there is one, and a notice names each record written without one. **Why:** `BUG-325`: a log `fix --rebaseline` had started got no row from the next `fix --apply`, and nothing said so. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 2d69e326f517 -> dda794c33eef. Reason: config.rs: the doc comment of RevisionLogDecl says that required: false lets a record without a log be written, and that a log that is there takes its row; no code changed (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2026-12-31 | Bumped to `0.230`. `block_on: introduced` counts equal errors and points to `SPEC-24` for what makes one new. **Why:** `BUG-331`: compared by rule and message, a new error with the message of an old one was let through. | **substantive** |

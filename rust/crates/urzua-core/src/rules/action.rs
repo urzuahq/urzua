@@ -207,6 +207,7 @@ mod tests {
             detail: None,
             needs: None,
             action_source: source,
+            identity: Vec::new(),
         }
     }
 

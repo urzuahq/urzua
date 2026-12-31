@@ -1,4 +1,5 @@
 use super::*;
+use crate::report::Known;
 use crate::section::{parse_sections, Section};
 use regex::Regex;
 
@@ -57,8 +58,8 @@ pub fn section_decided_body_changed(
                 Verdict::Absent => Outcome::Absent,
                 Verdict::Unreadable => Outcome::Unreadable,
                 Verdict::Clean => Outcome::Examined,
-                Verdict::Changed(change) => {
-                    findings.push(finding(record, &change));
+                Verdict::Changed(first, known) => {
+                    findings.push(finding(record, &first).known_by(known));
                     Outcome::Examined
                 }
             }
@@ -81,13 +82,17 @@ enum Verdict {
     Absent,
     Unreadable,
     Clean,
-    Changed(Change),
+    /// The first change, and what each change is known by.
+    Changed(Change, Vec<Known>),
 }
 
-/// The first change, in the current copy.
+/// A change, in the current copy.
 struct Change {
     line: usize,
     what: String,
+    /// Every changed place with its text, of which `what` shows the first.
+    /// Restoring one leaves the others as they are.
+    known: Vec<Known>,
 }
 
 fn finding(record: &Record, change: &Change) -> Finding {
@@ -134,8 +139,10 @@ fn judge(record: &Record, ctx: &Judging<'_>, now: &str, then: &str) -> Verdict {
     };
     let after = Doc::read(now, record.header.region, &now_log);
     let base = Doc::read(then, before.header.region, &then_log);
-    match first_change(ctx, &base, &after, &then_log, &now_log) {
-        Some(change) => Verdict::Changed(change),
+    let found = changes(ctx, &base, &after, &then_log, &now_log);
+    let known = found.iter().flat_map(|c| c.known.clone()).collect();
+    match found.into_iter().min_by_key(|c| c.line) {
+        Some(first) => Verdict::Changed(first, known),
         None => Verdict::Clean,
     }
 }
@@ -264,13 +271,13 @@ fn is_separator_row(line: &str) -> bool {
             .all(|c| matches!(c, '|' | '-' | ':') || c.is_whitespace())
 }
 
-fn first_change(
+fn changes(
     ctx: &Judging<'_>,
     base: &Doc,
     now: &Doc,
     then_log: &LogRows,
     now_log: &LogRows,
-) -> Option<Change> {
+) -> Vec<Change> {
     let mut found: Vec<Change> = Vec::new();
     if let Some(change) = words_differ(
         &base.preamble,
@@ -280,8 +287,9 @@ fn first_change(
     ) {
         found.push(change);
     }
+    let mut added: Vec<&Part> = Vec::new();
     let mut next = 0;
-    for old in &base.sections {
+    for (n, old) in base.sections.iter().enumerate() {
         let Some(at) = now.sections[next..]
             .iter()
             .position(|s| key(&s.heading) == key(&old.heading))
@@ -290,39 +298,59 @@ fn first_change(
             found.push(Change {
                 line,
                 what: format!("the section `## {}` was removed or renamed", old.heading),
+                known: vec![format!("section {n} gone").into()],
             });
             continue;
         };
-        for added in &now.sections[next..next + at] {
-            found.extend(unlisted(ctx, added));
-        }
+        added.extend(&now.sections[next..next + at]);
         let new = &now.sections[next + at];
         next += at + 1;
         let label = format!("the section `## {}`", old.heading);
-        found.extend(words_differ(&old.words, &new.words, new.line, &label));
+        let change = words_differ(&old.words, &new.words, new.line, &label);
+        found.extend(change.map(|c| Change {
+            known: vec![format!("section {n}: {}", join(&new.words)).into()],
+            ..c
+        }));
     }
-    for added in &now.sections[next..] {
-        found.extend(unlisted(ctx, added));
-    }
+    added.extend(&now.sections[next..]);
+    found.extend(unlisted(ctx, &added));
     found.extend(log_change(then_log, now_log, now.last_line));
-    found.into_iter().min_by_key(|c| c.line)
+    found
+}
+
+fn join(words: &[Word]) -> String {
+    let words: Vec<&str> = words.iter().map(|w| w.0.as_str()).collect();
+    words.join(" ")
 }
 
 fn key(heading: &str) -> String {
     heading.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// An added section that is not one the repository lets be added.
-fn unlisted(ctx: &Judging<'_>, added: &Part) -> Option<Change> {
-    (!ctx.patterns.iter().any(|p| p.is_match(&added.heading)))
-        .then(|| Change {
-            line: added.line,
+/// The added sections that are not ones the repository lets be added. Each is
+/// known by itself and by each one before it, so that one can go without the
+/// others becoming new.
+fn unlisted(ctx: &Judging<'_>, added: &[&Part]) -> Vec<Change> {
+    let is_listed = |s: &Part| ctx.patterns.iter().any(|p| p.is_match(&s.heading));
+    let text = |s: &Part| format!("## {}\n{}", key(&s.heading), join(&s.words));
+    let mut before: Vec<String> = Vec::new();
+    let mut found = Vec::new();
+    for section in added.iter().filter(|s| !is_listed(s)) {
+        let own = text(section);
+        let mut known = vec![Known::from(format!("added: {own}"))];
+        known.extend(before.iter().map(|b| format!("{b}\nbefore\n{own}").into()));
+        before.push(own);
+        found.push(Change {
+            line: section.line,
             what: format!(
                 "the section `## {}` was added and matches none of the declared `appendable_sections` ({})",
-                added.heading,
+                section.heading,
                 ctx.opts.appendable_sections.join(", ")
             ),
-        })
+            known,
+        });
+    }
+    found
 }
 
 /// The first difference between two word lists, at the line of the current
@@ -353,29 +381,49 @@ fn words_differ(old: &[Word], new: &[Word], section_line: usize, label: &str) ->
     Some(Change {
         line,
         what: format!("{label} changed: {} became {}", context(old), context(new)),
+        known: vec![format!("{label}: {}", join(new)).into()],
     })
+}
+
+/// Each accepted row that is not in its place, by that place and what is there.
+/// Where the copy before had no row there, any row is one added at its end.
+fn known_rows(then: &LogRows, now: &LogRows) -> Vec<Known> {
+    let current = now.rows.iter().map(Some).chain(std::iter::repeat(None));
+    then.rows
+        .iter()
+        .zip(current)
+        .enumerate()
+        .filter_map(|(n, ((_, accepted), current))| {
+            let gone = format!("log row {n} gone");
+            match current {
+                Some((_, row)) if row == accepted => None,
+                Some((_, row)) => Some(Known::from(format!("log row {n}: {row}")).or(gone)),
+                None => Some(gone.into()),
+            }
+        })
+        .collect()
 }
 
 /// An existing revision-log row that changed or went, or a row added before
 /// the end of the log.
 fn log_change(then: &LogRows, now: &LogRows, last_line: usize) -> Option<Change> {
-    then.rows
+    let (i, _) = then
+        .rows
         .iter()
         .enumerate()
-        .find_map(|(i, (_, row))| match now.rows.get(i) {
-            Some((_, current)) if current == row => None,
-            Some((line, _)) => Some(Change {
-                line: *line,
-                what: format!(
-                    "revision-log row {} changed or a row was added before it",
-                    i + 1
-                ),
-            }),
-            None => Some(Change {
-                line: now.rows.last().map_or(last_line, |(line, _)| *line),
-                what: format!("revision-log row {} was removed", i + 1),
-            }),
-        })
+        .find(|(i, (_, row))| now.rows.get(*i).is_none_or(|(_, current)| current != row))?;
+    let (line, what) = match now.rows.get(i) {
+        Some((line, _)) => (*line, "changed or a row was added before it"),
+        None => (
+            now.rows.last().map_or(last_line, |(line, _)| *line),
+            "was removed",
+        ),
+    };
+    Some(Change {
+        line,
+        what: format!("revision-log row {} {what}", i + 1),
+        known: known_rows(then, now),
+    })
 }
 
 #[cfg(test)]

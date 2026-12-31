@@ -1,0 +1,15 @@
+id: a-value-that-differs-after-its-sixtieth-character-is-a-new-error
+corpus: corpus-o
+bugs: [BUG-331]
+proves: [field.value-format]
+# The record on disk fails the same rule with another value, and the message cuts both at one point.
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nrules:\n  field.value-format: error\nrecord_types:\n  adr:\n    dir: docs/adr\n    required_fields: [Status]\n    known_fields: [Tag]\n    field_formats:\n      Tag: {pattern: '^[a-z]+$'}\nharness:\n  guardrails:\n    editor-hook: {enabled: true}\n"
+      docs/adr/ADR-6-cache.md: "---\nStatus: Open\nTag: One-two-three-four-five-six-seven-eight-nine-ten-eleven-twelve-A\n---\n# ADR-6: Cache\n"
+invocation: [harness, run, edit]
+stdin: "{\"event\": \"edit\", \"tool\": \"Write\", \"actor\": \"agent\", \"paths\": [\"docs/adr/ADR-6-cache.md\"], \"content\": \"---\\nStatus: Open\\nTag: One-two-three-four-five-six-seven-eight-nine-ten-eleven-twelve-B\\n---\\n# ADR-6: Cache\\n\"}"
+expect_exit: 1
+expect_json:
+  - {at: /verdict, equals: block}
+  - {at: /findings/0/rule, equals: field.value-format}
