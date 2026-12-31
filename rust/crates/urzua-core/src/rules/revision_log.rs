@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::strip_emphasis;
+use crate::section::Fences;
 
 /// Rule 6 (ADR-0014): every existing revision-log entry names a real
 /// `change_class`. A `—` or blank Class column is exactly the failure
@@ -450,76 +451,9 @@ pub(crate) fn find_revision_log_entries(
     Some(parse_log_table(&lines, marker_idx, shape))
 }
 
-/// Fenced code blocks, tracked line by line as CommonMark reads them: a fence
-/// opens on three or more backticks or tildes (after any blockquote marks) and
-/// closes only on a run of the same character at least as long, with nothing
-/// after it, so every reader of a record's structure skips the same lines.
-#[derive(Debug, Default)]
-pub(crate) struct Fences {
-    open: Option<(char, usize)>,
-}
-
-impl Fences {
-    /// Whether `line`, read next, is outside every fence and not a fence line.
-    pub(crate) fn is_prose(&mut self, line: &str) -> bool {
-        let stripped = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
-        let fence = stripped
-            .chars()
-            .next()
-            .filter(|c| *c == '`' || *c == '~')
-            .map(|c| (c, stripped.chars().take_while(|x| *x == c).count()))
-            .filter(|(_, n)| *n >= 3);
-        match (self.open, fence) {
-            (None, Some((c, n))) => {
-                self.open = Some((c, n));
-                false
-            }
-            (Some((open, len)), Some((c, n)))
-                if c == open && n >= len && stripped[n..].trim().is_empty() =>
-            {
-                self.open = None;
-                false
-            }
-            (Some(_), _) => false,
-            (None, None) => true,
-        }
-    }
-
-    /// Whether the lines read so far end inside a fence.
-    pub(crate) fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-}
-
-#[cfg(test)]
-mod fence_tests {
-    use super::Fences;
-
-    fn prose(text: &str) -> Vec<bool> {
-        let mut f = Fences::default();
-        text.lines().map(|l| f.is_prose(l)).collect()
-    }
-
-    #[test]
-    fn a_shorter_fence_inside_a_longer_one_does_not_close_it() {
-        assert_eq!(
-            prose("````\n```\n# x\n````\n# y"),
-            [false, false, false, false, true]
-        );
-    }
-
-    #[test]
-    fn a_fence_line_with_an_info_string_does_not_close_a_fence() {
-        assert_eq!(
-            prose("```\n```rust\n# x\n```\n# y"),
-            [false, false, false, false, true]
-        );
-    }
-}
-
 /// The index of the line that opens the log, outside any fenced code block.
 pub(crate) fn log_marker_line(lines: &[&str], id: &crate::config::RevisionLogId) -> Option<usize> {
-    let mut fences = Fences::default();
+    let mut fences = Fences::for_log();
     lines
         .iter()
         .position(|line| fences.is_prose(line) && id.opens_at(line))
@@ -763,6 +697,59 @@ mod tests {
         assert_eq!(examined(&exec), 1);
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].action_source.variant, "revision-log-missing");
+    }
+
+    #[test]
+    fn a_fenced_sample_log_is_not_the_records_log_wherever_it_is_indented_or_quoted() {
+        let sample = [
+            "```",
+            "**Revision log**",
+            "| Date | Change | Class |",
+            "|---|---|---|",
+            "| 2026-01-01 | sample | structural |",
+            "```",
+        ];
+        let real = "| Date | Change | Class |\n|---|---|---|\n| 2026-02-02 | real |  |\n";
+        for (lead, mark) in [
+            ("- a\n", "  > "),
+            ("- a\n", "  "),
+            ("", "> "),
+            ("> - a\n", ">   "),
+            ("- a\n  - b\n", "      "),
+            ("", "    "),
+            ("- a\n", "      > "),
+        ] {
+            let sample: String = sample.iter().map(|l| format!("{mark}{l}\n")).collect();
+            let content = format!("# 1\n\n{lead}{sample}\n**Revision log**\n\n{real}");
+            let mut t = type_config(None);
+            t.revision_log = Some(log_decl(Some(true)));
+            let (_, findings) = check(&config_with_types(vec![("spec", t)]), &content);
+            assert!(
+                findings.iter().any(|f| f.message.contains("2026-02-02")),
+                "{lead:?} {mark:?}: {findings:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_log_after_a_line_that_opens_no_code_block_is_found() {
+        for not_a_fence in [
+            "```urzua check``` runs it.",
+            "    ```",
+            "\t```",
+            ">     ```",
+        ] {
+            let content = format!("# 1\n\n{not_a_fence}\n\n**Revision log**\n{LOG}");
+            let mut t = type_config(None);
+            t.revision_log = Some(log_decl(Some(true)));
+            let (_, findings) = check(&config_with_types(vec![("spec", t)]), &content);
+            assert!(
+                findings
+                    .iter()
+                    .all(|f| f.action_source.variant != "revision-log-missing"),
+                "{not_a_fence:?}: {findings:?}"
+            );
+        }
     }
 
     #[test]

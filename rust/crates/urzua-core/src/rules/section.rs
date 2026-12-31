@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::RelationRole;
 use crate::document_model::{declared_model, RequiredSection, SectionShape, SectionsDecl};
-use crate::section::{parse_sections, parse_sections_to_depth, Section};
+use crate::section::{parse_sections, parse_sections_to_depth, Fences, Section};
 
 /// `section.required` (`MILE-4`) and `section.shape` (`MILE-5`, `MILE-121`):
 /// what a record type's declared `sections.required` demands of a record.
@@ -552,23 +552,14 @@ pub const DEFAULT_Y_PHRASES: [&str; 5] = [
 
 /// The section body's lines with file-relative numbers, outside fenced code.
 pub(super) fn prose_lines(section: &Section) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut fence: Option<char> = None;
-    for (i, line) in section.body.lines().enumerate() {
-        let number = section.line + 1 + i;
-        let trimmed = line.trim_start();
-        let marker = ["```", "~~~"]
-            .iter()
-            .find(|m| trimmed.starts_with(**m))
-            .map(|m| m.chars().next().unwrap());
-        match (fence, marker) {
-            (None, Some(m)) => fence = Some(m),
-            (Some(open), Some(m)) if open == m => fence = None,
-            (None, None) => out.push((number, line)),
-            _ => {}
-        }
-    }
-    out
+    let mut fences = Fences::default();
+    section
+        .body
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| fences.is_prose(line))
+        .map(|(i, line)| (section.line + 1 + i, line))
+        .collect()
 }
 
 fn starts_list_item(line: &str) -> bool {
@@ -1108,6 +1099,15 @@ mod tests {
         let body = format!("```\n{HEAD}| A | x |\n| B | y |\n```\n");
         let (_, f) = run(section_shape, T_DECL, &options(&body));
         assert_eq!(f.len(), 1, "{f:?}");
+    }
+
+    #[test]
+    fn a_table_after_a_line_that_opens_no_code_block_is_read() {
+        for not_a_fence in ["```urzua check``` runs it.", "    ```", "\t```"] {
+            let body = format!("{not_a_fence}\n\n{HEAD}| A | x |\n| B | y |\n");
+            let (_, f) = run(section_shape, T_DECL, &options(&body));
+            assert!(f.is_empty(), "{not_a_fence:?}: {f:?}");
+        }
     }
 
     #[test]
