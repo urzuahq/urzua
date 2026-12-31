@@ -1,6 +1,6 @@
 use super::*;
 use crate::config::strip_emphasis;
-use crate::section::{unquoted, Fences};
+use crate::section::Fences;
 
 /// Rule 6 (ADR-0014): every existing revision-log entry names a real
 /// `change_class`. A `—` or blank Class column is exactly the failure
@@ -453,10 +453,10 @@ pub(crate) fn find_revision_log_entries(
 
 /// The index of the line that opens the log, outside any fenced code block.
 pub(crate) fn log_marker_line(lines: &[&str], id: &crate::config::RevisionLogId) -> Option<usize> {
-    let mut fences = Fences::default();
+    let mut fences = Fences::for_log();
     lines
         .iter()
-        .position(|line| fences.is_prose(unquoted(line)) && id.opens_at(line))
+        .position(|line| fences.is_prose(line) && id.opens_at(line))
 }
 
 /// The layout of a log from its header row "Date | Change | Class".
@@ -697,6 +697,38 @@ mod tests {
         assert_eq!(examined(&exec), 1);
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].action_source.variant, "revision-log-missing");
+    }
+
+    #[test]
+    fn a_fenced_sample_log_is_not_the_records_log_wherever_it_is_indented_or_quoted() {
+        let sample = [
+            "```",
+            "**Revision log**",
+            "| Date | Change | Class |",
+            "|---|---|---|",
+            "| 2026-01-01 | sample | structural |",
+            "```",
+        ];
+        let real = "| Date | Change | Class |\n|---|---|---|\n| 2026-02-02 | real |  |\n";
+        for (lead, mark) in [
+            ("- a\n", "  > "),
+            ("- a\n", "  "),
+            ("", "> "),
+            ("> - a\n", ">   "),
+            ("- a\n  - b\n", "      "),
+            ("", "    "),
+            ("- a\n", "      > "),
+        ] {
+            let sample: String = sample.iter().map(|l| format!("{mark}{l}\n")).collect();
+            let content = format!("# 1\n\n{lead}{sample}\n**Revision log**\n\n{real}");
+            let mut t = type_config(None);
+            t.revision_log = Some(log_decl(Some(true)));
+            let (_, findings) = check(&config_with_types(vec![("spec", t)]), &content);
+            assert!(
+                findings.iter().any(|f| f.message.contains("2026-02-02")),
+                "{lead:?} {mark:?}: {findings:?}"
+            );
+        }
     }
 
     #[test]

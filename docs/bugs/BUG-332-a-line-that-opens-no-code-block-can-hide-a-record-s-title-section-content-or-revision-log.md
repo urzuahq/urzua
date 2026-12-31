@@ -32,14 +32,18 @@ Eight places read fences, each with its own code. Only the reader of headings ha
 
 So a citation, a link or an item after such a line was not checked, and a revision log after one was reported missing.
 
-**The fix.** All of them use the reader of headings (`Fences` in `rust/crates/urzua-core/src/section.rs`). A fence
-indented by four columns or more is still skipped as code, in a list as well as outside one, but it ends where the
-lines indented under it end, so it takes nothing after it.
+**The fix.** All of them use the reader of headings (`Fences` in `rust/crates/urzua-core/src/section.rs`), which knows
+the list items and blockquotes a line sits in. A fence ends with the item or quote that holds it, so it takes nothing
+after it. Fence marks indented as code are skipped with the lines indented under them. `SPEC-2`, "Code blocks in a
+record", says where this differs from CommonMark, always to keep a finding.
+
+A closing line indented by four columns or more no longer closes a fence. In a record that relied on it, the block runs
+on, as it does where the record is shown.
 
 **What stays.** The comparison of an installed harness file with what the install wrote
 (`rust/crates/urzua-cli/src/harness/lock.rs`) reads fences in its own way. It reads files urzua wrote, not records, and
-its hashes are stored in the lock of every installation. A fence that opens on the line of a list marker (`` - ``` ``) is
-not seen by any reader, so its closing line is taken for an opening one.
+its hashes are stored in the lock of every installation. A sample log
+whose lines are indented two columns or more short of the list item that holds it is still taken for the record's log.
 
 ## Why nothing caught it
 
@@ -58,3 +62,4 @@ headings had, reached no other.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-31 | Filed `Fixed`, with its tests in `Realized-by`. **Why:** found by reading BUG-30 before release 0.5.6 and reproduced on 0.5.6; the tests fail with the old reading of a fence and pass with the fix. | **structural** |
+> | 2026-12-31 | The fix and what stays are described as changed after review: a fence ends with the list item or quote that holds it. **Why:** the first fix hid the items after a fence nobody closed, and took a quoted sample log in a list item for the record's log; both reproduced, with tests that fail on it. | **substantive** |

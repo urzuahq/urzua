@@ -1137,11 +1137,8 @@ pub fn resolve_action() -> NextAction {
 /// Whether `content` holds conflict markers outside a fenced code block, where
 /// they are not a quotation.
 pub fn has_unquoted_conflict_markers(content: &str) -> bool {
-    let mut fences = crate::section::Fences::default();
-    let prose: Vec<&str> = content
-        .lines()
-        .filter(|l| fences.is_prose(crate::section::unquoted(l)))
-        .collect();
+    let mut fences = crate::section::Fences::for_log();
+    let prose: Vec<&str> = content.lines().filter(|l| fences.is_prose(l)).collect();
     has_conflict_markers(&prose.join("\n"))
 }
 

@@ -272,6 +272,15 @@ fn a_fenced_block_is_skipped() {
 }
 
 #[test]
+fn an_item_after_a_fence_nobody_closed_in_the_item_above_is_read() {
+    for fence in ["    ```\n    x\n", "\n    ```\n    x\n\n"] {
+        let d = parse(&format!("  - a\n{fence}  - b\n  - c\n"));
+        let texts: Vec<&str> = d.items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["a", "b", "c"], "{fence:?}");
+    }
+}
+
+#[test]
 fn an_item_after_an_inline_span_of_three_backticks_is_read() {
     let d = parse("```urzua check``` runs it:\n\n- real — evidence: code:b.rs\n");
     assert_eq!(d.items.len(), 1);

@@ -124,93 +124,230 @@ fn still_in_comment(mut rest: &str, mut inside: bool) -> bool {
 /// reader of a record's structure skips the same lines. A fence opens on three
 /// or more backticks or tildes, and a backtick fence's info string holds no
 /// backtick (`` ```urzua check``` runs `` is prose). It closes on a run of the
-/// same character at least as long with nothing after it.
+/// same character at least as long with nothing after it, or where the list item
+/// or blockquote that holds it ends.
 ///
-/// A fence indented four or more columns is a block only inside a list item, or
-/// a line of indented code: either way it ends at the first line indented too
-/// little to belong to it, so it never takes the lines after it.
+/// A line that opens a fence behind a list marker (`` - ``` ``) is prose, since
+/// it is a list item too; the lines after it are not. Fence marks indented as
+/// code are skipped with the code under them.
 #[derive(Debug, Default)]
 pub(crate) struct Fences {
+    /// Whether this looks for the record's log, which may sit in a blockquote:
+    /// quote marks then hold fences, and fence marks indented as code are
+    /// skipped in a paragraph too, so that no sample is taken for the log.
+    for_log: bool,
+    holders: Vec<Holder>,
     open: Option<Fence>,
+    /// A fence whose holder ended before a closing line came. A closing line
+    /// under its opening one still closes it: its content was indented too
+    /// little. CommonMark opens a block there, which would hide what follows.
+    unclosed: Option<Fence>,
+    in_paragraph: bool,
 }
 
-impl Fences {
-    /// Whether `line`, read next, is outside every fence and not a fence line.
-    pub(crate) fn is_prose(&mut self, line: &str) -> bool {
-        if let Some(open) = self.open {
-            if open.holds(line) {
-                if open.is_closed_by(line) {
-                    self.open = None;
-                }
-                return false;
-            }
-        }
-        self.open = Fence::opening(line);
-        self.open.is_none()
-    }
-
-    /// Whether the lines read so far end inside a fence.
-    pub(crate) fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
+/// What a line can sit in: a blockquote, or a list item whose content starts at
+/// this many columns.
+#[derive(Debug, Clone, Copy)]
+enum Holder {
+    Quote,
+    Item(usize),
 }
 
-/// An open fenced code block: the marker character, its run length and its indent.
+/// An open code block: its marker character and run length, and whether it is
+/// indented code rather than a fence.
 #[derive(Debug, Clone, Copy)]
 struct Fence {
     marker: char,
     len: usize,
-    indent: usize,
+    indented: bool,
+    /// The columns before the opening line's marker, and the quote marks there.
+    place: (usize, usize),
+}
+
+impl Fences {
+    /// The reader for what looks for a record's revision log.
+    pub(crate) fn for_log() -> Self {
+        Fences {
+            for_log: true,
+            ..Fences::default()
+        }
+    }
+
+    /// Whether `line`, read next, is outside every fence and not a fence line.
+    pub(crate) fn is_prose(&mut self, line: &str) -> bool {
+        let line = expand_tabs(line);
+        let (held, mut rest) = self.held(&line);
+        let all_held = held == self.holders.len();
+        if let Some(open) = self.open.take() {
+            let holds = !open.indented || indent(rest) >= 4 || rest.trim().is_empty();
+            if all_held && holds {
+                self.open = (!open.is_closed_by(rest)).then_some(open);
+                return false;
+            }
+            self.unclosed = (!open.indented).then_some(open);
+        }
+        if !all_held && self.in_paragraph && continues_paragraph(rest) {
+            return true;
+        }
+        self.holders.truncate(held);
+        let mut in_paragraph = self.in_paragraph && all_held;
+        let mut is_item = false;
+        while let Some((holder, inner)) = self.holder(rest, in_paragraph) {
+            self.holders.push(holder);
+            is_item |= matches!(holder, Holder::Item(_));
+            in_paragraph = false;
+            rest = inner;
+        }
+        let place = place(&line, rest);
+        if self
+            .unclosed
+            .is_some_and(|f| !is_item && f.place == place && f.is_closed_by(rest))
+        {
+            self.unclosed = None;
+            self.in_paragraph = false;
+            return false;
+        }
+        self.open =
+            Fence::opening(rest, place).filter(|f| !f.indented || !in_paragraph || self.for_log);
+        if self.open.is_some_and(|f| !f.indented) {
+            self.unclosed = None;
+        }
+        self.in_paragraph = self.open.is_none()
+            && !rest.trim_matches([' ', '-', '=', '*', '_']).is_empty()
+            && atx_heading(rest).is_none()
+            && (in_paragraph || indent(rest) < 4);
+        self.open.is_none() || is_item
+    }
+
+    /// Whether the lines read so far end inside a fence that the next line, if
+    /// it is not indented or quoted, is still part of.
+    pub(crate) fn is_open(&self) -> bool {
+        self.holders.is_empty() && self.open.is_some_and(|f| !f.indented)
+    }
+
+    /// How many of the open holders `line` belongs to, and its text inside them.
+    /// Code in a fence may be one column short of its item: the next item's
+    /// marker is always at least two short.
+    fn held<'a>(&self, line: &'a str) -> (usize, &'a str) {
+        let short = usize::from(self.open.is_some());
+        let mut rest = line;
+        for (n, holder) in self.holders.iter().enumerate() {
+            rest = match holder {
+                Holder::Quote => match unquoted(rest) {
+                    Some(inner) => inner,
+                    None => return (n, rest),
+                },
+                Holder::Item(_) if rest.trim().is_empty() => rest,
+                Holder::Item(width) if indent(rest) + short >= *width => {
+                    &rest[indent(rest).min(*width)..]
+                }
+                Holder::Item(_) => return (n, rest),
+            };
+        }
+        (self.holders.len(), rest)
+    }
+
+    /// The holder that starts at `rest`, and the text inside it.
+    fn holder<'a>(&self, rest: &'a str, in_paragraph: bool) -> Option<(Holder, &'a str)> {
+        if let Some(inner) = unquoted(rest).filter(|_| self.for_log) {
+            return Some((Holder::Quote, inner));
+        }
+        let marker = list_marker(rest, in_paragraph)?;
+        let after = &rest[marker..];
+        let gap = match indent(after) {
+            gap @ 1..=4 if gap < after.len() => gap,
+            _ => after.len().min(1),
+        };
+        Some((Holder::Item(marker + gap.max(1)), &after[gap..]))
+    }
 }
 
 impl Fence {
-    fn opening(line: &str) -> Option<Fence> {
-        let (indent, rest) = indented(line);
-        let marker = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
-        let len = rest.chars().take_while(|c| *c == marker).count();
-        if len < 3 || (marker == '`' && rest[len..].contains('`')) {
+    fn opening(rest: &str, place: (usize, usize)) -> Option<Fence> {
+        let text = fence_text(rest);
+        let marker = text.chars().next().filter(|c| *c == '`' || *c == '~')?;
+        let len = text.chars().take_while(|c| *c == marker).count();
+        if len < 3 || (marker == '`' && text[len..].contains('`')) {
             return None;
         }
         Some(Fence {
             marker,
             len,
-            indent,
+            indented: indent(rest) >= 4,
+            place,
         })
     }
 
-    fn holds(self, line: &str) -> bool {
-        let (indent, rest) = indented(line);
-        self.indent < 4 || rest.trim().is_empty() || indent + 3 >= self.indent
-    }
-
-    fn is_closed_by(self, line: &str) -> bool {
-        let (indent, rest) = indented(line);
-        let run = rest.chars().take_while(|c| *c == self.marker).count();
-        (indent < 4 || self.indent >= 4) && run >= self.len && rest[run..].trim().is_empty()
+    fn is_closed_by(self, rest: &str) -> bool {
+        let text = fence_text(rest);
+        let run = text.chars().take_while(|c| *c == self.marker).count();
+        (self.indented || indent(rest) < 4) && run >= self.len && text[run..].trim().is_empty()
     }
 }
 
-/// The columns `line` is indented by, a tab going to the next multiple of four,
-/// and the text after them.
-fn indented(line: &str) -> (usize, &str) {
-    let mut width = 0;
-    for (at, c) in line.char_indices() {
-        match c {
-            ' ' => width += 1,
-            '\t' => width += 4 - width % 4,
-            _ => return (width, &line[at..]),
-        }
+/// `rest` from its fence marks on, where it has any. In indented code the marks
+/// of a sample may be quoted.
+fn fence_text(rest: &str) -> &str {
+    match indent(rest) {
+        0..=3 => rest.trim_start_matches(' '),
+        _ => rest.trim_start_matches([' ', '>']),
     }
-    (width, "")
 }
 
-/// `line` without its blockquote marks, each with the one space that belongs to it.
-pub(crate) fn unquoted(line: &str) -> &str {
-    let mut rest = line;
-    while let Some(quoted) = indented_at_most_three(rest).and_then(|r| r.strip_prefix('>')) {
-        rest = quoted.strip_prefix(' ').unwrap_or(quoted);
+/// `line` with each tab as the spaces to the next multiple of four columns.
+fn expand_tabs(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains('\t') {
+        return line.into();
     }
-    rest
+    let mut out = String::new();
+    let mut column = 0;
+    for c in line.chars() {
+        let width = if c == '\t' { 4 - column % 4 } else { 1 };
+        out.extend(std::iter::repeat_n(if c == '\t' { ' ' } else { c }, width));
+        column += width;
+    }
+    out.into()
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The columns of `line` before the text of `rest`, its end, and the quote marks
+/// among them.
+fn place(line: &str, rest: &str) -> (usize, usize) {
+    let before = &line[..line.len() - rest.trim_start_matches(' ').len()];
+    (before.len(), before.matches('>').count())
+}
+
+/// `line` inside its first blockquote mark, or `None` when it has none.
+fn unquoted(line: &str) -> Option<&str> {
+    let inner = indented_at_most_three(line)?.strip_prefix('>')?;
+    Some(inner.strip_prefix(' ').unwrap_or(inner))
+}
+
+/// The length of the list marker `line` starts with, its indent included. Only
+/// a list that starts at 1 can interrupt a paragraph.
+fn list_marker(line: &str, in_paragraph: bool) -> Option<usize> {
+    let rest = indented_at_most_three(line)?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let mark = rest[digits..].chars().next()?;
+    let is_marker = match digits {
+        0 => matches!(mark, '-' | '*' | '+'),
+        1..=9 => matches!(mark, '.' | ')') && (!in_paragraph || &rest[..digits] == "1"),
+        _ => false,
+    };
+    let after = rest.get(digits + 1..)?;
+    (is_marker && (after.is_empty() || after.starts_with(' '))).then_some(indent(line) + digits + 1)
+}
+
+/// Whether a line outside the holder of the paragraph before it is still that
+/// paragraph's text: it starts no block of its own.
+fn continues_paragraph(rest: &str) -> bool {
+    let text = rest.trim_start_matches(' ');
+    let starts_block = text.starts_with(['#', '>', '<', '|', '`', '~', '-', '*', '_', '='])
+        || list_marker(rest, false).is_some();
+    !text.is_empty() && !starts_block
 }
 
 /// `line` without its leading spaces, or `None` when it has four or more
@@ -428,6 +565,13 @@ mod tests {
         assert_eq!(prose("~~~ a `b` ~~~\nx"), [false, false]);
     }
 
+    /// The lines of `text` that are read as prose, blank ones left out.
+    fn read(mut fences: Fences, text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|l| fences.is_prose(l) && !l.trim().is_empty())
+            .collect()
+    }
+
     #[test]
     fn an_indented_fence_ends_with_the_lines_indented_under_it() {
         for indent in ["    ", "\t", " \t"] {
@@ -449,10 +593,57 @@ mod tests {
     }
 
     #[test]
-    fn blockquote_marks_are_taken_off_with_the_space_that_belongs_to_them() {
-        assert_eq!(unquoted("> > ```"), "```");
-        assert_eq!(unquoted(">     x"), "    x");
-        assert_eq!(unquoted("    > x"), "    > x");
+    fn a_fence_ends_with_the_list_item_that_holds_it() {
+        for (text, expected) in [
+            (
+                "  - a\n\n    ```\n    x\n  - b\n  - c",
+                vec!["  - a", "  - b", "  - c"],
+            ),
+            ("- a\n  ```\n  x\n- b", vec!["- a", "- b"]),
+            (
+                "- a\n  ```\n  x\n- ```\n  ```\n  b",
+                vec!["- a", "- ```", "  b"],
+            ),
+            ("- a\n  ```\n  x\n## H", vec!["- a", "## H"]),
+            (
+                "1. a\n   - b\n     ```\n     x\n   - c",
+                vec!["1. a", "   - b", "   - c"],
+            ),
+            (
+                "- a\nwrapped\n  ```\n  x\n  ```\n- b",
+                vec!["- a", "wrapped", "- b"],
+            ),
+            ("- ```\n  x\n  ```\n- b", vec!["- ```", "- b"]),
+            ("- a\n\n\t```\n\tx\n\t```\n- b", vec!["- a", "- b"]),
+            ("---\n    ```\n    x\n    ```\ny", vec!["---", "y"]),
+        ] {
+            assert_eq!(read(Fences::default(), text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_closing_line_after_content_indented_too_little_opens_no_block() {
+        let text = "- a\n  ```\nx\n  ```\n- b\n";
+        assert_eq!(read(Fences::default(), text), ["- a", "x", "- b"]);
+    }
+
+    #[test]
+    fn a_quoted_fence_is_read_inside_lists_and_ends_with_its_quote() {
+        for (text, expected) in [
+            ("> ```\n> x\n> ```\n> y", vec!["> y"]),
+            ("- a\n  > ```\n  > x\n  > ```\n- b", vec!["- a", "- b"]),
+            ("> - a\n>   ```\n>   x\n> - b", vec!["> - a", "> - b"]),
+            ("> > ```\n> > x\n\ny", vec!["y"]),
+            ("> ```\n> x\n\n```\ny\n```\nz", vec!["z"]),
+            (">- a\n>  ```\n>  x\n> ```\ny", vec![">- a", "y"]),
+            (
+                "- a\n      ```\n      x\n      ```\n- b",
+                vec!["- a", "- b"],
+            ),
+        ] {
+            assert_eq!(read(Fences::for_log(), text), expected, "{text:?}");
+        }
+        assert_eq!(read(Fences::default(), "> ```\n> x"), ["> ```", "> x"]);
     }
 
     #[test]
