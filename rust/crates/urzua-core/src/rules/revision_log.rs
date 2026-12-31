@@ -115,7 +115,7 @@ fn judge_change_class(
                         entry.line, entry.cells, log.layout.width
                     ),
                 )
-                .known_by([format!("{} {} cells over {}", entry.date, entry.cells, log.layout.width)]),
+                .known_by([format!("{} cells: {}", entry.cells, entry.row)]),
             );
             continue;
         }

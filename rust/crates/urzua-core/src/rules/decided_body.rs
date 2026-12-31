@@ -1,7 +1,6 @@
 use super::*;
 use crate::section::{parse_sections, Section};
 use regex::Regex;
-use std::collections::BTreeMap;
 
 /// `section.decided-body-changed` (`MILE-350`, `MILE-88`): a record whose status
 /// at the merge base was one its type declares decided (`decision_types`) has
@@ -90,9 +89,9 @@ enum Verdict {
 struct Change {
     line: usize,
     what: String,
-    /// Every word or row added or gone, of which `what` shows the first; empty
-    /// where `what` says it all. Undoing a part of a change only shortens it.
-    parts: Vec<String>,
+    /// Every changed place with its text, of which `what` shows the first.
+    /// Undoing one leaves the others as they are.
+    known: Vec<String>,
 }
 
 fn finding(record: &Record, change: &Change) -> Finding {
@@ -140,13 +139,7 @@ fn judge(record: &Record, ctx: &Judging<'_>, now: &str, then: &str) -> Verdict {
     let after = Doc::read(now, record.header.region, &now_log);
     let base = Doc::read(then, before.header.region, &then_log);
     let found = changes(ctx, &base, &after, &then_log, &now_log);
-    let known = found
-        .iter()
-        .flat_map(|c| match c.parts.as_slice() {
-            [] => vec![c.what.clone()],
-            parts => parts.to_vec(),
-        })
-        .collect();
+    let known = found.iter().flat_map(|c| c.known.clone()).collect();
     match found.into_iter().min_by_key(|c| c.line) {
         Some(first) => Verdict::Changed(first, known),
         None => Verdict::Clean,
@@ -294,7 +287,7 @@ fn changes(
         found.push(change);
     }
     let mut next = 0;
-    for old in &base.sections {
+    for (n, old) in base.sections.iter().enumerate() {
         let Some(at) = now.sections[next..]
             .iter()
             .position(|s| key(&s.heading) == key(&old.heading))
@@ -303,31 +296,41 @@ fn changes(
             found.push(Change {
                 line,
                 what: format!("the section `## {}` was removed or renamed", old.heading),
-                parts: Vec::new(),
+                known: vec![format!("section {n} gone")],
             });
             continue;
         };
         for added in &now.sections[next..next + at] {
-            found.extend(unlisted(ctx, added));
+            found.extend(unlisted(ctx, n, added));
         }
         let new = &now.sections[next + at];
         next += at + 1;
         let label = format!("the section `## {}`", old.heading);
-        found.extend(words_differ(&old.words, &new.words, new.line, &label));
+        let change = words_differ(&old.words, &new.words, new.line, &label);
+        found.extend(change.map(|c| Change {
+            known: c.known.iter().map(|k| format!("section {n} {k}")).collect(),
+            ..c
+        }));
     }
     for added in &now.sections[next..] {
-        found.extend(unlisted(ctx, added));
+        found.extend(unlisted(ctx, base.sections.len(), added));
     }
     found.extend(log_change(then_log, now_log, now.last_line));
     found
+}
+
+fn join(words: &[Word]) -> String {
+    let words: Vec<&str> = words.iter().map(|w| w.0.as_str()).collect();
+    words.join(" ")
 }
 
 fn key(heading: &str) -> String {
     heading.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// An added section that is not one the repository lets be added.
-fn unlisted(ctx: &Judging<'_>, added: &Part) -> Option<Change> {
+/// A section added before the base's section `before` that is not one the
+/// repository lets be added.
+fn unlisted(ctx: &Judging<'_>, before: usize, added: &Part) -> Option<Change> {
     (!ctx.patterns.iter().any(|p| p.is_match(&added.heading)))
         .then(|| Change {
             line: added.line,
@@ -336,7 +339,11 @@ fn unlisted(ctx: &Judging<'_>, added: &Part) -> Option<Change> {
                 added.heading,
                 ctx.opts.appendable_sections.join(", ")
             ),
-            parts: Vec::new(),
+            known: vec![format!(
+                "added before section {before}: {} {}",
+                added.heading,
+                join(&added.words)
+            )],
         })
 }
 
@@ -368,29 +375,90 @@ fn words_differ(old: &[Word], new: &[Word], section_line: usize, label: &str) ->
     Some(Change {
         line,
         what: format!("{label} changed: {} became {}", context(old), context(new)),
-        parts: parts(
-            label,
-            old.iter().map(|w| w.0.as_str()),
-            new.iter().map(|w| w.0.as_str()),
-        ),
+        known: known_runs(label, old, new),
     })
 }
 
-/// What `old` holds more often than `new`, and the reverse, each under `label`.
-fn parts<'a>(
-    label: &str,
-    old: impl Iterator<Item = &'a str>,
-    new: impl Iterator<Item = &'a str>,
-) -> Vec<String> {
-    let mut counts: BTreeMap<&str, i64> = BTreeMap::new();
-    new.for_each(|part| *counts.entry(part).or_default() += 1);
-    old.for_each(|part| *counts.entry(part).or_default() -= 1);
-    counts
+/// A run of `old` that is not in `new`, by its place, and the run of `new` that
+/// stands there instead.
+type Run = (std::ops::Range<usize>, std::ops::Range<usize>);
+
+/// The runs in which `new` differs from `old`. They and `old` make up `new`, so
+/// a text whose runs are all runs of another is that other text with some of
+/// its changes undone.
+fn runs(old: &[&str], new: &[&str]) -> Vec<Run> {
+    /// Above this many pairs the whole difference is one run.
+    const MAX_PAIRS: usize = 4_000_000;
+    let same = |(a, b): &(&&str, &&str)| a == b;
+    let head = old.iter().zip(new).take_while(same).count();
+    let rest = old[head..].iter().rev().zip(new[head..].iter().rev());
+    let tail = rest.take_while(same).count();
+    let (a, b) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    let width = b.len() + 1;
+    if a.len() * b.len() > MAX_PAIRS {
+        return vec![(head..head + a.len(), head..head + b.len())];
+    }
+    // `common[i * width + j]`: the longest common subsequence of a[i..] and b[j..].
+    let mut common = vec![0u32; (a.len() + 1) * width];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            common[i * width + j] = if a[i] == b[j] {
+                common[(i + 1) * width + j + 1] + 1
+            } else {
+                common[(i + 1) * width + j].max(common[i * width + j + 1])
+            };
+        }
+    }
+    let mut found: Vec<Run> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            (i, j) = (i + 1, j + 1);
+            continue;
+        }
+        let from = (i, j);
+        while i < a.len() || j < b.len() {
+            if i < a.len() && j < b.len() && a[i] == b[j] {
+                break;
+            }
+            let skip_new = j < b.len()
+                && (i == a.len() || common[i * width + j + 1] >= common[(i + 1) * width + j]);
+            (i, j) = if skip_new { (i, j + 1) } else { (i + 1, j) };
+        }
+        found.push((head + from.0..head + i, head + from.1..head + j));
+    }
+    found
+}
+
+/// What each run of a changed text is known by: where it is and what is there.
+fn known_runs(label: &str, old: &[Word], new: &[Word]) -> Vec<String> {
+    let text = |words: &[Word]| -> Vec<String> { words.iter().map(|w| w.0.clone()).collect() };
+    let (old, new) = (text(old), text(new));
+    let (old, new): (Vec<&str>, Vec<&str>) = (
+        old.iter().map(String::as_str).collect(),
+        new.iter().map(String::as_str).collect(),
+    );
+    runs(&old, &new)
         .into_iter()
-        .flat_map(|(part, n)| {
-            let sign = if n < 0 { "gone" } else { "added" };
-            let one = format!("{label} {sign}: {part}");
-            std::iter::repeat_n(one, n.unsigned_abs() as usize)
+        .map(|(at, to)| format!("{label} {at:?}: {}", new[to].join(" ")))
+        .collect()
+}
+
+/// As [`known_runs`] for the rows of a log: each row that went is on its own, so
+/// rows can be put back one by one, and rows added at the end are no change.
+fn known_rows(then: &LogRows, now: &LogRows) -> Vec<String> {
+    let rows = |log: &LogRows| -> Vec<String> { log.rows.iter().map(|r| r.1.clone()).collect() };
+    let (then, now) = (rows(then), rows(now));
+    let (then, now): (Vec<&str>, Vec<&str>) = (
+        then.iter().map(String::as_str).collect(),
+        now.iter().map(String::as_str).collect(),
+    );
+    runs(&then, &now)
+        .into_iter()
+        .flat_map(|(at, to)| match (at.len(), to.len()) {
+            (_, 0) => at.map(|n| format!("log row {n} gone")).collect(),
+            (0, _) if at.start == then.len() => Vec::new(),
+            _ => vec![format!("log rows {at:?}: {}", now[to].join("\n"))],
         })
         .collect()
 }
@@ -413,14 +481,7 @@ fn log_change(then: &LogRows, now: &LogRows, last_line: usize) -> Option<Change>
     Some(Change {
         line,
         what: format!("revision-log row {} {what}", i + 1),
-        parts: parts(
-            "revision-log row",
-            then.rows.iter().map(|(_, row)| row.as_str()),
-            now.rows
-                .iter()
-                .take(then.rows.len())
-                .map(|(_, row)| row.as_str()),
-        ),
+        known: known_rows(then, now),
     })
 }
 
@@ -468,6 +529,26 @@ mod tests {
 
     fn hits(now: &str, then: &str) -> Vec<Finding> {
         judged(&config(), now, then).1
+    }
+
+    #[test]
+    fn the_runs_of_a_text_and_its_base_make_up_the_text() {
+        let texts: Vec<Vec<&str>> = (0..=5u32)
+            .flat_map(|len| (0..1u32 << len).map(move |bits| (len, bits)))
+            .map(|(len, bits)| {
+                let word = |n| if bits >> n & 1 == 1 { "a" } else { "b" };
+                (0..len).map(word).collect()
+            })
+            .collect();
+        for old in &texts {
+            for new in &texts {
+                let mut built = old.clone();
+                for (at, to) in runs(old, new).into_iter().rev() {
+                    built.splice(at, new[to].iter().copied());
+                }
+                assert_eq!(&built, new, "from {old:?}");
+            }
+        }
     }
 
     #[test]

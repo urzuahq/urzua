@@ -208,6 +208,8 @@ pub struct ShapeIssue {
     pub line: usize,
     pub item: Option<usize>,
     pub message: String,
+    /// The text of the line, where it belongs to no item.
+    pub text: String,
 }
 
 /// A record's parsed Done-means section.
@@ -409,6 +411,7 @@ impl ItemScan {
                 message: format!(
                     "a list marker is indented less than the item indent ({base} spaces), so it is neither an item nor a sub-item"
                 ),
+                text: text.to_string(),
             });
         }
     }
@@ -460,6 +463,7 @@ pub fn parse_items(
                 "'{}' starts a clause on a line that belongs to no item: a final-line clause is indented under the item it ends",
                 text.split_whitespace().next().unwrap_or_default()
             ),
+            text,
         });
     }
     if scan.builders.is_empty() {
@@ -467,6 +471,7 @@ pub fn parse_items(
             line: section_line,
             item: None,
             message: "the section holds no list item (prose only); write each criterion as a list item that ends in its evidence".to_string(),
+            text: String::new(),
         });
     }
     for (index, builder) in scan.builders.into_iter().enumerate() {
@@ -607,6 +612,7 @@ fn build_item(n: usize, builder: Builder, decl: &ItemsDecl, issues: &mut Vec<Sha
             line,
             item: Some(n),
             message,
+            text: String::new(),
         })
     };
     let mut clauses = first_line_clauses(&builder.lines[0], decl);

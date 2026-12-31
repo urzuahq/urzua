@@ -276,6 +276,15 @@ identical finding is invisible and that two errors with one message count as one
 compared by rule, file and what they are about, and equal ones are counted (`SPEC-24`, "Which findings are new"). What
 was decided stays: `block_on: introduced` is the default, and an error already on disk does not block.
 
+## Amendment (2026-12-31): which errors count as already on disk
+
+*Status of this amendment: drafted by an agent with the fix of `BUG-331`, pending maintainer review. It replaces the
+amendment above, which says more than holds. `Status` stays `Accepted` and the Decision text above is unchanged.*
+
+An error counts as already on disk, and so does not block under `block_on: introduced`, while the copy before the edit
+has at least as many errors of the same rule with the same message or, for the rules that `SPEC-24` lists under "Which
+findings are new", with the same text. Every other error is new and blocks.
+
 ## References
 
 - `RFC-7` -- the enforcement harness; sections 2 to 6 and its open questions.
@@ -302,3 +311,4 @@ was decided stays: `block_on: introduced` is the default, and an error already o
 > | 2026-12-14 | Amendment added: the post-command check judges through the governed repository with `git status --ignore-submodules`, so a shell inside a broken submodule is judged, and an unjudged reason (and the file-cap note) is said once per session per cause, shaped by `post-command.output` (`short` by default); a gated change is always reported. **Why:** the maintainer's direction relayed by the central session on 2026-12-14 (ref 3712): "configurable, but correct by default"; #854. | **substantive** |
 > | 2026-12-14 | Amendment added: a submodule's pointer is still compared (`--ignore-submodules=dirty`, not `all`), so an uncommitted pointer move at a gated or protected path is reported; it narrows the amendment above. **Why:** review of #854. | **substantive** |
 > | 2026-12-31 | Amendment added: an introduced error is told by what it is about and equal ones are counted, where the `block_on` amendment described a comparison by rule and message. **Why:** `BUG-331`: a new error could pass for an old one; text pending maintainer review. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |
+> | 2026-12-31 | Amendment added: which errors count as already on disk, in the exact words that the amendment above lacks and in its place. **Why:** review of `BUG-331`: most rules are still compared by message, which "what they are about" hid; text pending maintainer review. `Status` stays `Accepted` and the Decision text is unchanged. | **substantive** |

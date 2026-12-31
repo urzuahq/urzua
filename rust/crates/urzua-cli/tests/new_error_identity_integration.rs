@@ -268,6 +268,17 @@ fn an_old_error_whose_message_names_a_line_is_not_new_on_another_line() {
         let (_, standing) = after_command(&dir, on_disk, &moved);
         assert!(standing > 0, "{what}: the error is still there");
     }
+    let rows = |a: &str, b: &str| {
+        log(&format!(
+            "> | 2026-01-01 | one | {a}**structural** |\n> | 2026-01-01 | two | {b}**structural** |\n"
+        ))
+    };
+    assert_new(
+        "another row",
+        &rows("x | y | ", ""),
+        &rows("", "x | y | "),
+        1,
+    );
     let thrice = format!("{twice}\n## A\n\nz\n");
     assert_new("a third heading", &twice, &thrice, 1);
 }
@@ -313,6 +324,9 @@ harness:
 "#;
     let items =
         |list: &str| format!("---\nStatus: Open\n---\n# ADR-1: T\n\n## Acceptance\n\n{list}");
+    let dir = repo(config, &items("  - a\n- b\n"));
+    let other = edit(&dir, &items("  - a\n  - b\n- c\n"));
+    assert_eq!(other["verdict"], "block", "another marker: {other}");
     for (rule, bad) in [
         (
             "embodiment.locator-exists",
@@ -328,52 +342,122 @@ harness:
         let second = edit(&dir, &items(&format!("{bad}{bad}")));
         assert_eq!(second["verdict"], "block", "{second}");
         assert_eq!(second["findings"][0]["rule"], rule, "{second}");
+        let good = "- good\n";
+        let other = bad.replacen("- ", "- other ", 1);
+        let traded = edit(&dir, &items(&format!("{good}{other}")));
+        assert_eq!(
+            traded["verdict"], "block",
+            "one mended, one broken: {traded}"
+        );
     }
 }
 
-#[test]
-fn a_further_change_to_a_decided_body_is_new_and_a_moved_one_is_not() {
+const ROWS: &str = "> | 2026-01-01 | first | **structural** |\n> | 2026-01-02 | second | **structural** |\n> | 2026-01-03 | third | **structural** |\n";
+
+/// An accepted record with `text` in one of its two sections and three log rows.
+fn decided(text: &str) -> String {
+    log(ROWS).replacen("Proposed", "Accepted", 1).replacen(
+        "prose\n",
+        &format!("prose\n\n## A\n\n{text}\n\n## B\n\ntwo\n"),
+        1,
+    )
+}
+
+/// Whether the hook, and `judge` with it, refuses the edit from `on_disk` to
+/// `proposed` of a record that was accepted as `base`.
+fn refuses_decided(base: &str, on_disk: &str, proposed: &str) -> bool {
     let config = CONFIG.replacen(
         "rules:\n",
         "rules:\n  section.decided-body-changed: {level: error, decision_types: {adr: [Accepted]}, appendable_sections: ['^Amendment']}\n",
         1,
     );
-    let row =
-        "> | 2026-01-01 | first | **structural** |\n> | 2026-01-02 | second | **structural** |\n";
-    let decided = log(row).replacen("Proposed", "Accepted", 1).replacen(
-        "prose\n",
-        "prose\n\n## A\n\none\n\n## B\n\ntwo\n",
-        1,
-    );
-    let changed = decided.replacen("one", "ONE", 1);
-    let row_changed = decided.replacen("first", "other", 1);
-    let refused = |on_disk: &str, proposed: &str| {
-        let dir = repo(&config, &decided);
-        std::fs::write(dir.join(RECORD), on_disk).unwrap();
-        let verdict = edit(&dir, proposed);
-        let listed = verdict["message"].as_str().unwrap();
-        assert!(listed.contains("section.decided-body-changed"), "{verdict}");
-        verdict["verdict"] == "block"
-    };
-    assert!(refused(&decided, &changed));
-    assert!(refused(&changed, &changed.replacen("two", "TWO", 1)));
-    assert!(refused(
-        &row_changed,
-        &row_changed.replacen("other", "third", 1)
-    ));
-    let moved = changed.replacen("Status: Accepted\n", "Status: Accepted\nTag: a\n", 1);
-    assert!(!refused(&changed, &moved));
-    let both = changed.replacen("two", "TWO", 1);
-    assert!(!refused(&both, &both.replacen("ONE", "one", 1)));
+    let dir = repo(&config, base);
+    std::fs::write(dir.join(RECORD), on_disk).unwrap();
+    let verdict = edit(&dir, proposed);
+    assert_eq!(judge(&dir, proposed)["verdict"], verdict["verdict"]);
+    let listed = verdict["message"].as_str().unwrap();
+    assert!(listed.contains("section.decided-body-changed"), "{verdict}");
+    verdict["verdict"] == "block"
+}
 
-    let long = changed.replacen("two", "TWO and MORE", 1);
-    assert!(refused(&both, &long));
-    assert!(!refused(&long, &long.replacen("TWO", "two", 1)));
-    let no_rows = decided[..decided.find("> | 2026-01-01").unwrap()].to_string();
-    let no_rows = no_rows.replacen("one", "ONE", 1);
-    let one_row = format!("{no_rows}> | 2026-01-01 | first | **structural** |\n");
-    assert!(!refused(&no_rows, &one_row));
-    assert!(refused(&one_row, &no_rows));
+#[test]
+fn a_further_change_to_a_decided_body_is_new_and_a_moved_one_is_not() {
+    let base = decided("one");
+    let changed = decided("ONE");
+    assert!(refuses_decided(&base, &base, &changed));
+    let both = changed.replacen("two", "TWO", 1);
+    assert!(refuses_decided(&base, &changed, &both));
+    assert!(!refuses_decided(&base, &both, &changed));
+    assert!(refuses_decided(&base, &changed, &decided("OTHER")));
+    let moved = changed.replacen("Status: Accepted\n", "Status: Accepted\nTag: a\n", 1);
+    assert!(!refuses_decided(&base, &changed, &moved));
+    let added = |body: &str| changed.replacen("## B", &format!("## New\n\n{body}\n\n## B"), 1);
+    assert!(refuses_decided(&base, &added("x"), &added("y")));
+    assert!(!refuses_decided(&base, &added("x"), &changed));
+}
+
+#[test]
+fn a_decided_text_that_holds_the_same_words_in_another_order_is_new() {
+    let policy =
+        "The service must log every request and must not keep the body. Old entries may expire.";
+    let base = decided(policy);
+    let stale = policy.replace("Old", "Stale");
+    let moved =
+        "The service must not log every request and must keep the body. Stale entries may expire.";
+    assert!(refuses_decided(&base, &decided(&stale), &decided(moved)));
+    let restored = moved.replace("Stale", "Old");
+    assert!(!refuses_decided(
+        &base,
+        &decided(moved),
+        &decided(&restored)
+    ));
+    assert!(!refuses_decided(&base, &decided(moved), &decided(&stale)));
+
+    let added = policy.replace("keep the body", "keep the body and not the headers");
+    let swapped = added.replace(
+        "the body and not the headers",
+        "the headers and not the body",
+    );
+    assert!(refuses_decided(&base, &decided(&added), &decided(&swapped)));
+
+    let table = |a: &str, b: &str, c: &str| {
+        decided(&format!(
+            "| Key | Allowed |\n|---|---|\n| read | {a} |\n| write | {b} |\n| {c} | no |"
+        ))
+    };
+    let base = table("yes", "no", "drop");
+    let on_disk = table("yes", "no", "delete");
+    assert!(refuses_decided(
+        &base,
+        &on_disk,
+        &table("no", "yes", "delete")
+    ));
+}
+
+#[test]
+fn a_changed_order_of_log_rows_is_new_and_a_row_put_back_is_not() {
+    let base = decided("one");
+    let changed = decided("ONE");
+    let rows: Vec<&str> = ROWS.lines().collect();
+    let with = |kept: &[usize]| {
+        let kept: String = kept.iter().map(|&n| format!("{}\n", rows[n])).collect();
+        changed.replacen(ROWS, &kept, 1)
+    };
+    let edited = changed.replacen("third", "other", 1);
+    let swapped = edited
+        .replacen("first", "x", 1)
+        .replacen("second", "first", 1)
+        .replacen(" x ", " second ", 1);
+    assert!(refuses_decided(&base, &edited, &swapped));
+    assert!(refuses_decided(
+        &base,
+        &edited,
+        &edited.replacen("other", "again", 1)
+    ));
+    assert!(refuses_decided(&base, &with(&[0, 1]), &with(&[1, 0])));
+    assert!(!refuses_decided(&base, &with(&[]), &with(&[0])));
+    assert!(!refuses_decided(&base, &with(&[0]), &with(&[0, 1])));
+    assert!(refuses_decided(&base, &with(&[0]), &with(&[])));
 }
 
 #[test]

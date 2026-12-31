@@ -305,21 +305,21 @@ pub fn embodiment_locator_exists_on(
 }
 
 /// The valid Done-means item evidence clauses of `record` (`ADR-96`), each with
-/// whether its item is excused: it carries a waiver that has not expired.
+/// the text of its item and whether the item is excused: it carries a waiver
+/// that has not expired.
 fn item_evidence_clauses<'r>(
     record: &'r Record,
     today: &str,
-) -> Vec<(&'r crate::done_items::Clause, bool)> {
+) -> Vec<(&'r crate::done_items::Clause, &'r str, bool)> {
     record
         .items
         .iter()
         .flat_map(|i| i.items.iter())
         .filter_map(|i| {
-            i.evidence
-                .as_ref()
-                .map(|c| (c, i.waiver.as_ref().is_some_and(|w| !w.is_expired(today))))
+            let excused = i.waiver.as_ref().is_some_and(|w| !w.is_expired(today));
+            i.evidence.as_ref().map(|c| (c, i.text.as_str(), excused))
         })
-        .filter(|(c, _)| c.valid)
+        .filter(|(c, _, _)| c.valid)
         .collect()
 }
 
@@ -405,7 +405,7 @@ fn header_locator_findings(
 fn item_locator_findings(
     record: &Record,
     config: &Config,
-    clauses: &[(&crate::done_items::Clause, bool)],
+    clauses: &[(&crate::done_items::Clause, &str, bool)],
     env: &LocatorEnv<'_>,
     findings: &mut Vec<Finding>,
 ) {
@@ -414,7 +414,7 @@ fn item_locator_findings(
     } else {
         items_section(config, &record.record_type)
     };
-    for (clause, waived) in clauses {
+    for (clause, item, waived) in clauses {
         // A waived item's evidence may not exist yet: the waiver holds while it
         // does not resolve (`ADR-96`), so it is not a defect.
         if *waived {
@@ -423,7 +423,7 @@ fn item_locator_findings(
         let place = format!("a {section} item (line {})", clause.line);
         for entry in crate::locator::realized_by_locators(&clause.text) {
             if let Some((variant, message)) = locator_defect(&entry, &place, env) {
-                let identity = message.replace(&place, &section);
+                let identity = format!("{item}\n{}", message.replace(&place, &section));
                 findings.push(
                     Finding::new(
                         RULE_EMBODIMENT_LOCATOR_EXISTS,
