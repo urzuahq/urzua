@@ -11,6 +11,7 @@ use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, ReportStatus};
 use yaml_serde::{Mapping, Value};
 
+use crate::checked_write::Writer;
 use crate::commands::init::{
     assemble_config, is_hidden_path, is_record_shaped, proposed_rules_mapping,
     withheld_rule_notices, InitContext, InitReport, ProposedRecordType, NOTICE_INIT_SCAN,
@@ -931,6 +932,7 @@ pub(crate) struct TemplateOutcome {
 
 fn write_templates(
     repo_root: &Path,
+    writer: Writer<'_>,
     profiles: &[&'static Profile],
     dry_run: bool,
 ) -> Result<Vec<TemplateOutcome>, String> {
@@ -943,12 +945,9 @@ fn write_templates(
         } else if dry_run {
             "would-write"
         } else {
-            if let Some(parent) = full.parent() {
-                urzua_io::confine_to_root(repo_root, &full)?;
-                urzua_io::create_folders(parent)
-                    .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-            }
-            urzua_io::write_atomic_in(repo_root, &full, p.template)
+            writer
+                .check(&rel)?
+                .replace(p.template)
                 .map_err(|e| format!("could not write {}: {e}", full.display()))?;
             "written"
         };
@@ -979,6 +978,7 @@ pub(crate) struct DirectoryOutcome {
 /// existing directory is never touched.
 fn write_directories(
     repo_root: &Path,
+    writer: Writer<'_>,
     layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<DirectoryOutcome>, String> {
@@ -990,11 +990,10 @@ fn write_directories(
         } else if dry_run {
             "would-write"
         } else {
-            urzua_io::confine_to_root(repo_root, &full)?;
-            urzua_io::create_folders(&full)
-                .map_err(|e| format!("could not create {}: {e}", full.display()))?;
-            let keep = full.join(".gitkeep");
-            urzua_io::write_atomic_in(repo_root, &keep, "")
+            let keep = rel.join(".gitkeep");
+            writer
+                .check(&keep)?
+                .replace("")
                 .map_err(|e| format!("could not write {}: {e}", keep.display()))?;
             "written"
         };
@@ -1064,21 +1063,18 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
         }
     }
 
-    let templates = match write_templates(ctx.repo_root, &profiles, ctx.dry_run) {
+    let templates = match write_templates(ctx.repo_root, ctx.writer(), &profiles, ctx.dry_run) {
         Ok(t) => t,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
-    let directories = match write_directories(ctx.repo_root, &layouts, ctx.dry_run) {
+    let directories = match write_directories(ctx.repo_root, ctx.writer(), &layouts, ctx.dry_run) {
         Ok(d) => d,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
     if written {
-        if let Err(why) = crate::commands::init::write_config(
-            ctx.repo_root,
-            ctx.config_path,
-            ctx.explicit_config,
-            &rendered,
-        ) {
+        if let Err(why) =
+            crate::commands::init::write_config(ctx.writer(), ctx.config_path, &rendered)
+        {
             return emit(&CouldNotRun::new(FailureKind::Environment, why));
         }
     }

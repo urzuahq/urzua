@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5EEDKBJSNGJHTYE0QZ
-Version: '0.32'
+Version: '0.33'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -174,8 +174,13 @@ layout survive, then checks that the edited text loads exactly as the in-memory 
 would have, and writes nothing otherwise: a file the upgrade cannot make valid (a removed
 `header_shape`, say) is left exactly as it was and the command exits 2 with the reason.
 
-- **No flags.** There is no dry run: `check` already shows what an `N-1` config would become, as one
+- **No dry run.** `check` already shows what an `N-1` config would become, as one
   warning, and the rewrite is a plain file edit under version control.
+- **A gated config.** A path gate that the config's own `authority` table declares over the file is met as
+  `fix --apply` meets one (`SPEC-8`, "Path gates bind every command that writes for someone"): the file is rewritten only
+  with `--actor human` and a `gh`-verified login in the gate's group. Otherwise the command exits 2, names the group and
+  writes nothing. Without a gate over the file `--actor` changes nothing. The file may be the caller's own, outside the
+  repository, but one that a link of the repository leads out to is refused.
 - **A config at `N`** is left alone: `outcome: "nothing-to-do"`, `changes: []`, exit 0. A second run
   after a rewrite is exactly this.
 - **A config outside `N-1` and `N`** is never read further. It is a could-not-run (exit 2) carrying the

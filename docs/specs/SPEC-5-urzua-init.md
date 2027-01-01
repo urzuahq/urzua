@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.41'
+Version: '0.42'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
@@ -70,7 +70,7 @@ boundaries and RFC-13 rejects for numbering gaps. Keeping templates out of the c
 question instead of suppressing it: the template is not a record, so it does not live where records
 live, and no rule needs to know it exists.
 
-`--config <file>` names the file `init` writes (and the one it refuses to overwrite); without it the file is `.urzua/config.yaml`. A default location is checked to resolve inside the repository, so a symlinked `.urzua` pointing outside is refused rather than written through.
+`--config <file>` names the file `init` writes (and the one it refuses to overwrite); without it the file is `.urzua/config.yaml`. The file may be the caller's own, outside the repository, but a link of the repository that leads outside it, such as a symlinked `.urzua`, is refused rather than written through, whether `--config` names it or not (`SPEC-8`, "Path gates bind every command that writes for someone"). `init` writes the configuration that declares the gates, so it is judged by none.
 
 `init` also proposes a directory whose files are not numbered records when at least two of its markdown files carry a header and they are at least half of the directory's markdown files (a flat spec directory named by slug), with no `prefix`, and says so in an `init-scan` notice. A proposed directory none of whose files has a header is named in an `init-scan` warning notice, since it may hold pages rather than records; it is not proposed (a type with nothing to read is noise), and the notice says to declare it by hand if it is a record directory. A hidden directory (any path component starting with a dot, such as `.changeset`) is never proposed or mentioned, a leading dot being neither a legal type name nor a legal prefix. An unnumbered directory needs, beyond the header test above, at least two headed files carrying a `status` field (any letter case); a directory of headed pages without one (front matter holding only `title`) is named in a notice and not proposed. A type name is lower-case ASCII letters and digits in hyphen-separated segments with no all-digit segment, so its upper-cased default prefix always loads; a directory whose records share a prefix an earlier directory already holds is not proposed and is named in a notice. The rendered config is parsed before anything is written, and one that does not load is refused.
 

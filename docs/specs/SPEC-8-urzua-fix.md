@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.108'
+Version: '0.109'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -796,10 +796,26 @@ maintainer review):
 - **`waive --apply`**, **`index --apply`**, **`migrate ids --apply`**, **`migrate filenames --apply`** and **`new`** take
   no actor, so they cannot say who runs them: under a path gate they refuse, naming the group, and the change is made by
   hand by one of its members. `migrate filenames` checks every file it would rewrite or rename first and writes nothing
-  when any is covered, so a migration never lands half done. `migrate config` takes no `--apply` and is unchanged.
+  when any is covered, so a migration never lands half done. **`refs refresh`** refuses a gated snapshot the same way.
+- **`migrate config`** is judged by the gates of the configuration it rewrites, and writes a gated one only with
+  `--actor human` and a verified login in the gate's group (`SPEC-14`).
 
-A repository with no path gate behaves exactly as before. A path given as `./x`, `a//x`, `x/` or `a/../x` is
-normalised inside `path_gate_refusal`, so no caller's spelling escapes a gate.
+A path given as `./x`, `a//x`, `x/` or `a/../x` is normalised inside `path_gate_refusal`, so no caller's spelling
+escapes a gate.
+
+**A command judges the path gate on the file it writes.** Each command above, and `init`, writes through one check
+(`checked_write::Writer`). It judges the path as named and the file that path leads to with every symbolic link
+followed, a linked folder above it and a file that does not exist yet included, and refuses a file outside the
+repository and a link whose target does not exist. A gate that covers either place covers the write, and the message
+names both. A rename is judged at the places it renames from and to as well. The editor hook reads the same names of a
+path (`repo_path::written_names`). The command then writes at the place that was judged, and refuses when the path leads
+elsewhere by the time it writes. A file is replaced by a new one, so another name of the old file (a hard link) keeps the
+old text. The gates are those of the configuration the command runs under.
+
+These write without that check: the hook and harness installers, `roadmap --html` and `board`, which write a page to the
+file the caller names, and the engine's own caches, locks, logs and scratch files. The test
+`every_writer_goes_through_the_check_or_has_a_reason_not_to` holds the list, and fails on a source file that writes and is
+not on it.
 
 **What this gate rests on.** `--actor human` is the caller's claim, as everywhere else (`ADR-89`), so the gate rests on
 the `gh`-verified login being in the gate's group. An agent running under a maintainer's own token can pass

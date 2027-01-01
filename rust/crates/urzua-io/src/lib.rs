@@ -1642,14 +1642,6 @@ pub fn confine_to_root(root: &Path, path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// `write_atomic` for a file below the repository `root`: the destination is
-/// checked with `confine_to_root` first, so nothing is written outside it.
-pub fn write_atomic_in(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
-    confine_to_root(root, path)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))?;
-    write_atomic(path, text)
-}
-
 /// Replace `path` with `text` only once the whole text is on disk: written to a
 /// temporary file in the same directory, then renamed over the target. A write
 /// that fails (disk full) or a process killed part-way leaves the old file
@@ -1659,11 +1651,17 @@ pub fn write_atomic_in(root: &Path, path: &Path, text: &str) -> std::io::Result<
 /// The temporary file is removed on failure. The rename itself is on disk only
 /// after [`folders_not_synced`], which the command calls before it reports.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            write_atomic_at(&std::fs::canonicalize(path)?, text)
+        }
+        _ => write_atomic_at(path, text),
+    }
+}
+
+/// [`write_atomic`] at `target` itself: a link there is replaced, never followed.
+pub fn write_atomic_at(target: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let target = match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path)?,
-        _ => path.to_path_buf(),
-    };
     let dir = match target.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
@@ -1676,7 +1674,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let result = (|| {
         // A file made read-only on purpose stays unwritable: rename would
         // replace it regardless of its own mode.
-        if let Ok(meta) = std::fs::metadata(&target) {
+        if let Ok(meta) = std::fs::metadata(target) {
             if meta.permissions().readonly() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
@@ -1688,13 +1686,13 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        if let Ok(meta) = std::fs::metadata(&target) {
+        if let Ok(meta) = std::fs::metadata(target) {
             std::fs::set_permissions(&temp, meta.permissions())?;
         }
-        std::fs::rename(&temp, &target)
+        std::fs::rename(&temp, target)
     })();
     match result {
-        Ok(()) => entry_changed(&target),
+        Ok(()) => entry_changed(target),
         Err(_) => {
             let _ = std::fs::remove_file(&temp);
         }
@@ -3305,8 +3303,6 @@ mod tests {
             );
         }
         assert!(confine_to_root(&repo, &outside.join("secret.txt")).is_err());
-        assert!(write_atomic_in(&repo, Path::new("out/idx.md"), "x\n").is_err());
-        assert!(!outside.join("idx.md").exists());
     }
 
     #[test]

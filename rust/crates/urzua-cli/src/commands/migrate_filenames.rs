@@ -17,6 +17,7 @@ use urzua_core::report::{
 };
 
 use super::fix_conflicts::unmerged_refusal;
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
 
@@ -144,13 +145,10 @@ fn run_inner(config_path: Option<PathBuf>, apply: bool) -> Result<ExitCode, Fail
     let results = if apply && !planned.renames.is_empty() {
         let _lock = urzua_io::FixLock::acquire(&session.repo_root, "migrate filenames --apply")
             .failing(urzua_core::report::FailureKind::Environment)?;
-        gated_plan(
-            &session.repo_root,
-            session.config.authority.as_ref(),
-            &planned,
-            &rewritable,
-        )
-        .unwrap_or_else(|| write_plan(&session.repo_root, &planned, &rewritable))
+        let root = &session.repo_root;
+        let writer = Writer::unattested(root, session.config.authority.as_ref());
+        gated_plan(root, writer, &planned, &rewritable)
+            .unwrap_or_else(|| write_plan(root, writer, &planned, &rewritable))
     } else {
         Vec::new()
     };
@@ -345,12 +343,19 @@ fn stable_id_notice(planned: &FilenamePlan) -> Vec<Notice> {
 /// it (its citations already read the new name), which heals the corpus.
 fn write_plan(
     root: &Path,
+    writer: Writer<'_>,
     planned: &FilenamePlan,
     originals: &HashMap<PathBuf, String>,
 ) -> Vec<WriteResult> {
     let mut results = Vec::new();
     for (path, text) in &planned.new_texts {
-        results.push(rewrite_one(root, path, text, originals.get(path)));
+        results.push(rewrite_one(
+            &root.join(path),
+            writer,
+            path,
+            text,
+            originals.get(path),
+        ));
     }
     // Citations reach the disk before the renames they name, so a power cut
     // cannot keep a rename and lose them. A failure is in the report at the end,
@@ -366,18 +371,18 @@ fn write_plan(
                 error: Some("not renamed: a citation rewrite failed; run again".to_string()),
             }
         } else {
-            rename_one(root, rename)
+            rename_one(writer, rename)
         });
     }
     results
 }
 
-/// The plan's results when a file it would write or rename is unmerged or under a path gate:
+/// The plan's results when a file it would write or rename is unmerged or may not be written:
 /// each such file `failed` with the refusal and nothing written, so a migration
 /// never lands half done. `None` when none is.
 fn gated_plan(
     repo_root: &Path,
-    authority: Option<&urzua_core::authority::AuthorityDecl>,
+    writer: Writer<'_>,
     planned: &FilenamePlan,
     texts: &HashMap<PathBuf, String>,
 ) -> Option<Vec<WriteResult>> {
@@ -385,14 +390,15 @@ fn gated_plan(
         texts
             .get(p)
             .and_then(|text| unmerged_refusal(repo_root, p, text))
-            .or_else(|| urzua_core::authority::path_gate_refusal(authority, p, None))
     };
     let mut results = Vec::new();
     for path in planned.new_texts.keys() {
-        results.extend(refuse(path).map(|e| result(path, Action::Rewrite, Err(e))));
+        let why = refuse(path).or_else(|| writer.check(path).err());
+        results.extend(why.map(|e| result(path, Action::Rewrite, Err(e))));
     }
     for rename in &planned.renames {
-        let why = refuse(&rename.from).or_else(|| refuse(&rename.to));
+        let judge = |p: &Path| refuse(p).or_else(|| writer.check_entry(p).err());
+        let why = judge(&rename.from).or_else(|| judge(&rename.to));
         results.extend(why.map(|e| result(&rename.from, Action::Rename, Err(e))));
     }
     (!results.is_empty()).then_some(results)
@@ -412,10 +418,15 @@ fn result(path: &Path, action: Action, outcome: Result<(), String>) -> WriteResu
 }
 
 /// Writes the new text only if the file is still what was read, as `fix` does.
-fn rewrite_one(root: &Path, path: &Path, text: &str, original: Option<&String>) -> WriteResult {
-    let full = root.join(path);
+fn rewrite_one(
+    full: &Path,
+    writer: Writer<'_>,
+    path: &Path,
+    text: &str,
+    original: Option<&String>,
+) -> WriteResult {
     let outcome = (|| {
-        match (urzua_io::read_to_string(&full), original) {
+        match (urzua_io::read_to_string(full), original) {
             (Ok(on_disk), Some(read)) if on_disk == *read => {}
             (Ok(_), _) => {
                 return Err(
@@ -425,26 +436,25 @@ fn rewrite_one(root: &Path, path: &Path, text: &str, original: Option<&String>) 
             }
             (Err(e), _) => return Err(format!("could not re-read: {e}")),
         }
-        urzua_io::write_atomic_in(root, &full, text).map_err(|e| e.to_string())
+        let target = writer.check(path)?;
+        target.replace(text).map_err(|e| e.to_string())
     })();
     result(path, Action::Rewrite, outcome)
 }
 
-fn rename_one(root: &Path, rename: &Rename) -> WriteResult {
-    let (from, to) = (root.join(&rename.from), root.join(&rename.to));
+fn rename_one(writer: Writer<'_>, rename: &Rename) -> WriteResult {
     let outcome = (|| {
-        urzua_io::confine_to_root(root, &from)?;
-        urzua_io::confine_to_root(root, &to)?;
-        if std::fs::symlink_metadata(&to).is_ok() {
-            return Err(format!(
-                "{} appeared; nothing is overwritten",
-                rename.to.display()
-            ));
-        }
-        std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
-        urzua_io::entry_changed(&from);
-        urzua_io::entry_changed(&to);
-        Ok(())
+        let (from, to) = (
+            writer.check_entry(&rename.from)?,
+            writer.check_entry(&rename.to)?,
+        );
+        from.rename_to(&to).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("{} appeared; nothing is overwritten", rename.to.display())
+            } else {
+                e.to_string()
+            }
+        })
     })();
     result(&rename.from, Action::Rename, outcome)
 }
@@ -475,7 +485,7 @@ mod tests {
             PathBuf::from("docs/cites.md"),
             "see 0001-a.md\n".to_string(),
         )]);
-        let results = write_plan(&root, &planned, &originals);
+        let results = write_plan(&root, Writer::unattested(&root, None), &planned, &originals);
         let text = std::fs::read_to_string(root.join("docs/cites.md")).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(results.len(), 2);

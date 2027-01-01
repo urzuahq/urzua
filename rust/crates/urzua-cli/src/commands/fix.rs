@@ -18,6 +18,7 @@ use urzua_core::report::{
 
 use super::evidence_log::{evidence_log, with_evidence_log, EvidenceLog, LogHistory};
 use super::fix_conflicts::read_for_edit;
+use crate::checked_write::Writer;
 use crate::session::Session;
 use crate::{emit, NOTICE_IDENTITY};
 
@@ -611,7 +612,6 @@ fn write_repair(
     attestation: &Attestation,
 ) -> Result<bool, String> {
     let (repo_root, config) = (tree.repo_root, tree.config);
-    let full_path = repo_root.join(&repair.record);
     // Re-read from disk right before writing (RFC-0008 §4's
     // re-verify-before-write): apply_repair itself fails if the current
     // value it was told to replace is no longer there, which is exactly
@@ -625,17 +625,13 @@ fn write_repair(
     if let Some(refusal) = authority_refusal(config, record_type, repair) {
         return Err(refusal);
     }
-    if let Some(refusal) = urzua_core::authority::path_gate_refusal(
-        config.authority.as_ref(),
-        &repair.record,
-        Some(attestation),
-    ) {
-        return Err(refusal);
-    }
+    let writer = Writer::attested(repo_root, config.authority.as_ref(), attestation);
+    let target = writer.check(&repair.record)?;
     let form = RecordForm::of(config, record_type.unwrap_or_default());
     let new_content =
         urzua_core::fix::apply_repair(&fresh_content, repair, today, attestation, &form)?;
-    urzua_io::write_atomic_in(repo_root, &full_path, &new_content)
+    target
+        .replace(&new_content)
         .map_err(|e| format!("could not write: {e}"))?;
     Ok(!form.takes_no_row(&fresh_content))
 }
@@ -1128,14 +1124,8 @@ fn write_rebaseline(
     today: &str,
     attestation: &Attestation,
 ) -> Result<bool, String> {
-    if let Some(refusal) = urzua_core::authority::path_gate_refusal(
-        args.config.authority.as_ref(),
-        &rb.record,
-        Some(attestation),
-    ) {
-        return Err(refusal);
-    }
-    let full_path = args.repo_root.join(&rb.record);
+    let gates = args.config.authority.as_ref();
+    let target = Writer::attested(args.repo_root, gates, attestation).check(&rb.record)?;
     let fresh = read_for_edit(args.repo_root, &rb.record)?;
     let record_type = record_type_of(args.records, &rb.record);
     let (fresh, created) = with_evidence_log(
@@ -1153,7 +1143,8 @@ fn write_rebaseline(
         args.reason.to_string()
     };
     let new = urzua_core::fix::apply_rebaseline(&fresh, rb, today, attestation, &reason, &form)?;
-    urzua_io::write_atomic_in(args.repo_root, &full_path, &new)
+    target
+        .replace(&new)
         .map_err(|e| format!("could not write: {e}"))?;
     Ok(created)
 }
