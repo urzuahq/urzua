@@ -1,0 +1,13 @@
+id: four-ns-inside-a-generated-id-are-no-placeholder
+corpus: corpus-aq
+bugs: [BUG-335]
+# ADR-3's Owner is an id that holds NNNN by chance; ADR-4's is an unedited
+# reference, where NNNN is a whole word.
+invocation: [check]
+expect_exit: 1
+expect_rules_ran:
+  - field.quality
+expect_findings:
+  - {rule: field.quality, file: docs/adr/ADR-4-unedited.md, message_contains: "field 'Owner' is Placeholder"}
+expect_no_findings:
+  - {rule: field.quality, file: docs/adr/ADR-3-generated-id.md}

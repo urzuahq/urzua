@@ -6,3 +6,7 @@ fixtures:
     irregularity: Owner is "," and Kind is " , ," -- values made only of commas, which hold no element.
   - path: docs/adr/ADR-2-clean.md
     irregularity: none -- clean positive control.
+  - path: docs/adr/ADR-3-generated-id.md
+    irregularity: Owner is an id that holds NNNN inside a longer word, as a generated id does by chance.
+  - path: docs/adr/ADR-4-unedited.md
+    irregularity: Owner is TEAM-NNNN, a template reference nobody filled in.
