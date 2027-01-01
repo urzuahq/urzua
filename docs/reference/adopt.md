@@ -39,10 +39,13 @@ built-in profiles instead, and `init` writes them into the config with a starter
 urzua init --types adr,rfc,spec --dir docs
 ```
 
-`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `milestone`, `skill` and `command`; `--dir` is the layout root (default `docs`),
+`--types` takes any of `adr`, `rfc`, `spec`, `prd`, `milestone`, `waiver`, `skill` and `command`; `--dir` is the layout root (default `docs`),
 so each type lives in `docs/<type>`. `init` creates each directory with an empty `.gitkeep` so it exists
 in a fresh clone; on a repository with no record yet, `urzua doctor` and `urzua check` then pass (`check`
 is `ok` with an `empty-corpus` notice, since no record was examined).
+With no record there is no backlog to spare, so a rule that finds a broken record (a missing field, a link to
+nothing, a status the type does not declare) is written as `error` and the first broken record fails `check`; a
+rule that only advises stays at `warn`.
 Then continue from step 6 below.
 
 ## 2. Preview the config
@@ -70,12 +73,18 @@ records, and prints the config it would write. It moves, renames and rewrites no
 }
 ```
 
-`notices` tell you what `init` could not infer. Two matter most:
+For a type with a header, the entry also has `statuses`: the values your records state, which `init` writes as
+`statuses.values`, other spellings of them (`accepted` beside `Accepted`), statuses that say more than a state
+(`Superseded by ADR-3`) and the records with none. `init` does not guess which value means accepted: say so under
+`statuses.success`.
+
+`notices` tell you what `init` could not infer. Three matter most:
 
 - `header-shape`: some records are in a removed header form or have no readable header.
 - `rule-applicability`: rules `init` left out because each needs a declaration only you can make
   (for example `required_fields`, `known_fields`, `pointer_fields`). Declare it on the type, then
   enable the rule.
+- `no-waiver-type`: the config has no type for [waivers](waivers-and-drift.md), and the command that adds one.
 
 ## 3. Write it
 
@@ -87,7 +96,7 @@ This writes `.urzua/config.yaml`. It never overwrites one: if the file exists, `
 exists and exits 2. Run it again with `--dry-run` at any time to see what a fresh adoption would
 propose.
 
-The starter config has every record type with `required_fields: []`, and each shipped rule that can
+The starter config has every record type with `required_fields: []` and the statuses found, and each shipped rule that can
 examine your corpus set to `warn`. A rule that reads something `init` does not write (a field list,
 status rules, a revision log, a waiver type) is withheld and named in a `rule-applicability` notice with
 what to declare, so a rule is never on while it examines nothing. Commit the file.
@@ -129,7 +138,14 @@ Work through the findings in this order:
    options it has; `urzua rules` lists every rule the binary ships.
 
 For findings you cannot fix today, file a [waiver](waivers-and-drift.md) with a reason and an expiry
-date rather than turning the rule off. `urzua waive --from-report` previews the waivers it would
+date rather than turning the rule off. The starter config has no type for them, so add it first:
+
+```sh
+urzua init --types waiver
+```
+
+This inserts the type, and the rules that judge only it, into the config you have; no other line changes. It
+also writes a template and the `docs/waiver` directory. Then `urzua waive --from-report` previews the waivers it would
 draft for you, and `urzua waive --from-report --apply` writes them as waiver records with a pending
 reason; each suppresses nothing until a person fills in the reason and the date.
 
@@ -153,8 +169,8 @@ The starter config checks very little. Over the first week, add what your record
   [`urzua supersede`](commands.md#supersede) records a replacement: once while the new record is a proposal, and
   again in the commit that accepts it, since a commit holding only the acceptance does not pass `check`.
 - `required_fields` and `known_fields` per type, so a missing or misspelled field is a finding.
-- `statuses` per type: the allowed values, which are successful or failed, and the lawful
-  transitions. See [the record model](record-model.md).
+- `statuses` per type: which of the values `init` found are successful or failed, and the lawful
+  transitions. A gate on who may accept a record needs the type's `statuses.values`. See [the record model](record-model.md).
 - `pointer_fields` for fields that name other records (`Implements`, `Derives-from`), so a dangling
   reference is a finding.
 - `embodiment` and `Realized-by` evidence, if you want to track whether a decision was built.
@@ -188,7 +204,25 @@ new records of a type your own sections.
 
 ## 8. Run it in CI
 
-Add the gate action so every pull request is checked. See [CI](ci.md).
+Add the gate action so every pull request is checked. See [CI](ci.md). A failing gate stops a merge only once
+the host requires that check: see [Make the check required](ci.md#make-the-check-required).
+
+### The pull request that adds urzua
+
+If that pull request also declares `authority` with a gate on `.urzua/config.yaml`, `diff.decider-required`
+judges the pull request itself: the base branch has no table yet, so the one being added is used, and the file
+being added is a gated path. Setting who may decide needs one of those people to agree, so do one of these:
+
+- **A decider opens it.** The author is a login in the gate's group.
+- **A decider approves it.** This counts only when the table says so: `evidence: [pr-author, pr-approver]` under
+  `authority`. The default is `pr-author` alone, and then an approval changes nothing.
+- **Leave the gates out.** Merge the record types and rules first, and add `authority.deciders` and
+  `authority.gates` in a second pull request. Nothing holds that second one to a decider: it is judged by the
+  table on the base branch, which `init` wrote with no gate, so it passes whoever opens it. Have a decider review
+  it. Every pull request after it is judged by the gates it added.
+
+For the first two the gate step needs `actors: true`, so that the check is told who opened and approved the pull
+request.
 
 ## 9. Wire the git hooks
 

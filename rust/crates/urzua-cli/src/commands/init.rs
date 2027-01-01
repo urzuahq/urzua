@@ -10,6 +10,7 @@ use urzua_core::header::{self, HeaderShape};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, Report, ReportStatus};
 
+use crate::commands::init_statuses::ProposedStatuses;
 use crate::discovery::find_repo_root;
 use crate::{emit, NOTICE_HEADER_SHAPE, NOTICE_RULE_APPLICABILITY};
 
@@ -35,6 +36,9 @@ pub struct ProposedRecordType {
     /// type with no header, from the headings nearly every file carries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub required_sections: Vec<String>,
+    /// The statuses the records state, for a type with a header (`MILE-442`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<ProposedStatuses>,
     /// What the proposal observed and could not express, so nothing it left
     /// out is silent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -181,6 +185,7 @@ pub fn detect_record_types(discovered: &[PathBuf]) -> Vec<ProposedRecordType> {
                 notes: exclusion_note(&exclude_files).into_iter().collect(),
                 exclude_files,
                 required_sections: Vec::new(),
+                statuses: None,
             }
         })
         .collect()
@@ -764,6 +769,7 @@ pub fn detect_unnumbered_record_types(
             notes: exclusion_note(&exclude_files).into_iter().collect(),
             exclude_files,
             required_sections: Vec::new(),
+            statuses: None,
         });
     }
     (out, headers_only)
@@ -904,13 +910,26 @@ pub fn render_config_yaml(proposed: &[ProposedRecordType]) -> String {
 }
 
 /// The per-type declarations adopt writes: `sections.required` for a
-/// headerless type, nothing otherwise (`ADR-33`).
+/// headerless type and `statuses.values` where the records' own field is the one
+/// the rules read, nothing otherwise (`ADR-33`).
 fn adopt_declarations(proposed: &[ProposedRecordType]) -> Vec<urzua_core::rules::Declaration> {
-    if proposed.iter().any(|rt| !rt.required_sections.is_empty()) {
-        vec![urzua_core::rules::Declaration::SectionsRequired]
-    } else {
-        Vec::new()
+    use urzua_core::rules::Declaration;
+    let mut declared = Vec::new();
+    if writes_sections(proposed) {
+        declared.push(Declaration::SectionsRequired);
     }
+    if proposed
+        .iter()
+        .filter_map(|rt| rt.statuses.as_ref())
+        .any(ProposedStatuses::is_examined)
+    {
+        declared.push(Declaration::StatusValues);
+    }
+    declared
+}
+
+fn writes_sections(proposed: &[ProposedRecordType]) -> bool {
+    proposed.iter().any(|rt| !rt.required_sections.is_empty())
 }
 
 fn all_headerless(proposed: &[ProposedRecordType]) -> bool {
@@ -939,7 +958,7 @@ fn adopt_withheld_rules(proposed: &[ProposedRecordType]) -> Vec<&'static str> {
     // It asks every headed type for `known_fields`, which adopt never infers
     // (`ADR-33`), so it would warn about the config adopt just wrote.
     let mut out = vec![urzua_core::rules::RULE_CONFIG_KNOWN_FIELDS_DECLARATION_MISSING];
-    if !adopt_declarations(proposed).is_empty() {
+    if writes_sections(proposed) {
         out.push(urzua_core::rules::RULE_SECTION_SHAPE);
     }
     if no_prefix(proposed) {
@@ -964,7 +983,7 @@ fn adopt_withheld_notices(proposed: &[ProposedRecordType]) -> Vec<Notice> {
         "not proposed, because it asks each record type to declare `known_fields`, which init does not infer, so it would warn about the config init just wrote: {}; declare `known_fields` on each type, then enable it",
         urzua_core::rules::RULE_CONFIG_KNOWN_FIELDS_DECLARATION_MISSING
     )));
-    if !declared.is_empty() {
+    if writes_sections(proposed) {
         notices.push(Notice::new(NoticeSeverity::Info, NOTICE_RULE_APPLICABILITY.to_string(), format!(
             "not proposed, because it judges only a `sections.required` entry that declares a `shape`, which init does not infer: {} (declare `shape` on an entry); declare it, then enable the rule",
             urzua_core::rules::RULE_SECTION_SHAPE
@@ -1064,6 +1083,16 @@ fn proposed_types_mapping(proposed: &[ProposedRecordType]) -> yaml_serde::Mappin
         // nothing (BUG-61).
         if let Some(prefix) = &rt.prefix {
             entry.insert(Value::from("prefix"), Value::from(prefix.as_str()));
+        }
+        if let Some(values) = rt.statuses.as_ref().map(|s| &s.values) {
+            if !values.is_empty() {
+                let mut statuses = Mapping::new();
+                statuses.insert(
+                    Value::from("values"),
+                    Value::Sequence(values.iter().map(|v| Value::from(v.as_str())).collect()),
+                );
+                entry.insert(Value::from("statuses"), Value::Mapping(statuses));
+            }
         }
         if !rt.required_sections.is_empty() {
             let mut sections = Mapping::new();
@@ -1460,15 +1489,19 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
 
     let relative_config_path = ctx.relative_config_path();
     notices.extend(infer_header_shapes(repo_root, discovered, &mut proposed));
+    crate::commands::init_statuses::propose(repo_root, discovered, &mut proposed);
     notices.extend(adopt_withheld_notices(&proposed));
 
     let rendered = render_config_yaml(&proposed);
     // Whatever was proposed, the file written must load: a config `init` calls
     // ready that `check` then refuses is the worst outcome adopt can have.
-    if let Err(e) = urzua_core::config::parse(&rendered) {
-        return emit(&CouldNotRun::new(FailureKind::Internal, format!(
+    match urzua_core::config::parse(&rendered) {
+        Ok(config) => notices.extend(
+            crate::commands::init_greenfield::no_suppression_notice(ctx, &config),
+        ),
+        Err(e) => return emit(&CouldNotRun::new(FailureKind::Internal, format!(
             "adopt generated a config that does not load ({e}); this is a bug in `urzua init`, nothing was written"
-        )));
+        ))),
     }
 
     if dry_run {
@@ -1580,6 +1613,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }]);
         let parsed = urzua_core::config::parse(&rendered)
@@ -1640,6 +1674,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }]);
         assert!(!rendered.contains("claim.status-agreement"), "{rendered}");
@@ -1661,6 +1696,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             })
             .collect();
@@ -1677,6 +1713,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1698,6 +1735,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             },
             ProposedRecordType {
@@ -1708,6 +1746,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             },
         ];
@@ -1729,6 +1768,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1769,6 +1809,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1813,6 +1854,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);

@@ -121,22 +121,29 @@ urzua init [--dry-run] [--types <name>,...] [--dir <dir>] [--config <path>]
 Two modes. **Adopt** (the default) proposes one record type per directory of numbered records and
 writes `.urzua/config.yaml`. It never moves or rewrites a record. **Greenfield**, for a repository with
 no records yet, is selected by `--types`: a comma-separated list of built-in profiles (`adr`, `rfc`,
-`spec`, `prd`, `milestone`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
+`spec`, `prd`, `milestone`, `waiver`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
 its statuses and required fields, plus a starter template at `.urzua/templates/<type>.md` that `new`
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
 plain `init` refuses and names `init --types` as its next action; it never reads a terminal. An unknown or repeated type name, or `--dir` without `--types` when adopt would run,
 exits 2 and writes nothing. Greenfield creates each type directory with a `.gitkeep`. The `adr`, `rfc` and `prd` profiles
-declare the fields, the status and the rules [`supersede`](#supersede) needs.
+declare the fields, the status and the rules [`supersede`](#supersede) needs. In a repository with no record of the
+selected types, each rule that finds a broken record is written as `error`; otherwise every rule is `warn`.
 
-Both modes never overwrite an existing config (they report what exists and exit 2), except that a
+Where a config exists and declares none of the named types, `--types` adds them to it: the type and the rules that
+judge only it are inserted, and every other line stays as it is (an `init-scan` notice lists both). `urzua init --types
+waiver` is how an adopted repository gets a type for [waivers](waivers-and-drift.md). It is refused, with the entry to
+paste, for a type that needs `relation_pairs` (`adr`, `rfc`, `prd`, `milestone`), for a config whose `record_types` or
+`rules` is written on one line, and where a path gate covers the config or a file it would write.
+
+Otherwise both modes never overwrite an existing config (they report what exists and exit 2), except that a
 greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
 (exit 0, `written: false`; a missing template is still written; an existing template is kept). With
 `--dry-run` it prints the config it would write and writes nothing; it still runs when a config exists,
 with a notice saying so.
 
 Output: `status`, `dry_run`, `config_path`, `proposed` (each with `name`, `dir`, `record_count`,
-`prefix`, `header_shape`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
+`prefix`, `header_shape`, and for an adopted type with a header `statuses`: `field`, `values`, `other_spellings`, `not_proposed`, `records_without`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
 adds `templates`, each `{type, path, state}` with `state` `written`, `kept` or `would-write`; adopt has
 no such key. The starter config sets `authority: {decider_table: base, waivable: never}` and
 `harness: {outside_writes: shared}`. Back-filling stable ids is a separate step: [`migrate

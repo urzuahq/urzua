@@ -6,14 +6,23 @@ record_types:
     dir: docs/adr
     required_fields: []
     header_shape: yaml-frontmatter
+    statuses:
+      values:
+      - Accepted
   rfc:
     dir: docs/rfc
     required_fields: []
     header_shape: yaml-frontmatter
+    statuses:
+      values:
+      - Draft
   spec:
     dir: docs/specs
     required_fields: []
     header_shape: yaml-frontmatter
+    statuses:
+      values:
+      - Draft
 rules:
   header.case-variant-key: warn
   type.dir-matches-nothing: warn
@@ -27,6 +36,7 @@ rules:
   config.relation-field-not-known: warn
   config.schema-version-outdated: warn
   filename.identity-pattern: warn
+  status.undeclared-value: warn
   config.scope-matches-nothing: warn
 authority:
   decider_table: base

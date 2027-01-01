@@ -59,7 +59,8 @@ fn init_changes_only_the_urzua_directory_and_leaves_gitignore_alone() {
 
 /// SPEC-5 "Proposed rules": every rule whose table entry has a
 /// `reads_declaration` is withheld from the config and named in the notice,
-/// with no list kept in `init`.
+/// with no list kept in `init`. The one exception is the declaration adopt
+/// writes from a headed corpus, `statuses.values`.
 #[test]
 fn init_withholds_every_rule_that_reads_a_declaration() {
     let dir = adopt_repo("withholds");
@@ -71,6 +72,10 @@ fn init_withholds_every_rule_that_reads_a_declaration() {
             continue;
         };
         seen += 1;
+        if declaration == urzua_core::rules::Declaration::StatusValues {
+            assert!(config.contains(&format!("{}: warn", def.id)), "{config}");
+            continue;
+        }
         assert!(
             !config.contains(def.id),
             "{} was proposed:\n{config}",

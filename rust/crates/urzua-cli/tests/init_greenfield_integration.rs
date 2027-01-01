@@ -144,7 +144,18 @@ fn the_written_config_passes_check_and_new_writes_a_stable_id_for_every_type() {
     }
     common::git(&dir, &["add", "-A"]);
     // The scaffolded records hold the template's blank `Deciders` and `Owner`,
-    // which `field.quality` reports as warnings; none blocks.
+    // the only things left to fill in before `check` passes.
+    let (code, report, _) = run(dir.path(), &["check"]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["findings"].as_array().unwrap().len(), 2, "{report}");
+    assert_eq!(rules_on(&report, "field.quality"), 2, "{report}");
+    for (t, field) in [("adr", "Deciders"), ("prd", "Owner")] {
+        let name = format!("docs/{t}/{}-1-first-thing.md", t.to_uppercase());
+        let path = dir.path().join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let filled = text.replace(&format!("\n{field}:"), &format!("\n{field}: ana"));
+        std::fs::write(&path, filled).unwrap();
+    }
     let (code, report, _) = run(dir.path(), &["check"]);
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(report["blocking"], false, "{report}");
@@ -666,13 +677,13 @@ fn the_milestone_profile_enables_the_sequence_rules_and_a_cycle_is_reported() {
     let (code, _, _) = run(dir.path(), &["init", "--types", "milestone"]);
     assert_eq!(code, Some(0));
     let cfg = config(dir.path());
-    for rule in [
-        "sequence.cycle",
-        "sequence.unresolved-blocker",
-        "sequence.status-agreement",
+    for (rule, level) in [
+        ("sequence.cycle", "error"),
+        ("sequence.unresolved-blocker", "error"),
+        ("sequence.status-agreement", "warn"),
     ] {
         assert!(
-            cfg.contains(&format!("{rule}: warn")),
+            cfg.contains(&format!("{rule}: {level}")),
             "{rule} missing in\n{cfg}"
         );
     }

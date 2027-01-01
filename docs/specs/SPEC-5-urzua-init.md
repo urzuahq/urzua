@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.41'
+Version: '0.42'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:dffd900add2037c2725ea25cc9e0e9dc44618be0f248ef3084dae321699dff22, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:887da5aa4ee2440069d0f75842aaa1512b1806586997e060345b1c78054f60c0, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:f59724174249299e95518fae3d77b806997b027a7d2fbb2832d0143401708743
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:8fcc86776c9b45d65c10260eae65cd89dc83e85cc2b86ada2e0552ae54770d73, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:6cfefe18595d2da81e5c66f78986c49e8a0b236966fa3551aa802085da970122, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:bc5e84f1684cf6b86c0869e2505bd0d41a1e0d74768b67a41402d940d43d027e
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -94,10 +94,18 @@ A profile is a **starting point that is written out, not a hidden default.** `in
 profile into `config.yaml` as an ordinary `record_types` entry (`dir`, `prefix`, `required_fields`,
 `known_fields`, `header_shape`, `relation_fields`, `statuses`, and for `spec` a `revision_log` with
 its version bump; a type whose template has no log writes `revision_log: {required: false}`), and nothing in the config names a profile. A user who disagrees with a required
-field edits a visible line. The `rules` section proposes every rule adopt proposes, at `warn`, and also
+field edits a visible line. The `rules` section proposes every rule adopt proposes, and also
 those that read `required_fields` or `known_fields` (`field.quality`, `field.pending`,
 `header.field-set-consistency`), which the profile now declares; the rest are withheld with the same
 `rule-applicability` notice as adopt. The `authority` and `harness` keys are the same as adopt's.
+
+**Levels.** `warn` spares an adopter's old records. Where no record of the selected types exists, tracked or on
+disk, there is none to spare, so a rule that finds a broken record (a field, link, section, file name, status,
+revision log or replacement wrong as written) is written as `error`, and the first broken record fails `check`. A
+rule that only advises, on the configuration, the clone or work still to do (`config.*`, `type.*`, `field.pending`,
+`status.unreachable-state`, `waiver.matches-nothing`), stays at `warn`. The list is `RECORD_DEFECT_RULES` in
+`init_greenfield.rs`; a test breaks a record once for each rule on it and fails when a proposed rule is on neither
+side. Where a record of a selected type exists, every rule is `warn` (`relation.supersession-status` excepted, below).
 
 The built-in profiles:
 
@@ -108,6 +116,7 @@ The built-in profiles:
 | `spec` | `Status`, `Date`, `Version`, `Author`, `Subject`, `Stable-Id` | `Draft`, `Accepted`, `Shipped` | `Draft` to `Accepted` to `Shipped` |
 | `prd` | `Status`, `Date`, `Author`, `Owner`, `Stable-Id` | `Draft`, `Review`, `Approved`, `Rejected`, `Superseded` | `Draft` to `Review`; `Review` to `Approved` or `Rejected`; `Approved` to `Superseded` |
 | `milestone` | `Status`, `Date`, `Author`, `Stable-Id` | `Planned`, `InProgress`, `Done`, `WontDo` | `Planned` to `InProgress`, `Done` or `WontDo`; `InProgress` to `Planned`, `Done` or `WontDo`; `Done` to `Planned` or `InProgress`; a milestone may be filed `Planned` or `Done` (`SPEC-6`) |
+| `waiver` | `Rule`, `Scope`, `Reason`, `Stable-Id` | none | none: a waiver takes effect while `Reason` and `Expires` are filled in and `Expires` is ahead (`SPEC-10`) |
 | `skill` | `name`, `description` | none | none: a skill carries no status; `name` is the id |
 | `command` | `description` | none | none: a command carries no status; `name` is the id |
 
@@ -115,14 +124,16 @@ The built-in profiles:
 
 `milestone` (`MILE-376`) is the first profile to declare more than a header, from keys the engine already reads. Its id prefix is `MILE`, not the upper-cased name. It writes `Implements`, `Depends-on` and `Blocks` as `pointer_fields` and `Blocked-on` as a `narrative_fields` entry, a `**Revision log**` with no version bump, a required `## Done means` section, `progress: [InProgress, Done]` and `initial: [Planned, Done]` as `SPEC-6` sets them. It also writes the sequencing pair (`Depends-on`, inverse `Blocks`, `acyclic`, `reciprocity: none`) under `relation_pairs` and `roadmap.pairs`, and proposes `sequence.cycle`, `sequence.unresolved-blocker` and `sequence.status-agreement`, so a dependency cycle is a finding. A selection with no `milestone` writes none of these keys. Done is held to a `Done means` section, not to evidence: the profile writes no `Realized-by` and no `statuses.delivery`.
 
+`waiver` (`MILE-442`) is the suppression type: `role: suppression` with `effective_requires: [Reason, Expires]`, so a draft hides nothing until a person gives a reason and an end date, and `known_fields: [Expires, Variant, Key-path]`, the fields a draft may carry. An adopter who wants permanent waivers declares `permanent` and drops `Expires` from the list.
+
 `adr`, `rfc` and `prd` can be replaced (`ADR-117`, `MILE-333`), so each also writes `Supersedes` and `Superseded-by`
 as `known_fields` and `pointer_fields` (with `narrative_fields: []`), `relation_fields.supersession: Supersedes`,
 `statuses.superseded: Superseded`, and both fields, empty, in its template. The selected ones share one
 `relation_pairs` entry, `supersession`, with `reciprocity: required`, `cross_type: false` and their names under
 `types`; an adopter whose RFC may be replaced by an ADR sets `cross_type: true`. The rules gain
 `relation.supersession-status` at `error`, and `relation.supersession-reciprocity`, `relation.cross-type-disallowed`
-and those that read a pointer field at `warn`. A selection with none of the three writes none of these keys, and an
-existing configuration is never rewritten.
+and those that read a pointer field at the level given above. A selection with none of the three writes none of these
+keys, and a type that needs them is never added to an existing configuration.
 
 The role each type is accountable to is a required field: `Deciders` on an `adr`, `Owner` on a `prd`,
 `Author` elsewhere. Every profile requires `Stable-Id`, which `new` always assigns (`ADR-21`). The
@@ -138,8 +149,24 @@ exists is complete. The rendered config is parsed before anything is written. `-
 plan and writes nothing, and its `config_yaml` is byte-identical to the file a real run writes.
 
 **Re-running.** A run whose `--types` and `--dir` would write exactly the config that exists is a no-op
-that exits 0 with `written: false` (missing templates are still written). Any other run against an
-existing config is refused, exit 2, as in adopt.
+that exits 0 with `written: false` (missing templates are still written), whichever of the two levels above the
+config was written with. Any other run against an existing config that declares a selected type is refused, exit 2,
+as in adopt.
+
+**Adding a type.** A run against a config that loads and declares none of the selected types adds them to it
+(`MILE-442`), which is how an adopted repository gets its `waiver` type. Each type is inserted as the last entry of
+`record_types`, and as the last entries of `rules` go the rules a new config would carry that read a declaration and
+judge only the added types; a rule that would also judge a type already there is the adopter's to enable, and a rule
+the config names keeps its level. The insertion is made in the text, so every other line and comment stays as it is,
+and the result must parse to the old configuration plus those entries, and load, before anything is written. An
+`init-scan` info notice lists what was added, in its text and in `detail.types` and `detail.rules`. It is refused,
+exit 2, with the config untouched, no template written and the entry to paste in the error, when:
+
+- the type needs a `relation_pairs` entry (`adr`, `rfc`, `prd`, `milestone`);
+- the type is a suppression type and the config has one;
+- `record_types` or `rules` is written on one line (flow style);
+- a path gate under `authority` covers the config, the template or the type's directory;
+- the result would not load.
 
 **Unclassified files.** A record-shaped, non-hidden file outside every selected type's directory is
 named by path in an `init-scan` warning notice, never an error: nothing governs it until a type is
@@ -211,6 +238,26 @@ on 2026-11-16, pending maintainer review (`MILE-265`).
 A directory where some files carry a header and some do not stays `yaml-frontmatter` with its
 `header-shape` notice. In a mixed corpus each directory is proposed by what it holds.
 
+## Proposed statuses
+
+For each type whose records carry a header, adopt reads every record's status and writes the values as
+`statuses.values`, in the order first read (`MILE-442`). It writes nothing else under `statuses`: which value means
+accepted (`success`), refused (`failure`) or new (`initial`) is the adopter's to say, and the entry's `notes` say so.
+The entry's `statuses` object reports what was read:
+
+| Key | What it holds |
+|---|---|
+| `field` | the field read: `Status`, or the records' own spelling when none writes it that way |
+| `values` | what is written to `statuses.values`; empty when no record states a status, and then nothing is written |
+| `other_spellings` | `{value, written_as, files}`: a status that differs from a value only in letter case, spacing or punctuation. The spelling most records use is the value; on a tie, the first read |
+| `not_proposed` | `{value, files}`: a status that says more than a state, because it holds a digit, a link or a `\|` (`Superseded by ADR-3`) |
+| `records_without` | records with no status, or a blank or placeholder one, or no readable header |
+
+With a value written, `status.undeclared-value` is proposed at `warn`, so the last three groups are findings until
+the record or the list changes. Where every record writes the field in another letter case (`status`), the values are
+still written and that rule is withheld, since it reads `Status` and would examine nothing; a note names the
+`relation_fields` declaration that lets it read them. A type with no header gets no `statuses`.
+
 ## Proposed harness key
 
 `init` also proposes `harness: {outside_writes: shared}`. It enables no guardrail; it makes a guardrail the
@@ -219,11 +266,11 @@ adopter turns on later also judge the files of a linked worktree of the reposito
 
 ## The waiver declaration is withheld, not proposed
 
-A waiver type makes records suppress findings, so it is the adopter's to opt into: `init` infers no `role` from a directory's name and proposes no `role: suppression` type. The `rule-applicability` notice that withholds `waiver.matches-nothing` names what to declare: a record type with `role: suppression` and `effective_requires: [Reason, Expires]` (or `permanent`), the form `waive --from-report` accepts. `harness.outside_writes` is proposed, as above, because alone it enables nothing.
+A waiver type makes records suppress findings, so it is the adopter's to opt into: `init` infers no `role` from a directory's name and proposes no `role: suppression` type. The `rule-applicability` notice that withholds `waiver.matches-nothing` names what to declare: a record type with `role: suppression` and `effective_requires: [Reason, Expires]` (or `permanent`), the form `waive --from-report` accepts. Whenever the config written has no suppression type, in either mode, a `no-waiver-type` info notice says so and gives the command that adds one, in its text and as `detail.command`: `urzua init --types waiver`, with `--config` when the run had it. `harness.outside_writes` is proposed, as above, because alone it enables nothing.
 
 ## Proposed rules
 
-`init` proposes each shipped rule at `warn`, except a rule that cannot examine anything on the corpus it
+`init` proposes each shipped rule at `warn` (greenfield with no record: see **Levels** above), except a rule that cannot examine anything on the corpus it
 just adopted or on the one greenfield writes: a rule that needs options it cannot supply, a rule that needs declared `relation_pairs`,
 a rule that resolves identity on a corpus where no type has a prefix, a rule that reads a per-type
 declaration `init` does not write, `identity.collision` and `identity.open-pr-collision` where no
@@ -240,7 +287,7 @@ listed in `known_fields`, `revision_log`, `revision_log.version_bump`, `statuses
 rule added later with a `reads_declaration` is withheld without touching `init`. The annotation is audited
 on the output: `init_integration.rs` and `init_greenfield_integration.rs` each run `check` on a proposed
 config and fail when a proposed rule reports `ran` over zero records. Adopt writes
-`required_fields: []` and infers none of those declarations (`ADR-33`); greenfield writes the declarations
+`required_fields: []` and, `statuses.values` and a headerless type's `sections.required` apart, infers none of those declarations (`ADR-33`); greenfield writes the declarations
 its profiles carry (fields, status values and transitions, and for `spec` the revision log and its
 `version_bump`), so it proposes the rules that read those, and withholds the rest. Greenfield also withholds
 `type.no-declared-spec`, which would warn about the `spec` pointer of every type it just wrote while no spec
@@ -266,8 +313,8 @@ waivers).
 
 ## Safety
 
-- **Never clobber.** An existing `.urzua/config.yaml` is not overwritten. `init` reports what exists
-  and exits 2. `init --dry-run` still runs, shows what adopt would propose today with a notice that
+- **Never clobber.** No line of an existing `.urzua/config.yaml` is changed or removed. Adding a type inserts
+  lines; any other run reports what exists and exits 2. `init --dry-run` still runs, shows what adopt would propose today with a notice that
   a config exists, and writes nothing.
 - **Idempotent, via the never-clobber refusal above.** A re-run (without `--dry-run`) against an
   initialized repository exits 2 and changes nothing.
@@ -291,7 +338,7 @@ The real, shipped shape (`InitReport`/ADR-46):
 }
 ```
 
-An entry also carries `exclude_files`, `required_sections` and `notes` when it has any.
+An entry also carries `exclude_files`, `required_sections`, `statuses` and `notes` when it has any.
 
 When adopt finds no record directory the refusal names greenfield mode: its `error` ends with the
 exact command, `urzua init --types adr`, and the built-in profiles, and its top-level `next_action` is
@@ -313,8 +360,8 @@ established convention (SPEC-12): the caller reads the file at `config_path` if 
 
 | Code | When |
 |---|---|
-| 0 | proposal computed (dry-run), config written, or a greenfield re-run that would write the config that exists |
-| 2 | refused via `CouldNotRun` -- existing config (a greenfield re-run that differs), no record-shaped files found, unknown or repeated `--types` name, a `--dir` that is not a relative path inside the repository, `--dir` without `--types` in adopt, unwritable path |
+| 0 | proposal computed (dry-run), config written, a type added to the config that exists, or a greenfield re-run that would write it |
+| 2 | refused via `CouldNotRun` -- existing config (a greenfield re-run that differs, or a type that cannot be added), no record-shaped files found, unknown or repeated `--types` name, a `--dir` that is not a relative path inside the repository, `--dir` without `--types` in adopt, unwritable path |
 
 There is no exit `1`: a file `init` could not classify is a notice and the exit stays `0` (maintainer
 decision, 2026-11-13).
@@ -462,3 +509,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 42a2b22530e2 -> 597d1536a50a. Reason: init_greenfield.rs: a profile whose template carries no revision log (skill and command) is written with revision_log: {required: false}; the other five profiles are written as before (BUG-325) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-28 | Bumped to `0.41`. Once a `skill` or `command` record has a log, `fix --apply` appends its row to it. **Why:** `BUG-325`, as the review of pull request 940 found it: the exemption `init` writes made `fix` pass over a log that was there. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` b29baddd7358 -> dffd900add20, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 597d1536a50a -> 887da5aa4ee2. Reason: commands/init.rs: the folder of the configuration is made by a helper that notes the one above it for the folder sync (BUG-328); what init writes is unchanged; commands/init_greenfield.rs: the folders it makes are noted for the folder sync (BUG-328); what init writes is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.42`. A built-in `waiver` profile; `--types` adds a type to a config that declares none of those named; adopt proposes `statuses.values` from the records and reports what it did not propose; greenfield with no record writes the rules that find a broken record as `error`; a `no-waiver-type` notice. **Why:** `MILE-442`: a newcomer's first waiver, first gate and first broken record each met a refusal or passed unseen. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` dffd900add20 -> 8fcc86776c9b, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 887da5aa4ee2 -> 6cfefe18595d, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` f59724174249 -> bc5e84f1684c. Reason: init.rs: a proposed type carries the statuses its records state, adopt writes them as statuses.values, and a notice says when no waiver type was written; header shape, prefixes, sections and JSON output are unchanged; init_greenfield.rs: a waiver profile, error levels for the rules that find a broken record when no record exists, and types added to a configuration that declares none of them; the other profiles' types are written as before; init_greenfield_integration.rs: the blank Deciders and Owner of a fresh draft now fail check until filled, and the sequence rules are asserted at their new levels. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -73,7 +73,10 @@ pub(crate) fn load_config(path: &PathBuf) -> Result<Config, Failure> {
             schema_version: Some(Box::new(v)),
             next: None,
         },
-        other => Failure::of(urzua_core::report::FailureKind::Config, other.to_string()),
+        other => Failure::of(
+            urzua_core::report::FailureKind::Config,
+            crate::commands::gate_statuses::with_statuses_in_use(&content, other.to_string()),
+        ),
     })?;
     urzua_core::rules::set_name_id_prefixes(&config);
     Ok(config)

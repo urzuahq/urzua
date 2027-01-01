@@ -3,12 +3,12 @@ Stable-Id: 01M7A3B7TD1N87WAEFWDMB5CTJ
 Status: Shipped
 Embodiment: Verified
 Date: 2026-11-13
-Version: '0.11'
+Version: '0.12'
 Author: beauwilliams
 Subject: '`urzua waive --from-report` -- drafting one waiver per rule and file from the current findings.'
 Implements: ADR-91
 Parent: SPEC-1
-Realized-by: code:rust/crates/urzua-cli/src/commands/waive.rs@sha256:7976d5c538285443bf3dec54cb5bd2afd11bd5e928cd85bf5a3a30335e29a0ee, code:rust/crates/urzua-core/src/waive.rs@sha256:945bb2b7fd4e77e35eb83c62ade939162e5e4b0284635a23709ac42a0e2b71ce, test:rust/crates/urzua-cli/tests/waive_from_report_integration.rs@sha256:d2262944bb7716dc560f46eda29b3b948b2663bf34eeb6919cfd8c3c6101ae3a, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs@sha256:301fb192a5f818f60695fbd26f519111f2d67115679bdb31b8c43d994909fd42, test:rust/crates/urzua-cli/tests/waiver_variant_integration.rs@sha256:6f1becbd6da40fb6e4b1512e9425c86eb30695f17defa6e28ada4ec494bcb79e
+Realized-by: code:rust/crates/urzua-cli/src/commands/waive.rs@sha256:ab87d90e7ffdbcfe02afc58771649072ef370ba88fef8e6dfafd477d00f51bfd, code:rust/crates/urzua-core/src/waive.rs@sha256:945bb2b7fd4e77e35eb83c62ade939162e5e4b0284635a23709ac42a0e2b71ce, test:rust/crates/urzua-cli/tests/waive_from_report_integration.rs@sha256:d2262944bb7716dc560f46eda29b3b948b2663bf34eeb6919cfd8c3c6101ae3a, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs@sha256:301fb192a5f818f60695fbd26f519111f2d67115679bdb31b8c43d994909fd42, test:rust/crates/urzua-cli/tests/waiver_variant_integration.rs@sha256:6f1becbd6da40fb6e4b1512e9425c86eb30695f17defa6e28ada4ec494bcb79e
 ---
 # SPEC-25 — urzua waive --from-report
 
@@ -103,6 +103,10 @@ Before `check` runs the command proves a draft would suppress nothing, and refus
   only a `Reason` would be a permanent waiver by accident. The message names both fixes.
 - the type declares a closed field set that omits `Rule`, `Scope` or `Reason`.
 
+It also refuses when the configuration declares no suppression type, since there is nowhere to draft to; its
+`next_action` is then the command that adds the built-in one, `urzua init --types waiver` (`SPEC-5`), with the
+run's `--config` when it had one.
+
 ## Output
 
 ```json
@@ -164,3 +168,5 @@ entry is `null` for `no-file`; `waiver` is present only for `already-waived` and
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/waive.rs` 82db1dd97d58 -> d6ddbc4d7331, `rust/crates/urzua-cli/tests/waive_from_report_integration.rs` 7c09a8869383 -> d2262944bb77. Reason: waive.rs: an absolute --path may go through a symlinked parent; the filter test gains a case for --path through a symlinked parent; its other assertions are unchanged (BUG-312). What this record claims of them still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/waive.rs` (Realized-by) d6ddbc4d7331 and f720cc57b0d5 -> 7976d5c53828; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/tests/waiver_variant_integration.rs` b542cf0ea8b4 -> 6f1becbd6da4. Reason: waiver_variant_integration.rs: the test over this repository's configuration runs at the day of the newest renewal instead of at 2026-11-09; its assertions are unchanged (BUG-326). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.12`. With no suppression type declared the refusal names the command that adds one as its `next_action`. **Why:** `MILE-442`: the adoption guide sent a newcomer to this command, and it refused with no next step. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/waive.rs` 7976d5c53828 -> ab87d90e7ffd. Reason: waive.rs: with no waiver type declared the refusal names the command that adds one; drafting is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

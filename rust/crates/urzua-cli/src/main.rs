@@ -568,7 +568,7 @@ enum Command {
         /// Print the configuration the run would write, and write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Record types to govern from built-in profiles: adr, rfc, spec, prd, milestone, skill, command.
+        /// Record types to govern from built-in profiles: adr, rfc, spec, prd, milestone, waiver, skill, command.
         #[arg(long, value_delimiter = ',')]
         types: Vec<String>,
         /// Layout root for `--types`: each type lives in `<dir>/<type>`.

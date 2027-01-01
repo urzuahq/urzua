@@ -123,8 +123,11 @@ fn an_authority_gate_on_a_type_with_no_values_is_refused_at_load() {
     let stderr = format!("{stdout}{stderr}");
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("authority.gates[0]"), "{stderr}");
-    assert!(stderr.contains("'Accepted'"), "{stderr}");
-    assert!(stderr.contains("declares no values"), "{stderr}");
+    assert!(stderr.contains("type waiver to Accepted"), "{stderr}");
+    assert!(
+        stderr.contains("record_types.waiver.statuses.values"),
+        "{stderr}"
+    );
 }
 
 /// Reader: `config.rs` `decision_types`. Naming a status of a type that lists no values is

@@ -105,6 +105,15 @@ pub fn same_status(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
+/// What a status gate on a type with no `statuses.values` is refused with.
+/// Shared, so a caller that can read the records recognises it and adds the
+/// values they use.
+pub fn no_statuses_clause(record_type: &str) -> String {
+    format!(
+        "the type '{record_type}' declares no statuses, so `to` can name none: add `record_types.{record_type}.statuses.values`"
+    )
+}
+
 /// The value of a record's status field as a gate reads it: the declared field
 /// name matched exactly first, else with case folded (`status:` for `Status`),
 /// trimmed, `None` when absent or blank. Only gates read it this way; the rules
@@ -757,10 +766,9 @@ impl AuthorityDecl {
                             .join(", ")
                     ));
                 };
-                let Some(statuses) = type_config.status_decl() else {
-                    return Some(format!(
-                        "{at}: the type '{t}' declares no statuses, so `to` can name none"
-                    ));
+                let Some(statuses) = type_config.status_decl().filter(|d| !d.values.is_empty())
+                else {
+                    return Some(format!("{at}: {}", no_statuses_clause(t)));
                 };
                 if let Some(bad) = gate.to.iter().find(|s| !statuses.declares(s)) {
                     return Some(format!(
