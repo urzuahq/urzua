@@ -938,7 +938,7 @@ fn write_templates(
 ) -> Result<Vec<TemplateOutcome>, String> {
     let mut out = Vec::new();
     for p in profiles {
-        let rel = PathBuf::from(".urzua/templates").join(format!("{}.md", p.name));
+        let rel = template_path(p);
         let full = repo_root.join(&rel);
         let state = if full.exists() {
             "kept"
@@ -1006,6 +1006,32 @@ fn write_directories(
     Ok(out)
 }
 
+/// Judges every file the run writes before the first is written, so a gate on one
+/// leaves none of them.
+fn judge_all(
+    ctx: &InitContext,
+    profiles: &[&'static Profile],
+    layouts: &[(&'static Profile, PathBuf)],
+) -> Result<(), String> {
+    let writer = ctx.writer();
+    let templates = profiles.iter().map(|p| template_path(p));
+    let keeps = layouts
+        .iter()
+        .filter(|(_, dir)| !ctx.repo_root.join(dir).is_dir())
+        .map(|(_, dir)| dir.join(".gitkeep"));
+    for rel in templates
+        .filter(|rel| !ctx.repo_root.join(rel).exists())
+        .chain(keeps)
+    {
+        writer.check(&rel)?;
+    }
+    writer.check_config(ctx.config_path).map(|_| ())
+}
+
+fn template_path(p: &Profile) -> PathBuf {
+    PathBuf::from(".urzua/templates").join(format!("{}.md", p.name))
+}
+
 /// Greenfield mode. Writes the templates (never over an existing one), then the
 /// config whole or not at all. An existing config is a no-op only when this
 /// selection would write exactly it.
@@ -1063,6 +1089,11 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
         }
     }
 
+    if written {
+        if let Err(why) = judge_all(ctx, &profiles, &layouts) {
+            return emit(&CouldNotRun::new(FailureKind::Environment, why));
+        }
+    }
     let templates = match write_templates(ctx.repo_root, ctx.writer(), &profiles, ctx.dry_run) {
         Ok(t) => t,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),

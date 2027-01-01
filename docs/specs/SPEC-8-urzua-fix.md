@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.109'
+Version: '0.111'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -792,7 +792,7 @@ maintainer review):
   `--actor human` under a `gh`-verified identity. `--actor agent` is always refused. `fix --pin --apply` writes through
   the same check.
 - **`supersede --apply`** (`SPEC-2`) takes the same attestation, and meets a status gate on the move it makes by the same
-  test. `fix` writes a gated status for nobody.
+  test. `fix` writes a status gated by the configuration it runs under for nobody.
 - **`waive --apply`**, **`index --apply`**, **`migrate ids --apply`**, **`migrate filenames --apply`** and **`new`** take
   no actor, so they cannot say who runs them: under a path gate they refuse, naming the group, and the change is made by
   hand by one of its members. `migrate filenames` checks every file it would rewrite or rename first and writes nothing
@@ -810,10 +810,44 @@ repository and a link whose target does not exist. A gate that covers either pla
 names both. A rename is judged at the places it renames from and to as well. The editor hook reads the same names of a
 path (`repo_path::written_names`). The command then writes at the place that was judged, and refuses when the path leads
 elsewhere by the time it writes. A file is replaced by a new one, so another name of the old file (a hard link) keeps the
-old text. The gates are those of the configuration the command runs under.
+old text.
 
-These write without that check: the hook and harness installers, `roadmap --html` and `board`, which write a page to the
-file the caller names, and the engine's own caches, locks, logs and scratch files. The test
+- **Whose gates.** Those of the configuration the command runs under, and those of the repository's default
+  configuration, `.urzua/config.yaml`, when it has one: with `--config <other>` a write passes both tables or is refused,
+  and one person in both groups passes both. A default configuration at the previous `schema_version` has its gates read.
+  One that does not load makes the command refuse a write in the repository, with the reason, since what it gates is
+  unknown; only `migrate config` on that file itself goes on. The same holds for one that git tracks, in the index or in
+  `HEAD`, and that is not in the working tree, and for a `.urzua` that is a file or a link to nothing: the message gives
+  the command that restores the file. Only `init` making that file again goes on, judged by the copy git keeps. With no
+  default configuration, neither in the working tree nor tracked, only the configuration named counts.
+- **Status gates of the default configuration.** Each write of a record asks them (`checked_write::Target`), whichever
+  command makes it and whatever the configuration it runs under calls the status. The text on disk and the text to write
+  are read as every default type that governs the path as named or the file it leads to, with that type's header shape and
+  status field. The gates on the status to write are asked when it differs from the one on disk, in a file that is made,
+  and in a file renamed to where a type governs it that did not before. An attestation in the gate's group passes; a
+  command that takes none is refused. A write that keeps the status asks nothing, so a re-pin, a revision row or a rename
+  of a record at a gated status goes on, and so does putting back the text the same run replaced. When the text to write
+  has no readable status and the one on disk had one, or a file is made whose header cannot be read, every status gate of
+  the type is asked. A file with no header, such as an index, has no status. A command that writes several files asks for
+  each before it writes the first.
+- **The one exemption.** `fix --conflicts` asks no status gate (`Target::replace_resolved`, which nothing else may call):
+  it takes a status that one side of the merge already decided, and a gate would refuse that merge. `check --base` and the
+  pull request check judge the result. Its path gates hold as for the others.
+- **A page.** `board` and `roadmap --format html` write through the same check, to `--out` and to their default file, and
+  take no actor. `roadmap --repo` meets the gates of each repository it reads. `--serve` writes no file.
+- **The caller's own file.** A file named by `--config` or `--out` may be outside the repository, and no gate covers it
+  there, unless a link of the repository leads out to it; then it is refused.
+- **A git directory.** No command writes inside one for someone, in the repository or outside it: `.git` in any letter
+  case, a separate git directory, a submodule's or a bare repository's, and the `.git` file that points to one. The editor
+  hook asks the same question (`git_dir::holding`). A worktree kept inside its repository's git directory is written as any
+  other.
+- **urzua's own files.** The lock, the post-command state, the drafting snapshots and the pages under `.urzua/cache`, and
+  the override log, are never written through a link below the repository root: a command that needs the lock exits 2 and
+  names the link, an override that cannot be recorded is refused, and the post-command check says its state was not saved.
+  `.urzua` itself may be a link to another folder of the repository. No path gate is asked about these, the pages excepted.
+
+These write without the check: the hook and harness installers, the engine's caches and locks inside the git directory,
+and scratch files in a temporary folder. `export` and every other command that only prints write no file. The test
 `every_writer_goes_through_the_check_or_has_a_reason_not_to` holds the list, and fails on a source file that writes and is
 not on it.
 
@@ -1091,3 +1125,7 @@ asserted by test, not assumed by convention.
 > | 2027-01-01 | Bumped to `0.109`. States that a command judges the path gate on the file it writes, through one check shared by every command that writes a repository file, what `refs refresh` and `migrate config` do under a gate, and which writers the check does not cover. **Why:** one check decides where a command may write, and a test keeps every writer on it. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` b00ffb85e318 -> f01273111fd5. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 7c80cd64d478 -> 78e1a894fb57. Reason: commands/fix.rs: a repair and a re-pin are written through the shared check, which judges the path gate on the file written; what fix detects and writes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.110`. States whose gates a write meets (those of the configuration the command runs under and of the repository's default one), that pages go through the same check, that nothing is written inside a git directory, and how urzua keeps its own files. **Why:** a command judges the path gate on the file it writes, and one check holds the whole of that decision. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 2a1e705db7e9. Reason: commands/fix.rs: a repair that moves a status also meets the status gates of the repository's default configuration; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.111`. States that every write of a record asks the status gates of the repository's default configuration, what it asks when a status cannot be read, that a default configuration git tracks is not taken for none when it is gone, and that `fix --conflicts` alone asks no status gate. **Why:** one check holds the whole of the decision whether a command may write. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2a1e705db7e9 -> 78e1a894fb57. Reason: commands/fix.rs: the status gates of the default configuration are asked by the shared writer, so the check here is gone; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

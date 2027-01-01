@@ -422,7 +422,7 @@ impl Ctx<'_> {
             Err(refusal) => return Ok(Some(refusal)),
         };
         target
-            .replace(content)
+            .replace_resolved(content)
             .map_err(|e| format!("could not write: {e}"))?;
         Ok(None)
     }

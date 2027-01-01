@@ -1766,7 +1766,7 @@ fn committed_since(last: &str, head: &str) -> Option<Vec<String>> {
 }
 
 fn read_head(top: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(top.join(HEAD_FILE)).ok()?;
+    let text = kept_state(top, HEAD_FILE)?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
 }
@@ -1775,11 +1775,7 @@ fn write_head(top: &Path, head: &str) {
     if read_head(top).as_deref() == Some(head) {
         return;
     }
-    let path = top.join(HEAD_FILE);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = urzua_io::write_atomic(&path, head);
+    let _ = urzua_io::write_own(top, Path::new(HEAD_FILE), head);
 }
 
 /// The content hash of every file under a protected path, as of the last
@@ -1809,21 +1805,21 @@ struct ProtectedState {
 }
 
 fn read_protected(top: &Path) -> Option<ProtectedState> {
-    serde_json::from_str(&std::fs::read_to_string(top.join(PROTECTED_FILE)).ok()?).ok()
+    serde_json::from_str(&kept_state(top, PROTECTED_FILE)?).ok()
 }
 
-fn write_protected(top: &Path, state: &ProtectedState) {
-    let Ok(text) = serde_json::to_string(state) else {
-        return;
-    };
-    let path = top.join(PROTECTED_FILE);
-    if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
-        return;
+fn write_protected(top: &Path, state: &ProtectedState) -> Result<(), String> {
+    let text = serde_json::to_string(state).map_err(|e| e.to_string())?;
+    if kept_state(top, PROTECTED_FILE).is_some_and(|t| t == text) {
+        return Ok(());
     }
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = urzua_io::write_atomic(&path, &text);
+    urzua_io::write_own(top, Path::new(PROTECTED_FILE), &text)
+}
+
+/// What an earlier check kept at `rel`. Read only from where one is written: a
+/// link there leads to what something else wrote.
+fn kept_state(top: &Path, rel: &str) -> Option<String> {
+    std::fs::read_to_string(urzua_io::own_file(top, Path::new(rel)).ok()?).ok()
 }
 
 fn hash_files(root: &Path, files: &[String]) -> BTreeMap<String, String> {
@@ -2013,7 +2009,7 @@ fn scan_protected(root: &Path, config_path: &Path, config: &Config, report: bool
             "The protected-path hash scan stopped at its file cap, so some files under a protected path were NOT hashed.".to_string(),
         );
     }
-    write_protected(
+    let kept = write_protected(
         root,
         &ProtectedState {
             config_sig: sig,
@@ -2041,6 +2037,13 @@ fn scan_protected(root: &Path, config_path: &Path, config: &Config, report: bool
             post_shallow: shallow_content(root).map(|s| urzua_io::sha256_hex_of_bytes(&s)),
         },
     );
+    if let Err(why) = kept {
+        let unkept = format!("The state the next check compares with could NOT be saved ({why}), so that check misses a change to a gitignored protected file and to the gates.");
+        scan.note = Some(match scan.note.take() {
+            Some(note) => format!("{note} {unkept}"),
+            None => unkept,
+        });
+    }
     scan
 }
 
@@ -2368,12 +2371,8 @@ fn write_memory(root: &Path, candidates: &BTreeMap<String, String>) {
     if records == read_memory(root) {
         return;
     }
-    let path = root.join(CACHE);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(text) = serde_json::to_string(&Memory { records }) {
-        let _ = urzua_io::write_atomic(&path, &text);
+        let _ = urzua_io::write_own(root, Path::new(CACHE), &text);
     }
 }
 
@@ -2434,9 +2433,7 @@ struct Said {
 /// Whether `cause` is new to this session, remembering it. A memory that
 /// cannot be read or written costs a repeated line, never a missed one.
 fn first_time(root: &Path, session: Option<&str>, cause: &str) -> bool {
-    let path = root.join(SAID_FILE);
-    let mut said: Said = std::fs::read_to_string(&path)
-        .ok()
+    let mut said: Said = kept_state(root, SAID_FILE)
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
     if session.is_some() && said.session.as_deref() != session {
@@ -2449,11 +2446,8 @@ fn first_time(root: &Path, session: Option<&str>, cause: &str) -> bool {
         return false;
     }
     said.causes.push(cause.to_string());
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(text) = serde_json::to_string(&said) {
-        let _ = urzua_io::write_atomic(&path, &text);
+        let _ = urzua_io::write_own(root, Path::new(SAID_FILE), &text);
     }
     true
 }

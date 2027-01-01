@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::report::FailingAs;
 use urzua_core::report::{
     DetailValue, ExportReport, Failure, FindingSeverity, Notice, NoticeSeverity, ReadAt, ReadStamp,
     Report, ReportStatus,
@@ -21,6 +20,7 @@ use super::board_declared::{declared, prompt};
 use super::board_page::{progress_gap_sentence, progress_gaps, render, CheckLine, CheckNote};
 use super::check::{self, CheckArgs};
 use super::export::{self, ExportOptions, RecordFilter};
+use super::page_file::PageFile;
 use crate::emit;
 use crate::session::{emit_or_not_run, Workspace};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -291,26 +291,14 @@ fn write_file(
     rev: Option<&str>,
     out: Option<PathBuf>,
 ) -> Result<ExitCode, Failure> {
-    let target = match out {
-        Some(path) => path,
-        None => Workspace::open(&[], config_path.clone())?
-            .repo_root
-            .join(DEFAULT_FILE),
-    };
+    let file = PageFile::at(&config_path, &[], out, DEFAULT_FILE)?;
     let (page, export, read_at) = build_page(&config_path, rev, None)?;
     let mut notices = progress_notices(&export);
     notices.extend(export.notices);
-    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("could not create {}: {e}", dir.display()))
-            .failing(urzua_core::report::FailureKind::Environment)?;
-    }
-    std::fs::write(&target, &page)
-        .map_err(|e| format!("could not write {}: {e}", target.display()))
-        .failing(urzua_core::report::FailureKind::Environment)?;
+    file.write(&page)?;
     Ok(emit(&BoardReport {
         status: ReportStatus::Ok,
-        file: target,
+        file: file.path,
         bytes: page.len(),
         record_count: export.record_count,
         read: export.read,

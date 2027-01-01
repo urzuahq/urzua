@@ -254,9 +254,10 @@ fn new(run: &mut Run, root: &Path, ty: &str, title: &str) -> Outcome {
         .flatten()
         .filter_map(|d| d.get("field").and_then(|f| f.as_str()).map(str::to_string))
         .collect();
-    std::fs::create_dir_all(scaffold.parent().unwrap_or(&snapshots(root)))
-        .and_then(|()| std::fs::read_to_string(&path))
-        .and_then(|text| std::fs::write(&scaffold, blank_fields(&text, &defaulted)))
+    let kept = scaffold.strip_prefix(root).unwrap_or(&scaffold);
+    std::fs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| urzua_io::write_own(root, kept, &blank_fields(&text, &defaulted)))
         .map_err(|e| {
             refuse(
                 "environment",

@@ -27,6 +27,7 @@ mod diff_scope;
 mod discovery;
 mod file_texts;
 mod gate;
+mod git_dir;
 mod harness;
 mod pins;
 mod repo_path;

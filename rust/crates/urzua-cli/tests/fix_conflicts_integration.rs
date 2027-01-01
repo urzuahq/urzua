@@ -2884,3 +2884,65 @@ fn a_log_that_is_not_required_takes_the_row_of_a_resolve() {
     assert_eq!(code, Some(0), "{v}");
     assert_resolved(&dir);
 }
+
+/// The record is a link, committed on both sides, to a file git merges.
+#[cfg(unix)]
+#[test]
+fn a_linked_record_is_resolved_only_where_its_file_may_be_written() {
+    for (gate, outside, resolved) in [
+        ("elsewhere", false, true),
+        ("shared", false, false),
+        ("elsewhere", true, false),
+    ] {
+        let config = CONFIG.replacen(
+            "rules: {",
+            "rules: {identity.record-symlink-escapes: off, ",
+            1,
+        );
+        let dir = fixture_with("linked", &config, ("2", "3", "structural"), (None, None));
+        assert!(!git(&dir, &["merge", "-q", "main"]), "the merge conflicts");
+        common::gate_paths(&dir, &[gate]);
+        let away = common::TempDir::new("urzua-conflicts-away");
+        let to = match outside {
+            true => away.to_path_buf(),
+            false => dir.join("shared"),
+        };
+        std::fs::create_dir_all(&to).unwrap();
+        let real = to.join("behind.md");
+        std::fs::rename(dir.join(REC), &real).unwrap();
+        std::os::unix::fs::symlink(&real, dir.join(REC)).unwrap();
+        let before = std::fs::read_to_string(&real).unwrap();
+        let (code, v) = apply(&dir);
+        assert_eq!(code == Some(0), resolved, "{gate} {outside}: {v}");
+        let after = std::fs::read_to_string(&real).unwrap();
+        assert_eq!(after == before, !resolved, "{gate} {outside}: {v}");
+        assert!(dir.join(REC).is_symlink(), "{gate} {outside}");
+        if gate == "shared" {
+            assert!(v.to_string().contains("path gate"), "{v}");
+        }
+    }
+}
+
+/// Each side re-pinned; the other one rejected the record. The merge keeps that.
+#[cfg(unix)]
+#[test]
+fn a_merge_takes_the_gated_status_one_side_decided() {
+    let config = CONFIG.replacen(
+        "    required_fields: []\n",
+        "    required_fields: []\n    statuses: {values: [Accepted, Rejected]}\n",
+        1,
+    ) + "authority:\n  deciders:\n    leads: {logins: [lead]}\n  gates:\n    - {type: adr, to: [Rejected], by: leads}\n";
+    let dir = fixture_with("status", &config, ("2", "3", "structural"), (None, None));
+    ok(&dir, &["checkout", "-q", "y"]);
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let text = text.replacen("Status: Accepted", "Status: Rejected", 1);
+    std::fs::write(dir.join(REC), text).unwrap();
+    commit_all(&dir, "rejected");
+    ok(&dir, &["checkout", "-q", "main"]);
+    assert!(!git(&dir, &["merge", "-q", "y"]), "the merge conflicts");
+    let (code, v) = apply(&dir);
+    assert!(!v.to_string().contains("status gate"), "{v}");
+    assert_eq!(code, Some(0), "{v}");
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    assert!(text.contains("Status: Rejected"), "{text}");
+}

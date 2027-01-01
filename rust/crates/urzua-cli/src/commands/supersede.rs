@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use urzua_core::config::Config;
 use urzua_core::conflicts::resolve_action;
-use urzua_core::fix::{Attestation, RecordForm};
+use urzua_core::fix::{ActorKind, Attestation, IdentitySource, RecordForm};
 use urzua_core::placeholders::SUPERSEDE_REASON;
 use urzua_core::record::Record;
 use urzua_core::report::{
@@ -158,12 +158,7 @@ fn execute(
                 report.notices.extend(unlogged_notice(&unlogged));
             }
             None => {
-                let writer =
-                    Writer::unattested(&session.repo_root, session.config.authority.as_ref());
-                let gate = supersede::gate_refusal(&session.config, &plan, None).or_else(|| {
-                    let mut writes = plan.writes.iter();
-                    writes.find_map(|w| writer.check(&w.record).err())
-                });
+                let gate = gate_ahead(&session, &plan);
                 report.gated = gate.is_some();
                 report.notices.extend(gate.map(gated_notice));
                 report.status = FixStatus::RepairsAvailable;
@@ -295,6 +290,26 @@ fn gated_notice(gate: String) -> Notice {
     Notice::new(NoticeSeverity::Warning, NOTICE_GATED.to_string(), gate)
 }
 
+/// Why a gate keeps the plan from being applied by someone who has not said who
+/// they are, as the preview tells it.
+fn gate_ahead(session: &Session, plan: &Plan) -> Option<String> {
+    let config = &session.config;
+    let nobody = Attestation::new("", IdentitySource::GitConfig, ActorKind::Unspecified);
+    let writer = Writer::attested(&session.repo_root, config.authority.as_ref(), &nobody);
+    let refused = |w: &supersede::Write| {
+        let target = match writer.check(&w.record) {
+            Ok(target) => target,
+            Err(why) => return Some(why),
+        };
+        let before = session.full_text.get(&w.record)?;
+        let form = RecordForm::of(config, &w.record_type);
+        let after = supersede::apply(before, w, &form, &urzua_io::today(), &nobody, "").ok()?;
+        target.judge(&after).err()
+    };
+    supersede::gate_refusal(config, plan, Some(&nobody))
+        .or_else(|| plan.writes.iter().find_map(refused))
+}
+
 /// `--apply`: both records' new text is computed and read back before either is
 /// written.
 struct Applying<'a> {
@@ -374,6 +389,12 @@ impl Applying<'_> {
             });
         }
         self.reads_back(&changes, old, new)?;
+        for change in &changes {
+            let judged = writer.check(&change.record);
+            judged
+                .and_then(|target| target.judge(&change.after))
+                .map_err(|why| refuse_usage(format!("{why}; neither record is changed")))?;
+        }
         let failed = write_all_or_none(
             &changes,
             &Files {

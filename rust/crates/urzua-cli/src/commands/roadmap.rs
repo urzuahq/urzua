@@ -15,15 +15,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use urzua_core::report::{
-    FailingAs, Failure, FailureKind, Notice, ReadAt, Report, ReportStatus, RoadmapReport,
-};
+use urzua_core::report::{Failure, Notice, ReadAt, Report, ReportStatus, RoadmapReport};
 use urzua_core::rules::Roadmap;
 
 use super::at_ref::{self, AtRef};
+use super::page_file::PageFile;
 use super::roadmap_page::{render, Facts};
 use crate::emit;
-use crate::session::{emit_or_not_run, Session, Workspace};
+use crate::session::{emit_or_not_run, Session};
 
 /// The file `urzua roadmap --format html` writes when `--out` is not given.
 const DEFAULT_FILE: &str = ".urzua/cache/roadmap.html";
@@ -298,24 +297,12 @@ fn write_file(
     rev: Option<&str>,
     out: Option<PathBuf>,
 ) -> Result<ExitCode, Failure> {
-    let target = match out {
-        Some(path) => path,
-        None => Workspace::open(&[], config_path.clone())?
-            .repo_root
-            .join(DEFAULT_FILE),
-    };
+    let file = PageFile::at(&config_path, repos, out, DEFAULT_FILE)?;
     let (page, roadmap, read_at) = build_page(&config_path, repos, rev, false)?;
-    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("could not create {}: {e}", dir.display()))
-            .failing(FailureKind::Environment)?;
-    }
-    std::fs::write(&target, &page)
-        .map_err(|e| format!("could not write {}: {e}", target.display()))
-        .failing(FailureKind::Environment)?;
+    file.write(&page)?;
     Ok(emit(&RoadmapFileReport {
         status: ReportStatus::Ok,
-        file: target,
+        file: file.path,
         bytes: page.len(),
         record_count: roadmap.records.0.len(),
         wave_count: roadmap.waves.len(),
