@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod authority;
+pub mod compact_report;
 pub mod config;
 pub mod conflicts;
 pub mod document_model;

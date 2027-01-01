@@ -417,6 +417,23 @@ fn check_reports_validate_against_the_gate_report_schema() {
 }
 
 #[test]
+fn the_compact_check_report_validates_against_the_gate_report_schema() {
+    let dir = fixture_corpus();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    for (args, expected) in [
+        (&["check", "--form", "compact", "docs/"][..], 1),
+        (&["check", "--form", "compact", "src/"], 2),
+    ] {
+        let (report, code) = run(&dir, args);
+        assert_eq!(code, expected, "{report}");
+        assert_eq!(report["form"], "compact", "{report}");
+        validate("gate-report.schema.json", &report)
+            .unwrap_or_else(|e| panic!("{args:?} fails the gate profile: {e}"));
+    }
+}
+
+#[test]
 fn a_report_with_placeholders_validates_against_the_base_schema() {
     let dir = fixture_corpus();
     let (report, _) = run(&dir, &["explain", "--types"]);

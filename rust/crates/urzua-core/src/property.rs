@@ -212,6 +212,7 @@ mod tests {
                 roadmap: Default::default(),
                 relation_pairs: Vec::new(),
                 fail_on: Default::default(),
+                check: Default::default(),
                 embodiment: Default::default(),
                 locator_resolvers: Default::default(),
                 upgraded_from: None,
@@ -367,6 +368,7 @@ mod tests {
         let config = Config {
             schema_version: 2,
             fail_on: Default::default(),
+            check: Default::default(),
             embodiment: Default::default(),
             locator_resolvers: Default::default(),
             roadmap: Default::default(),
@@ -672,6 +674,7 @@ mod tests {
                 roadmap: Default::default(),
                 relation_pairs: Vec::new(),
                 fail_on: Default::default(),
+                check: Default::default(),
                 embodiment: Default::default(),
                 locator_resolvers: Default::default(),
                 upgraded_from: None,
