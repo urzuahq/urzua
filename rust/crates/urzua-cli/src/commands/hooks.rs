@@ -323,7 +323,7 @@ fn shell_quote(s: &str) -> String {
 /// command prints one (`ADR-114` item 1).
 pub(crate) fn not_run_report(error: &str) -> String {
     crate::report_value(&CouldNotRun::new(FailureKind::Environment, error))
-        .map(|v| v.to_string())
+        .map(|v| crate::escape_line_ends(&v.to_string()))
         .unwrap_or_else(|e| e)
 }
 
@@ -2378,7 +2378,7 @@ fn on_one_line(stdout: &[u8], report: &serde_json::Value) -> String {
     let text = String::from_utf8_lossy(stdout);
     match text.trim() {
         line if !line.contains('\n') => line.to_string(),
-        _ => report.to_string(),
+        _ => crate::escape_line_ends(&report.to_string()),
     }
 }
 

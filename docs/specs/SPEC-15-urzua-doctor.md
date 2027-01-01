@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5E1D23JRXBPTP54NSG
-Version: '0.50'
+Version: '0.51'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -150,6 +150,7 @@ error), or the check cannot run, the hook prints the agent CLI contract's `not-r
 to install or upgrade it (naming the first release that contains `hooks run`, from one constant a test keeps in step with the CHANGELOG; exit 126 or 127 means not installed) and
 that CI will check them, and lets the action through, with no key, flag or environment variable to change that (`SPEC-3`, `ADR-107` item 2).
 `hooks run` exits 0 when it did not run, and 1 only for a blocking finding.
+Each of these lines escapes the characters that end a line, as every report does (`SPEC-2`).
 The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names only `urzua_` variables, unset at its end.
 
 > **Revision log**
@@ -274,3 +275,4 @@ The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names o
 > | 2026-12-24 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/doctor.rs` (Realized-by) 41bbf28f96c4 and a248adbcd391 -> 1c9c990a5c3f; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2027-01-01 | Bumped to `0.49`. A blocking `hooks run` prints the check's own report as one JSON line on stderr, with no count, `suggested:` or closing line, and `hooks verify` carries that report as an object in `urzua_output`. **Why:** `MILE-368`, `ADR-107` item 1. | **substantive** |
 > | 2027-01-01 | Bumped to `0.50`. `hooks run` asks `check` for the compact form unless the hook's arguments name one. **Why:** `MILE-321`. | **substantive** |
+> | 2027-01-01 | Bumped to `0.51`. The lines a git hook prints escape U+0085, U+2028 and U+2029. **Why:** they are written apart from the one place that prints reports on stdout, and text from a record could start a line of its own. | **substantive** |

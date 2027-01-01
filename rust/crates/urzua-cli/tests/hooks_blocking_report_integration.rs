@@ -268,3 +268,44 @@ fn a_hook_whose_arguments_name_a_form_gets_that_form() {
         assert_only_the_report(&out.stderr, &full, form);
     }
 }
+
+const LINE_ENDS: [char; 3] = ['\u{85}', '\u{2028}', '\u{2029}'];
+
+fn assert_no_raw_line_end(stderr: &[u8], what: &str) -> Value {
+    let text = std::str::from_utf8(stderr).unwrap();
+    assert!(!text.contains(LINE_ENDS), "{what}: {text:?}");
+    let report: Value = serde_json::from_str(text).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let value = report.to_string();
+    assert!(
+        LINE_ENDS.iter().all(|c| value.contains(*c)),
+        "{what}: the value keeps the characters: {value}"
+    );
+    report
+}
+
+#[test]
+fn a_hook_escapes_the_characters_that_end_a_line_in_every_report_it_prints() {
+    for form in ["full", "compact"] {
+        let dir = fixture(
+            &format!("line-ends-{form}"),
+            &format!("hooks:\n  pre-push: [check, --form, {form}]\n"),
+        );
+        let config = dir.join(".urzua/config.yaml");
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(
+            &config,
+            text.replace("[\"Status\"]", r#"["Status", "a\Lb\Pc\Nd"]"#),
+        )
+        .unwrap();
+        let out = urzua(&dir, &["hooks", "run", "pre-push"]);
+        assert_eq!(out.status.code(), Some(1), "{form}: {out:?}");
+        assert_blocks(&assert_no_raw_line_end(&out.stderr, form));
+    }
+
+    let dir = fixture("line-ends-not-run", "");
+    let missing = "a\u{2028}b\u{2029}c\u{85}d.yaml";
+    let out = urzua(&dir, &["--config", missing, "hooks", "run", "pre-push"]);
+    assert!(out.status.success(), "{out:?}");
+    let report = assert_no_raw_line_end(&out.stderr, "not run");
+    assert_eq!(report["status"], "not-run", "{report}");
+}

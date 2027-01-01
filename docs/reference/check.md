@@ -285,7 +285,7 @@ file leaves the table as the commit has it, so `needs` stays.
 `urzua check --form compact` prints the same run as one line of JSON for a reader that pays for every
 byte. `check: {form: compact}` in the config makes it the default, and `--form full` overrides that for one
 run. The full form is the default otherwise. The exit code, `status`, `blocking` and the `next_action` keys are
-the same in both forms. A report with an `error` has one form only.
+the same in both forms. `SPEC-2`, "The compact form", has a table of what becomes of every field. A report with an `error` has one form only.
 
 | Field | Meaning |
 |---|---|
@@ -295,7 +295,10 @@ the same in both forms. A report with an `error` has one form only.
 | `finding_counts`, `waived_counts` | The unwaived and the waived findings, each as `error`, `warning` and `info` counts. Waived findings are not listed. |
 | `rules` | How many entries of `rules_executed` are `ran`, `not-applicable` and `not-enabled`. |
 | `notices` | One entry for each kind and severity, warnings first: `kind`, `count`, and the `severity`, `subject` and `message` of the first one. `kind` is the notices' subject, or `file` for every notice whose subject is a path. A message longer than 300 characters is cut and ends in `…`. |
-| `scope` | `source` and `base` only. |
+| `rule_gaps` | How many rules judged less than they were handed, by cause: `unreadable`, `examined_nothing`, `out_of_scope`, `deferred_by_scope`, `excused_lines`, `no_heading_matched`. Always present. |
+| `unreadable` | Present when a rule could not read something, such as a record whose header does not parse, so `ok` does not cover it: the `rule` that could not read the most, its `unit`, the `count`, and in `see` where the full form counts the rest. |
+| `scope` | As in the full form, with `record_type_count`, `changed_path_count` and `dependent_count` in place of the lists. |
+| `baseline` | As in the full form, without the list of records. |
 
 `files_examined`, `examined`, `records_read_by_any_rule`, `rules_selected`, `as_of` and `schema_version` are as in
 the full form. `rules_executed`, and a notice's `detail`, are only in the full form, so a script that reads them (the
