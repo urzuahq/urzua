@@ -40,6 +40,9 @@ All of this was reproduced again on 0.5.6 on 2027-01-01, with these additions, f
 - `fix --pin` takes a locator to add and pins it in one step, and the hook's message names that. The hook stays as strict
   as it is.
 - It keeps the checks `--pin --replace` has: no typed hash, no scope that matches nothing. Each needs a test.
+- `diff.pin-changed-unattested` also accepts a first pin that is moved on the same branch: it follows the `Pinned` row
+  and then the moved-pin row, both of which the tool wrote. `BUG-275` is the same gap for a pin re-pinned and then
+  removed.
 - On an open record the pin comes first and `Fixed` second, and the message says so: `Fixed` first is refused.
 
 ## Why nothing caught it
