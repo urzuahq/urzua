@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.229'
+Version: '0.230'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:dda794c33eefba97db420c7639f60f487d1f81e76c0f10814d35e6f4f014394b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1754,8 +1754,8 @@ hooks:
   (trailing dots or spaces, `GIT~1`, ignorable zero-width characters); the first part does not begin with `~`.
   Nothing is normalised: `./x`, `a//b` and an absolute path are rejected. Anything else is a load error naming
   `hooks.path`.
-- **`print_success`** makes `urzua hooks run` print `<hook>: urzua <args>: no blocking findings` on stderr when
-  nothing blocks. Default `false`: a clean run prints nothing and exits 0. A refusal prints the same whatever it is.
+- **`print_success`** makes `urzua hooks run` print the check's own report, one JSON object on one line of stderr, when
+  nothing blocks. Default `false`: a clean run prints nothing and exits 0. A refusal prints its report whatever it is.
 
 - **`verify_timeout_seconds`** is how long `urzua hooks verify --run` lets one hook run before it stops the hook and
   everything it started and reports it `timed_out` (`SPEC-15`). At least 1; default 600, enough for a pre-push hook
@@ -3775,3 +3775,4 @@ proves this configuration produces the three findings.
 > | 2026-12-24 | Bumped to `0.228`. Reading the base's configuration: with nothing at a relative path, only a moved place on the way to the file refuses; an untouched default that cannot be read refuses; the caller has to run urzua at the repository's root as well as give an absolute path. **Why:** the fourth review of pull request 928. `BUG-312`. | **substantive** |
 > | 2026-12-28 | Bumped to `0.229`. `required: false` says that a record may have no log, not that a log it has is passed over: the row is appended where there is one, and a notice names each record written without one. **Why:** `BUG-325`: a log `fix --rebaseline` had started got no row from the next `fix --apply`, and nothing said so. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 2d69e326f517 -> dda794c33eef. Reason: config.rs: the doc comment of RevisionLogDecl says that required: false lets a record without a log be written, and that a log that is there takes its row; no code changed (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.230`. `hooks.print_success` prints the check's report as one JSON line instead of a sentence. **Why:** `MILE-368`: a git hook that runs urzua prints urzua's own report and nothing else (`ADR-107` item 1). | **substantive** |

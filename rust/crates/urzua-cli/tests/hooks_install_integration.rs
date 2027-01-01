@@ -506,6 +506,15 @@ fn the_documented_stanza_runs_under_the_pre_commit_framework_when_it_is_installe
     assert!(out.contains("header.required-fields"), "{out}");
 }
 
+fn assert_reports_the_broken_record(stderr: &str) {
+    let report: serde_json::Value =
+        serde_json::from_str(stderr).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{report}");
+    assert_eq!(findings[0]["rule"], "header.required-fields", "{report}");
+    assert_eq!(findings[0]["file"], "docs/adr/ADR-2-b.md", "{report}");
+}
+
 #[test]
 fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
     let dir = fixture("commit");
@@ -521,18 +530,7 @@ fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
     let out = commit(&dir, "broken");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
-    assert!(
-        stderr.contains("1 blocking finding(s); this commit was stopped"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("the full report: urzua check --base HEAD"),
-        "{stderr}"
-    );
+    assert_reports_the_broken_record(&stderr);
 
     std::fs::write(
         dir.join("docs/adr/ADR-2-b.md"),
@@ -543,7 +541,7 @@ fn a_commit_with_a_broken_record_is_blocked_and_a_clean_one_passes() {
     let out = commit(&dir, "clean");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert!(!stderr.contains("no blocking findings"), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
 }
 
 #[test]
@@ -616,8 +614,8 @@ fn the_hooks_key_names_what_each_hook_runs_and_rejects_an_empty_list() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr)
-        .contains("pre-commit: urzua check: no blocking findings"));
+    let report: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(report["blocking"], false, "{report}");
 
     std::fs::write(
         dir.join(".urzua/config.yaml"),
@@ -635,7 +633,7 @@ fn the_hooks_key_names_what_each_hook_runs_and_rejects_an_empty_list() {
 }
 
 #[test]
-fn a_clean_hooks_run_prints_nothing_and_a_refusal_is_unchanged() {
+fn a_clean_hooks_run_prints_nothing_and_a_refusal_prints_the_report() {
     let dir = fixture("quiet");
     let run = |dir: &Path| {
         common::urzua()
@@ -657,15 +655,7 @@ fn a_clean_hooks_run_prints_nothing_and_a_refusal_is_unchanged() {
     let out = run(&dir);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("1 blocking finding(s)"), "{stderr}");
-    assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("the full report: urzua check --base HEAD"),
-        "{stderr}"
-    );
+    assert_reports_the_broken_record(&stderr);
 }
 
 fn commit_hook_dir(dir: &Path) {

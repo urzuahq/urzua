@@ -786,9 +786,9 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 `--write-config` appends it to `.pre-commit-config.yaml`.
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
-config (default `check --base HEAD` and `check`; only `check` may be named) and prints, on
-stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
-prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
+config (default `check --base HEAD` and `check`; only `check` may be named). When a finding
+blocks, it prints that check's own report on stderr, one JSON object on one line, and nothing else. A clean run
+prints nothing (`hooks.print_success: true` prints its report the same way). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
 cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to
 install or upgrade urzua and that CI will check them, and lets the commit through. See
@@ -809,7 +809,7 @@ behaves exactly as it always does. pre-push gets the remote `urzua-verify urzua-
 empty stdin; a hook running longer than `hooks.verify_timeout_seconds` is stopped and reported; a
 `core.hooksPath` outside the repository needs `--allow-outside`. Output: `status` (`explained`, `ok`,
 `unreached`, `not-run`), `run`, `hooks` (`{hook, path, managed, reached, exit_code, timed_out, invocation,
-urzua_output, note}`). Exit 1 when a hook is not reached or timed out.
+urzua_output, note}`, `urzua_output` being the reports urzua printed in the hook's output). Exit 1 when a hook is not reached or timed out.
 
 ## import
 
