@@ -72,6 +72,13 @@
     ],
     "next_action_inputs": [],
     "next_action_reason": "no pre-commit hook at <ROOT>/.git/hooks/pre-commit -- `urzua hooks install` adds one that runs urzua; CI remains the guarantee (ADR-71)",
+    "notices": [
+      {
+        "message": "a rule here can fail `urzua check`, which stops a merge only where the host requires that check to pass; that is a setting on the host, which urzua cannot see: https://github.com/urzuahq/urzua/blob/main/docs/reference/ci.md gives the command that reads it on GitHub",
+        "severity": "info",
+        "subject": "host-required-check"
+      }
+    ],
     "schema_version": 1,
     "status": "warn"
   }

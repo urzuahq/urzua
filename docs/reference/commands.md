@@ -142,25 +142,34 @@ urzua init [--dry-run] [--types <name>,...] [--dir <dir>] [--config <path>]
 Two modes. **Adopt** (the default) proposes one record type per directory of numbered records and
 writes `.urzua/config.yaml`. It never moves or rewrites a record. **Greenfield**, for a repository with
 no records yet, is selected by `--types`: a comma-separated list of built-in profiles (`adr`, `rfc`,
-`spec`, `prd`, `milestone`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
+`spec`, `prd`, `milestone`, `waiver`, `skill`, `command`), each written out into the config as an ordinary, editable `record_types` entry with
 its statuses and required fields, plus a starter template at `.urzua/templates/<type>.md` that `new`
 fills in. `--dir` is the layout root for `--types` (default `docs`): each type lives in
 `<dir>/<type>`. It must be a relative path inside the repository. In a repository with no record directory,
 plain `init` refuses and names `init --types` as its next action; it never reads a terminal. An unknown or repeated type name, or `--dir` without `--types` when adopt would run,
 exits 2 and writes nothing. Greenfield creates each type directory with a `.gitkeep`. The `adr`, `rfc` and `prd` profiles
-declare the fields, the status and the rules [`supersede`](#supersede) needs.
+declare the fields, the status and the rules [`supersede`](#supersede) needs. In a repository with no record of the
+selected types, each rule that finds a broken record is written as `error`; otherwise every rule is `warn`.
+
+Where a config exists and declares none of the named types, `--types` adds them to it: the type and the rules that
+judge only it are inserted, and every other line stays as it is (an `init-scan` notice lists both). `urzua init --types
+waiver` is how an adopted repository gets a type for [waivers](waivers-and-drift.md). It is refused, with the entry to
+paste, for a type that needs `relation_pairs` (`adr`, `rfc`, `prd`, `milestone`), for a config whose `record_types` or
+`rules` is written on one line, and where a path gate covers the config or a file it would write. A file it cannot
+write is found before any is written.
 
 With `--config <path>` in a repository that has a `.urzua/config.yaml`, the path gates of that one cover each file `init`
 writes, and a gated one refuses the whole run (see [Where a command may write](#where-a-command-may-write)).
 
-Both modes never overwrite an existing config (they report what exists and exit 2), except that a
-greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
-(exit 0, `written: false`; a missing template is still written; an existing template is kept). With
-`--dry-run` it prints the config it would write and writes nothing; it still runs when a config exists,
-with a notice saying so.
+Otherwise both modes never overwrite an existing config (they report what exists and exit 2), except that a
+greenfield re-run whose `--types` and `--dir` would write exactly the config that exists leaves it
+(exit 0, `written: false`; a missing template or type directory is still written and named in the notice; an existing
+template is kept). With `--dry-run` it prints the config it would write and writes nothing, and is refused wherever the
+real run would be, with the same error and exit 2. Over a config the real run leaves alone it still shows the proposal
+and exits 0, and a notice gives the real run's refusal.
 
 Output: `status`, `dry_run`, `config_path`, `proposed` (each with `name`, `dir`, `record_count`,
-`prefix`, `header_shape`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
+`prefix`, `header_shape`, and for an adopted type with a header `statuses`: `field`, `values`, `other_spellings`, `not_proposed`, `records_without`, and `records_unread` with each `file` and `why`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
 adds `templates`, each `{type, path, state}` with `state` `written`, `kept` or `would-write`; adopt has
 no such key. The starter config sets `authority: {decider_table: base, waivable: never}` and
 `harness: {outside_writes: shared}`. Back-filling stable ids is a separate step: [`migrate
@@ -404,7 +413,7 @@ more finding per draft saying it is not in effect, until they do. The command re
 
 Output: `status` (`ok`, `partial-failure` or `not-run`), `mode`, `pending_value`, `pending_source`,
 `drafts` (each with `path`, `stable_id`, `rule`, `scope`, `findings` and `written`; `stable_id` is
-`null` in a preview), `skipped`, `unmatched_filters` and `notices` (when present: the identity used in place of `--by`, and what numbering reported; nothing is written to stderr). A `skipped` entry is `{rule, file, reason}`
+`null` in a preview), `skipped`, `unmatched_filters` and `notices` (when present: the identity used in place of `--by`, what numbering reported, and `waive.below-fail-on`, which counts by rule the warnings that got no draft because they do not block, when nothing was drafted; nothing is written to stderr). A `skipped` entry is `{rule, file, reason}`
 (plus `waiver` when one exists) for a finding that gets no draft; `reason` is one of
 `already-waived` (a waiver for the same rule and file exists and has not expired, but is not yet
 filled in), `expired`, `unwaivable`, `no-file`, `matches-nothing`, `waiver-record`,

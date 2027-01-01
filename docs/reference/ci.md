@@ -143,6 +143,24 @@ posted on every run.
 | `pr-number` | the event's pull request | The pull request to comment on. |
 | `github-token` | the workflow token | Token for the attestation check and the comment. |
 
+## Make the check required
+
+A failing gate shows a red check. It stops a merge only when the host requires that check to pass, which is a
+setting on the host: no file in the repository holds it, urzua makes no call to read it, and `urzua doctor` says so
+in a `host-required-check` notice wherever a rule can fail the run.
+
+On GitHub, these read the checks a branch requires, from rulesets and from classic branch protection:
+
+```sh
+gh api repos/OWNER/REPO/rules/branches/main \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
+gh api repos/OWNER/REPO/branches/main --jq '.protection.required_status_checks.contexts[]'
+```
+
+The name to look for is the job's: `gate` in the workflow above. If neither command prints it, a pull request with a
+failing gate can be merged. Add it in the repository's settings, under **Rules** or **Branches**, as a required
+status check.
+
 ## Fail on warnings
 
 The gate fails the job on whatever your config says blocks. To make warnings block, set

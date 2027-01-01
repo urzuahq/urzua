@@ -21,12 +21,15 @@ pub mod fix;
 pub(crate) mod fix_conflicts;
 pub(crate) mod fix_from_commit;
 pub(crate) mod fix_pin;
+pub(crate) mod gate_statuses;
 pub mod graph;
 pub mod hooks;
 pub mod hooks_verify;
 pub mod index;
 pub mod init;
+mod init_add;
 pub mod init_greenfield;
+mod init_statuses;
 #[cfg(test)]
 mod judged_corpus;
 pub mod mcp;

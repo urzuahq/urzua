@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use urzua_core::report::FailureKind;
-use urzua_core::report::{CouldNotRun, NextAction, Notice, Report};
+use urzua_core::report::{CouldNotRun, NextAction, Notice, NoticeSeverity, Report};
 
 use super::hooks::{self, invokes_urzua, HookState};
 use crate::discovery::{find_repo_root, load_config};
@@ -304,7 +304,31 @@ pub fn run(config: Option<PathBuf>) -> ExitCode {
         ));
     }
 
-    emit(&report_from(checks))
+    let notices = host_required_check_notice(&config).into_iter().collect();
+    emit(&report_from(checks, notices))
+}
+
+const NOTICE_HOST_REQUIRED_CHECK: &str = "host-required-check";
+
+/// Said wherever a rule can fail the run: `check` exiting 1 stops a merge only
+/// if the host requires that check, a setting no file in the repository holds.
+fn host_required_check_notice(config: &urzua_core::config::Config) -> Option<Notice> {
+    let failing = match config.fail_on {
+        urzua_core::config::FailOn::Error => urzua_core::report::FindingSeverity::Error,
+        urzua_core::config::FailOn::Warning => urzua_core::report::FindingSeverity::Warning,
+    };
+    let can_fail = urzua_core::rules::ALL_RULES.iter().any(|id| {
+        urzua_core::rules::effective_level(config, id)
+            .severity()
+            .is_some_and(|s| s.rank() >= failing.rank())
+    });
+    can_fail.then(|| {
+        Notice::new(
+            NoticeSeverity::Info,
+            NOTICE_HOST_REQUIRED_CHECK,
+            "a rule here can fail `urzua check`, which stops a merge only where the host requires that check to pass; that is a setting on the host, which urzua cannot see: https://github.com/urzuahq/urzua/blob/main/docs/reference/ci.md gives the command that reads it on GitHub",
+        )
+    })
 }
 
 /// `identity.record-symlink-escapes` set below its default `error`: whoever
@@ -362,7 +386,7 @@ fn symlink_refusal_gate_check(
 
 /// The report over every check: its status is the worst one, and an error
 /// exits 1.
-fn report_from(checks: Vec<DoctorCheck>) -> DoctorReport {
+fn report_from(checks: Vec<DoctorCheck>, notices: Vec<Notice>) -> DoctorReport {
     let has_error = checks.iter().any(|c| c.status == DoctorStatus::Error);
     let has_warn = checks.iter().any(|c| c.status == DoctorStatus::Warn);
     let status = if has_error {
@@ -376,7 +400,7 @@ fn report_from(checks: Vec<DoctorCheck>) -> DoctorReport {
     DoctorReport {
         status,
         checks,
-        notices: Vec::new(),
+        notices,
         exit_code: if has_error { 1 } else { 0 },
         next: None,
     }

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.232'
+Version: '0.233'
 Date: 2026-08-20
 Status: Shipped
 Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:818643401e685353b617b93f3fe44b4dfa4a28ab7662c4f8dfb29c157f6844ad, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
@@ -1661,7 +1661,9 @@ authority:
   or an empty pattern list, or also names `to` or `paths`, is a load error naming `authority.gates[N]`.
   `by` names a declared group. A gate that names a type no record type declares, a status that type does not
   declare (or a type that declares no statuses), a group `deciders` does not declare, or that mixes the two
-  forms, is a load error naming `authority.gates[N]`. A key that is present but empty is refused, not read
+  forms, is a load error naming `authority.gates[N]`. For a type that declares no `statuses.values` the error
+  names that key, `record_types.<type>.statuses.values`, and the statuses the type's records use with how many
+  use each, or says that none states one; a record whose file or header could not be read is counted apart. It proposes none of them. A key that is present but empty is refused, not read
   as absent. A `paths` entry is read in the same canonical form as `published_paths` (a leading `./` and a
   trailing `/` dropped), so `./.agent` gates what `.agent` does; an entry that is absolute, has a `..`
   component or a backslash, or names no path (`.`), is a load error, since it could match nothing.
@@ -3793,3 +3795,5 @@ proves this configuration produces the three findings.
 > | 2027-01-01 | Bumped to `0.230`. `hooks.print_success` prints the check's report as one JSON line instead of a sentence. **Why:** `MILE-368`: a git hook that runs urzua prints urzua's own report and nothing else (`ADR-107` item 1). | **substantive** |
 > | 2027-01-01 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.231 by this merge, the next number above the higher side's 0.230, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.230, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
 > | 2027-01-01 | Bumped to `0.232`. A git hook prints the compact form of the check's report unless its arguments name a form. **Why:** `MILE-321`: the full report of a refusal in this repository is over 70 KB on one line, and an agent's terminal cuts off the finding that blocked. | **substantive** |
+> | 2027-01-01 | Bumped to `0.230`. The load error for a status gate on a type with no `statuses.values` names that key and the statuses the type's records use. **Why:** `MILE-442`: the refusal was right and did not say what to add. | **substantive** |
+> | 2027-01-01 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.233 by this merge, the next number above the higher side's 0.232, because `version_bump` requires a new version for the rows this merge combines. Rows added on the branches state versions 0.230 and 0.232, which were true there and are superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |

@@ -1,7 +1,7 @@
 ---
 Stable-Id: 01M7FVTJ4BVJY5D0AEX22774F7
 Status: Done
-Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:756c5a3f0ace9039582f36ccb0cdb90fcf88039db553605810fba28a314754a7, code:README.md@sha256:426514f304fa765a5a5740ed5527eb2644b576f73d7457a7be0a683fabfd10f9
+Realized-by: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:756c5a3f0ace9039582f36ccb0cdb90fcf88039db553605810fba28a314754a7, code:README.md@sha256:b52ddf623c069426aeab6d643909f8525c4e550c2b38ffb42b9d83e238b402a7
 Phase: '1'
 Track: user-docs
 Blocked-on: null
@@ -19,7 +19,7 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 ## Done means
 
 - The README's rule summary is produced by the same generator as the rule table, and `make rule-table-check` fails when it is out of date. — evidence: code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec, code:Makefile@sha256:756c5a3f0ace9039582f36ccb0cdb90fcf88039db553605810fba28a314754a7
-- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:426514f304fa765a5a5740ed5527eb2644b576f73d7457a7be0a683fabfd10f9, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
+- The README states the number of rules and families the build ships. — evidence: code:README.md@sha256:b52ddf623c069426aeab6d643909f8525c4e550c2b38ffb42b9d83e238b402a7, code:scripts/generate-rule-table.py@sha256:8d870a60c25953acf1cb2f01f9ad06e0c8a6883de5ab3c2cc5c71c1e53f0a0ec
 
 > **Revision log**
 >
@@ -46,3 +46,4 @@ the audit of 2026-11-15 found the README listing 8 rules as the full rule set wh
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` f01dca5758ee -> 497c598a3565. Reason: README.md: the generated rule summary counts 93 rules and lists relation.supersession-status (MILE-440) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-23 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` 497c598a3565 -> 426514f304fa. Reason: README.md: the command table gains a supersede row and the network note names supersede --apply; the rule list and the pinned release are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `Makefile` 46b5ade583b8 -> 756c5a3f0ace. Reason: Makefile: only the default of BASE for records-base changed, from the short name of the remote main branch to its full ref; the target this record relies on is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `README.md` 426514f304fa -> b52ddf623c06. Reason: README.md: waiver is in the list of built-in profiles; nothing else changed. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

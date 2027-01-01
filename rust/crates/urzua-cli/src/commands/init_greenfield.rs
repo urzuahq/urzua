@@ -6,12 +6,13 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use urzua_core::config::Config;
 use urzua_core::header::HeaderShape;
 use urzua_core::report::FailureKind;
-use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, ReportStatus};
+use urzua_core::report::{CouldNotRun, DetailValue, Notice, NoticeSeverity, ReportStatus};
 use yaml_serde::{Mapping, Value};
 
-use crate::checked_write::Writer;
+use crate::checked_write::{Target, Writer};
 use crate::commands::init::{
     assemble_config, is_hidden_path, is_record_shaped, proposed_rules_mapping,
     withheld_rule_notices, InitContext, InitReport, ProposedRecordType, NOTICE_INIT_SCAN,
@@ -56,7 +57,7 @@ pub(crate) struct Profile {
     known_fields: &'static [&'static str],
     /// `field_formats` entries: field, then `pattern`, `forbid_pattern`, `max_length`.
     formats: &'static [FieldFormat],
-    structure: Structure,
+    pub(crate) structure: Structure,
 }
 
 /// What a profile declares beyond its header: the relationship fields, the
@@ -78,10 +79,13 @@ pub(crate) struct Structure {
     progress: &'static [&'static str],
     /// The dependency relation as a forward field and the inverse it is read
     /// back through; a declared acyclic pair that `roadmap` orders.
-    sequencing: Option<(&'static str, &'static str)>,
+    pub(crate) sequencing: Option<(&'static str, &'static str)>,
     /// The status that means another record replaced this one
     /// (`statuses.superseded`), whose link fields are [`SUPERSESSION`].
-    superseded: Option<&'static str>,
+    pub(crate) superseded: Option<&'static str>,
+    /// The fields a record of the suppression type needs to take effect
+    /// (`role: suppression`, `effective_requires`); empty for any other type.
+    pub(crate) suppression: &'static [&'static str],
 }
 
 /// The fields two records of one type link a replacement with: from the
@@ -98,6 +102,7 @@ impl Structure {
         progress: &[],
         sequencing: None,
         superseded: None,
+        suppression: &[],
     };
 
     /// A type whose records one another replace (`ADR-117` part 5): two fields,
@@ -241,7 +246,31 @@ pub(crate) const PROFILES: &[Profile] = &[
             initial: &["Planned", "Done"],
             progress: &["InProgress", "Done"],
             sequencing: Some(("Depends-on", "Blocks")),
-            superseded: None,
+            ..Structure::NONE
+        },
+    },
+    // A reviewed exception to one finding. It has no lifecycle: it takes effect
+    // while its reason is filled in and its expiry is ahead.
+    Profile {
+        name: "waiver",
+        id_prefix: None,
+        required_fields: &["Rule", "Scope", "Reason", "Stable-Id"],
+        values: &[],
+        success: &[],
+        failure: &[],
+        implementable: &[],
+        transitions: &[],
+        title_field: None,
+        versioned: false,
+        template: WAIVER_TEMPLATE,
+        folder_entry: None,
+        name_ids: false,
+        name_field: false,
+        known_fields: &["Expires", "Variant", "Key-path"],
+        formats: &[],
+        structure: Structure {
+            suppression: &["Reason", "Expires"],
+            ..Structure::NONE
         },
     },
     // `RFC-52`: a folder record read from `SKILL.md`, named by its folder.
@@ -453,6 +482,24 @@ Why it is worth doing, and why now: the incident, conversation or finding that s
     revision_log!()
 );
 
+const WAIVER_TEMPLATE: &str = concat!(
+    "---
+Stable-Id: assigned by `urzua new`; never written by hand
+Rule: the rule this covers, such as field.quality
+Scope: one file path, or `*` for every file the rule examines
+Reason: why this exception is accepted
+Expires: YYYY-MM-DD
+---
+# NNNN — Title
+
+## What this covers
+
+The findings this hides, and why each is acceptable rather than a defect to fix. It hides nothing
+until `Reason` and `Expires` are filled in, and nothing after `Expires`.
+",
+    revision_log!()
+);
+
 const SKILL_TEMPLATE: &str = "---
 name: kebab-case-name, the folder's name
 description: what the skill does and when to use it
@@ -482,6 +529,49 @@ impl Profile {
         let log = urzua_core::config::RevisionLogId::default();
         self.template.lines().any(|line| log.opens_at(line))
     }
+}
+
+/// The name of the built-in profile whose records are suppressions.
+fn suppression_profile() -> &'static str {
+    PROFILES
+        .iter()
+        .find(|p| !p.structure.suppression.is_empty())
+        .map(|p| p.name)
+        .expect("a built-in profile declares the suppression type")
+}
+
+/// The command that adds the suppression type to the configuration at
+/// `config`, or the default one.
+pub(crate) fn suppression_argv(config: Option<&Path>) -> Vec<String> {
+    crate::commands::init_add::add_argv(suppression_profile(), config)
+}
+
+/// Notice subject for a configuration `init` leaves with no suppression type.
+const NOTICE_NO_WAIVER_TYPE: &str = "no-waiver-type";
+
+/// Says that `rendered` declares no suppression type, so a finding can be
+/// fixed and not waived, and names the command that adds one.
+pub(crate) fn no_suppression_notice(ctx: &InitContext, rendered: &Config) -> Option<Notice> {
+    if rendered
+        .record_types
+        .contains_key(rendered.suppression_type())
+    {
+        return None;
+    }
+    let argv = suppression_argv(ctx.named_config());
+    let command = urzua_core::report::shell_command(&argv);
+    let mut notice = Notice::new(
+        NoticeSeverity::Info,
+        NOTICE_NO_WAIVER_TYPE,
+        format!(
+            "this configuration declares no waiver type, so a finding can be fixed but not accepted with a reason; `{command}` adds one"
+        ),
+    );
+    notice.detail = Some(std::collections::BTreeMap::from([(
+        "command".to_string(),
+        DetailValue::Text(command),
+    )]));
+    Some(notice)
 }
 
 fn profile(name: &str) -> Option<&'static Profile> {
@@ -615,7 +705,7 @@ fn sections_mapping(s: &Structure) -> Mapping {
     m
 }
 
-fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
+pub(crate) fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
     let mut entry = Mapping::new();
     entry.insert("dir".into(), dir.to_string_lossy().as_ref().into());
     entry.insert("prefix".into(), p.prefix().into());
@@ -638,6 +728,13 @@ fn type_mapping(p: &Profile, dir: &Path) -> Mapping {
             identity.insert("field".into(), "name".into());
         }
         entry.insert("identity".into(), Value::Mapping(identity));
+    }
+    if !p.structure.suppression.is_empty() {
+        entry.insert("role".into(), "suppression".into());
+        entry.insert(
+            "effective_requires".into(),
+            strings(p.structure.suppression),
+        );
     }
     entry.insert("header_shape".into(), "yaml-frontmatter".into());
     // Declared, even empty, so a field a record adds beyond the required ones is
@@ -709,6 +806,7 @@ fn render(
     profiles: &[&'static Profile],
     layouts: &[(&'static Profile, PathBuf)],
     proposed: &[ProposedRecordType],
+    fresh: bool,
 ) -> String {
     let mut types = Mapping::new();
     for (p, dir) in layouts {
@@ -741,6 +839,9 @@ fn render(
             rules.insert(Value::from(*rule), Value::from("warn"));
         }
     }
+    if fresh {
+        raise_defect_rules(&mut rules);
+    }
     let mut config = assemble_config(
         "# Generated by `urzua init --types` (greenfield mode). Each type below is a built-in\n# profile written out in full: edit any line.",
         types,
@@ -758,6 +859,55 @@ fn render(
     config
 }
 
+/// The rules that find a record broken: a field, link, section, name or status
+/// that is wrong as written. With no record yet there is no backlog to spare,
+/// so greenfield writes them as `error`. A rule on the configuration, the clone
+/// or work still to do is not here and stays at `warn`.
+const RECORD_DEFECT_RULES: &[&str] = &[
+    urzua_core::rules::RULE_HEADER_REQUIRED_FIELDS,
+    urzua_core::rules::RULE_HEADER_FIELD_SET_CONSISTENCY,
+    urzua_core::rules::RULE_HEADER_FIELD_CASE_MISMATCH,
+    urzua_core::rules::RULE_HEADER_CASE_VARIANT_KEY,
+    urzua_core::rules::RULE_HEADER_POINTER_FIELD_CLEAN,
+    urzua_core::rules::RULE_FIELD_QUALITY,
+    urzua_core::rules::RULE_POINTER_RESOLUTION,
+    urzua_core::rules::RULE_FILENAME_TITLE_CONSISTENCY,
+    urzua_core::rules::RULE_FILENAME_IDENTITY_PATTERN,
+    urzua_core::rules::RULE_IDENTITY_COLLISION,
+    urzua_core::rules::RULE_RELATION_SUPERSESSION_RECIPROCITY,
+    urzua_core::rules::RULE_RELATION_CROSS_TYPE_DISALLOWED,
+    urzua_core::rules::RULE_SEQUENCE_CYCLE,
+    urzua_core::rules::RULE_SEQUENCE_UNRESOLVED_BLOCKER,
+    urzua_core::rules::RULE_STATUS_UNDECLARED_VALUE,
+    urzua_core::rules::RULE_STATUS_TRANSITION_ALLOWED,
+    urzua_core::rules::RULE_REVISION_LOG_CHANGE_CLASS_REQUIRED,
+    urzua_core::rules::RULE_REVISION_LOG_VERSION_BUMP_REQUIRED,
+    urzua_core::rules::RULE_SECTION_REQUIRED,
+    urzua_core::rules::RULE_SECTION_DUPLICATE,
+    urzua_core::rules::RULE_SECTION_LEVEL_SKIPPED,
+];
+
+/// Sets each rule of [`RECORD_DEFECT_RULES`] already in `rules` to `error`.
+pub(crate) fn raise_defect_rules(rules: &mut Mapping) {
+    for rule in RECORD_DEFECT_RULES {
+        if let Some(level) = rules.get_mut(*rule) {
+            *level = Value::from("error");
+        }
+    }
+}
+
+/// Whether `config` governs no record: none tracked, and none on disk that is
+/// not added yet.
+pub(crate) fn governs_no_record(repo_root: &Path, config: &Config, discovered: &[PathBuf]) -> bool {
+    config.record_types.values().all(|t| {
+        let on_disk = t.all_dirs().flat_map(|dir| {
+            crate::discovery::files_in_record_dir(repo_root, dir, true).unwrap_or_default()
+        });
+        !discovered.iter().any(|rel| t.governs_path(rel))
+            && !on_disk.into_iter().any(|rel| t.governs_path(&rel))
+    })
+}
+
 const SEQUENCE_RULES: &[&str] = &[
     urzua_core::rules::RULE_SEQUENCE_CYCLE,
     urzua_core::rules::RULE_SEQUENCE_UNRESOLVED_BLOCKER,
@@ -767,7 +917,7 @@ const SEQUENCE_RULES: &[&str] = &[
 /// The `relation_pairs` entry the types a record can replace another in share.
 /// Each links records of its own type; `cross_type: true` lets one replace
 /// another's.
-fn supersession_pair(types: &[&str]) -> String {
+pub(crate) fn supersession_pair(types: &[&str]) -> String {
     let (forward, inverse) = SUPERSESSION;
     format!(
         "  - name: supersession\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: required\n    cross_type: false\n    types: [{}]\n",
@@ -777,7 +927,7 @@ fn supersession_pair(types: &[&str]) -> String {
 
 /// The `relation_pairs` entry and the `roadmap` key a type with a dependency relation
 /// needs, so the `sequence.*` rules have a pair to read.
-fn sequencing_config(forward: &str, inverse: &str) -> String {
+pub(crate) fn sequencing_config(forward: &str, inverse: &str) -> String {
     format!(
         "  - name: sequencing\n    forward: {forward}\n    inverse: {inverse}\n    reciprocity: none\n    cross_type: true\n    acyclic: true\nroadmap:\n  pairs:\n    - sequencing\n"
     )
@@ -803,6 +953,9 @@ pub(crate) fn declared(profiles: &[&Profile]) -> Vec<urzua_core::rules::Declarat
     if profiles.iter().any(|p| p.structure.superseded.is_some()) {
         declared.push(Declaration::SupersessionField);
         declared.push(Declaration::SupersededStatus);
+    }
+    if profiles.iter().any(|p| !p.structure.suppression.is_empty()) {
+        declared.push(Declaration::WaiverType);
     }
     if profiles.iter().any(|p| !p.formats.is_empty()) {
         declared.push(Declaration::FieldFormats);
@@ -877,6 +1030,7 @@ fn proposed_for(
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: Vec::new(),
             required_sections: Vec::new(),
+            statuses: None,
             notes: Vec::new(),
         })
         .collect()
@@ -886,7 +1040,7 @@ const LISTED_PATHS: usize = 20;
 
 /// Record-shaped files no selected type governs, named by path: reported, never
 /// an error (SPEC-5). A hidden directory is never mentioned.
-fn unclassified_notice(discovered: &[PathBuf], covered: &[PathBuf]) -> Option<Notice> {
+pub(crate) fn unclassified_notice(discovered: &[PathBuf], covered: &[PathBuf]) -> Option<Notice> {
     let mut paths: Vec<String> = discovered
         .iter()
         .filter(|rel| {
@@ -930,34 +1084,122 @@ pub(crate) struct TemplateOutcome {
     state: &'static str,
 }
 
+pub(crate) fn template_path(p: &Profile) -> PathBuf {
+    Path::new(".urzua/templates").join(format!("{}.md", p.name))
+}
+
+/// What a run does about a template or a directory.
+enum Plan {
+    /// It is already there.
+    Keep,
+    Write(Target),
+    /// A dry run over a configuration that the real run refuses to touch: the
+    /// proposal is shown with that refusal, and no gate is asked.
+    Show,
+}
+
+/// The files one run writes, every one judged before the first is written.
+pub(crate) struct Targets {
+    /// One per selected type.
+    templates: Vec<Plan>,
+    /// The `.gitkeep` of each selected type's directory.
+    directories: Vec<Plan>,
+    /// `None` where the configuration is not written.
+    config: Option<Target>,
+}
+
+impl Targets {
+    pub(crate) fn check(
+        ctx: &InitContext,
+        writer: Option<Writer<'_>>,
+        layouts: &[(&'static Profile, PathBuf)],
+        config: bool,
+    ) -> Result<Targets, String> {
+        let config = writer
+            .filter(|_| config)
+            .map(|writer| {
+                let read_only = std::fs::metadata(ctx.config_path)
+                    .is_ok_and(|meta| meta.permissions().readonly());
+                if read_only {
+                    return Err(format!("{} is read-only", ctx.config_path.display()));
+                }
+                writer.check_config(ctx.config_path)
+            })
+            .transpose()?;
+        let plan = |there: bool, rel: PathBuf| match writer {
+            _ if there => Ok(Plan::Keep),
+            None => Ok(Plan::Show),
+            Some(writer) => writer.check(&rel).map(Plan::Write),
+        };
+        let (mut templates, mut directories) = (Vec::new(), Vec::new());
+        for (p, dir) in layouts {
+            let template = template_path(p);
+            templates.push(plan(ctx.repo_root.join(&template).exists(), template)?);
+            let there = ctx.repo_root.join(dir).is_dir();
+            directories.push(plan(there, dir.join(".gitkeep"))?);
+        }
+        Ok(Targets {
+            templates,
+            directories,
+            config,
+        })
+    }
+
+    /// Asks the gates that depend on what is written, for every file first.
+    fn judge(&self, layouts: &[(&'static Profile, PathBuf)], rendered: &str) -> Result<(), String> {
+        for ((p, _), template) in layouts.iter().zip(&self.templates) {
+            if let Plan::Write(target) = template {
+                target.judge(p.template)?;
+            }
+        }
+        self.config.iter().try_for_each(|t| t.judge(rendered))
+    }
+
+    /// Writes them, the configuration (`rendered`) last. Every mode of `init`
+    /// comes through here, and a dry run stops only short of each write, so it is
+    /// refused where the real run is.
+    pub(crate) fn write(
+        &self,
+        ctx: &InitContext,
+        layouts: &[(&'static Profile, PathBuf)],
+        rendered: &str,
+    ) -> Result<(Vec<TemplateOutcome>, Vec<DirectoryOutcome>), String> {
+        self.judge(layouts, rendered)?;
+        let templates = write_templates(&self.templates, layouts, ctx.dry_run)?;
+        let directories = write_directories(&self.directories, layouts, ctx.dry_run)?;
+        if let Some(target) = self.config.as_ref().filter(|_| !ctx.dry_run) {
+            crate::commands::init::write_config(target, ctx.config_path, rendered)?;
+        }
+        Ok((templates, directories))
+    }
+}
+
+fn written(plan: &Plan, path: &Path, text: &str, dry_run: bool) -> Result<&'static str, String> {
+    match plan {
+        Plan::Keep => Ok("kept"),
+        Plan::Show => Ok("would-write"),
+        Plan::Write(_) if dry_run => Ok("would-write"),
+        Plan::Write(target) => target
+            .replace(text)
+            .map(|()| "written")
+            .map_err(|e| format!("could not write {}: {e}", path.display())),
+    }
+}
+
 fn write_templates(
-    repo_root: &Path,
-    writer: Writer<'_>,
-    profiles: &[&'static Profile],
+    targets: &[Plan],
+    layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<TemplateOutcome>, String> {
-    let mut out = Vec::new();
-    for p in profiles {
-        let rel = template_path(p);
-        let full = repo_root.join(&rel);
-        let state = if full.exists() {
-            "kept"
-        } else if dry_run {
-            "would-write"
-        } else {
-            writer
-                .check(&rel)?
-                .replace(p.template)
-                .map_err(|e| format!("could not write {}: {e}", full.display()))?;
-            "written"
-        };
-        out.push(TemplateOutcome {
+    let write = |((p, _), target): (&(&Profile, PathBuf), &Plan)| {
+        let path = template_path(p);
+        Ok(TemplateOutcome {
             record_type: p.name.to_string(),
-            path: rel,
-            state,
-        });
-    }
-    Ok(out)
+            state: written(target, &path, p.template, dry_run)?,
+            path,
+        })
+    };
+    layouts.iter().zip(targets).map(write).collect()
 }
 
 /// What happened to one selected type's record directory.
@@ -977,64 +1219,69 @@ pub(crate) struct DirectoryOutcome {
 /// config `init` writes must hold on the repository it was written for). An
 /// existing directory is never touched.
 fn write_directories(
-    repo_root: &Path,
-    writer: Writer<'_>,
+    targets: &[Plan],
     layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<DirectoryOutcome>, String> {
-    let mut out = Vec::new();
-    for (p, rel) in layouts {
-        let full = repo_root.join(rel);
-        let state = if full.is_dir() {
-            "kept"
-        } else if dry_run {
-            "would-write"
-        } else {
-            let keep = rel.join(".gitkeep");
-            writer
-                .check(&keep)?
-                .replace("")
-                .map_err(|e| format!("could not write {}: {e}", keep.display()))?;
-            "written"
-        };
-        out.push(DirectoryOutcome {
+    let write = |((p, dir), target): (&(&Profile, PathBuf), &Plan)| {
+        let keep = dir.join(".gitkeep");
+        Ok(DirectoryOutcome {
             record_type: p.name.to_string(),
-            path: rel.clone(),
-            state,
-        });
-    }
-    Ok(out)
+            path: dir.clone(),
+            state: written(target, &keep, "", dry_run)?,
+        })
+    };
+    layouts.iter().zip(targets).map(write).collect()
 }
 
-/// Judges every file the run writes before the first is written, so a gate on one
-/// leaves none of them.
-fn judge_all(
+/// What greenfield says of a configuration that exists and is not the one it
+/// would write, or why it refuses.
+fn beside_another(
     ctx: &InitContext,
-    profiles: &[&'static Profile],
-    layouts: &[(&'static Profile, PathBuf)],
-) -> Result<(), String> {
-    let writer = ctx.writer();
-    let templates = profiles.iter().map(|p| template_path(p));
-    let keeps = layouts
-        .iter()
-        .filter(|(_, dir)| !ctx.repo_root.join(dir).is_dir())
-        .map(|(_, dir)| dir.join(".gitkeep"));
-    for rel in templates
-        .filter(|rel| !ctx.repo_root.join(rel).exists())
-        .chain(keeps)
-    {
-        writer.check(&rel)?;
+    profiles: &[&Profile],
+    dir: Option<&Path>,
+) -> Result<Notice, Box<CouldNotRun>> {
+    let refused = crate::commands::init_add::left_as_it_is(ctx, profiles, dir);
+    if !ctx.dry_run {
+        return Err(Box::new(refused));
     }
-    writer.check_config(ctx.config_path).map(|_| ())
+    Ok(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN, format!(
+        "{} already exists; this dry run shows what greenfield would write and nothing was written. Without --dry-run this is refused: {}",
+        ctx.config_path.display(),
+        refused.error
+    )))
 }
 
-fn template_path(p: &Profile) -> PathBuf {
-    PathBuf::from(".urzua/templates").join(format!("{}.md", p.name))
+/// What a run over exactly the configuration it would write does: nothing, or
+/// only the files that were missing beside it.
+fn same_notice(
+    ctx: &InitContext,
+    templates: &[TemplateOutcome],
+    directories: &[DirectoryOutcome],
+) -> Notice {
+    let states = templates.iter().map(|t| (&t.path, t.state));
+    let missing: Vec<String> = states
+        .chain(directories.iter().map(|d| (&d.path, d.state)))
+        .filter(|(_, state)| *state != "kept")
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    let shown = ctx.config_path.display();
+    let verb = if ctx.dry_run { "would be" } else { "were" };
+    let message = if missing.is_empty() {
+        format!("{shown} already holds exactly this configuration; nothing to change")
+    } else {
+        format!(
+            "{shown} already holds exactly this configuration and stays as it is; missing beside it, and {verb} written: {}",
+            missing.join(", ")
+        )
+    };
+    Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN, message)
 }
 
 /// Greenfield mode. Writes the templates (never over an existing one), then the
 /// config whole or not at all. An existing config is a no-op only when this
-/// selection would write exactly it.
+/// selection would write exactly it; one that declares none of the selected
+/// types gains them (`init_add`).
 pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> ExitCode {
     let profiles = match select_profiles(types) {
         Ok(p) => p,
@@ -1046,14 +1293,26 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
     };
     let layouts = layouts(&profiles, &root);
     let proposed = proposed_for(&layouts, ctx.discovered);
-    let rendered = render(&profiles, &layouts, &proposed);
+    if let Some(existing) = crate::commands::init_add::existing_without(ctx, &profiles) {
+        return crate::commands::init_add::run(ctx, &existing, &layouts, proposed);
+    }
+    let lenient = render(&profiles, &layouts, &proposed, false);
     // The file written must load: greenfield output is the product's first
     // sixty seconds, and a config `check` refuses is the worst outcome.
-    if let Err(e) = urzua_core::config::parse(&rendered) {
-        return emit(&CouldNotRun::new(FailureKind::Internal, format!(
+    let config = match urzua_core::config::parse(&lenient) {
+        Ok(c) => c,
+        Err(e) => return emit(&CouldNotRun::new(FailureKind::Internal, format!(
             "greenfield generated a config that does not load ({e}); this is a bug in `urzua init`, nothing was written"
-        )));
-    }
+        ))),
+    };
+    let strict = render(&profiles, &layouts, &proposed, true);
+    // The levels depend on the records found, so the file the first run wrote
+    // is recognised once it has records too.
+    let (rendered, other) = if governs_no_record(ctx.repo_root, &config, ctx.discovered) {
+        (strict, lenient)
+    } else {
+        (lenient, strict)
+    };
 
     let mut notices = Vec::new();
     notices.extend(unclassified_notice(
@@ -1062,59 +1321,32 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
     ));
     notices.extend(withheld_rule_notices(&declared(&profiles)));
     notices.push(own_output_notice());
+    notices.extend(no_suppression_notice(ctx, &config));
 
-    let mut written = !ctx.dry_run;
-    if ctx.config_exists {
-        let existing = std::fs::read_to_string(ctx.config_path).unwrap_or_default();
-        if ctx.dry_run {
-            notices.push(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN.to_string(), format!(
-                "{} already exists; this dry run shows what greenfield would write and nothing was written",
-                ctx.config_path.display()
-            )));
-        } else if existing == rendered {
-            notices.push(Notice::new(
-                NoticeSeverity::Info,
-                NOTICE_INIT_SCAN.to_string(),
-                format!(
-                    "{} already holds exactly this configuration; nothing to change",
-                    ctx.config_path.display()
-                ),
-            ));
-            written = false;
-        } else {
-            return emit(&CouldNotRun::new(FailureKind::Environment, format!(
-                "{} already exists and differs from what --types would write -- refusing to overwrite. Edit it directly, or remove it to re-run init.",
-                ctx.config_path.display()
-            )));
+    let same = std::fs::read_to_string(ctx.config_path)
+        .is_ok_and(|text| [&rendered, &other].contains(&&text));
+    if ctx.config_exists && !same {
+        match beside_another(ctx, &profiles, dir) {
+            Ok(notice) => notices.push(notice),
+            Err(refused) => return emit(&*refused),
         }
     }
-
-    if written {
-        if let Err(why) = judge_all(ctx, &profiles, &layouts) {
-            return emit(&CouldNotRun::new(FailureKind::Environment, why));
-        }
-    }
-    let templates = match write_templates(ctx.repo_root, ctx.writer(), &profiles, ctx.dry_run) {
-        Ok(t) => t,
+    let writer = (same || !ctx.config_exists).then(|| ctx.writer());
+    let done = Targets::check(ctx, writer, &layouts, !ctx.config_exists)
+        .and_then(|targets| targets.write(ctx, &layouts, &rendered));
+    let (templates, directories) = match done {
+        Ok(pair) => pair,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
-    let directories = match write_directories(ctx.repo_root, ctx.writer(), &layouts, ctx.dry_run) {
-        Ok(d) => d,
-        Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
-    };
-    if written {
-        if let Err(why) =
-            crate::commands::init::write_config(ctx.writer(), ctx.config_path, &rendered)
-        {
-            return emit(&CouldNotRun::new(FailureKind::Environment, why));
-        }
+    if same {
+        notices.push(same_notice(ctx, &templates, &directories));
     }
     emit(&InitReport {
         status: ReportStatus::Ok,
         dry_run: ctx.dry_run,
         config_path: ctx.relative_config_path(),
         proposed,
-        written,
+        written: !ctx.dry_run && !ctx.config_exists,
         config_yaml: ctx.dry_run.then_some(rendered),
         templates,
         directories,
@@ -1131,7 +1363,8 @@ mod tests {
         let profiles: Vec<&Profile> = PROFILES.iter().collect();
         let layouts = layouts(&profiles, Path::new("docs"));
         let proposed = proposed_for(&layouts, &[]);
-        let config = urzua_core::config::parse(&render(&profiles, &layouts, &proposed)).unwrap();
+        let config =
+            urzua_core::config::parse(&render(&profiles, &layouts, &proposed, true)).unwrap();
         for p in PROFILES {
             let ty = config.record_types.get(p.name).unwrap();
             let Some(first) = p.values.first() else {

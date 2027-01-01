@@ -10,7 +10,8 @@ use urzua_core::header::{self, HeaderShape};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, Report, ReportStatus};
 
-use crate::checked_write::Writer;
+use crate::checked_write::{Target, Writer};
+use crate::commands::init_statuses::ProposedStatuses;
 use crate::discovery::find_repo_root;
 use crate::{emit, NOTICE_HEADER_SHAPE, NOTICE_RULE_APPLICABILITY};
 
@@ -36,6 +37,9 @@ pub struct ProposedRecordType {
     /// type with no header, from the headings nearly every file carries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub required_sections: Vec<String>,
+    /// The statuses the records state, for a type with a header (`MILE-442`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<ProposedStatuses>,
     /// What the proposal observed and could not express, so nothing it left
     /// out is silent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -182,6 +186,7 @@ pub fn detect_record_types(discovered: &[PathBuf]) -> Vec<ProposedRecordType> {
                 notes: exclusion_note(&exclude_files).into_iter().collect(),
                 exclude_files,
                 required_sections: Vec::new(),
+                statuses: None,
             }
         })
         .collect()
@@ -765,6 +770,7 @@ pub fn detect_unnumbered_record_types(
             notes: exclusion_note(&exclude_files).into_iter().collect(),
             exclude_files,
             required_sections: Vec::new(),
+            statuses: None,
         });
     }
     (out, headers_only)
@@ -905,13 +911,26 @@ pub fn render_config_yaml(proposed: &[ProposedRecordType]) -> String {
 }
 
 /// The per-type declarations adopt writes: `sections.required` for a
-/// headerless type, nothing otherwise (`ADR-33`).
+/// headerless type and `statuses.values` where the records' own field is the one
+/// the rules read, nothing otherwise (`ADR-33`).
 fn adopt_declarations(proposed: &[ProposedRecordType]) -> Vec<urzua_core::rules::Declaration> {
-    if proposed.iter().any(|rt| !rt.required_sections.is_empty()) {
-        vec![urzua_core::rules::Declaration::SectionsRequired]
-    } else {
-        Vec::new()
+    use urzua_core::rules::Declaration;
+    let mut declared = Vec::new();
+    if writes_sections(proposed) {
+        declared.push(Declaration::SectionsRequired);
     }
+    if proposed
+        .iter()
+        .filter_map(|rt| rt.statuses.as_ref())
+        .any(ProposedStatuses::is_examined)
+    {
+        declared.push(Declaration::StatusValues);
+    }
+    declared
+}
+
+fn writes_sections(proposed: &[ProposedRecordType]) -> bool {
+    proposed.iter().any(|rt| !rt.required_sections.is_empty())
 }
 
 fn all_headerless(proposed: &[ProposedRecordType]) -> bool {
@@ -940,7 +959,7 @@ fn adopt_withheld_rules(proposed: &[ProposedRecordType]) -> Vec<&'static str> {
     // It asks every headed type for `known_fields`, which adopt never infers
     // (`ADR-33`), so it would warn about the config adopt just wrote.
     let mut out = vec![urzua_core::rules::RULE_CONFIG_KNOWN_FIELDS_DECLARATION_MISSING];
-    if !adopt_declarations(proposed).is_empty() {
+    if writes_sections(proposed) {
         out.push(urzua_core::rules::RULE_SECTION_SHAPE);
     }
     if no_prefix(proposed) {
@@ -965,7 +984,7 @@ fn adopt_withheld_notices(proposed: &[ProposedRecordType]) -> Vec<Notice> {
         "not proposed, because it asks each record type to declare `known_fields`, which init does not infer, so it would warn about the config init just wrote: {}; declare `known_fields` on each type, then enable it",
         urzua_core::rules::RULE_CONFIG_KNOWN_FIELDS_DECLARATION_MISSING
     )));
-    if !declared.is_empty() {
+    if writes_sections(proposed) {
         notices.push(Notice::new(NoticeSeverity::Info, NOTICE_RULE_APPLICABILITY.to_string(), format!(
             "not proposed, because it judges only a `sections.required` entry that declares a `shape`, which init does not infer: {} (declare `shape` on an entry); declare it, then enable the rule",
             urzua_core::rules::RULE_SECTION_SHAPE
@@ -1065,6 +1084,16 @@ fn proposed_types_mapping(proposed: &[ProposedRecordType]) -> yaml_serde::Mappin
         // nothing (BUG-61).
         if let Some(prefix) = &rt.prefix {
             entry.insert(Value::from("prefix"), Value::from(prefix.as_str()));
+        }
+        if let Some(values) = rt.statuses.as_ref().map(|s| &s.values) {
+            if !values.is_empty() {
+                let mut statuses = Mapping::new();
+                statuses.insert(
+                    Value::from("values"),
+                    Value::Sequence(values.iter().map(|v| Value::from(v.as_str())).collect()),
+                );
+                entry.insert(Value::from("statuses"), Value::Mapping(statuses));
+            }
         }
         if !rt.required_sections.is_empty() {
             let mut sections = Mapping::new();
@@ -1277,8 +1306,9 @@ fn propose_record_types(
         classify_headerless(repo_root, discovered, detect_record_types(discovered));
     if config_exists {
         notices.push(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN.to_string(), format!(
-                "{} already exists; this dry run shows what adopt would propose and nothing was written",
-                config_path.display()
+                "{} already exists; this dry run shows what adopt would propose and nothing was written. Without --dry-run this is refused: {}",
+                config_path.display(),
+                adopt_refusal(config_path)
             )));
     }
     let (unnumbered, headers_only) =
@@ -1339,17 +1369,11 @@ fn propose_record_types(
     Ok((proposed, notices))
 }
 
-/// Writes the config, creating its directory. One named with `--config` may be
-/// the caller's own file outside the repository.
-pub(crate) fn write_config(
-    writer: Writer<'_>,
-    config_path: &std::path::Path,
-    rendered: &str,
-) -> Result<(), String> {
-    writer
-        .check_config(config_path)?
+/// Writes the config at the place that was checked, creating its directory.
+pub(crate) fn write_config(target: &Target, path: &Path, rendered: &str) -> Result<(), String> {
+    target
         .replace(rendered)
-        .map_err(|e| format!("could not write {}: {e}", config_path.display()))
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// What `init` was asked: `--dry-run`, and greenfield mode's `--types`/`--dir`.
@@ -1369,10 +1393,16 @@ pub(crate) struct InitContext<'a> {
 }
 
 impl InitContext<'_> {
-    /// The configuration `init` writes declares no gate; with another `--config`
+    /// The writer of a new configuration, which declares no gate; with another `--config`
     /// the repository's default one may.
     pub(crate) fn writer(&self) -> Writer<'_> {
         Writer::initial(self.repo_root, self.config_path)
+    }
+
+    /// The configuration to name in a command, when it is not the default one.
+    pub(crate) fn named_config(&self) -> Option<&Path> {
+        let default = crate::discovery::default_config_path(self.repo_root);
+        (self.config_path != default).then_some(self.config_path)
     }
 
     pub(crate) fn relative_config_path(&self) -> PathBuf {
@@ -1398,10 +1428,10 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
     // it: it shows what adopt would propose today. Greenfield decides for itself,
     // since a re-run that would write the same config is a no-op.
     if config_exists && !dry_run && args.types.is_empty() {
-        return emit(&CouldNotRun::new(FailureKind::Environment, format!(
-            "{} already exists -- refusing to overwrite. Edit it directly, or remove it to re-run adopt.",
-            config_path.display()
-        )));
+        return emit(&CouldNotRun::new(
+            FailureKind::Environment,
+            adopt_refusal(&config_path),
+        ));
     }
 
     let discovered = match urzua_io::discover_tracked_files(&repo_root, None) {
@@ -1419,6 +1449,13 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
         return crate::commands::init_greenfield::run(&ctx, &args.types, args.dir.as_deref());
     }
     run_adopt(&ctx, args.dir.as_deref())
+}
+
+/// Why adopt leaves the configuration that exists at `path`.
+fn adopt_refusal(path: &Path) -> String {
+    let why = crate::commands::init_add::load_error(path)
+        .unwrap_or_else(|| format!("{} already exists", path.display()));
+    format!("{why}, and init without --types writes only a new configuration, so it was left as it is. Edit it directly, or add a type it does not declare with `urzua init --types <type>`; `urzua init --dry-run` shows what would be proposed for the records here today")
 }
 
 fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
@@ -1452,44 +1489,37 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
 
     let relative_config_path = ctx.relative_config_path();
     notices.extend(infer_header_shapes(repo_root, discovered, &mut proposed));
+    crate::commands::init_statuses::propose(repo_root, discovered, &mut proposed);
     notices.extend(adopt_withheld_notices(&proposed));
 
     let rendered = render_config_yaml(&proposed);
     // Whatever was proposed, the file written must load: a config `init` calls
     // ready that `check` then refuses is the worst outcome adopt can have.
-    if let Err(e) = urzua_core::config::parse(&rendered) {
-        return emit(&CouldNotRun::new(FailureKind::Internal, format!(
+    match urzua_core::config::parse(&rendered) {
+        Ok(config) => notices.extend(
+            crate::commands::init_greenfield::no_suppression_notice(ctx, &config),
+        ),
+        Err(e) => return emit(&CouldNotRun::new(FailureKind::Internal, format!(
             "adopt generated a config that does not load ({e}); this is a bug in `urzua init`, nothing was written"
-        )));
+        ))),
     }
 
-    if dry_run {
-        return emit(&InitReport {
-            status: ReportStatus::Ok,
-            dry_run: true,
-            config_path: relative_config_path,
-            proposed,
-            written: false,
-            config_yaml: Some(rendered),
-            templates: Vec::new(),
-            directories: Vec::new(),
-            notices,
-        });
-    }
-
-    if let Err(why) = write_config(ctx.writer(), config_path, &rendered) {
-        return emit(&CouldNotRun::new(FailureKind::Environment, why));
-    }
-
+    let writer = (!config_exists).then(|| ctx.writer());
+    let done = crate::commands::init_greenfield::Targets::check(ctx, writer, &[], !config_exists)
+        .and_then(|targets| targets.write(ctx, &[], &rendered));
+    let (templates, directories) = match done {
+        Ok(pair) => pair,
+        Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
+    };
     emit(&InitReport {
         status: ReportStatus::Ok,
-        dry_run: false,
+        dry_run,
         config_path: relative_config_path,
         proposed,
-        written: true,
-        config_yaml: None,
-        templates: Vec::new(),
-        directories: Vec::new(),
+        written: !dry_run,
+        config_yaml: dry_run.then_some(rendered),
+        templates,
+        directories,
         notices,
     })
 }
@@ -1572,6 +1602,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }]);
         let parsed = urzua_core::config::parse(&rendered)
@@ -1632,6 +1663,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }]);
         assert!(!rendered.contains("claim.status-agreement"), "{rendered}");
@@ -1653,6 +1685,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             })
             .collect();
@@ -1669,6 +1702,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1690,6 +1724,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             },
             ProposedRecordType {
@@ -1700,6 +1735,7 @@ mod tests {
                 header_shape: HeaderShape::YamlFrontmatter,
                 exclude_files: vec![],
                 required_sections: vec![],
+                statuses: None,
                 notes: vec![],
             },
         ];
@@ -1721,6 +1757,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1761,6 +1798,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
@@ -1805,6 +1843,7 @@ mod tests {
             header_shape: HeaderShape::YamlFrontmatter,
             exclude_files: vec![],
             required_sections: vec![],
+            statuses: None,
             notes: vec![],
         }];
         let yaml = render_config_yaml(&proposed);
