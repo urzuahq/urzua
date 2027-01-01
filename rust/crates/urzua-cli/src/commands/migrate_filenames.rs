@@ -392,13 +392,16 @@ fn gated_plan(
             .and_then(|text| unmerged_refusal(repo_root, p, text))
     };
     let mut results = Vec::new();
-    for path in planned.new_texts.keys() {
-        let why = refuse(path).or_else(|| writer.check(path).err());
+    for (path, text) in &planned.new_texts {
+        let judged = || writer.check(path).and_then(|target| target.judge(text));
+        let why = refuse(path).or_else(|| judged().err());
         results.extend(why.map(|e| result(path, Action::Rewrite, Err(e))));
     }
     for rename in &planned.renames {
-        let judge = |p: &Path| refuse(p).or_else(|| writer.check_entry(p).err());
-        let why = judge(&rename.from).or_else(|| judge(&rename.to));
+        let (from, to) = (&rename.from, &rename.to);
+        let judged = || writer.check_entry(from)?.judge(&writer.check_entry(to)?);
+        let why = refuse(from).or_else(|| refuse(to));
+        let why = why.or_else(|| judged().err());
         results.extend(why.map(|e| result(&rename.from, Action::Rename, Err(e))));
     }
     (!results.is_empty()).then_some(results)

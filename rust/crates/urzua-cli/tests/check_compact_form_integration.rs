@@ -78,7 +78,12 @@ fn a_clean_run_in_a_fresh_repository_stays_under_the_stated_size() {
     write(&dir, "README.md", "# project\n");
     commit(&dir);
     run(&dir, &["init", "--types", "adr,rfc,spec"]);
-    run(&dir, &["new", "adr", "Use a queue"]);
+    let (_, made, _) = run(&dir, &["new", "adr", "Use a queue"]);
+    let adr = dir.join(made["path"].as_str().unwrap());
+    let text = std::fs::read_to_string(&adr).unwrap();
+    let filled = text.replacen("\nDeciders:\n", "\nDeciders: t\n", 1);
+    assert_ne!(text, filled, "{text}");
+    std::fs::write(&adr, filled).unwrap();
     commit(&dir);
 
     let (_, full, full_text) = run(&dir, &["check"]);

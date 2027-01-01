@@ -972,6 +972,29 @@ fn with_a_log_declared_an_override_needs_a_reason_and_an_unwritable_log_refuses_
     assert!(msg(&v).contains("could not be recorded"), "{v}");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_override_log_behind_a_link_is_not_written_and_the_override_is_refused() {
+    let no_date = GOOD.replace("Date: 2026-01-01\n", "");
+    let override_ = [
+        ("URZUA_HOOK_OVERRIDE", "dana"),
+        ("URZUA_HOOK_REASON", "why"),
+    ];
+    for to in ["src/kept.md", "gone.md"] {
+        let dir = logged("logged-link");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/kept.md"), "kept\n").unwrap();
+        let link = dir.join(".urzua/override-log.md");
+        std::os::unix::fs::symlink(dir.join(to), &link).unwrap();
+        let (code, v) = edit(&dir, PATH_1, &no_date, "agent", &override_);
+        assert_eq!((code, v["verdict"].as_str()), (1, Some("block")), "{v}");
+        assert!(msg(&v).contains("could not be recorded"), "{v}");
+        assert!(msg(&v).contains("is a symbolic link"), "{v}");
+        assert_eq!(read(&dir, "src/kept.md"), "kept\n");
+        assert!(!dir.join("gone.md").exists());
+    }
+}
+
 #[test]
 fn on_unjudged_deny_refuses_an_agent_allows_a_person_and_names_the_escape_hatch() {
     let deny = "schema_version: 2\nrules: {}\nrecord_types:\n  adr:\n    dir: \"docs/adr\"\n    required_fields: []\nharness:\n  adapters: [claude-code]\n  guardrails:\n    editor-hook: {enabled: true, on_unjudged: deny}\n    session-start: {enabled: true}\n";

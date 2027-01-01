@@ -1771,3 +1771,23 @@ fn a_shallow_line_with_a_non_utf8_byte_still_counts() {
         "{v}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_linked_cache_folder_keeps_no_state_and_the_report_says_so() {
+    let outside = common::TempDir::new("urzua-postcmd-linked-cache");
+    let dir = fixture("linked-cache", CONFIG, GOOD);
+    std::os::unix::fs::symlink(&*outside, dir.join(".urzua/cache")).unwrap();
+    for _ in 0..2 {
+        bash(&dir, &format!("echo >> {PATH_1}"));
+        let v = post(&dir);
+        assert!(msg(&v).contains("could NOT be saved"), "{v}");
+        assert!(msg(&v).contains("is a symbolic link"), "{v}");
+    }
+    assert_eq!(std::fs::read_dir(&*outside).unwrap().count(), 0);
+
+    std::fs::remove_file(dir.join(".urzua/cache")).unwrap();
+    bash(&dir, &format!("echo >> {PATH_1}"));
+    let v = post(&dir);
+    assert!(!msg(&v).contains("could NOT be saved"), "{v}");
+}

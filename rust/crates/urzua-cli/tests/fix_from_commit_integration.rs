@@ -263,3 +263,76 @@ fn from_commit_names_its_records_by_trailer_so_ids_is_refused() {
     assert!(!ok, "{report}");
     assert!(report.to_string().contains("--reason"), "{report}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_linked_record_is_given_evidence_only_where_its_file_may_be_written() {
+    for (gate, outside, written) in [
+        ("elsewhere", false, true),
+        ("shared", false, false),
+        ("elsewhere", true, false),
+    ] {
+        let dir = fixture("linked", true, "Do it\n\nCloses: MILE-1");
+        let text = read(&dir, ".urzua/config.yaml");
+        let off = "rules:\n  identity.record-symlink-escapes: off\n";
+        std::fs::write(
+            dir.join(".urzua/config.yaml"),
+            text.replacen("rules:\n", off, 1),
+        )
+        .unwrap();
+        common::gate_paths(&dir, &[gate]);
+        let away = common::TempDir::new("urzua-from-commit-away");
+        let to = match outside {
+            true => away.to_path_buf(),
+            false => dir.join("shared"),
+        };
+        std::fs::create_dir_all(&to).unwrap();
+        let real = to.join("behind.md");
+        std::fs::rename(dir.join(ONE), &real).unwrap();
+        std::os::unix::fs::symlink(&real, dir.join(ONE)).unwrap();
+        let (report, ok) = apply(&dir);
+        assert_eq!(ok, written, "{gate} {outside}: {report}");
+        let after = std::fs::read_to_string(&real).unwrap();
+        assert_eq!(after != milestone(1), written, "{gate} {outside}: {report}");
+        assert!(dir.join(ONE).is_symlink(), "{gate} {outside}");
+        if gate == "shared" {
+            assert!(report.to_string().contains("path gate"), "{report}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_computed_status_the_default_configuration_gates_is_not_written_under_another_one() {
+    for (to, written) in [("Done", false), ("WontDo", true)] {
+        let dir = fixture("default-status", true, "Do it\n\nCloses: MILE-1");
+        let (report, ok) = apply(&dir);
+        assert!(ok, "{report}");
+        let text = read(&dir, ".urzua/config.yaml");
+        std::fs::write(dir.join("loose.yaml"), &text).unwrap();
+        common::gate_paths(&dir, &["elsewhere"]);
+        let gate = format!("  gates:\n    - {{type: milestone, to: [{to}], by: leads}}\n");
+        let text = read(&dir, ".urzua/config.yaml").replace("  gates:\n", &gate);
+        std::fs::write(dir.join(".urzua/config.yaml"), text).unwrap();
+        let args = [
+            "--config",
+            "loose.yaml",
+            "fix",
+            "--apply",
+            "--ids",
+            ONE,
+            "--by",
+            "ana",
+            "--actor",
+            "agent",
+        ];
+        let (report, ok) = run(&dir, &args);
+        assert_eq!(ok, written, "{to}: {report}");
+        assert_eq!(
+            report.to_string().contains("status gate"),
+            !written,
+            "{report}"
+        );
+        assert_eq!(read(&dir, ONE).contains("Status: Done"), written, "{to}");
+    }
+}

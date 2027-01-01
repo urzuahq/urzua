@@ -128,7 +128,7 @@ pub(crate) fn run(
     let writer = Writer::unattested(ctx.repo_root, existing.config.authority.as_ref());
     let planned = refusal(existing, layouts)
         .map_or(Ok(()), Err)
-        .and_then(|()| Targets::check(ctx, writer, layouts, true))
+        .and_then(|()| Targets::check(ctx, Some(writer), layouts, true))
         .and_then(|targets| Ok((targets, add(ctx, existing, layouts, &proposed)?)));
     let (targets, added) = match planned {
         Ok(pair) => pair,

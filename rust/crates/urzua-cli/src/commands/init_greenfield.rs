@@ -1088,13 +1088,22 @@ pub(crate) fn template_path(p: &Profile) -> PathBuf {
     Path::new(".urzua/templates").join(format!("{}.md", p.name))
 }
 
+/// What a run does about a template or a directory.
+enum Plan {
+    /// It is already there.
+    Keep,
+    Write(Target),
+    /// A dry run over a configuration that exists writes nothing and is refused
+    /// or a no-op without `--dry-run`, so no gate is asked.
+    Show,
+}
+
 /// The files one run writes, every one judged before the first is written.
 pub(crate) struct Targets {
-    /// One per selected type; `None` where the template is already there.
-    templates: Vec<Option<Target>>,
-    /// One `.gitkeep` per selected type; `None` where the directory is already
-    /// there.
-    directories: Vec<Option<Target>>,
+    /// One per selected type.
+    templates: Vec<Plan>,
+    /// The `.gitkeep` of each selected type's directory.
+    directories: Vec<Plan>,
     /// `None` where the configuration is not written.
     config: Option<Target>,
 }
@@ -1102,12 +1111,13 @@ pub(crate) struct Targets {
 impl Targets {
     pub(crate) fn check(
         ctx: &InitContext,
-        writer: Writer<'_>,
+        writer: Option<Writer<'_>>,
         layouts: &[(&'static Profile, PathBuf)],
         config: bool,
     ) -> Result<Targets, String> {
-        let config = config
-            .then(|| {
+        let config = writer
+            .filter(|_| config)
+            .map(|writer| {
                 let read_only = std::fs::metadata(ctx.config_path)
                     .is_ok_and(|meta| meta.permissions().readonly());
                 if read_only {
@@ -1116,19 +1126,33 @@ impl Targets {
                 writer.check_config(ctx.config_path)
             })
             .transpose()?;
-        let unless = |there: bool, rel: PathBuf| (!there).then(|| writer.check(&rel)).transpose();
+        let plan = |there: bool, rel: PathBuf| match writer {
+            _ if there => Ok(Plan::Keep),
+            None => Ok(Plan::Show),
+            Some(writer) => writer.check(&rel).map(Plan::Write),
+        };
         let (mut templates, mut directories) = (Vec::new(), Vec::new());
         for (p, dir) in layouts {
             let template = template_path(p);
-            templates.push(unless(ctx.repo_root.join(&template).exists(), template)?);
+            templates.push(plan(ctx.repo_root.join(&template).exists(), template)?);
             let there = ctx.repo_root.join(dir).is_dir();
-            directories.push(unless(there, dir.join(".gitkeep"))?);
+            directories.push(plan(there, dir.join(".gitkeep"))?);
         }
         Ok(Targets {
             templates,
             directories,
             config,
         })
+    }
+
+    /// Asks the gates that depend on what is written, for every file first.
+    fn judge(&self, layouts: &[(&'static Profile, PathBuf)], rendered: &str) -> Result<(), String> {
+        for ((p, _), template) in layouts.iter().zip(&self.templates) {
+            if let Plan::Write(target) = template {
+                target.judge(p.template)?;
+            }
+        }
+        self.config.iter().try_for_each(|t| t.judge(rendered))
     }
 
     /// Writes them, the configuration (`rendered`) last; a dry run only says
@@ -1139,6 +1163,7 @@ impl Targets {
         layouts: &[(&'static Profile, PathBuf)],
         rendered: &str,
     ) -> Result<(Vec<TemplateOutcome>, Vec<DirectoryOutcome>), String> {
+        self.judge(layouts, rendered)?;
         let templates = write_templates(&self.templates, layouts, ctx.dry_run)?;
         let directories = write_directories(&self.directories, layouts, ctx.dry_run)?;
         if let Some(target) = self.config.as_ref().filter(|_| !ctx.dry_run) {
@@ -1148,16 +1173,12 @@ impl Targets {
     }
 }
 
-fn written(
-    target: Option<&Target>,
-    path: &Path,
-    text: &str,
-    dry_run: bool,
-) -> Result<&'static str, String> {
-    match target {
-        None => Ok("kept"),
-        Some(_) if dry_run => Ok("would-write"),
-        Some(target) => target
+fn written(plan: &Plan, path: &Path, text: &str, dry_run: bool) -> Result<&'static str, String> {
+    match plan {
+        Plan::Keep => Ok("kept"),
+        Plan::Show => Ok("would-write"),
+        Plan::Write(_) if dry_run => Ok("would-write"),
+        Plan::Write(target) => target
             .replace(text)
             .map(|()| "written")
             .map_err(|e| format!("could not write {}: {e}", path.display())),
@@ -1165,15 +1186,15 @@ fn written(
 }
 
 fn write_templates(
-    targets: &[Option<Target>],
+    targets: &[Plan],
     layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<TemplateOutcome>, String> {
-    let write = |((p, _), target): (&(&Profile, PathBuf), &Option<Target>)| {
+    let write = |((p, _), target): (&(&Profile, PathBuf), &Plan)| {
         let path = template_path(p);
         Ok(TemplateOutcome {
             record_type: p.name.to_string(),
-            state: written(target.as_ref(), &path, p.template, dry_run)?,
+            state: written(target, &path, p.template, dry_run)?,
             path,
         })
     };
@@ -1197,16 +1218,16 @@ pub(crate) struct DirectoryOutcome {
 /// config `init` writes must hold on the repository it was written for). An
 /// existing directory is never touched.
 fn write_directories(
-    targets: &[Option<Target>],
+    targets: &[Plan],
     layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<DirectoryOutcome>, String> {
-    let write = |((p, dir), target): (&(&Profile, PathBuf), &Option<Target>)| {
+    let write = |((p, dir), target): (&(&Profile, PathBuf), &Plan)| {
         let keep = dir.join(".gitkeep");
         Ok(DirectoryOutcome {
             record_type: p.name.to_string(),
             path: dir.clone(),
-            state: written(target.as_ref(), &keep, "", dry_run)?,
+            state: written(target, &keep, "", dry_run)?,
         })
     };
     layouts.iter().zip(targets).map(write).collect()
@@ -1289,7 +1310,8 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
             Err(refused) => return emit(&*refused),
         }
     }
-    let done = Targets::check(ctx, ctx.writer(), &layouts, !ctx.config_exists)
+    let writer = (!ctx.dry_run || !ctx.config_exists).then(|| ctx.writer());
+    let done = Targets::check(ctx, writer, &layouts, !ctx.config_exists)
         .and_then(|targets| targets.write(ctx, &layouts, &rendered));
     let (templates, directories) = match done {
         Ok(pair) => pair,

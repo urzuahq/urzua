@@ -38,6 +38,7 @@ pub mod migrate;
 pub mod migrate_filenames;
 pub mod new;
 mod new_refs;
+mod page_file;
 pub mod refs;
 pub mod reverify;
 pub mod roadmap;

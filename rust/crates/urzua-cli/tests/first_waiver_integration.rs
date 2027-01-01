@@ -336,6 +336,50 @@ fn a_gated_configuration_named_from_a_subdirectory_is_refused() {
     assert_eq!(config(dir.path()), text);
 }
 
+/// Under `--config` the gates of the repository's own configuration hold too, and
+/// a gate on one file leaves none written.
+#[test]
+fn adding_a_type_to_another_configuration_meets_the_gates_of_both() {
+    for (gate, refused) in [
+        ("other.yaml", true),
+        (".urzua/templates", true),
+        ("docs/waiver", true),
+        ("elsewhere", false),
+    ] {
+        for in_default in [true, false] {
+            let (default, other) = match in_default {
+                true => (gating(gate), HAND_WRITTEN.to_string()),
+                false => (HAND_WRITTEN.to_string(), gating(gate)),
+            };
+            let label = format!("both-{in_default}");
+            let dir = adopted(&label, &default);
+            let at = dir.path();
+            write(at, "other.yaml", &other);
+            let args = ["--config", "other.yaml", "init", "--types", "waiver"];
+            let (code, report) = run(at, &args);
+            assert_eq!(code, Some(if refused { 2 } else { 0 }), "{gate}: {report}");
+            assert_eq!(report.to_string().contains("path gate"), refused, "{gate}");
+            let text = std::fs::read_to_string(at.join("other.yaml")).unwrap();
+            assert_eq!(text == other, refused, "{gate}");
+            assert_eq!(at.join("docs/waiver").exists(), !refused, "{gate}");
+            assert_eq!(at.join(".urzua/templates").exists(), !refused, "{gate}");
+            assert_eq!(config(at), default, "{gate}");
+        }
+    }
+}
+
+/// A dry run over a configuration that stays as it is writes nothing, so a gate
+/// does not keep it from showing what it would propose.
+#[test]
+fn a_dry_run_over_a_gated_configuration_still_shows_the_proposal() {
+    let text = gating(".urzua");
+    let dir = adopted("dry-gated", &text);
+    let (code, report) = run(dir.path(), &["init", "--types", "adr", "--dry-run"]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(report["templates"][0]["state"], "would-write", "{report}");
+    assert_eq!(config(dir.path()), text);
+}
+
 /// What cannot be written is found before anything is.
 #[cfg(unix)]
 #[test]

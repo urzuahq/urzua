@@ -1392,9 +1392,10 @@ pub(crate) struct InitContext<'a> {
 }
 
 impl InitContext<'_> {
-    /// The writer of a repository's first configuration, where no gate is declared yet.
+    /// The writer of a new configuration, which declares no gate; with another `--config`
+    /// the repository's default one may.
     pub(crate) fn writer(&self) -> Writer<'_> {
-        Writer::unattested(self.repo_root, None)
+        Writer::initial(self.repo_root, self.config_path)
     }
 
     /// The configuration to name in a command, when it is not the default one.
