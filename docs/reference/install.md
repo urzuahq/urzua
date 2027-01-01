@@ -25,6 +25,18 @@ only after the archives match the digests the release publishes and their build 
 It serves those two platforms only; on an Intel Mac or ARM Linux it refuses with an architecture
 requirement, so build from source there.
 
+### With cargo
+
+On any platform with a Rust toolchain and `git`, an Intel Mac included, this builds the latest release from its tag and
+installs `urzua` to cargo's `bin` directory:
+
+```sh
+tag=$(curl -fsSLI --proto '=https' --tlsv1.2 -o /dev/null -w '%{url_effective}' https://github.com/urzuahq/urzua/releases/latest)
+cargo install --git https://github.com/urzuahq/urzua --tag "${tag##*/}" --locked urzua-cli
+```
+
+Nothing checks a build provenance here: you build what the tag holds. urzua is not on crates.io.
+
 ### On a machine with `gh`
 
 `gh` verifies the archive's build provenance, so no checksum is needed. This installs the latest
