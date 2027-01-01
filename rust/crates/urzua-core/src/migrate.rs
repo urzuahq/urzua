@@ -104,6 +104,7 @@ mod tests {
             roadmap: Default::default(),
             relation_pairs: Vec::new(),
             fail_on: Default::default(),
+            check: Default::default(),
             embodiment: Default::default(),
             locator_resolvers: Default::default(),
             upgraded_from: None,
