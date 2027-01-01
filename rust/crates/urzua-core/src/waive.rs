@@ -8,7 +8,7 @@
 //! for and not every finding of the rule in that file (`ADR-91`, `SPEC-25`). A draft suppresses nothing until a person
 //! writes the reason and the date, so no finding is hidden by the tool.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::config::FailOn;
@@ -253,6 +253,8 @@ pub struct Plan {
     pub groups: Vec<Group>,
     pub skipped: Vec<Skipped>,
     pub unmatched: Vec<UnmatchedFilter>,
+    /// The warnings the filters select that are below `fail_on`, by rule.
+    pub below: BTreeMap<String, usize>,
 }
 
 fn at_or_above(severity: FindingSeverity, fail_on: FailOn) -> bool {
@@ -281,7 +283,18 @@ pub fn plan(
         .iter()
         .filter(|f| f.waived.is_none() && at_or_above(f.severity, fail_on))
         .collect();
+    let mut below = BTreeMap::new();
+    for f in findings.iter().filter(|f| {
+        f.waived.is_none()
+            && f.severity == FindingSeverity::Warning
+            && !at_or_above(f.severity, fail_on)
+            && in_filters(f, filters)
+            && skip_reason(f, (waivers, waiver_records), today).is_none()
+    }) {
+        *below.entry(f.rule.clone()).or_default() += 1;
+    }
     let mut out = Plan {
+        below,
         unmatched: unmatched_filters(&pool, filters),
         ..Plan::default()
     };

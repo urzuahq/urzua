@@ -3,12 +3,12 @@ Stable-Id: 01M7A3B7TD1N87WAEFWDMB5CTJ
 Status: Shipped
 Embodiment: Verified
 Date: 2026-11-13
-Version: '0.12'
+Version: '0.13'
 Author: beauwilliams
 Subject: '`urzua waive --from-report` -- drafting one waiver per rule and file from the current findings.'
 Implements: ADR-91
 Parent: SPEC-1
-Realized-by: code:rust/crates/urzua-cli/src/commands/waive.rs@sha256:fdb3da865d370a846081ec32a753ff010466ee66867a55888ae196871f0f8a52, code:rust/crates/urzua-core/src/waive.rs@sha256:945bb2b7fd4e77e35eb83c62ade939162e5e4b0284635a23709ac42a0e2b71ce, test:rust/crates/urzua-cli/tests/waive_from_report_integration.rs@sha256:d2262944bb7716dc560f46eda29b3b948b2663bf34eeb6919cfd8c3c6101ae3a, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs@sha256:301fb192a5f818f60695fbd26f519111f2d67115679bdb31b8c43d994909fd42, test:rust/crates/urzua-cli/tests/waiver_variant_integration.rs@sha256:6f1becbd6da40fb6e4b1512e9425c86eb30695f17defa6e28ada4ec494bcb79e
+Realized-by: code:rust/crates/urzua-cli/src/commands/waive.rs@sha256:2b02c7d39dcd24ebf3e455fb98e46c8b3f878835217c3b91df7b2f5e9afbc990, code:rust/crates/urzua-core/src/waive.rs@sha256:6a5c382b4969c02640d631cbdcba8ad0ebedda25f8e41c8ba1d42a7c3af6b0b8, test:rust/crates/urzua-cli/tests/waive_from_report_integration.rs@sha256:d2262944bb7716dc560f46eda29b3b948b2663bf34eeb6919cfd8c3c6101ae3a, test:rust/crates/urzua-cli/tests/waive_apply_integration.rs@sha256:301fb192a5f818f60695fbd26f519111f2d67115679bdb31b8c43d994909fd42, test:rust/crates/urzua-cli/tests/waiver_variant_integration.rs@sha256:6f1becbd6da40fb6e4b1512e9425c86eb30695f17defa6e28ada4ec494bcb79e
 ---
 # SPEC-25 — urzua waive --from-report
 
@@ -44,7 +44,9 @@ Exit `0` whenever the command ran, with or without drafts; `2` when it could not
 ## Which findings are drafted
 
 A finding is a candidate when it is not waived and is at or above the effective `fail_on`. Findings
-below it, including every `info` finding, are neither drafted nor listed. Candidates are grouped by
+below it, including every `info` finding, are neither drafted nor listed. A run that drafts nothing while the
+filters select warnings below it says so in a `waive.below-fail-on` info notice: how many, by rule, that they do
+not block, and that the rule at `error` or `fail_on: warning` would make them candidates. Candidates are grouped by
 rule, file, variant and key path: one draft per group, `Scope` the finding's path exactly as a waiver compares it, never
 `*`. A draft carries the `Variant` of the findings it covers, and the `Key-path` when they are at a configuration key, so it excuses those findings and not every finding of the rule in the file (`SPEC-10`, "Narrowing to one finding"; maintainer decision, 2026-11-14). Findings of one rule in one file that differ in variant or key path are therefore separate drafts. Each field is written only where the waiver type lists it in `known_fields` (or declares no closed set): a type with a closed field set that lists neither drafts as before, one per rule and file, and the command says so in a `waive.narrowing` warning notice, because a draft for the configuration file cannot then satisfy the rule that asks a configuration-scoped waiver to narrow. A candidate that is not drafted is listed in `skipped` with a `reason`:
 
@@ -171,3 +173,5 @@ entry is `null` for `no-file`; `waiver` is present only for `already-waived` and
 > | 2027-01-01 | Bumped to `0.12`. With no suppression type declared the refusal names the command that adds one as its `next_action`. **Why:** `MILE-442`: the adoption guide sent a newcomer to this command, and it refused with no next step. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/waive.rs` 7976d5c53828 -> ab87d90e7ffd. Reason: waive.rs: with no waiver type declared the refusal names the command that adds one; drafting is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/waive.rs` ab87d90e7ffd -> fdb3da865d37. Reason: waive.rs: open_ctx has its own doc comment back; no code changed. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.13`. A run that drafts nothing because the findings are below `fail_on` says so in a `waive.below-fail-on` notice. **Why:** `MILE-442`, the review of pull request 967: adopting writes every rule as `warn`, so a newcomer's first run drafted nothing and gave no reason. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/waive.rs` fdb3da865d37 -> 2b02c7d39dcd, `rust/crates/urzua-core/src/waive.rs` 945bb2b7fd4e -> 6a5c382b4969. Reason: waive.rs (command and core): a run that drafts nothing because the findings are warnings below fail_on says so in a notice; which findings are drafted is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

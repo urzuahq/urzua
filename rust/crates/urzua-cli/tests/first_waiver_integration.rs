@@ -246,3 +246,259 @@ fn a_type_that_cannot_be_added_is_refused_and_nothing_is_written() {
         assert!(!dir.path().join("docs/waiver").exists(), "{label}");
     }
 }
+
+fn gating(path: &str) -> String {
+    HAND_WRITTEN.replace(
+        "authority: {decider_table: base}",
+        &format!("authority: {{decider_table: base, waivable: never, deciders: {{leads: {{logins: [ana]}}}}, gates: [{{paths: [{path}], by: leads}}]}}"),
+    )
+}
+
+/// Every path below `dir` outside `.git`, links not followed.
+#[cfg(unix)]
+fn tree(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+        if entry.file_name() == ".git" {
+            continue;
+        }
+        out.push(entry.path());
+        if entry.file_type().unwrap().is_dir() {
+            out.extend(tree(&entry.path()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A gate on the file a link leads to covers the link, whichever of the files
+/// `init` writes is reached through one.
+#[cfg(unix)]
+#[test]
+fn a_gate_on_the_file_a_link_leads_to_refuses_the_type() {
+    use std::os::unix::fs::symlink;
+    for (label, link, target) in [
+        ("config", ".urzua/config.yaml", "../shared/config.yaml"),
+        ("config-parent", ".urzua", "shared"),
+        ("template-parent", ".urzua/templates", "../shared/templates"),
+        ("directory-parent", "docs", "shared/docs"),
+        (
+            "template",
+            ".urzua/templates/waiver.md",
+            "../../shared/w.md",
+        ),
+    ] {
+        let text = gating("shared");
+        let dir = adopted(&format!("linked-{label}"), &text);
+        let (at, link) = (dir.path(), dir.path().join(link));
+        let real = link.parent().unwrap().join(target);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(at.join("shared")).unwrap();
+        if link.exists() {
+            if label == "config-parent" {
+                std::fs::remove_dir(&real).unwrap();
+            }
+            std::fs::rename(&link, &real).unwrap();
+        } else if label == "template-parent" {
+            std::fs::create_dir_all(&real).unwrap();
+        }
+        symlink(target, &link).unwrap();
+        let before = tree(at);
+        for extra in [&[][..], &["--dry-run"]] {
+            let args = [&["init", "--types", "waiver"][..], extra].concat();
+            let (code, report) = run(at, &args);
+            assert_eq!(code, Some(2), "{label}: {report}");
+            let error = report["error"].as_str().unwrap();
+            assert!(error.contains("'shared/"), "{label}: {error}");
+            assert!(error.contains("path gate"), "{label}: {error}");
+            assert_eq!(config(at), text, "{label}");
+            assert_eq!(tree(at), before, "{label}");
+        }
+    }
+}
+
+/// A configuration named with `--config` from a subdirectory is judged as the
+/// file it is, not by the words used for it.
+#[test]
+fn a_gated_configuration_named_from_a_subdirectory_is_refused() {
+    let text = gating(".urzua/config.yaml");
+    let dir = adopted("subdirectory", &text);
+    let args = [
+        "init",
+        "--types",
+        "waiver",
+        "--config",
+        "../.urzua/config.yaml",
+    ];
+    let (code, report) = run(&dir.path().join("docs"), &args);
+    assert_eq!(code, Some(2), "{report}");
+    assert!(report["error"].as_str().unwrap().contains("path gate"));
+    assert_eq!(config(dir.path()), text);
+}
+
+/// What cannot be written is found before anything is.
+#[cfg(unix)]
+#[test]
+fn a_run_that_cannot_write_one_file_writes_none() {
+    use std::os::unix::fs::symlink;
+    let outside = common::TempDir::new("urzua-first-waiver-outside");
+    let away = outside.path().join("config.yaml");
+    for (label, exists) in [("linked-out", true), ("dangling", false)] {
+        let dir = adopted(label, HAND_WRITTEN);
+        let path = dir.path().join(".urzua/config.yaml");
+        std::fs::remove_file(&path).unwrap();
+        if exists {
+            std::fs::write(&away, HAND_WRITTEN).unwrap();
+        } else {
+            std::fs::remove_file(&away).unwrap();
+        }
+        symlink(&away, &path).unwrap();
+        let before = tree(dir.path());
+        for args in [
+            &["init", "--types", "waiver"][..],
+            &["init", "--types", "waiver", "--dry-run"],
+            &[
+                "init",
+                "--types",
+                "waiver",
+                "--config",
+                ".urzua/config.yaml",
+            ],
+        ] {
+            if exists && args.contains(&"--config") {
+                continue;
+            }
+            let (code, report) = run(dir.path(), args);
+            assert_eq!(code, Some(2), "{label} {args:?}: {report}");
+            assert_eq!(tree(dir.path()), before, "{label} {args:?}");
+        }
+        assert_eq!(away.exists(), exists, "{label}");
+        if exists {
+            assert_eq!(std::fs::read_to_string(&away).unwrap(), HAND_WRITTEN);
+        }
+    }
+
+    let dir = adopted("directory-is-a-file", HAND_WRITTEN);
+    write(dir.path(), "docs/waiver", "a file\n");
+    let before = tree(dir.path());
+    let (code, report) = run(dir.path(), &["init", "--types", "waiver"]);
+    assert_eq!(code, Some(2), "{report}");
+    assert_eq!(tree(dir.path()), before);
+    assert_eq!(config(dir.path()), HAND_WRITTEN);
+}
+
+/// A run that changes nothing says what is wrong with the configuration that is
+/// there, and never to delete it.
+#[test]
+fn a_run_over_a_configuration_it_leaves_says_why_and_what_to_do() {
+    let broken = HAND_WRITTEN.replace("schema_version: 2", "schema_version: 2\nrecord_typos: {}");
+    let adopt: &[&str] = &["init"];
+    let waiver: &[&str] = &["init", "--types", "waiver"];
+    let adr: &[&str] = &["init", "--types", "adr"];
+    let both: &[&str] = &["init", "--types", "adr,waiver", "--dir", "records"];
+    for (label, text, args, needles) in [
+        (
+            "second",
+            HAND_WRITTEN,
+            adr,
+            &["already declares", "adr"][..],
+        ),
+        ("some", HAND_WRITTEN, both, &["already declares", "adr"]),
+        (
+            "unloadable",
+            &broken,
+            waiver,
+            &["does not load", "record_typos"],
+        ),
+        ("empty", "", waiver, &["does not load"]),
+        ("adopt", HAND_WRITTEN, adopt, &["already exists", "--types"]),
+        (
+            "adopt-broken",
+            &broken,
+            adopt,
+            &["does not load", "record_typos"],
+        ),
+    ] {
+        let dir = adopted(&format!("left-{label}"), text);
+        let (code, report) = run(dir.path(), args);
+        assert_eq!(code, Some(2), "{label}: {report}");
+        let error = report["error"].as_str().unwrap();
+        for needle in needles {
+            assert!(error.contains(needle), "{label}: {error}");
+        }
+        assert!(!error.contains("remove"), "{label}: {error}");
+        assert_eq!(config(dir.path()), text, "{label}");
+        if label == "some" {
+            assert_eq!(
+                report["next_action_argv"],
+                json!(["urzua", "init", "--types", "waiver", "--dir", "records"])
+            );
+        }
+        if args.contains(&"--types") {
+            let dry = [args, &["--dry-run"]].concat();
+            let (code, report) = run(dir.path(), &dry);
+            assert_eq!(code, Some(0), "{label}: {report}");
+            let notices = report["notices"].to_string();
+            assert!(notices.contains(needles[0]), "{label}: {notices}");
+        }
+    }
+}
+
+#[test]
+fn a_dry_run_over_the_configuration_it_would_write_says_nothing_would_change() {
+    let dir = repo("same");
+    run(dir.path(), &["init", "--types", "adr"]);
+    let (code, report) = run(dir.path(), &["init", "--types", "adr", "--dry-run"]);
+    assert_eq!(code, Some(0), "{report}");
+    let notices = report["notices"].to_string();
+    assert!(notices.contains("nothing to change"), "{notices}");
+    assert!(!notices.contains("refused"), "{notices}");
+}
+
+/// The steps of `adopt.md`: what was adopted only warns, so there is nothing to
+/// waive, and the run says so.
+#[test]
+fn a_run_that_drafts_nothing_because_nothing_blocks_says_so() {
+    let dir = repo("warn-only");
+    write(dir.path(), "docs/adr/ADR-1-x.md", BROKEN);
+    common::git(&dir, &["add", "-A"]);
+    run(dir.path(), &["init"]);
+    run(dir.path(), &["init", "--types", "waiver"]);
+    common::git(&dir, &["add", "-A"]);
+
+    let rule = "filename.title-consistency";
+    let notice = |args: &[&str]| {
+        let args = [&["waive", "--from-report"], args].concat();
+        let (code, report) = run(dir.path(), &args);
+        assert_eq!(code, Some(0), "{report}");
+        let found = report["notices"].as_array().and_then(|all| {
+            all.iter()
+                .find(|n| n["subject"] == "waive.below-fail-on")
+                .cloned()
+        });
+        (found, report)
+    };
+    let (found, report) = notice(&[]);
+    assert_eq!(report["drafts"], json!([]));
+    let found = found.unwrap_or_else(|| panic!("no notice: {report}"));
+    let message = found["message"].as_str().unwrap();
+    for needle in [rule, "`error`", "fail_on: warning"] {
+        assert!(message.contains(needle), "{message}");
+    }
+    assert!(found["detail"]["rules"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(rule)));
+    assert!(notice(&["--rule", rule]).0.is_some());
+    assert!(
+        notice(&["--rule", "header.required-fields"]).0.is_none(),
+        "a filter that leaves no finding has nothing to explain"
+    );
+
+    let level = format!("{rule}: ");
+    let raised = config(dir.path()).replace(&format!("{level}warn"), &format!("{level}error"));
+    std::fs::write(dir.path().join(".urzua/config.yaml"), raised).unwrap();
+    let (found, report) = notice(&[]);
+    assert_eq!(report["drafts"].as_array().unwrap().len(), 1, "{report}");
+    assert!(found.is_none(), "{report}");
+}

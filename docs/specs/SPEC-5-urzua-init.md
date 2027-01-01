@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.42'
+Version: '0.43'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:8fcc86776c9b45d65c10260eae65cd89dc83e85cc2b86ada2e0552ae54770d73, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:6cfefe18595d2da81e5c66f78986c49e8a0b236966fa3551aa802085da970122, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:bc5e84f1684cf6b86c0869e2505bd0d41a1e0d74768b67a41402d940d43d027e
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:4ae4c8fb4dec4e7754cfdc043c6c4b2e1b35e30259ef9fee3fc0409ce44afc1c, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:3740ccf392e5891b2824980cb23c57ccec9dd0fe1bf835f0b6ffdad92773e2db, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:bc5e84f1684cf6b86c0869e2505bd0d41a1e0d74768b67a41402d940d43d027e
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -151,7 +151,13 @@ plan and writes nothing, and its `config_yaml` is byte-identical to the file a r
 **Re-running.** A run whose `--types` and `--dir` would write exactly the config that exists is a no-op
 that exits 0 with `written: false` (missing templates are still written), whichever of the two levels above the
 config was written with. Any other run against an existing config that declares a selected type is refused, exit 2,
-as in adopt.
+as in adopt. The refusal names the types already declared and, when only some of the selection are, the command that
+adds the rest, as its `next_action`; for a config that cannot be read or does not load, in adopt too, it gives that
+error. It never advises removing the config. A dry run there exits 0 and carries the refusal in its notice.
+
+**Checked before written.** In both greenfield and "Adding a type" below, the config, each template and each
+directory are checked before the first is written: inside the repository (a config named with `--config` excepted),
+no dangling link, a config that is not read-only, and no file where a directory goes. A dry run makes the same checks.
 
 **Adding a type.** A run against a config that loads and declares none of the selected types adds them to it
 (`MILE-442`), which is how an adopted repository gets its `waiver` type. Each type is inserted as the last entry of
@@ -165,7 +171,7 @@ exit 2, with the config untouched, no template written and the entry to paste in
 - the type needs a `relation_pairs` entry (`adr`, `rfc`, `prd`, `milestone`);
 - the type is a suppression type and the config has one;
 - `record_types` or `rules` is written on one line (flow style);
-- a path gate under `authority` covers the config, the template or the type's directory;
+- a path gate under `authority` covers the config, the template or the type's directory, judged on the file it writes;
 - the result would not load.
 
 **Unclassified files.** A record-shaped, non-hidden file outside every selected type's directory is
@@ -512,3 +518,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` b29baddd7358 -> dffd900add20, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 597d1536a50a -> 887da5aa4ee2. Reason: commands/init.rs: the folder of the configuration is made by a helper that notes the one above it for the folder sync (BUG-328); what init writes is unchanged; commands/init_greenfield.rs: the folders it makes are noted for the folder sync (BUG-328); what init writes is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.42`. A built-in `waiver` profile; `--types` adds a type to a config that declares none of those named; adopt proposes `statuses.values` from the records and reports what it did not propose; greenfield with no record writes the rules that find a broken record as `error`; a `no-waiver-type` notice. **Why:** `MILE-442`: a newcomer's first waiver, first gate and first broken record each met a refusal or passed unseen. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` dffd900add20 -> 8fcc86776c9b, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 887da5aa4ee2 -> 6cfefe18595d, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` f59724174249 -> bc5e84f1684c. Reason: init.rs: a proposed type carries the statuses its records state, adopt writes them as statuses.values, and a notice says when no waiver type was written; header shape, prefixes, sections and JSON output are unchanged; init_greenfield.rs: a waiver profile, error levels for the rules that find a broken record when no record exists, and types added to a configuration that declares none of them; the other profiles' types are written as before; init_greenfield_integration.rs: the blank Deciders and Owner of a fresh draft now fail check until filled, and the sequence rules are asserted at their new levels. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.43`. Every file is checked before the first is written; a refusal over an existing config names the types already declared, or why it does not load, and never advises removing it; `init` judges the gate on the file it writes. **Why:** `MILE-442`, the review of pull request 967: a refused run left a template and a directory behind, and the old message led a newcomer to delete a good config. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 8fcc86776c9b -> 4ae4c8fb4dec, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 6cfefe18595d -> 3740ccf392e5. Reason: init.rs: the refusal over an existing configuration says what is wrong and no longer advises removing it, and a check for whether the configuration can be written is added; what init writes is unchanged; init_greenfield.rs: every file is checked before the first is written, and the refusal over an existing configuration names the types already declared or the load error; the profiles and what is written are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -542,14 +542,7 @@ fn suppression_profile() -> &'static str {
 /// The command that adds the suppression type to the configuration at
 /// `config`, or the default one.
 pub(crate) fn suppression_argv(config: Option<&Path>) -> Vec<String> {
-    let mut argv: Vec<String> = ["urzua", "init", "--types", suppression_profile()]
-        .map(str::to_string)
-        .to_vec();
-    if let Some(path) = config {
-        argv.push("--config".to_string());
-        argv.push(path.to_string_lossy().to_string());
-    }
-    argv
+    crate::commands::init_add::add_argv(suppression_profile(), config)
 }
 
 /// Notice subject for a configuration `init` leaves with no suppression type.
@@ -1090,6 +1083,10 @@ pub(crate) struct TemplateOutcome {
     state: &'static str,
 }
 
+pub(crate) fn template_path(p: &Profile) -> PathBuf {
+    Path::new(".urzua/templates").join(format!("{}.md", p.name))
+}
+
 pub(crate) fn write_templates(
     repo_root: &Path,
     profiles: &[&'static Profile],
@@ -1097,7 +1094,7 @@ pub(crate) fn write_templates(
 ) -> Result<Vec<TemplateOutcome>, String> {
     let mut out = Vec::new();
     for p in profiles {
-        let rel = PathBuf::from(".urzua/templates").join(format!("{}.md", p.name));
+        let rel = template_path(p);
         let full = repo_root.join(&rel);
         let state = if full.exists() {
             "kept"
@@ -1168,6 +1165,59 @@ pub(crate) fn write_directories(
     Ok(out)
 }
 
+/// Why one of the files this run writes cannot be written, asked before the
+/// first is.
+pub(crate) fn all_writable(
+    ctx: &InitContext,
+    layouts: &[(&'static Profile, PathBuf)],
+    config: bool,
+) -> Result<(), String> {
+    if config {
+        crate::commands::init::config_writable(ctx)?;
+    }
+    for (p, dir) in layouts {
+        let template = template_path(p);
+        if !ctx.repo_root.join(&template).exists() {
+            urzua_io::confine_to_root(ctx.repo_root, &template)?;
+        }
+        let full = ctx.repo_root.join(dir);
+        if full.is_dir() {
+            continue;
+        }
+        if full.exists() {
+            return Err(format!("{} is not a directory", full.display()));
+        }
+        urzua_io::confine_to_root(ctx.repo_root, dir)?;
+    }
+    Ok(())
+}
+
+/// What greenfield says of the configuration that exists, or why it refuses.
+fn beside_existing(
+    ctx: &InitContext,
+    profiles: &[&Profile],
+    dir: Option<&Path>,
+    same: [&str; 2],
+) -> Result<Notice, Box<CouldNotRun>> {
+    let shown = ctx.config_path.display();
+    let existing = std::fs::read_to_string(ctx.config_path).ok();
+    if existing.is_some_and(|text| same.contains(&text.as_str())) {
+        return Ok(Notice::new(
+            NoticeSeverity::Info,
+            NOTICE_INIT_SCAN,
+            format!("{shown} already holds exactly this configuration; nothing to change"),
+        ));
+    }
+    let refused = crate::commands::init_add::left_as_it_is(ctx, profiles, dir);
+    if !ctx.dry_run {
+        return Err(Box::new(refused));
+    }
+    Ok(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN, format!(
+        "{shown} already exists; this dry run shows what greenfield would write and nothing was written. Without --dry-run this is refused: {}",
+        refused.error
+    )))
+}
+
 /// Greenfield mode. Writes the templates (never over an existing one), then the
 /// config whole or not at all. An existing config is a no-op only when this
 /// selection would write exactly it; one that declares none of the selected
@@ -1213,30 +1263,15 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
     notices.push(own_output_notice());
     notices.extend(no_suppression_notice(ctx, &config));
 
-    let mut written = !ctx.dry_run;
     if ctx.config_exists {
-        let existing = std::fs::read_to_string(ctx.config_path).unwrap_or_default();
-        if ctx.dry_run {
-            notices.push(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN.to_string(), format!(
-                "{} already exists; this dry run shows what greenfield would write and nothing was written",
-                ctx.config_path.display()
-            )));
-        } else if existing == rendered || existing == other {
-            notices.push(Notice::new(
-                NoticeSeverity::Info,
-                NOTICE_INIT_SCAN.to_string(),
-                format!(
-                    "{} already holds exactly this configuration; nothing to change",
-                    ctx.config_path.display()
-                ),
-            ));
-            written = false;
-        } else {
-            return emit(&CouldNotRun::new(FailureKind::Environment, format!(
-                "{} already exists and differs from what --types would write -- refusing to overwrite. Edit it directly, or remove it to re-run init.",
-                ctx.config_path.display()
-            )));
+        match beside_existing(ctx, &profiles, dir, [&rendered, &other]) {
+            Ok(notice) => notices.push(notice),
+            Err(refused) => return emit(&*refused),
         }
+    }
+    let written = !ctx.dry_run && !ctx.config_exists;
+    if let Err(why) = all_writable(ctx, &layouts, !ctx.config_exists) {
+        return emit(&CouldNotRun::new(FailureKind::Environment, why));
     }
 
     let templates = match write_templates(ctx.repo_root, &profiles, ctx.dry_run) {

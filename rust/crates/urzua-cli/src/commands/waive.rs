@@ -7,14 +7,15 @@
 //! and lives in `urzua_core::waive`; the numbering and the scaffold are the
 //! ones `urzua new` uses. Each function stays under 100 lines.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::RecordTypeConfig;
 use urzua_core::report::FailingAs;
 use urzua_core::report::{
-    CouldNotRun, Failure, Notice, NoticeSeverity, ReportStatus, WaiveDraft, WaiveFindings,
-    WaiveReport, WaiveStatus,
+    CouldNotRun, DetailValue, Failure, Notice, NoticeSeverity, ReportStatus, WaiveDraft,
+    WaiveFindings, WaiveReport, WaiveStatus,
 };
 use urzua_core::waive::{self, Filters, Group, Narrowing, PendingChoice, SkipReason};
 use urzua_core::waiver::SuppressionType;
@@ -31,6 +32,8 @@ const RULE_FIELD: &str = "Rule";
 const SCOPE_FIELD: &str = "Scope";
 /// Notice subject for a waiver type that lists neither `Variant` nor `Key-path`.
 const NOTICE_NARROWING: &str = "waive.narrowing";
+/// Notice subject for a run that drafts nothing while warnings are open.
+const NOTICE_BELOW_FAIL_ON: &str = "waive.below-fail-on";
 
 /// The `urzua waive` command line.
 #[derive(clap::Args)]
@@ -136,6 +139,9 @@ fn execute_with(
         }
         drafts = built.into_iter().map(|b| b.draft).collect();
     }
+    if drafts.is_empty() {
+        notices.extend(below_fail_on(&plan.below));
+    }
     let status = status_of(error.as_deref(), &drafts);
     let error_kind = (status == WaiveStatus::NotRun && error.is_some())
         .then_some(urzua_core::report::FailureKind::Environment);
@@ -151,6 +157,32 @@ fn execute_with(
         error_kind,
         notices,
     })
+}
+
+/// Says that what the run passed over does not block, so that an empty list of
+/// drafts is not read as an empty report.
+fn below_fail_on(below: &BTreeMap<String, usize>) -> Option<Notice> {
+    if below.is_empty() {
+        return None;
+    }
+    let total: usize = below.values().sum();
+    let by_rule: Vec<String> = below.iter().map(|(r, n)| format!("{r} ({n})")).collect();
+    let mut notice = Notice::new(
+        NoticeSeverity::Info,
+        NOTICE_BELOW_FAIL_ON,
+        format!(
+            "{total} warning(s) were not drafted for, because a warning does not block under `fail_on: error` and needs no waiver: {}. To hold a rule and waive what it finds today, set it to `error` under `rules`, or set `fail_on: warning` to hold every rule at `warn`, then run this again",
+            by_rule.join(", ")
+        ),
+    );
+    notice.detail = Some(BTreeMap::from([
+        ("count".to_string(), DetailValue::Text(total.to_string())),
+        (
+            "rules".to_string(),
+            DetailValue::List(below.keys().cloned().collect()),
+        ),
+    ]));
+    Some(notice)
 }
 
 /// `partial-failure` when an `--apply` failed after writing some drafts, `not-run`

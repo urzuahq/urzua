@@ -1367,6 +1367,22 @@ fn propose_record_types(
     Ok((proposed, notices))
 }
 
+/// Why the configuration cannot be written. Only the default location is
+/// confined to the repository.
+pub(crate) fn config_writable(ctx: &InitContext) -> Result<(), String> {
+    if !ctx.explicit_config {
+        urzua_io::confine_to_root(ctx.repo_root, ctx.config_path)?;
+    }
+    let shown = ctx.config_path.display();
+    match std::fs::metadata(ctx.config_path) {
+        Ok(meta) if meta.permissions().readonly() => Err(format!("{shown} is read-only")),
+        Err(e) if crate::repo_path::is_link(ctx.config_path) => Err(format!(
+            "{shown} is a symlink whose target cannot be read: {e}"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Writes the adopted config, creating its directory. Only the default
 /// location is confined to the repository.
 pub(crate) fn write_config(
@@ -1434,8 +1450,9 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
     // since a re-run that would write the same config is a no-op.
     if config_exists && !dry_run && args.types.is_empty() {
         return emit(&CouldNotRun::new(FailureKind::Environment, format!(
-            "{} already exists -- refusing to overwrite. Edit it directly, or remove it to re-run adopt.",
-            config_path.display()
+            "{}, and init without --types writes only a new configuration, so it was left as it is. Edit it directly, or add a type it does not declare with `urzua init --types <type>`; `urzua init --dry-run` shows what would be proposed for the records here today",
+            crate::commands::init_add::load_error(&config_path)
+                .unwrap_or_else(|| format!("{} already exists", config_path.display()))
         )));
     }
 

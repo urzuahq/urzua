@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::Config;
+use urzua_core::harness::{limits::SYMLINK_HOPS, Limits};
 use urzua_core::report::{
     CouldNotRun, DetailValue, FailureKind, Notice, NoticeSeverity, ReportStatus,
 };
@@ -16,11 +17,12 @@ use crate::commands::init::{
     proposed_rules_mapping, InitContext, InitReport, ProposedRecordType, NOTICE_INIT_SCAN,
 };
 use crate::commands::init_greenfield::{
-    declared, governs_no_record, no_suppression_notice, raise_defect_rules, sequencing_config,
-    supersession_pair, type_mapping, unclassified_notice, write_directories, write_templates,
-    Profile,
+    all_writable, declared, governs_no_record, no_suppression_notice, raise_defect_rules,
+    sequencing_config, supersession_pair, template_path, type_mapping, unclassified_notice,
+    write_directories, write_templates, Profile,
 };
 use crate::emit;
+use crate::repo_path;
 
 type Layouts = [(&'static Profile, PathBuf)];
 
@@ -41,6 +43,78 @@ pub(crate) fn existing_without(ctx: &InitContext, profiles: &[&Profile]) -> Opti
         .iter()
         .any(|p| config.record_types.contains_key(p.name)))
     .then_some(Existing { text, config })
+}
+
+/// Why the configuration at `path` cannot be read or does not load.
+pub(crate) fn load_error(path: &Path) -> Option<String> {
+    let shown = path.display();
+    match std::fs::read_to_string(path) {
+        Err(e) => Some(format!("{shown} could not be read: {e}")),
+        Ok(text) => urzua_core::config::parse(&text)
+            .err()
+            .map(|e| format!("{shown} does not load: {e}")),
+    }
+}
+
+/// Why `--types` changes nothing in the configuration that exists, and what to
+/// do: it cannot be read, or declares some of `profiles`.
+pub(crate) fn left_as_it_is(
+    ctx: &InitContext,
+    profiles: &[&Profile],
+    dir: Option<&Path>,
+) -> CouldNotRun {
+    if let Some(why) = load_error(ctx.config_path) {
+        return CouldNotRun::new(
+            FailureKind::Config,
+            format!("{why}. It was left as it is; correct the file, then run this again"),
+        );
+    }
+    let config = std::fs::read_to_string(ctx.config_path)
+        .ok()
+        .and_then(|text| urzua_core::config::parse(&text).ok());
+    let (held, missing): (Vec<&str>, Vec<&str>) =
+        profiles.iter().map(|p| p.name).partition(|name| {
+            config
+                .as_ref()
+                .is_some_and(|c| c.record_types.contains_key(*name))
+        });
+    let why = format!(
+        "{} already declares the type(s) {}, and init never changes a type that is declared, so it was left as it is. To change one, edit its entry under `record_types`",
+        ctx.config_path.display(),
+        held.join(", "),
+    );
+    if missing.is_empty() {
+        return CouldNotRun::new(FailureKind::Environment, why);
+    }
+    let mut argv = add_argv(
+        &missing.join(","),
+        ctx.explicit_config.then_some(ctx.config_path),
+    );
+    if let Some(dir) = dir {
+        argv.extend(["--dir".to_string(), dir.to_string_lossy().to_string()]);
+    }
+    let command = urzua_core::report::shell_command(&argv);
+    CouldNotRun::new(
+        FailureKind::Environment,
+        format!("{why}; to add the other(s), run `{command}`"),
+    )
+    .with_next_action(
+        argv,
+        "adds only the types the configuration does not declare",
+    )
+}
+
+/// The command that adds `types` to the configuration at `config`, or the
+/// default one.
+pub(crate) fn add_argv(types: &str, config: Option<&Path>) -> Vec<String> {
+    let mut argv: Vec<String> = ["urzua", "init", "--types", types]
+        .map(str::to_string)
+        .to_vec();
+    if let Some(path) = config {
+        argv.push("--config".to_string());
+        argv.push(path.to_string_lossy().to_string());
+    }
+    argv
 }
 
 /// The file with the types and rules inserted, and what was inserted.
@@ -148,16 +222,29 @@ fn refusal(ctx: &InitContext, existing: &Existing, layouts: &Layouts) -> Option<
             ));
         }
     }
-    let written =
-        std::iter::once(ctx.relative_config_path()).chain(layouts.iter().flat_map(|(p, dir)| {
-            [
-                Path::new(".urzua/templates").join(format!("{}.md", p.name)),
-                dir.join(".gitkeep"),
-            ]
-        }));
-    written.into_iter().find_map(|rel| {
-        urzua_core::authority::path_gate_refusal(existing.config.authority.as_ref(), &rel, None)
-    })
+    let in_repo = layouts
+        .iter()
+        .flat_map(|(p, dir)| [template_path(p), dir.join(".gitkeep")])
+        .map(|rel| ctx.repo_root.join(rel));
+    let authority = existing.config.authority.as_ref();
+    std::iter::once(ctx.config_path.to_path_buf())
+        .chain(in_repo)
+        .flat_map(|path| names_written(ctx.repo_root, &path))
+        .find_map(|rel| urzua_core::authority::path_gate_refusal(authority, &rel, None))
+        .or_else(|| all_writable(ctx, layouts, true).err())
+}
+
+/// The names a gate is asked about for a write to `path`: as given, and as the
+/// file its links lead to, whether or not that exists yet.
+fn names_written(root: &Path, path: &Path) -> Vec<PathBuf> {
+    let mut names = repo_path::names(root, path);
+    let hops = Limits::default().get_usize(SYMLINK_HOPS);
+    let real = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| repo_path::follow(&cwd.join(path), hops))
+        .and_then(|real| repo_path::enter(root, &real));
+    names.extend(real.filter(|r| !names.contains(r)));
+    names
 }
 
 /// What a person pastes: each type's entry, and the pair it needs.

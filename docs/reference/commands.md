@@ -134,7 +134,8 @@ Where a config exists and declares none of the named types, `--types` adds them 
 judge only it are inserted, and every other line stays as it is (an `init-scan` notice lists both). `urzua init --types
 waiver` is how an adopted repository gets a type for [waivers](waivers-and-drift.md). It is refused, with the entry to
 paste, for a type that needs `relation_pairs` (`adr`, `rfc`, `prd`, `milestone`), for a config whose `record_types` or
-`rules` is written on one line, and where a path gate covers the config or a file it would write.
+`rules` is written on one line, and where a path gate covers the config or a file it would write. A file it cannot
+write is found before any is written.
 
 Otherwise both modes never overwrite an existing config (they report what exists and exit 2), except that a
 greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
@@ -387,7 +388,7 @@ more finding per draft saying it is not in effect, until they do. The command re
 
 Output: `status` (`ok`, `partial-failure` or `not-run`), `mode`, `pending_value`, `pending_source`,
 `drafts` (each with `path`, `stable_id`, `rule`, `scope`, `findings` and `written`; `stable_id` is
-`null` in a preview), `skipped`, `unmatched_filters` and `notices` (when present: the identity used in place of `--by`, and what numbering reported; nothing is written to stderr). A `skipped` entry is `{rule, file, reason}`
+`null` in a preview), `skipped`, `unmatched_filters` and `notices` (when present: the identity used in place of `--by`, what numbering reported, and `waive.below-fail-on`, which counts by rule the warnings that got no draft because they do not block, when nothing was drafted; nothing is written to stderr). A `skipped` entry is `{rule, file, reason}`
 (plus `waiver` when one exists) for a finding that gets no draft; `reason` is one of
 `already-waived` (a waiver for the same rule and file exists and has not expired, but is not yet
 filled in), `expired`, `unwaivable`, `no-file`, `matches-nothing`, `waiver-record`,

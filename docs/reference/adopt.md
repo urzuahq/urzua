@@ -149,6 +149,11 @@ also writes a template and the `docs/waiver` directory. Then `urzua waive --from
 draft for you, and `urzua waive --from-report --apply` writes them as waiver records with a pending
 reason; each suppresses nothing until a person fills in the reason and the date.
 
+Straight after adopting, that command drafts nothing: `init` wrote every rule as `warn`, a warning does not block,
+and what does not block needs no waiver. It says so in a `waive.below-fail-on` notice that counts the warnings by
+rule. To hold a rule and waive what it finds today, set it to `error` under `rules` (or set `fail_on: warning` to
+hold every rule at `warn`), then run it again.
+
 ## 5. Give every record a stable ID
 
 A record's file name can change; its `Stable-Id` does not. To add one to every record that lacks it:
