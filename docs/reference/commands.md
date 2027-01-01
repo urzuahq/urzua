@@ -759,12 +759,12 @@ urzua harness update [--force] [--dry-run]
 urzua harness uninstall [--dry-run]
 urzua harness adapters
 urzua harness limits
-urzua harness run <edit | session-start | post-command>
-urzua harness hook <adapter> <edit | post-command | session-start>
+urzua harness run <edit | session-start | post-command | question | answer>
+urzua harness hook <adapter> <edit | post-command | session-start | question | answer>
 urzua harness record <new | finish | amend-finish | repin | reverify | done> ...
 ```
 
-Installs and runs the agent harness. `hook` is what the agent's hook command calls: it reads the agent's hook event on stdin and prints the agent's hook output. `record` holds the steps the generated drafting and lifecycle commands run; each step prints one JSON report and nothing on stderr: `status` (`not-run`, exit 2, when it refuses), the reports of the commands it ran in `reports`, and the lines for the pull request body in `pull_request_lines` (`SPEC-2`). See [the agent harness](agent-harness.md) for what each does.
+Installs and runs the agent harness. `hook` is what the agent's hook command calls: it reads the agent's hook event on stdin and prints the agent's hook output. `run` is one guardrail core without the adapter: a neutral request on stdin, a verdict on stdout; `question` and `answer` run before and after the question that asks a person to approve a gated move. `record` holds the steps the generated drafting and lifecycle commands run; each step prints one JSON report and nothing on stderr: `status` (`not-run`, exit 2, when it refuses), the reports of the commands it ran in `reports`, and the lines for the pull request body in `pull_request_lines` (`SPEC-2`). See [the agent harness](agent-harness.md) for what each does.
 
 ## hooks
 
