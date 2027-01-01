@@ -26,11 +26,16 @@ notice `pins-replaced-or-removed` leaves first pins out.
 
 **Proposed, to be decided before it is built:**
 
-1. A made-up hash is an error. The pinning tools hash the file as it is, so a pin that an edit adds or changes must match
-   the file at that moment: the editor hook can refuse it. In `check --base`, a pin added or changed since the base must
-   match the file at the head or at a commit of the branch; one that matches none is an error under
-   `diff.pin-changed-unattested`. A pin that was right and whose file changed later stays the warning it is. Where a
-   branch was squashed and the commit that matched is gone, the way out is a re-pin.
+1. A pin added or changed since the base must match the file, at the head or at a commit of the branch. One that matches
+   no version there is an error under `diff.pin-changed-unattested`, whatever the reason, and a re-pin clears it.
+   - It can hit a pin that was right: after a squash, after a rebase over a changed file, or where the file was touched
+     again before the first commit, the version it matched is gone. It cannot be told from a made-up one, so the message
+     says that the pin matches no version on the branch, and does not call it made up.
+   - A pin that matches an earlier commit of the branch, and whose file changed later, stays the warning it is.
+   - Where the history between the base and the head is cut, as in a checkout of depth 2 or 3 with the base fetched, a
+     missing match proves nothing. The rule asks for the full history and does not judge.
+   - The editor hook refuses a pin that an edit adds or changes and that does not match the file at that moment. It lets
+     the base's own pin be put back, also a stale one: that is the remedy `SPEC-2` gives for a changed hash.
 2. The copied row stays allowed, since no check can tell it from a real one without a signature. `check --base` lists
    first pins in its notice too, so a reviewer sees them.
 
@@ -41,7 +46,7 @@ made-up hashes with fitting rows, but the rule never reads the file, so nothing 
 
 ## References
 
-- `SPEC-2`, `diff.pin-changed-unattested` and `embodiment.pin-stale`; `BUG-333`, found beside it.
+- `SPEC-2`, `diff.pin-changed-unattested` and `embodiment.pin-stale`; `BUG-267`, the defect beside it.
 
 > **Revision log**
 >

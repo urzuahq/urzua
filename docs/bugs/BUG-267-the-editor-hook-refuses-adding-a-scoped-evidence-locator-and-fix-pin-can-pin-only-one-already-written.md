@@ -25,6 +25,23 @@ exists. Reproduced on 2026-12-09 with main's build by piping `MILE-254` with
 `urzua check --stdin-path`. The same locator without `#files_in_record_dir` gets no error, and
 written by a shell command, `urzua fix --pin --ids <record>` offers to pin it.
 
+All of this was reproduced again on 0.5.6 on 2027-01-01, with these additions, folded in from `BUG-333`:
+
+- A pin typed by hand is refused too, by `diff.pin-changed-unattested`, which names the same command. Run on the record as
+  it is on disk, the command answers "no unpinned locator of a category --pin pins (code, test)", since the refused edit
+  is not there.
+- Pinning the whole file and then moving the pin does not work: both commands report `applied`, and
+  `urzua check --base` refuses the result, in one commit or in two.
+- What does pass: evidence that names the whole file, pinned with `fix --pin`; or a scoped locator written from the
+  shell and then pinned, which teaches an agent to go round the hook.
+
+**What a fix has to do.** The next step a refusal names must work on the record as it is on disk.
+
+- `fix --pin` takes a locator to add and pins it in one step, and the hook's message names that. The hook stays as strict
+  as it is.
+- It keeps the checks `--pin --replace` has: no typed hash, no scope that matches nothing. Each needs a test.
+- On an open record the pin comes first and `Fixed` second, and the message says so: `Fixed` first is refused.
+
 ## Why nothing caught it
 
 The tests for each piece pass on their own: the scope-without-pin error, `fix --pin` on a record
@@ -41,3 +58,4 @@ commit.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-12-09 | Initial record, `Status: Open`. **Why:** found delivering `MILE-254` (pull request 720) and reproduced against main on 2026-12-09. | **structural** |
+> | 2027-01-01 | Took in what `BUG-333` adds: the typed pin, the two ways that pass, the pin-then-move way tried against the base, and what a fix has to do. **Why:** `BUG-333` was filed for the same defect; this record is the older one. | **substantive** |
