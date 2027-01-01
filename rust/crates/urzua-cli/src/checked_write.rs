@@ -1,17 +1,51 @@
 //! The one way a command writes a repository file for someone.
 //!
 //! [`Writer::check`] judges the path as named and the file its links lead to, and
-//! refuses a file outside the repository. Only it makes a [`Target`], and a
+//! refuses a file outside the repository or in a git directory. Besides the gates
+//! of the configuration a command runs under it asks those of the repository's
+//! default configuration ([`repository_gates`]). Only it makes a [`Target`], and a
 //! `Target` is the only thing here that writes, at the place that was judged.
 //! `tests/checked_writes_integration.rs` fails on a writer that goes round it.
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use urzua_core::authority::AuthorityDecl;
+use urzua_core::config::Config;
 use urzua_core::fix::Attestation;
 
-use crate::repo_path;
+use crate::discovery::default_config_path;
+use crate::{git_dir, repo_path};
+
+/// The repository's default configuration, whose gates bind a command that runs
+/// under another one too. `None` when it has none, and the reason when it does
+/// not load: what it gates is then unknown.
+fn repository_gates(root: &Path) -> Result<Option<Arc<Config>>, String> {
+    type Read = (String, Result<Arc<Config>, String>);
+    static LAST: Mutex<Option<Read>> = Mutex::new(None);
+    let path = default_config_path(root);
+    let unknown = |why: String| {
+        format!(
+            "refused: the repository's {} does not load, so which paths it gates is unknown: {why}",
+            repo_path::shown(root, &path).display()
+        )
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) if std::fs::symlink_metadata(&path).is_err() => return Ok(None),
+        Err(e) => return Err(unknown(e.to_string())),
+    };
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref().is_none_or(|(read, _)| *read != text) {
+        let parsed = urzua_core::config::parse(&text);
+        *last = Some((text, parsed.map(Arc::new).map_err(|e| e.to_string())));
+    }
+    match &last.as_ref().expect("just set").1 {
+        Ok(config) => Ok(Some(config.clone())),
+        Err(why) => Err(unknown(why.clone())),
+    }
+}
 
 /// Who writes, and the `authority` table that says whether they may.
 #[derive(Clone, Copy)]
@@ -46,12 +80,19 @@ impl<'a> Writer<'a> {
     /// The file `path` (absolute, or relative to the repository root) writes, or
     /// why it may not be written. It need not exist.
     pub(crate) fn check(&self, path: &Path) -> Result<Target, String> {
+        self.check_with(path, repository_gates(self.root)?.as_deref())
+    }
+
+    fn check_with(&self, path: &Path, default: Option<&Config>) -> Result<Target, String> {
         let named = self.root.join(path);
-        let mut names = repo_path::written_names(self.root, &named, repo_path::HOPS);
-        self.judge(&named, &names)?;
+        let names = repo_path::written_names(self.root, &named, repo_path::HOPS);
+        self.judge(&named, &names, default)?;
         let real = urzua_io::confine_to_root(self.root, &named)?;
-        names = vec![self.below_root(&real)?];
-        self.judge(&named, &names)?;
+        self.judge(&named, &[self.below_root(&real)?], default)?;
+        // A worktree may itself be kept in the git directory of its repository.
+        if let Some(dir) = git_dir::holding(&real).filter(|dir| !self.root.starts_with(dir)) {
+            return Err(in_git_dir(&named, &dir));
+        }
         Ok(Target {
             place: Place::Repository(self.root.to_path_buf()),
             named,
@@ -59,19 +100,81 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// [`Writer::check`] for the configuration file a caller names, relative to
-    /// the working directory: it may be their own file outside the repository,
-    /// but not one that a link of the repository leads out to.
+    /// [`Writer::check`] for a file the caller names, relative to the working
+    /// directory: it may be their own file outside the repository, but not one
+    /// that a link of the repository leads out to.
+    pub(crate) fn check_named(&self, path: &Path) -> Result<Target, String> {
+        self.callers_own(path)
+            .unwrap_or_else(|| self.check(&repo_path::absolute(path)))
+    }
+
+    /// [`Writer::check_named`] for a configuration file. The default one may be
+    /// written although it does not load: the command that rewrites it read its
+    /// gates from the text it writes.
     pub(crate) fn check_config(&self, path: &Path) -> Result<Target, String> {
-        let named = repo_path::absolute(path);
-        match repo_path::callers_own(self.root, &named) {
-            Some(real) => Ok(Target {
-                place: Place::CallersOwn(self.root.to_path_buf()),
-                named,
-                real,
-            }),
-            None => self.check(&named),
+        if let Some(own) = self.callers_own(path) {
+            return own;
         }
+        let named = repo_path::absolute(path);
+        let real = |p: &Path| p.canonicalize().ok();
+        let is_default =
+            real(&named).is_some_and(|r| Some(r) == real(&default_config_path(self.root)));
+        match repository_gates(self.root) {
+            Err(_) if is_default => self.check_with(&named, None),
+            gates => self.check_with(&named, gates?.as_deref()),
+        }
+    }
+
+    /// [`Writer::check`] for a page in urzua's own folder, which no link of the
+    /// repository leads anywhere else.
+    pub(crate) fn check_own(&self, rel: &Path) -> Result<Target, String> {
+        urzua_io::own_file(self.root, rel)?;
+        self.check(rel)
+    }
+
+    fn callers_own(&self, path: &Path) -> Option<Result<Target, String>> {
+        let named = repo_path::absolute(path);
+        let real = repo_path::callers_own(self.root, &named)?;
+        if real
+            .file_name()
+            .is_some_and(|n| git_dir::names_git(Path::new(n)))
+        {
+            return Some(Err(in_git_dir(&named, &real)));
+        }
+        if let Some(dir) = git_dir::holding(&real) {
+            return Some(Err(in_git_dir(&named, &dir)));
+        }
+        Some(Ok(Target {
+            place: Place::CallersOwn(self.root.to_path_buf()),
+            named,
+            real,
+        }))
+    }
+
+    /// Whether the record at `rel` may be moved to `status` under the default
+    /// configuration, whose own record type for that path says so.
+    pub(crate) fn check_status(&self, rel: &Path, status: &str) -> Result<(), String> {
+        let Some(default) = repository_gates(self.root)? else {
+            return Ok(());
+        };
+        default
+            .record_types
+            .iter()
+            .filter(|(_, t)| crate::discovery::type_governs(t, rel))
+            .find_map(|(name, _)| {
+                urzua_core::authority::status_gate_refusal(
+                    default.authority.as_ref(),
+                    (name, status),
+                    self.attestation,
+                )
+            })
+            .map_or(Ok(()), |why| Err(self.of_default(why)))
+    }
+
+    fn of_default(&self, why: String) -> String {
+        let path = default_config_path(self.root);
+        let shown = repo_path::shown(self.root, &path);
+        format!("{why} (a gate of the repository's {})", shown.display())
     }
 
     /// [`Writer::check`] for a path that is renamed from or to. A rename changes
@@ -82,19 +185,37 @@ impl<'a> Writer<'a> {
         let at = target.named.parent().zip(target.named.file_name());
         let (folder, name) = at.ok_or_else(|| format!("{} names no file", path.display()))?;
         let entry = urzua_io::confine_to_root(self.root, folder)?.join(name);
-        self.judge(&target.named, &[self.below_root(&entry)?])?;
+        let default = repository_gates(self.root)?;
+        self.judge(
+            &target.named,
+            &[self.below_root(&entry)?],
+            default.as_deref(),
+        )?;
         Ok(Entry(entry))
     }
 
-    fn judge(&self, named: &Path, names: &[PathBuf]) -> Result<(), String> {
+    fn judge(
+        &self,
+        named: &Path,
+        names: &[PathBuf],
+        default: Option<&Config>,
+    ) -> Result<(), String> {
         let shown = repo_path::shown(self.root, named);
-        let refusal = |at: &PathBuf| {
-            let why =
-                urzua_core::authority::path_gate_refusal(self.authority, at, self.attestation)?;
+        if let Some(at) = names.iter().find(|at| git_dir::names_git(at)) {
+            return Err(in_git_dir(&shown, at));
+        }
+        let gated = |authority, at: &PathBuf| {
+            let why = urzua_core::authority::path_gate_refusal(authority, at, self.attestation)?;
             Some(if *at == shown {
                 why
             } else {
                 format!("{why}; '{}' leads to that file", shown.display())
+            })
+        };
+        let refusal = |at: &PathBuf| {
+            gated(self.authority, at).or_else(|| {
+                let why = gated(default?.authority.as_ref(), at)?;
+                Some(self.of_default(why))
             })
         };
         names.iter().find_map(refusal).map_or(Ok(()), Err)
@@ -105,6 +226,14 @@ impl<'a> Writer<'a> {
         let rel = real.strip_prefix(&root).map_err(|e| e.to_string())?;
         Ok(rel.to_path_buf())
     }
+}
+
+fn in_git_dir(named: &Path, at: &Path) -> String {
+    format!(
+        "refused: '{}' is inside the git directory ({}), where urzua writes no file for anyone",
+        named.display(),
+        at.display()
+    )
 }
 
 enum Place {
@@ -124,6 +253,11 @@ impl Target {
     /// Replaces the file, making the folders it needs.
     pub(crate) fn replace(&self, text: &str) -> io::Result<()> {
         self.still_there()?;
+        // A terminal, a pipe or `/dev/null` is written to, not replaced.
+        let special = |m: std::fs::Metadata| !m.is_file() && !m.is_dir();
+        if std::fs::metadata(&self.named).is_ok_and(special) {
+            return std::fs::write(&self.named, text);
+        }
         if let Some(folder) = self.real.parent() {
             urzua_io::create_folders(folder).map_err(|e| not_made(folder, &e))?;
         }

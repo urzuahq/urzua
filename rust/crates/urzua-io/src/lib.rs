@@ -1642,6 +1642,47 @@ pub fn confine_to_root(root: &Path, path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Where urzua keeps a file of its own (the lock, a cache, a snapshot, the
+/// override log) at `rel` below `root`. No link of the checkout says where that
+/// is, so a link on the way is refused. The `.urzua` folder itself may be a link
+/// to another place in the repository. The file need not exist.
+pub fn own_file(root: &Path, rel: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let folder = Path::new(".urzua");
+    let (base, below) = match rel.strip_prefix(folder) {
+        Ok(below) => (confine_to_root(root, folder)?, below),
+        Err(_) => (confine_to_root(root, Path::new(""))?, rel),
+    };
+    let mut at = base.clone();
+    for part in below.components() {
+        match part {
+            Component::Normal(name) => at.push(name),
+            Component::CurDir => continue,
+            Component::ParentDir if at != base => {
+                at.pop();
+            }
+            _ => return Err(format!("{} leads out of the repository", rel.display())),
+        }
+        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is a symbolic link, and urzua writes no file of its own through one; remove the link",
+                at.display()
+            ));
+        }
+    }
+    Ok(at)
+}
+
+/// Writes `text` to the [`own_file`] at `rel`, making the folders it needs.
+pub fn write_own(root: &Path, rel: &Path, text: &str) -> Result<(), String> {
+    let path = own_file(root, rel)?;
+    let said = |e: std::io::Error| format!("could not write {}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(said)?;
+    }
+    write_atomic_at(&path, text).map_err(said)
+}
+
 /// Replace `path` with `text` only once the whole text is on disk: written to a
 /// temporary file in the same directory, then renamed over the target. A write
 /// that fails (disk full) or a process killed part-way leaves the old file
@@ -1671,6 +1712,12 @@ pub fn write_atomic_at(target: &Path, text: &str) -> std::io::Result<()> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let temp = dir.join(lock::temporary_name(&name));
+    // `create_new`, and outside the clean-up below: a file already at that name
+    // is not this one's to fill or to remove.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
     let result = (|| {
         // A file made read-only on purpose stays unwritable: rename would
         // replace it regardless of its own mode.
@@ -1682,7 +1729,6 @@ pub fn write_atomic_at(target: &Path, text: &str) -> std::io::Result<()> {
                 ));
             }
         }
-        let mut file = std::fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
@@ -3249,6 +3295,25 @@ mod tests {
         fs::create_dir(&temp).unwrap();
         assert!(write_atomic(&path, "new\n").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "old\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_never_fills_a_temporary_file_it_did_not_make() {
+        let tmp = Scratch::new("urzua-io-atomic-temp");
+        fs::create_dir_all(&tmp).unwrap();
+        let (path, other) = (tmp.join("record.md"), tmp.join("other"));
+        fs::write(&path, "old\n").unwrap();
+        fs::write(&other, "other\n").unwrap();
+        let temp = tmp.join(lock::temporary_name("record.md"));
+        std::os::unix::fs::symlink(&other, &temp).unwrap();
+        assert!(write_atomic(&path, "new\n").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old\n");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "other\n");
+        assert!(
+            fs::symlink_metadata(&temp).is_ok(),
+            "it is not ours to remove"
+        );
     }
 
     #[cfg(unix)]

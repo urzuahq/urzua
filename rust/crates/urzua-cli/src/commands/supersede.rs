@@ -162,7 +162,7 @@ fn execute(
                     Writer::unattested(&session.repo_root, session.config.authority.as_ref());
                 let gate = supersede::gate_refusal(&session.config, &plan, None).or_else(|| {
                     let mut writes = plan.writes.iter();
-                    writes.find_map(|w| writer.check(&w.record).err())
+                    writes.find_map(|w| refused(writer, w))
                 });
                 report.gated = gate.is_some();
                 report.notices.extend(gate.map(gated_notice));
@@ -297,6 +297,14 @@ fn gated_notice(gate: String) -> Notice {
 
 /// `--apply`: both records' new text is computed and read back before either is
 /// written.
+/// Why the repository's gates keep `write` from being made.
+fn refused(writer: Writer<'_>, write: &supersede::Write) -> Option<String> {
+    let status = write.moves_to();
+    status
+        .and_then(|to| writer.check_status(&write.record, to).err())
+        .or_else(|| writer.check(&write.record).err())
+}
+
 struct Applying<'a> {
     session: &'a Session,
     attestation: &'a Attestation,
@@ -337,7 +345,7 @@ impl Applying<'_> {
         let writer = Writer::attested(root, config.authority.as_ref(), self.attestation);
         let refusal = supersede::gate_refusal(config, plan, Some(self.attestation)).or_else(|| {
             let mut writes = plan.writes.iter();
-            writes.find_map(|w| writer.check(&w.record).err())
+            writes.find_map(|w| refused(writer, w))
         });
         if let Some(why) = refusal {
             return Err(refuse_usage(format!("{why}; neither record is changed")));

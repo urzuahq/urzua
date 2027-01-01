@@ -51,7 +51,7 @@ impl FixLock {
     /// Takes the lock for `command`, one of [`COMMANDS`].
     pub fn acquire(repo_root: &Path, command: &'static str) -> Result<Self, String> {
         debug_assert!(COMMANDS.contains(&command), "{command}");
-        let dir = repo_root.join(".urzua/cache");
+        let dir = crate::own_file(repo_root, Path::new(".urzua/cache"))?;
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         let path = dir.join("fix.lock");

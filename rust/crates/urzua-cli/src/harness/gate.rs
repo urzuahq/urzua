@@ -101,7 +101,7 @@ pub(super) fn protected_gate<'a>(
 /// Unicode case folding, for comparing a path with a gate entry: each
 /// character upper-cased then lower-cased, which folds `\u{df}` to `ss`, a
 /// final sigma to sigma and the Kelvin sign to `k` as well as the ASCII letters.
-pub(super) fn fold_path(text: &str) -> String {
+pub(crate) fn fold_path(text: &str) -> String {
     text.chars()
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
@@ -228,7 +228,7 @@ fn owned_entry(config: &Config, rel: &Path) -> Option<String> {
     let folded = fold_path(&rel.to_string_lossy());
     // A `.git` anywhere on the path: a nested or linked worktree's pointer
     // file, or a git directory below the root.
-    if folded.split('/').any(|c| c == ".git") {
+    if crate::git_dir::names_git(rel) {
         return Some(".git".to_string());
     }
     engine_owned(config.override_log.as_deref())
@@ -251,32 +251,7 @@ pub(super) fn git_dir_denial(config: &Config, path: &Path) -> Option<Denial> {
 /// [`git_dir_denial`] whatever the configuration says; the caller has read
 /// that `protected-paths` is on.
 pub(super) fn git_dir_refusal(path: &Path) -> Option<Denial> {
-    let abs = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().ok()?.join(path)
-    };
-    // The nearest directory that exists, and the rest of the path below it.
-    let mut dir = abs.parent()?.to_path_buf();
-    while !dir.is_dir() {
-        dir = dir.parent()?.to_path_buf();
-    }
-    let rest = abs.strip_prefix(&dir).ok()?.to_path_buf();
-    let real = dir.canonicalize().ok()?.join(rest);
-    let out = urzua_io::git::GitRun::new()
-        .dash_c(&dir)
-        .args(["rev-parse", "--absolute-git-dir", "--git-common-dir"])
-        .discard_stderr()
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    let inside = text.lines().find_map(|line| {
-        let p = PathBuf::from(line);
-        let p = if p.is_absolute() { p } else { dir.join(p) };
-        let p = p.canonicalize().ok()?;
-        (real.starts_with(&p)).then_some(p)
-    })?;
+    let inside = crate::git_dir::holding(path)?;
     Some(Denial {
         gated_move: None,
         guardrail: "protected-paths",

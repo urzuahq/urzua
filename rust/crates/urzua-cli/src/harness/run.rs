@@ -278,11 +278,8 @@ fn git_dir_first(config: Option<&Path>, request: &Request) -> Option<Verdict> {
         return None;
     }
     request.paths.iter().find_map(|p| {
-        let in_tree =
-            crate::discovery::relative_to_root(&root, &absolute(&cwd, p)).is_ok_and(|rel| {
-                rel.components()
-                    .any(|c| gate::fold_path(&c.as_os_str().to_string_lossy()) == ".git")
-            });
+        let in_tree = crate::discovery::relative_to_root(&root, &absolute(&cwd, p))
+            .is_ok_and(|rel| crate::git_dir::names_git(&rel));
         if in_tree {
             return None;
         }
@@ -1876,7 +1873,7 @@ fn persist_override(
     reason: &str,
 ) -> Result<(), String> {
     use std::io::Write;
-    let path = root.join(log);
+    let path = urzua_io::own_file(root, Path::new(log))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

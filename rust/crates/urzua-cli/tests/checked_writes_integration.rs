@@ -464,6 +464,232 @@ fn init_writes_a_named_configuration_through_a_link_only_inside_the_repository()
     }
 }
 
+const LOOSE: &str = "loose.yaml";
+
+/// Gives the fixture a second configuration that declares no gate, and puts
+/// `gate` into its default one.
+fn with_a_loose_configuration(dir: &Path, gate: &[&str]) {
+    std::fs::copy(dir.join(CONFIG), dir.join(LOOSE)).unwrap();
+    if !gate.is_empty() {
+        common::gate_paths(dir, gate);
+    }
+}
+
+fn loose(args: &[&'static str]) -> Vec<&'static str> {
+    [&["--config", LOOSE], args].concat()
+}
+
+/// [`record_commands`], and the commands that make or regenerate a file.
+fn all_commands() -> Vec<Case> {
+    let made = ["index", "new", "waive"].map(|name| Case {
+        name,
+        args: args_of(name),
+        one: record(1, true, "Status: Accepted\n"),
+    });
+    record_commands().into_iter().chain(made).collect()
+}
+
+fn two_configurations(c: &Case, gate: &[&str]) -> common::TempDir {
+    let dir = repo(&c.one, &[]);
+    if c.name == "waive" {
+        let text = std::fs::read_to_string(dir.join(CONFIG)).unwrap();
+        let asks = text
+            .replacen("fields: [Status]", "fields: [Status, Owner]", 1)
+            .replace("Swap, Owner]", "Swap]");
+        std::fs::write(dir.join(CONFIG), asks).unwrap();
+    }
+    with_a_loose_configuration(&dir, gate);
+    dir
+}
+
+#[test]
+fn a_command_under_another_configuration_meets_the_gates_of_the_default_one() {
+    for c in all_commands() {
+        let dir = two_configurations(&c, &["docs"]);
+        commit(&dir);
+        let before = files(&dir);
+        let (code, out) = run(&dir, &loose(c.args));
+        assert_ne!(code, 0, "{}: {out}", c.name);
+        assert!(out.contains("path gate"), "{}: {out}", c.name);
+        assert!(out.contains(CONFIG), "{}: {out}", c.name);
+        assert_eq!(files(&dir), before, "{}", c.name);
+
+        for default in ["gates elsewhere", "no gates", "none"] {
+            let gate: &[&str] = match default {
+                "gates elsewhere" => &["elsewhere"],
+                _ => &[],
+            };
+            let dir = two_configurations(&c, gate);
+            if default == "none" {
+                std::fs::remove_file(dir.join(CONFIG)).unwrap();
+            }
+            commit(&dir);
+            let before = files(&dir);
+            let (code, out) = run(&dir, &loose(c.args));
+            assert_eq!(code, 0, "{}, {default}: {out}", c.name);
+            assert_ne!(files(&dir), before, "{}, {default}", c.name);
+        }
+    }
+}
+
+#[test]
+fn a_default_configuration_of_the_older_version_has_its_gates_read() {
+    for (gate, want) in [("docs", false), ("elsewhere", true)] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[]);
+        with_a_loose_configuration(&dir, &[]);
+        std::fs::write(dir.join(CONFIG), old_config(gate)).unwrap();
+        commit(&dir);
+        let (code, out) = run(&dir, &loose(&["index", "--apply"]));
+        assert_eq!(code == 0, want, "{gate}: {out}");
+        assert_eq!(out.contains("path gate"), !want, "{gate}: {out}");
+    }
+}
+
+#[test]
+fn a_default_configuration_that_does_not_load_refuses_a_write_under_another_one() {
+    for broken in [
+        "schema_version: 2\nrecord_types: [\n",
+        "schema_version: 99\n",
+    ] {
+        let outside = common::TempDir::new("urzua-checked-writes-out");
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[]);
+        with_a_loose_configuration(&dir, &[]);
+        std::fs::write(dir.join(CONFIG), broken).unwrap();
+        std::fs::write(dir.join("own.yaml"), old_config("elsewhere")).unwrap();
+        let own = outside.join("own.yaml");
+        std::fs::write(&own, old_config("elsewhere")).unwrap();
+        commit(&dir);
+        let before = files(&dir);
+        for args in [
+            &["--config", LOOSE, "index", "--apply"][..],
+            &["--config", "own.yaml", "migrate", "config"],
+            &["--config", "other.yaml", "init", "--types", "rfc"],
+        ] {
+            let (code, out) = run(&dir, args);
+            assert_ne!(code, 0, "{args:?}: {out}");
+            assert!(out.contains("does not load"), "{args:?}: {out}");
+            assert!(out.contains(CONFIG), "{args:?}: {out}");
+            assert_eq!(files(&dir), before, "{args:?}");
+        }
+        // A file that is no part of the repository is under none of its gates.
+        let args = ["--config", own.to_str().unwrap(), "migrate", "config"];
+        let (code, out) = run(&dir, &args);
+        assert_eq!(code, 0, "{out}");
+    }
+}
+
+/// Only its own file says what an older default configuration is upgraded to.
+#[test]
+fn migrate_config_still_upgrades_a_default_configuration() {
+    for (linked_to, named) in [(None, false), (Some(Path::new("shared")), true)] {
+        let (dir, real) = old_repo("elsewhere", linked_to);
+        let args: &[&str] = match named {
+            true => &["--config", CONFIG, "migrate", "config"],
+            false => &["migrate", "config"],
+        };
+        let (code, out) = run(&dir, args);
+        assert_eq!(code, 0, "{out}");
+        let text = std::fs::read_to_string(real).unwrap();
+        assert!(text.contains("schema_version: 2"), "{text}");
+    }
+}
+
+#[test]
+fn a_write_passes_both_configurations_gates_or_is_refused() {
+    let unpinned = "Status: Accepted\nEmbodiment: Not started\nRealized-by: code:src/a.rs\n";
+    for (who, actor, second_gate, want) in [
+        ("lead", "human", None, 0),
+        ("lead", "agent", None, 1),
+        ("other", "human", None, 1),
+        ("lead", "human", Some("other"), 1),
+        ("lead", "human", Some("lead"), 0),
+    ] {
+        let dir = repo(&record(1, true, unpinned), &[]);
+        with_a_loose_configuration(&dir, &["docs"]);
+        if let Some(login) = second_gate {
+            let gated = std::fs::read_to_string(dir.join(CONFIG)).unwrap();
+            let theirs = gated.replace("logins: [lead]", &format!("logins: [{login}]"));
+            std::fs::write(dir.join(LOOSE), theirs).unwrap();
+        }
+        commit(&dir);
+        let gh = common::gh_login_dir(who);
+        let out = common::urzua_as(&gh)
+            .args(loose(&["fix", "--apply", "--ids", ONE, "--actor", actor]))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let case = format!("{who} {actor} {second_gate:?}: {text}");
+        assert_eq!(out.status.code().unwrap(), want, "{case}");
+        assert_eq!(text.contains("path gate"), want == 1, "{case}");
+    }
+}
+
+#[test]
+fn a_gated_status_is_gated_under_another_configuration_too() {
+    for (actor, want) in [("agent", false), ("human", true)] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[]);
+        with_a_loose_configuration(&dir, &["elsewhere"]);
+        let text = std::fs::read_to_string(dir.join(CONFIG)).unwrap();
+        let gate = "  gates:\n    - {type: adr, to: [Superseded], by: leads}\n";
+        std::fs::write(dir.join(CONFIG), text.replace("  gates:\n", gate)).unwrap();
+        commit(&dir);
+        let before = files(&dir);
+        let gh = common::gh_login_dir("lead");
+        let args = ["supersede", "ADR-1", "--with", "ADR-2", "--apply"];
+        let out = common::urzua_as(&gh)
+            .args(loose(&args))
+            .args(["--actor", actor, "--reason", "the decision was replaced"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.success(), want, "{actor}: {text}");
+        assert_eq!(text.contains("status gate"), !want, "{actor}: {text}");
+        assert_eq!(files(&dir) == before, !want, "{actor}: {text}");
+    }
+}
+
+#[test]
+fn migrate_config_on_a_named_file_meets_the_default_configurations_gates() {
+    for (gate, who, want) in [
+        ("own.yaml", "other", 2),
+        ("own.yaml", "lead", 0),
+        ("elsewhere", "other", 0),
+    ] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[gate]);
+        let own = dir.join("own.yaml");
+        std::fs::write(&own, old_config("elsewhere")).unwrap();
+        commit(&dir);
+        let gh = common::gh_login_dir(who);
+        let out = common::urzua_as(&gh)
+            .args(["--config", "own.yaml", "migrate", "config"])
+            .args(["--actor", "human"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code().unwrap(), want, "{gate} {who}: {text}");
+        let migrated = std::fs::read_to_string(&own).unwrap();
+        assert_eq!(migrated.contains("schema_version: 2"), want == 0);
+    }
+}
+
+#[test]
+fn init_under_another_configuration_writes_all_it_makes_or_nothing() {
+    for (gate, want) in [("CODEOWNERS", 2), ("docs/rfc", 2), ("elsewhere", 0)] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[gate]);
+        commit(&dir);
+        let before = files(&dir);
+        let args = ["--config", "CODEOWNERS", "init", "--types", "rfc"];
+        let (code, out) = run(&dir, &args);
+        assert_eq!(code, want, "{gate}: {out}");
+        assert_eq!(out.contains("path gate"), want == 2, "{gate}: {out}");
+        assert_eq!(files(&dir) == before, want == 2, "{gate}: {out}");
+        assert_eq!(dir.join("docs/rfc").exists(), want == 0, "{gate}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The source scan: a command writes a repository file only through `checked_write`.
 // ---------------------------------------------------------------------------
@@ -483,6 +709,7 @@ const RAW: &[&str] = &[
     "File::options",
     "OpenOptions",
     "write_atomic",
+    "write_own",
     "path_gate_refusal",
 ];
 
@@ -510,14 +737,6 @@ const ALLOWED: &[(&str, &str)] = &[
     (
         "urzua-cli/src/commands/hooks.rs",
         "the hook installer, which refuses links itself",
-    ),
-    (
-        "urzua-cli/src/commands/board.rs",
-        "a page, to the file the caller names",
-    ),
-    (
-        "urzua-cli/src/commands/roadmap.rs",
-        "a page, to the file the caller names",
     ),
     ("urzua-cli/src/harness/mod.rs", "the harness installer"),
     (

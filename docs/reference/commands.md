@@ -65,8 +65,23 @@ file, or made a folder, is synced to disk. A folder that cannot be synced is nam
 (`detail.folders`): the change is in place and the exit code does not change, but a power cut soon after could undo it. On a
 file system that has no folder sync, as some network and shared ones, there is no warning and the same can happen.
 
-`new` and `waive` create their files without these steps, and `board` and `roadmap --format html` write their page straight into
-its file.
+`new` and `waive` create their files without these steps.
+
+### Where a command may write
+
+Every command that writes a file for you (`init`, `new`, `waive`, `fix`, `reverify`, `supersede`, `migrate`, `index`,
+`refs refresh`, `board` and `roadmap --format html`) asks the same questions first, of the path you name and of the file its
+links lead to:
+
+- **Does a path gate cover it?** The gates are those of the configuration the command runs under and, with
+  `--config <other>`, those of the repository's `.urzua/config.yaml` too: the write must pass both. A `.urzua/config.yaml`
+  that does not load refuses the write with the reason; repair it, or run `urzua migrate config` on it, first.
+- **Is it in the repository?** A link that leads out of it is refused. A file you name with `--config` or `--out` may be your
+  own file outside the repository, where no gate applies.
+- **Is it in a git directory?** Then it is refused, wherever that directory is.
+
+The files urzua keeps for itself (the lock, the files under `.urzua/cache` and the override log) are never written through a link: when
+`.urzua/cache` is one, the commands that need it say so and stop. Remove the link.
 
 ### When a command was stopped part way
 
@@ -128,6 +143,9 @@ fills in. `--dir` is the layout root for `--types` (default `docs`): each type l
 plain `init` refuses and names `init --types` as its next action; it never reads a terminal. An unknown or repeated type name, or `--dir` without `--types` when adopt would run,
 exits 2 and writes nothing. Greenfield creates each type directory with a `.gitkeep`. The `adr`, `rfc` and `prd` profiles
 declare the fields, the status and the rules [`supersede`](#supersede) needs.
+
+With `--config <path>` in a repository that has a `.urzua/config.yaml`, the path gates of that one cover each file `init`
+writes, and a gated one refuses the whole run (see [Where a command may write](#where-a-command-may-write)).
 
 Both modes never overwrite an existing config (they report what exists and exit 2), except that a
 greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
@@ -532,7 +550,8 @@ the critical path and the blocked records with what they wait on. A record whose
 before today while its status is not one its type declares `success` or `failure` is marked `past
 target`, by the same test as `schedule.past-target`. A repository with no pair gets a page that says so.
 Without `--serve` it writes `--out` (default `.urzua/cache/roadmap.html`) and prints `status`, `file`,
-`bytes`, `record_count` and `wave_count`. With `--serve` it listens on 127.0.0.1 as [`board --serve`](#board)
+`bytes`, `record_count` and `wave_count`. A page under a path gate of the repository, or of one `--repo` names, is refused
+(see [Where a command may write](#where-a-command-may-write)). With `--serve` it listens on 127.0.0.1 as [`board --serve`](#board)
 does (same `--port`, `--allowed-host`, `Host` check and re-read on every request, and `GET /stamp`) and
 answers `GET /` with the page; `/check` and `/record/<id>` are 404. `--out` and `--serve` without
 `--format html` are usage errors.
@@ -576,7 +595,8 @@ urzua board --prompt
 
 One HTML page of every record, laid out only from the configuration; see [the board](board.md). Without
 `--serve` it writes the file (default `.urzua/cache/board.html`) and prints `status`, `file`, `bytes`,
-`record_count`, `read` and any `notices`. With `--serve` it listens on 127.0.0.1 (a free port unless `--port` names one),
+`record_count`, `read` and any `notices`; a page under a path gate is refused (see [Where a command may
+write](#where-a-command-may-write)). With `--serve` it writes no file and listens on 127.0.0.1 (a free port unless `--port` names one),
 prints one JSON line with `listening`, `address` and `port`, and answers `GET` until interrupted (the page refreshes itself from `GET /stamp`; see [the board](board.md)). `--port`
 and `--allowed-host` (a `Host` name to answer besides `localhost` and `127.0.0.1`; others get 403) need `--serve`, and `--out` excludes it. The page is a file or a response, never stdout.
 `--prompt` writes no page: it prints `status` and `prompt`, the text to give a coding agent to build a custom view from `urzua export --format json`, written from this repository's configuration (its record types with their fields and statuses, and the keys the export carries); it excludes `--serve`, `--out`, `--port`, `--allowed-host` and `--ref`.
@@ -663,8 +683,9 @@ urzua migrate schema --report --field <name>
 - **`config`** rewrites the config from the previous schema version to the current one, in place,
   keeping comments, and reports every key it added, changed, renamed, moved or dropped. When the
   config is current it reports `outcome: nothing-to-do`. A version outside what this build reads is
-  refused. A config under a path gate of its own `authority` table is rewritten only with `--actor human`
-  and a `gh`-verified login in the gate's group.
+  refused. A config under a path gate of its own `authority` table, or of the repository's `.urzua/config.yaml`, is
+  rewritten only with `--actor human` and a `gh`-verified login in the gate's group. A `.urzua/config.yaml` that links
+  to a file outside the repository is refused: name that file with `--config` to upgrade it where it is.
 - **`schema --report`** previews which existing records lack a real value for `--field`, before the
   field is added to the config as required. `--assist-waivers` and `--apply` are not implemented.
 

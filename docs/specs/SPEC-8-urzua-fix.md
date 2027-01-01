@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.109'
+Version: '0.110'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:78e1a894fb575e054bac9f82d56ef32dd34247a102fdc7348eacc9a0a6c853e0, code:rust/crates/urzua-core/src/fix.rs@sha256:f01273111fd5624703f262336b67fcb55c4530c2a44bd63ab90f8c881b7e8a2b, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:2a1e705db7e947e9126642a0b9314abeb8fa9a53f7a0c9b594ed3370b13c92e0, code:rust/crates/urzua-core/src/fix.rs@sha256:f01273111fd5624703f262336b67fcb55c4530c2a44bd63ab90f8c881b7e8a2b, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -810,10 +810,29 @@ repository and a link whose target does not exist. A gate that covers either pla
 names both. A rename is judged at the places it renames from and to as well. The editor hook reads the same names of a
 path (`repo_path::written_names`). The command then writes at the place that was judged, and refuses when the path leads
 elsewhere by the time it writes. A file is replaced by a new one, so another name of the old file (a hard link) keeps the
-old text. The gates are those of the configuration the command runs under.
+old text.
 
-These write without that check: the hook and harness installers, `roadmap --html` and `board`, which write a page to the
-file the caller names, and the engine's own caches, locks, logs and scratch files. The test
+- **Whose gates.** Those of the configuration the command runs under, and those of the repository's default
+  configuration, `.urzua/config.yaml`, when it has one: with `--config <other>` a write passes both tables or is refused,
+  and one person in both groups passes both. A status gate of the default configuration holds the same way for `fix` and
+  `supersede`. A default configuration at the previous `schema_version` has its gates read. One that does not load makes
+  the command refuse a write in the repository, with the reason, since what it gates is unknown; only `migrate config` on
+  that file itself goes on. With no default configuration, only the configuration named counts.
+- **A page.** `board` and `roadmap --format html` write through the same check, to `--out` and to their default file, and
+  take no actor. `roadmap --repo` meets the gates of each repository it reads. `--serve` writes no file.
+- **The caller's own file.** A file named by `--config` or `--out` may be outside the repository, and no gate covers it
+  there, unless a link of the repository leads out to it; then it is refused.
+- **A git directory.** No command writes inside one for someone, in the repository or outside it: `.git` in any letter
+  case, a separate git directory, a submodule's or a bare repository's, and the `.git` file that points to one. The editor
+  hook asks the same question (`git_dir::holding`). A worktree kept inside its repository's git directory is written as any
+  other.
+- **urzua's own files.** The lock, the post-command state, the drafting snapshots and the pages under `.urzua/cache`, and
+  the override log, are never written through a link below the repository root: a command that needs the lock exits 2 and
+  names the link, an override that cannot be recorded is refused, and the post-command check says its state was not saved.
+  `.urzua` itself may be a link to another folder of the repository. No path gate is asked about these, the pages excepted.
+
+These write without the check: the hook and harness installers, the engine's caches and locks inside the git directory,
+and scratch files in a temporary folder. `export` and every other command that only prints write no file. The test
 `every_writer_goes_through_the_check_or_has_a_reason_not_to` holds the list, and fails on a source file that writes and is
 not on it.
 
@@ -1091,3 +1110,5 @@ asserted by test, not assumed by convention.
 > | 2027-01-01 | Bumped to `0.109`. States that a command judges the path gate on the file it writes, through one check shared by every command that writes a repository file, what `refs refresh` and `migrate config` do under a gate, and which writers the check does not cover. **Why:** one check decides where a command may write, and a test keeps every writer on it. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` b00ffb85e318 -> f01273111fd5. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 7c80cd64d478 -> 78e1a894fb57. Reason: commands/fix.rs: a repair and a re-pin are written through the shared check, which judges the path gate on the file written; what fix detects and writes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.110`. States whose gates a write meets (those of the configuration the command runs under and of the repository's default one), that pages go through the same check, that nothing is written inside a git directory, and how urzua keeps its own files. **Why:** a command judges the path gate on the file it writes, and one check holds the whole of that decision. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 2a1e705db7e9. Reason: commands/fix.rs: a repair that moves a status also meets the status gates of the repository's default configuration; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

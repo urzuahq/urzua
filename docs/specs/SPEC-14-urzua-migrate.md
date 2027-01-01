@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5EEDKBJSNGJHTYE0QZ
-Version: '0.33'
+Version: '0.34'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -180,7 +180,9 @@ would have, and writes nothing otherwise: a file the upgrade cannot make valid (
   `fix --apply` meets one (`SPEC-8`, "Path gates bind every command that writes for someone"): the file is rewritten only
   with `--actor human` and a `gh`-verified login in the gate's group. Otherwise the command exits 2, names the group and
   writes nothing. Without a gate over the file `--actor` changes nothing. The file may be the caller's own, outside the
-  repository, but one that a link of the repository leads out to is refused.
+  repository, but one that a link of the repository leads out to is refused, a `.urzua/config.yaml` that is such a link
+  included: upgrade the file where it is, by naming it with `--config`. A file named with `--config` inside the repository
+  also meets the gates of the repository's `.urzua/config.yaml`, and is refused when that one does not load.
 - **A config at `N`** is left alone: `outcome: "nothing-to-do"`, `changes: []`, exit 0. A second run
   after a rewrite is exactly this.
 - **A config outside `N-1` and `N`** is never read further. It is a could-not-run (exit 2) carrying the
@@ -321,3 +323,4 @@ path of a rename or a move; `value` is what an added or changed key now holds; `
 > | 2027-01-01 | Bumped to `0.33`. `migrate config` takes `--actor` and is judged by the path gates of the configuration it rewrites. **Why:** a command judges the path gate on the file it writes (`SPEC-8`). | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/migrate.rs` ac9fa7424643 -> 2efb9cae6b5f. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/migrate.rs` 1e0b99228cf4 -> c4e47c1b03a1, `rust/crates/urzua-cli/src/commands/migrate_filenames.rs` 3bf6db5174d3 -> cbea5ceb10b6. Reason: commands/migrate.rs: migrate ids and migrate config write through the shared check, and migrate config takes --actor; what the other operations do is unchanged; commands/migrate_filenames.rs: rewrites and renames go through the shared check, which judges the path gate on the file written; the plan and its order are unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.34`. States that a config named with `--config` inside the repository also meets the gates of the repository's default one, and how to upgrade a `.urzua/config.yaml` that links outside the repository. **Why:** a command judges the path gate on the file it writes (`SPEC-8`). | **substantive** |

@@ -15,7 +15,7 @@
 
 mod block;
 mod bundle;
-mod gate;
+pub(crate) mod gate;
 mod hook;
 pub(crate) use hook::pinned_git;
 pub(crate) use hook::ADAPTER_ENV;
