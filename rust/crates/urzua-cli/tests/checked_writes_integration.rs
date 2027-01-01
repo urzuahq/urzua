@@ -690,6 +690,218 @@ fn init_under_another_configuration_writes_all_it_makes_or_nothing() {
     }
 }
 
+/// Puts a status gate into the default configuration, beside a path gate that
+/// covers nothing the test writes.
+fn gate_status(dir: &Path, to: &str) {
+    common::gate_paths(dir, &["elsewhere"]);
+    let gate = format!("  gates:\n    - {{type: adr, to: [{to}], by: leads}}\n");
+    let text = std::fs::read_to_string(dir.join(CONFIG)).unwrap();
+    std::fs::write(dir.join(CONFIG), text.replace("  gates:\n", &gate)).unwrap();
+}
+
+/// Runs `args` as `lead`, once as an agent and once as a person, where a status
+/// gate of the default configuration names `to`.
+fn only_a_decider_passes(one: &str, to: &str, prepare: &dyn Fn(&Path), args: &[&str]) {
+    for (actor, want) in [("agent", false), ("human", true)] {
+        let dir = repo(one, &[]);
+        std::fs::copy(dir.join(CONFIG), dir.join(LOOSE)).unwrap();
+        gate_status(&dir, to);
+        prepare(&dir);
+        commit(&dir);
+        let before = files(&dir);
+        let gh = common::gh_login_dir("lead");
+        let out = common::urzua_as(&gh)
+            .args(["--config", LOOSE])
+            .args(args)
+            .args(["--actor", actor])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.success(), want, "{actor}: {text}");
+        assert_eq!(text.contains("status gate"), !want, "{actor}: {text}");
+        assert_eq!(files(&dir) == before, !want, "{actor}: {text}");
+    }
+}
+
+fn edit_loose(dir: &Path, from: &str, to: &str) {
+    let text = std::fs::read_to_string(dir.join(LOOSE)).unwrap();
+    assert!(text.contains(from), "{text}");
+    std::fs::write(dir.join(LOOSE), text.replacen(from, to, 1)).unwrap();
+}
+
+#[test]
+fn a_status_is_judged_by_the_type_that_governs_the_linked_file() {
+    let aliases = |dir: &Path| {
+        std::fs::create_dir(dir.join("alias")).unwrap();
+        for path in [ONE, TWO] {
+            let name = Path::new(path).file_name().unwrap();
+            symlink(Path::new("..").join(path), dir.join("alias").join(name)).unwrap();
+        }
+        edit_loose(dir, "dir: docs/adr\n", "dir: alias\n");
+    };
+    let why = ["--reason", "the decision was replaced"];
+    let args = ["supersede", "ADR-1", "--with", "ADR-2", "--apply"];
+    only_a_decider_passes(
+        &record(1, true, "Status: Accepted\n"),
+        "Superseded",
+        &aliases,
+        &[&args[..], &why].concat(),
+    );
+}
+
+#[test]
+fn a_status_is_read_from_the_field_the_default_configuration_names() {
+    let renamed = |dir: &Path| {
+        let fields = "relation_fields: {embodiment_state: Status, status: Owner, ";
+        edit_loose(dir, "relation_fields: {", fields);
+        edit_loose(
+            dir,
+            "record_types:\n",
+            "embodiment:\n  drift: Drifted\n  tiers:\n    - {state: Accepted, evidence: code, claims_built: true}\n  none: Proposed\nrecord_types:\n",
+        );
+    };
+    let pin = common_sha("fn a() {}\n");
+    let fields = format!("Status: Proposed\nRealized-by: code:src/a.rs@sha256:{pin}\n");
+    let args = ["fix", "--apply", "--ids", ONE];
+    only_a_decider_passes(&record(1, true, &fields), "Accepted", &renamed, &args);
+}
+
+fn common_sha(text: &str) -> String {
+    let dir = common::TempDir::new("urzua-checked-writes-sha");
+    std::fs::write(dir.join("f"), text).unwrap();
+    let out = std::process::Command::new("sha256sum")
+        .arg(dir.join("f"))
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap()[..64].to_string()
+}
+
+#[test]
+fn a_record_is_not_made_at_a_gated_status() {
+    for (to, want) in [("Accepted", false), ("Superseded", true)] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[]);
+        std::fs::copy(dir.join(CONFIG), dir.join(LOOSE)).unwrap();
+        gate_status(&dir, to);
+        edit_loose(&dir, "initial: [Proposed]", "initial: [Accepted]");
+        commit(&dir);
+        let before = files(&dir);
+        let (code, out) = run(&dir, &loose(&["new", "adr", "A thing"]));
+        assert_eq!(code == 0, want, "{to}: {out}");
+        assert_eq!(out.contains("status gate"), !want, "{to}: {out}");
+        assert_eq!(files(&dir) == before, !want, "{to}: {out}");
+    }
+}
+
+#[test]
+fn a_command_that_keeps_a_gated_status_passes_under_either_configuration() {
+    for c in record_commands() {
+        if c.name == "supersede" {
+            continue;
+        }
+        for config in [CONFIG, LOOSE] {
+            let dir = repo(&c.one, &[]);
+            std::fs::copy(dir.join(CONFIG), dir.join(LOOSE)).unwrap();
+            gate_status(&dir, "Accepted");
+            commit(&dir);
+            let args = [&["--config", config], c.args].concat();
+            let (code, out) = run(&dir, &args);
+            assert_eq!(code, 0, "{} under {config}: {out}", c.name);
+            assert_ne!(std::fs::read_to_string(dir.join(ONE)).unwrap(), c.one);
+        }
+    }
+}
+
+#[test]
+fn a_default_configuration_git_tracks_is_not_taken_for_none_when_it_is_gone() {
+    type Gone = fn(&Path);
+    let deleted: Gone = |d| std::fs::remove_file(d.join(CONFIG)).unwrap();
+    let staged: Gone = |d| common::git(d, &["rm", "-q", CONFIG]);
+    let folder: Gone = |d| std::fs::remove_dir_all(d.join(".urzua")).unwrap();
+    let only_in_the_index: Gone = |d| {
+        common::git(d, &["rm", "-q", "--cached", CONFIG]);
+        common::git(d, &["commit", "-q", "-m", "gone"]);
+        common::git(d, &["add", CONFIG]);
+        std::fs::remove_file(d.join(CONFIG)).unwrap();
+    };
+    let dangling: Gone = |d| {
+        std::fs::remove_dir_all(d.join(".urzua")).unwrap();
+        symlink("nowhere", d.join(".urzua")).unwrap();
+    };
+    let plain: Gone = |d| {
+        std::fs::remove_dir_all(d.join(".urzua")).unwrap();
+        std::fs::write(d.join(".urzua"), "").unwrap();
+    };
+    for (gone, how) in [
+        (deleted, "git checkout"),
+        (staged, "git checkout"),
+        (folder, "git checkout"),
+        (only_in_the_index, "git checkout"),
+        (dangling, "repair or remove"),
+        (plain, "repair or remove"),
+    ] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[]);
+        with_a_loose_configuration(&dir, &["docs"]);
+        commit(&dir);
+        gone(&dir);
+        let before = files(&dir);
+        for args in [
+            &["--config", LOOSE, "index", "--apply"][..],
+            &["--config", LOOSE, "new", "adr", "A thing"],
+            &["--config", "other.yaml", "init", "--types", "rfc"],
+        ] {
+            let (code, out) = run(&dir, args);
+            assert_ne!(code, 0, "{how} {args:?}: {out}");
+            assert!(out.contains(how), "{args:?}: {out}");
+            assert_eq!(files(&dir), before, "{how} {args:?}");
+        }
+        // Once its deletion is committed the repository has none.
+        if gone as usize == deleted as usize {
+            common::git(&dir, &["rm", "-q", CONFIG]);
+            common::git(&dir, &["commit", "-q", "-m", "gone"]);
+            let (code, out) = run(&dir, &["--config", LOOSE, "index", "--apply"]);
+            assert_eq!(code, 0, "{out}");
+        }
+    }
+}
+
+#[test]
+fn init_makes_a_removed_default_configuration_again_where_its_gates_allow() {
+    for (gate, want) in [
+        (CONFIG, 2),
+        ("docs/rfc", 2),
+        (".urzua/templates", 2),
+        ("elsewhere", 0),
+    ] {
+        let dir = repo(&record(1, true, "Status: Accepted\n"), &[gate]);
+        commit(&dir);
+        std::fs::remove_file(dir.join(CONFIG)).unwrap();
+        let before = files(&dir);
+        let (code, out) = run(&dir, &["init", "--types", "rfc"]);
+        assert_eq!(code, want, "{gate}: {out}");
+        assert_eq!(out.contains("path gate"), want == 2, "{gate}: {out}");
+        assert_eq!(files(&dir) == before, want == 2, "{gate}: {out}");
+    }
+}
+
+/// `fix --conflicts` takes a status one side already decided.
+#[test]
+fn only_fix_conflicts_writes_without_asking_the_status_gates() {
+    let users: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| common::source::production_code(text).contains("replace_resolved("))
+        .map(|(path, _)| path)
+        .collect();
+    let want = ["checked_write.rs", "commands/fix_conflicts.rs"];
+    assert_eq!(users.len(), want.len(), "{users:?}");
+    for file in want {
+        assert!(
+            users.contains(&format!("urzua-cli/src/{file}")),
+            "{users:?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The source scan: a command writes a repository file only through `checked_write`.
 // ---------------------------------------------------------------------------

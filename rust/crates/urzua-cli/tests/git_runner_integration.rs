@@ -219,8 +219,8 @@ fn mask_tests(b: &mut [u8]) -> Vec<String> {
 const DIRECT_READS: &[(&str, usize, &str)] = &[
     (
         "urzua-cli/src/checked_write.rs",
-        2,
-        "makes a file that is not there yet, and reads the default configuration to judge a write",
+        5,
+        "makes a file that is not there yet, and reads the default configuration and the file's own text to judge a write",
     ),
     (
         "urzua-cli/src/base_config.rs",

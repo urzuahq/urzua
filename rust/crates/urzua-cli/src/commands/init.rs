@@ -1372,7 +1372,7 @@ impl InitContext<'_> {
     /// The configuration `init` writes declares no gate; with another `--config`
     /// the repository's default one may.
     pub(crate) fn writer(&self) -> Writer<'_> {
-        Writer::unattested(self.repo_root, None)
+        Writer::initial(self.repo_root, self.config_path)
     }
 
     pub(crate) fn relative_config_path(&self) -> PathBuf {

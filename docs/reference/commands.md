@@ -75,7 +75,13 @@ links lead to:
 
 - **Does a path gate cover it?** The gates are those of the configuration the command runs under and, with
   `--config <other>`, those of the repository's `.urzua/config.yaml` too: the write must pass both. A `.urzua/config.yaml`
-  that does not load refuses the write with the reason; repair it, or run `urzua migrate config` on it, first.
+  that does not load refuses the write with the reason; repair it, or run `urzua migrate config` on it, first. One that git
+  tracks and that is not in the working tree refuses it too: restore it with the command in the message, or commit its
+  deletion.
+- **Does a status gate cover the record's status?** When the write changes the status, or makes a record, the status gates of
+  `.urzua/config.yaml` are asked about the status it writes, as that file's types read it. A command that takes no
+  `--actor` is refused. A write that keeps the status passes. `fix --conflicts` is not asked: it takes the status one
+  side of the merge decided, and [`check --base`](check.md) judges the result.
 - **Is it in the repository?** A link that leads out of it is refused. A file you name with `--config` or `--out` may be your
   own file outside the repository, where no gate applies.
 - **Is it in a git directory?** Then it is refused, wherever that directory is.

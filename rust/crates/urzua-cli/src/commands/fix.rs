@@ -625,9 +625,6 @@ fn write_repair(
     if let Some(refusal) = authority_refusal(config, record_type, repair) {
         return Err(refusal);
     }
-    if moves_status(config, record_type, repair) {
-        Writer::unattested(repo_root, None).check_status(&repair.record, &repair.computed_value)?;
-    }
     let writer = Writer::attested(repo_root, config.authority.as_ref(), attestation);
     let target = writer.check(&repair.record)?;
     let form = RecordForm::of(config, record_type.unwrap_or_default());
@@ -648,22 +645,18 @@ fn authority_refusal(
     repair: &Repair,
 ) -> Option<String> {
     let (t, authority) = (record_type?, config.authority.as_ref()?);
+    let status_field =
+        urzua_core::rules::relation_field_name(config, t, urzua_core::config::RelationRole::Status);
     let gated = authority
         .status_gates(t, &repair.computed_value)
         .next()
         .is_some();
-    (gated && moves_status(config, record_type, repair)).then(|| {
+    (repair.field == status_field && gated).then(|| {
         format!(
-            "refused: '{}' is a {} an authority gate names, so only a decider sets it and fix never writes it",
-            repair.computed_value, repair.field
+            "refused: '{}' is a {status_field} an authority gate names, so only a decider sets it and fix never writes it",
+            repair.computed_value
         )
     })
-}
-
-fn moves_status(config: &Config, record_type: Option<&str>, repair: &Repair) -> bool {
-    let status = urzua_core::config::RelationRole::Status;
-    record_type
-        .is_some_and(|t| repair.field == urzua_core::rules::relation_field_name(config, t, status))
 }
 
 /// The `--reason` of an attributed write: required (and said so with

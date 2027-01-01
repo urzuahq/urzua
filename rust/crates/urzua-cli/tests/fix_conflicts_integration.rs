@@ -2922,3 +2922,27 @@ fn a_linked_record_is_resolved_only_where_its_file_may_be_written() {
         }
     }
 }
+
+/// Each side re-pinned; the other one rejected the record. The merge keeps that.
+#[cfg(unix)]
+#[test]
+fn a_merge_takes_the_gated_status_one_side_decided() {
+    let config = CONFIG.replacen(
+        "    required_fields: []\n",
+        "    required_fields: []\n    statuses: {values: [Accepted, Rejected]}\n",
+        1,
+    ) + "authority:\n  deciders:\n    leads: {logins: [lead]}\n  gates:\n    - {type: adr, to: [Rejected], by: leads}\n";
+    let dir = fixture_with("status", &config, ("2", "3", "structural"), (None, None));
+    ok(&dir, &["checkout", "-q", "y"]);
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    let text = text.replacen("Status: Accepted", "Status: Rejected", 1);
+    std::fs::write(dir.join(REC), text).unwrap();
+    commit_all(&dir, "rejected");
+    ok(&dir, &["checkout", "-q", "main"]);
+    assert!(!git(&dir, &["merge", "-q", "y"]), "the merge conflicts");
+    let (code, v) = apply(&dir);
+    assert!(!v.to_string().contains("status gate"), "{v}");
+    assert_eq!(code, Some(0), "{v}");
+    let text = std::fs::read_to_string(dir.join(REC)).unwrap();
+    assert!(text.contains("Status: Rejected"), "{text}");
+}

@@ -7,6 +7,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use urzua_io::git::GitRun;
+use urzua_io::NotRead;
+
 use crate::harness::gate::fold_path;
 
 /// Whether a repository-relative `rel` names `.git` anywhere, in any letter
@@ -48,7 +51,7 @@ fn git_dirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn ask(dir: &Path) -> Option<Vec<PathBuf>> {
-    let out = urzua_io::git::GitRun::new()
+    let out = GitRun::new()
         .dash_c(dir)
         .args(["rev-parse", "--absolute-git-dir", "--git-common-dir"])
         .discard_stderr()
@@ -58,4 +61,73 @@ fn ask(dir: &Path) -> Option<Vec<PathBuf>> {
     let text = String::from_utf8(out.stdout).ok()?;
     let found = text.lines().filter_map(|l| dir.join(l).canonicalize().ok());
     Some(found.collect())
+}
+
+/// A file git tracks that is not in the working tree.
+pub(crate) struct Kept {
+    /// `None` when git names the file and cannot give its text.
+    pub(crate) text: Option<String>,
+    pub(crate) restore: String,
+}
+
+/// What git keeps of the file at `path`, at `HEAD` or in the index, under each
+/// name it has in the repository. `None` when git tracks none, or when `root` is
+/// no git repository.
+pub(crate) fn kept_copy(root: &Path, path: &Path) -> Result<Option<Kept>, String> {
+    if !root.join(".git").exists() {
+        return Ok(None);
+    }
+    let git = |args: &[&str]| {
+        let run = GitRun::judged().dash_c(root).args(args).capture_stderr();
+        let out = run
+            .output()
+            .map_err(|e| format!("could not run git: {}", e.into_io()))?;
+        Ok::<_, String>((out.status.success(), out))
+    };
+    let names = crate::repo_path::written_names(root, path, crate::repo_path::HOPS);
+    let has_commit = git(&["rev-parse", "-q", "--verify", "HEAD^{commit}"])?.0;
+    for name in names.iter().filter(|_| has_commit) {
+        let text = match urzua_io::read_at_commit_through_links(root, "HEAD", name) {
+            Ok(None) => continue,
+            Ok(Some(text)) => Some(text),
+            // The link is still here, and leads to a folder without the file.
+            Err(NotRead::LinkToNothing) if path.parent().is_some_and(Path::is_dir) => continue,
+            Err(NotRead::LinkToNothing) => None,
+            Err(NotRead::Because(why)) => return Err(why),
+        };
+        return Ok(Some(Kept {
+            text,
+            restore: format!("git checkout HEAD -- {}", name.display()),
+        }));
+    }
+    // The folder above may be a link the index holds as one entry.
+    let folders = names.iter().filter_map(|n| n.parent());
+    let asked: Vec<&Path> = names.iter().map(PathBuf::as_path).chain(folders).collect();
+    let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+    args.extend(
+        asked
+            .iter()
+            .filter_map(|p| p.to_str())
+            .filter(|p| !p.is_empty()),
+    );
+    let (listed, out) = git(&args)?;
+    if !listed {
+        return Err(format!(
+            "git cannot say whether it is tracked: {}",
+            urzua_io::git::stderr_text(&out)
+        ));
+    }
+    let listing = String::from_utf8_lossy(&out.stdout).into_owned();
+    let Some(name) = listing
+        .split('\0')
+        .find(|l| asked.iter().any(|p| Path::new(l) == *p))
+    else {
+        return Ok(None);
+    };
+    let (read, out) = git(&["show", &format!(":{name}")])?;
+    let is_file = names.iter().any(|n| n == Path::new(name));
+    Ok(Some(Kept {
+        text: (read && is_file).then(|| String::from_utf8_lossy(&out.stdout).into_owned()),
+        restore: format!("git checkout -- {name}"),
+    }))
 }
