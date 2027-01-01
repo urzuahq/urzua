@@ -102,10 +102,9 @@ struct HookRun {
     /// How the hook was run and with what arguments.
     #[serde(skip_serializing_if = "String::is_empty")]
     invocation: String,
-    /// urzua's own lines from the hook's output: the check's outcome as the
-    /// hook reported it.
+    /// The reports urzua printed in the hook's output, one JSON line each.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    urzua_output: Vec<String>,
+    urzua_output: Vec<serde_json::Value>,
     note: String,
 }
 
@@ -533,9 +532,8 @@ fn run_one(
     result.reached = Some(reached);
     result.urzua_output = stderr
         .lines()
-        .filter(|l| l.starts_with(&format!("{hook}:")) || l.starts_with("  "))
-        .take(40)
-        .map(str::to_string)
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v.get("status").is_some())
         .collect();
     result.note = match (reached, timed_out) {
         (_, true) => format!(

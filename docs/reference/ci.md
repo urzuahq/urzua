@@ -282,7 +282,7 @@ maintain yourself is declared under `hooks:` (`pre-commit: {managed: declared}`)
 reached urzua. A repository that commits its hooks in a directory names it under `hooks:` (`path: .git-hooks`):
 `core.hooksPath` is set per clone, so each clone runs `urzua hooks install` once to point at it, and `urzua
 doctor` says so until it has. A `core.hooksPath` urzua did not set is never changed: `install` refuses, naming the
-`git config` command a person may run and the line to add at the top of each hook in that directory instead. A clean hook run prints nothing; `print_success: true` prints a line.
+`git config` command a person may run and the line to add at the top of each hook in that directory instead. A clean hook run prints nothing; `print_success: true` prints the check's compact report on one line.
 
 With the [pre-commit framework](https://pre-commit.com), add this under `repos:` in
 `.pre-commit-config.yaml` (or run `urzua hooks install --write-config`), then
@@ -311,8 +311,8 @@ The entry finds urzua as the other hooks do (`URZUA_BIN`, then `PATH`) and print
 when it is missing, not the framework's "executable not found". A test runs this exact block under the
 framework whenever `pre-commit` is installed, and checks it is the stanza `install` writes.
 
-A hook that finds blocking findings prints their count and each one's rule, file and message, and the
-command for the full report, and stops the commit. That is the only thing a git hook refuses. A hook that
+A hook that finds blocking findings prints the check's own report in its [compact form](check.md#the-compact-form),
+one JSON object on one line of stderr with the findings that block first, and nothing else, and stops the commit. That is the only thing a git hook refuses. A hook that
 cannot get a verdict from urzua (neither `URZUA_BIN` nor `PATH` finds it, it cannot start, it is a release
 without `hooks run`, it dies without a report, or the check answers `not-run`) prints the agent CLI
 contract's `not-run` report, one JSON object on stderr saying the records were NOT checked and CI will check
