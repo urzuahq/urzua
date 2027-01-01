@@ -1306,8 +1306,9 @@ fn propose_record_types(
         classify_headerless(repo_root, discovered, detect_record_types(discovered));
     if config_exists {
         notices.push(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN.to_string(), format!(
-                "{} already exists; this dry run shows what adopt would propose and nothing was written",
-                config_path.display()
+                "{} already exists; this dry run shows what adopt would propose and nothing was written. Without --dry-run this is refused: {}",
+                config_path.display(),
+                adopt_refusal(config_path)
             )));
     }
     let (unnumbered, headers_only) =
@@ -1427,11 +1428,10 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
     // it: it shows what adopt would propose today. Greenfield decides for itself,
     // since a re-run that would write the same config is a no-op.
     if config_exists && !dry_run && args.types.is_empty() {
-        return emit(&CouldNotRun::new(FailureKind::Environment, format!(
-            "{}, and init without --types writes only a new configuration, so it was left as it is. Edit it directly, or add a type it does not declare with `urzua init --types <type>`; `urzua init --dry-run` shows what would be proposed for the records here today",
-            crate::commands::init_add::load_error(&config_path)
-                .unwrap_or_else(|| format!("{} already exists", config_path.display()))
-        )));
+        return emit(&CouldNotRun::new(
+            FailureKind::Environment,
+            adopt_refusal(&config_path),
+        ));
     }
 
     let discovered = match urzua_io::discover_tracked_files(&repo_root, None) {
@@ -1449,6 +1449,13 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
         return crate::commands::init_greenfield::run(&ctx, &args.types, args.dir.as_deref());
     }
     run_adopt(&ctx, args.dir.as_deref())
+}
+
+/// Why adopt leaves the configuration that exists at `path`.
+fn adopt_refusal(path: &Path) -> String {
+    let why = crate::commands::init_add::load_error(path)
+        .unwrap_or_else(|| format!("{} already exists", path.display()));
+    format!("{why}, and init without --types writes only a new configuration, so it was left as it is. Edit it directly, or add a type it does not declare with `urzua init --types <type>`; `urzua init --dry-run` shows what would be proposed for the records here today")
 }
 
 fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
@@ -1497,37 +1504,22 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
         ))),
     }
 
-    if dry_run {
-        return emit(&InitReport {
-            status: ReportStatus::Ok,
-            dry_run: true,
-            config_path: relative_config_path,
-            proposed,
-            written: false,
-            config_yaml: Some(rendered),
-            templates: Vec::new(),
-            directories: Vec::new(),
-            notices,
-        });
-    }
-
-    let written = ctx
-        .writer()
-        .check_config(config_path)
-        .and_then(|target| write_config(&target, config_path, &rendered));
-    if let Err(why) = written {
-        return emit(&CouldNotRun::new(FailureKind::Environment, why));
-    }
-
+    let writer = (!config_exists).then(|| ctx.writer());
+    let done = crate::commands::init_greenfield::Targets::check(ctx, writer, &[], !config_exists)
+        .and_then(|targets| targets.write(ctx, &[], &rendered));
+    let (templates, directories) = match done {
+        Ok(pair) => pair,
+        Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
+    };
     emit(&InitReport {
         status: ReportStatus::Ok,
-        dry_run: false,
+        dry_run,
         config_path: relative_config_path,
         proposed,
-        written: true,
-        config_yaml: None,
-        templates: Vec::new(),
-        directories: Vec::new(),
+        written: !dry_run,
+        config_yaml: dry_run.then_some(rendered),
+        templates,
+        directories,
         notices,
     })
 }

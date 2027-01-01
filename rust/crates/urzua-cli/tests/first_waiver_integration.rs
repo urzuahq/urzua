@@ -546,3 +546,118 @@ fn a_run_that_drafts_nothing_because_nothing_blocks_says_so() {
     assert_eq!(report["drafts"].as_array().unwrap().len(), 1, "{report}");
     assert!(found.is_none(), "{report}");
 }
+
+/// What stands in the way of one file a run writes.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    Gated,
+    LinkedOut,
+}
+
+/// Puts `way` on `rel`; a gate goes into the repository's own configuration.
+#[cfg(unix)]
+fn obstruct(at: &Path, outside: &Path, rel: &str, way: Way) {
+    if way == Way::Gated {
+        return write(at, ".urzua/config.yaml", &gating(rel));
+    }
+    let link = at.join(rel);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    let target = outside.join("moved");
+    if link.exists() {
+        std::fs::rename(&link, &target).unwrap();
+    }
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+/// The dry run and the real run of `args` are refused alike, and neither writes.
+#[cfg(unix)]
+fn assert_refused_alike(at: &Path, args: &[&str], label: &str) {
+    let before = tree(at);
+    let (dry_code, dry) = run(at, &[args, &["--dry-run"]].concat());
+    assert_eq!(tree(at), before, "{label}: the dry run wrote");
+    let (code, real) = run(at, args);
+    assert_eq!(tree(at), before, "{label}: the refused run wrote");
+    assert_eq!(code, Some(2), "{label}: {real}");
+    assert_eq!(dry_code, code, "{label}: {dry}");
+    assert_eq!(dry["error"], real["error"], "{label}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dry_run_is_refused_wherever_the_real_run_is() {
+    const OTHER: &str = "other.yaml";
+    let adopt: &[&str] = &["--config", OTHER, "init"];
+    let fresh: &[&str] = &["--config", OTHER, "init", "--types", "rfc"];
+    let adding: &[&str] = &["init", "--types", "waiver"];
+    let own = ".urzua/config.yaml";
+    for (mode, args, files) in [
+        ("adopt", adopt, &[OTHER][..]),
+        (
+            "fresh",
+            fresh,
+            &[OTHER, ".urzua/templates/rfc.md", "docs/rfc"],
+        ),
+        ("again", fresh, &[".urzua/templates/rfc.md", "docs/rfc"]),
+        (
+            "adding",
+            adding,
+            &[own, ".urzua/templates/waiver.md", "docs/waiver"],
+        ),
+    ] {
+        for rel in files {
+            for way in [Way::Gated, Way::LinkedOut] {
+                let label = format!("{mode} {rel} {way:?}");
+                let outside = common::TempDir::new("urzua-first-waiver-away");
+                let dir = adopted(&format!("alike-{mode}"), HAND_WRITTEN);
+                let at = dir.path();
+                if mode == "again" {
+                    let (code, first) = run(at, args);
+                    assert_eq!(code, Some(0), "{label}: {first}");
+                    std::fs::remove_file(at.join(".urzua/templates/rfc.md")).unwrap();
+                    std::fs::remove_dir_all(at.join("docs/rfc")).unwrap();
+                }
+                obstruct(at, outside.path(), rel, way);
+                assert_refused_alike(at, args, &label);
+            }
+        }
+    }
+}
+
+/// A run over exactly the configuration it would write still writes what is
+/// missing beside it, and both runs name it.
+#[test]
+fn a_run_over_its_own_configuration_names_what_is_missing() {
+    let dir = repo("missing");
+    let at = dir.path();
+    run(at, &["init", "--types", "adr"]);
+    std::fs::remove_file(at.join(".urzua/templates/adr.md")).unwrap();
+    for (args, state) in [
+        (&["init", "--types", "adr", "--dry-run"][..], "would-write"),
+        (&["init", "--types", "adr"], "written"),
+    ] {
+        let (code, report) = run(at, args);
+        assert_eq!(code, Some(0), "{report}");
+        assert_eq!(report["templates"][0]["state"], state, "{report}");
+        let notices = report["notices"].to_string();
+        assert!(!notices.contains("nothing to change"), "{notices}");
+        assert!(notices.contains("stays as it is"), "{notices}");
+        assert!(notices.contains(".urzua/templates/adr.md"), "{notices}");
+    }
+    let (_, report) = run(at, &["init", "--types", "adr"]);
+    assert!(report["notices"].to_string().contains("nothing to change"));
+}
+
+#[test]
+fn an_adopting_dry_run_over_a_configuration_says_the_real_run_is_refused() {
+    let dir = adopted("adopt-dry", HAND_WRITTEN);
+    let (code, real) = run(dir.path(), &["init"]);
+    assert_eq!(code, Some(2), "{real}");
+    let (code, dry) = run(dir.path(), &["init", "--dry-run"]);
+    assert_eq!(code, Some(0), "{dry}");
+    let said = dry["notices"].as_array().unwrap().iter().any(|n| {
+        let message = n["message"].as_str().unwrap();
+        message.contains("refused") && message.contains(real["error"].as_str().unwrap())
+    });
+    assert!(said, "{dry}");
+}

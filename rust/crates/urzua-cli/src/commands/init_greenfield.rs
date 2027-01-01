@@ -1093,8 +1093,8 @@ enum Plan {
     /// It is already there.
     Keep,
     Write(Target),
-    /// A dry run over a configuration that exists writes nothing and is refused
-    /// or a no-op without `--dry-run`, so no gate is asked.
+    /// A dry run over a configuration that the real run refuses to touch: the
+    /// proposal is shown with that refusal, and no gate is asked.
     Show,
 }
 
@@ -1155,8 +1155,9 @@ impl Targets {
         self.config.iter().try_for_each(|t| t.judge(rendered))
     }
 
-    /// Writes them, the configuration (`rendered`) last; a dry run only says
-    /// what it would write.
+    /// Writes them, the configuration (`rendered`) last. Every mode of `init`
+    /// comes through here, and a dry run stops only short of each write, so it is
+    /// refused where the real run is.
     pub(crate) fn write(
         &self,
         ctx: &InitContext,
@@ -1233,30 +1234,48 @@ fn write_directories(
     layouts.iter().zip(targets).map(write).collect()
 }
 
-/// What greenfield says of the configuration that exists, or why it refuses.
-fn beside_existing(
+/// What greenfield says of a configuration that exists and is not the one it
+/// would write, or why it refuses.
+fn beside_another(
     ctx: &InitContext,
     profiles: &[&Profile],
     dir: Option<&Path>,
-    same: [&str; 2],
 ) -> Result<Notice, Box<CouldNotRun>> {
-    let shown = ctx.config_path.display();
-    let existing = std::fs::read_to_string(ctx.config_path).ok();
-    if existing.is_some_and(|text| same.contains(&text.as_str())) {
-        return Ok(Notice::new(
-            NoticeSeverity::Info,
-            NOTICE_INIT_SCAN,
-            format!("{shown} already holds exactly this configuration; nothing to change"),
-        ));
-    }
     let refused = crate::commands::init_add::left_as_it_is(ctx, profiles, dir);
     if !ctx.dry_run {
         return Err(Box::new(refused));
     }
     Ok(Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN, format!(
-        "{shown} already exists; this dry run shows what greenfield would write and nothing was written. Without --dry-run this is refused: {}",
+        "{} already exists; this dry run shows what greenfield would write and nothing was written. Without --dry-run this is refused: {}",
+        ctx.config_path.display(),
         refused.error
     )))
+}
+
+/// What a run over exactly the configuration it would write does: nothing, or
+/// only the files that were missing beside it.
+fn same_notice(
+    ctx: &InitContext,
+    templates: &[TemplateOutcome],
+    directories: &[DirectoryOutcome],
+) -> Notice {
+    let states = templates.iter().map(|t| (&t.path, t.state));
+    let missing: Vec<String> = states
+        .chain(directories.iter().map(|d| (&d.path, d.state)))
+        .filter(|(_, state)| *state != "kept")
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    let shown = ctx.config_path.display();
+    let verb = if ctx.dry_run { "would be" } else { "were" };
+    let message = if missing.is_empty() {
+        format!("{shown} already holds exactly this configuration; nothing to change")
+    } else {
+        format!(
+            "{shown} already holds exactly this configuration and stays as it is; missing beside it, and {verb} written: {}",
+            missing.join(", ")
+        )
+    };
+    Notice::new(NoticeSeverity::Info, NOTICE_INIT_SCAN, message)
 }
 
 /// Greenfield mode. Writes the templates (never over an existing one), then the
@@ -1304,19 +1323,24 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
     notices.push(own_output_notice());
     notices.extend(no_suppression_notice(ctx, &config));
 
-    if ctx.config_exists {
-        match beside_existing(ctx, &profiles, dir, [&rendered, &other]) {
+    let same = std::fs::read_to_string(ctx.config_path)
+        .is_ok_and(|text| [&rendered, &other].contains(&&text));
+    if ctx.config_exists && !same {
+        match beside_another(ctx, &profiles, dir) {
             Ok(notice) => notices.push(notice),
             Err(refused) => return emit(&*refused),
         }
     }
-    let writer = (!ctx.dry_run || !ctx.config_exists).then(|| ctx.writer());
+    let writer = (same || !ctx.config_exists).then(|| ctx.writer());
     let done = Targets::check(ctx, writer, &layouts, !ctx.config_exists)
         .and_then(|targets| targets.write(ctx, &layouts, &rendered));
     let (templates, directories) = match done {
         Ok(pair) => pair,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
+    if same {
+        notices.push(same_notice(ctx, &templates, &directories));
+    }
     emit(&InitReport {
         status: ReportStatus::Ok,
         dry_run: ctx.dry_run,

@@ -162,10 +162,11 @@ With `--config <path>` in a repository that has a `.urzua/config.yaml`, the path
 writes, and a gated one refuses the whole run (see [Where a command may write](#where-a-command-may-write)).
 
 Otherwise both modes never overwrite an existing config (they report what exists and exit 2), except that a
-greenfield re-run whose `--types` and `--dir` would write exactly the config that exists is a no-op
-(exit 0, `written: false`; a missing template is still written; an existing template is kept). With
-`--dry-run` it prints the config it would write and writes nothing; it still runs when a config exists,
-with a notice saying so.
+greenfield re-run whose `--types` and `--dir` would write exactly the config that exists leaves it
+(exit 0, `written: false`; a missing template or type directory is still written and named in the notice; an existing
+template is kept). With `--dry-run` it prints the config it would write and writes nothing, and is refused wherever the
+real run would be, with the same error and exit 2. Over a config the real run leaves alone it still shows the proposal
+and exits 0, and a notice gives the real run's refusal.
 
 Output: `status`, `dry_run`, `config_path`, `proposed` (each with `name`, `dir`, `record_count`,
 `prefix`, `header_shape`, and for an adopted type with a header `statuses`: `field`, `values`, `other_spellings`, `not_proposed`, `records_without`, and `records_unread` with each `file` and `why`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield

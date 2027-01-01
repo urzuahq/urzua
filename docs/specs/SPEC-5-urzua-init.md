@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.45'
+Version: '0.46'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:017e21cbfe4b903ddf059b8bc4d83b81d5de84fc9562275362977ac87bfeb516, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:2a4c3317141dcf0a309f6bb826b45e1de62349504581be665126bd6865158149, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:bc5e84f1684cf6b86c0869e2505bd0d41a1e0d74768b67a41402d940d43d027e
+Realized-by: code:rust/crates/urzua-cli/src/commands/init.rs@sha256:250c0952aae950e3baa81589ac3267c855c24ea4e1b86d85a59856cecead9c9a, test:rust/crates/urzua-cli/tests/init_adopt_integration.rs@sha256:66737645d683965028c1584dd40d5f2307a9e345493e551489bf004dbd9e30eb, code:rust/crates/urzua-cli/src/commands/init_greenfield.rs@sha256:42a5cc7afdbf7528bd78760d37a87323aa8c257762f10a6da897cc01b86fe304, test:rust/crates/urzua-cli/tests/init_greenfield_integration.rs@sha256:bc5e84f1684cf6b86c0869e2505bd0d41a1e0d74768b67a41402d940d43d027e
 Author: beauwilliams
 Subject: '`urzua init` -- the adopt-existing-corpus path, greenfield type selection with built-in profiles, and the `.urzua/` layout.'
 Implements: RFC-1
@@ -148,18 +148,21 @@ Greenfield writes the templates first and the config last, whole or not at all, 
 exists is complete. The rendered config is parsed before anything is written. `--dry-run` prints the
 plan and writes nothing, and its `config_yaml` is byte-identical to the file a real run writes.
 
-**Re-running.** A run whose `--types` and `--dir` would write exactly the config that exists is a no-op
-that exits 0 with `written: false` (missing templates are still written), whichever of the two levels above the
-config was written with. Any other run against an existing config that declares a selected type is refused, exit 2,
+**Re-running.** A run whose `--types` and `--dir` would write exactly the config that exists leaves it
+and exits 0 with `written: false`, whichever of the two levels above the config was written with. It still writes a
+template or a type's directory that is missing, and the notice names each; with none missing it says there is nothing
+to change. Any other run against an existing config that declares a selected type is refused, exit 2,
 as in adopt. The refusal names the types already declared and, when only some of the selection are, the command that
 adds the rest, as its `next_action`; for a config that cannot be read or does not load, in adopt too, it gives that
 error. It never advises removing the config. A dry run there exits 0 and carries the refusal in its notice.
 
-**Checked before written.** In both greenfield and "Adding a type" below, the config, each template and each
+**Checked before written.** In adopt, in greenfield and in "Adding a type" below, the config, each template and each
 directory are checked before the first is written: inside the repository (the caller's own file named with `--config` excepted),
-no dangling link, a config that is not read-only, and no file where a directory goes. A dry run makes the same checks,
-except over a config that exists and declares a selected type or does not load: it can write nothing there, so it
-shows the proposal and asks no gate.
+no dangling link, a config that is not read-only, and no file where a directory goes. A dry run takes the
+same path and stops short of each write, so it is refused with the same error and exit code. The one exception is a
+config that exists and that the real run refuses to touch (adopt over any config, greenfield over one that differs from
+what it would write and declares a selected type or does not load): the dry run shows the proposal, exits 0, says in a
+notice that the real run is refused and why, and asks no gate.
 
 **Adding a type.** A run against a config that loads and declares none of the selected types adds them to it
 (`MILE-442`), which is how an adopted repository gets its `waiver` type. Each type is inserted as the last entry of
@@ -532,3 +535,5 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 832260bc239f -> efd09d01bf2b, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 67d4a7403f24 -> 564d92a99ff9, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` f59724174249 -> bc5e84f1684c. Reason: init.rs: merged with the shared check; a proposed type carries the statuses its records state, a notice says when no waiver type was written, and the refusal over an existing configuration says what is wrong; init_greenfield.rs: merged with the shared check, which now judges every file before the first is written; a waiver profile, error levels where no record exists, and types added to a configuration that declares none of them; the other profiles are written as before; init_greenfield_integration.rs: the blank Deciders and Owner of a fresh draft fail check until filled, and the sequence rules are asserted at their new levels. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.45`. Adding a type meets the gates of the config it adds to and, when that is not the default one, of the repository's default config too; a dry run over a config that exists asks no gate, since it can write nothing. **Why:** two branches each bumped this spec to `0.43` and `0.44`; all four changes stand. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 71203c2c39f2 -> 017e21cbfe4b, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 3835822da1f9 -> 2a4c3317141d, `rust/crates/urzua-cli/tests/init_greenfield_integration.rs` f59724174249 -> bc5e84f1684c. Reason: init.rs: merged; statuses read into the proposal, the no-waiver-type notice and the refusal that says what is wrong, beside main's writer; init_greenfield.rs: merged; one plan judges every file before the first is written, in place of main's separate pass, and a dry run over an existing configuration asks no gate; the waiver profile and error levels are this branch's; init_greenfield_integration.rs: a fresh draft's blank Deciders and Owner fail check until filled. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.46`. A dry run is refused wherever the real run is, in every mode; only over a config the real run refuses to touch does it exit 0, with that refusal in its notice. This narrows `0.45`, which asked no gate over any config that exists. A run over its own config names the missing files it writes. **Why:** the review of pull request 967: a run over its own config still writes what is missing, so the reason `0.45` gave was wrong. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` 017e21cbfe4b -> 250c0952aae9, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 2a4c3317141d -> 42a5cc7afdbf. Reason: init.rs: adopt goes through the same plan of checked files as the other modes, so a dry run is refused where the real run is, and over an existing configuration its notice gives the real run's refusal; what adopt proposes and writes is unchanged; init_greenfield.rs: a dry run over the configuration init wrote asks the gates as the real run does, and the notice names the missing files; the profiles and what is written are unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
