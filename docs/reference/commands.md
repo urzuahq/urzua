@@ -787,7 +787,8 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
 config (default `check --base HEAD` and `check`; only `check` may be named). When a finding
-blocks, it prints that check's own report on stderr, one JSON object on one line, and nothing else. A clean run
+blocks, it prints that check's own report on stderr, one JSON object on one line, and nothing else. The report is
+the [compact form](check.md#the-compact-form) unless the hook's arguments name a `--form`. A clean run
 prints nothing (`hooks.print_success: true` prints its report the same way). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
 cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to

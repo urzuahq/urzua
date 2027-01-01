@@ -2325,7 +2325,11 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     if let Some(c) = &config {
         cmd.arg("--config").arg(c);
     }
-    let out = match cmd.args(&args).current_dir(&ws.repo_root).output() {
+    let out = match cmd
+        .args(in_compact_form(&args))
+        .current_dir(&ws.repo_root)
+        .output()
+    {
         Ok(o) => o,
         Err(e) => return not_run_hook(&hook, &format!("{shown} could not start: {e}")),
     };
@@ -2334,12 +2338,12 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     match out.status.code() {
         Some(0) if report.is_object() => {
             if decl.print_success {
-                eprintln!("{report}");
+                eprintln!("{}", on_one_line(&out.stdout, &report));
             }
             ExitCode::SUCCESS
         }
         Some(1) if report.is_object() => {
-            eprintln!("{report}");
+            eprintln!("{}", on_one_line(&out.stdout, &report));
             ExitCode::from(1)
         }
         _ => {
@@ -2351,6 +2355,30 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
                 .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string());
             not_run_hook(&hook, &format!("{shown} could not run: {why}"))
         }
+    }
+}
+
+/// The hook's `check` arguments, asking for the compact report (`MILE-321`)
+/// unless they name a form themselves.
+fn in_compact_form(args: &[String]) -> Vec<String> {
+    let mut args = args.to_vec();
+    if !args
+        .iter()
+        .any(|a| a == "--form" || a.starts_with("--form="))
+    {
+        // After the command, so that a `--` before the paths does not swallow it.
+        args.splice(1..1, ["--form", "compact"].map(String::from));
+    }
+    args
+}
+
+/// What `check` printed, with its own key order when it is one line already:
+/// that order keeps the findings that block ahead of what may be cut off.
+fn on_one_line(stdout: &[u8], report: &serde_json::Value) -> String {
+    let text = String::from_utf8_lossy(stdout);
+    match text.trim() {
+        line if !line.contains('\n') => line.to_string(),
+        _ => report.to_string(),
     }
 }
 

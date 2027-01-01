@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5E1D23JRXBPTP54NSG
-Version: '0.49'
+Version: '0.50'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -143,7 +143,8 @@ same directory, renamed over the target only while it is still a regular file, k
 The block finds the binary as the harness does (`URZUA_BIN`, then `PATH`) and calls `urzua hooks run <hook>`, which
 runs the urzua arguments `hooks.<hook>` names (`SPEC-3`; default `check --base HEAD` and `check`) and writes nothing
 when no finding blocks, or, to stderr, the check's own report as one JSON object on one line and nothing else (a clean
-run's report too, with `hooks.print_success: true`). It exits 1 on blocking findings, which always stop the commit or
+run's report too, with `hooks.print_success: true`). It asks `check` for the compact form (`SPEC-2`), so the findings
+that block come first and the line stays short, unless the hook's arguments name a `--form`. It exits 1 on blocking findings, which always stop the commit or
 push. When urzua is not found, is a release without `hooks run` (any exit other than 0 or 1, such as a usage
 error), or the check cannot run, the hook prints the agent CLI contract's `not-run` report (`ADR-114` item 1), one JSON object on stderr whose `error` says urzua did not run, the records were NOT checked, how
 to install or upgrade it (naming the first release that contains `hooks run`, from one constant a test keeps in step with the CHANGELOG; exit 126 or 127 means not installed) and
@@ -272,3 +273,4 @@ The block is POSIX sh, correct under `set -e`, `set -u` and `sh -e`, and names o
 > | 2026-12-24 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/doctor.rs` b64131c00356 -> a248adbcd391. Reason: doctor.rs: symlink-refusal-gate counts a configuration that is a link as gated only when both ends are (BUG-312). What this record claims of it still holds. **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-24 | Pin recomputed on merge (attested by beauwilliams, identity: gh-verified, actor: agent): both merged sides re-pinned, `rust/crates/urzua-cli/src/commands/doctor.rs` (Realized-by) 41bbf28f96c4 and a248adbcd391 -> 1c9c990a5c3f; the new hash is the merged file's, which is git's automatic merge of the two re-pinned commits. No person wrote a reason for the merged state. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a reviewer of the pull request should confirm the merged pin. | **evidence** |
 > | 2027-01-01 | Bumped to `0.49`. A blocking `hooks run` prints the check's own report as one JSON line on stderr, with no count, `suggested:` or closing line, and `hooks verify` carries that report as an object in `urzua_output`. **Why:** `MILE-368`, `ADR-107` item 1. | **substantive** |
+> | 2027-01-01 | Bumped to `0.50`. `hooks run` asks `check` for the compact form unless the hook's arguments name one. **Why:** `MILE-321`. | **substantive** |

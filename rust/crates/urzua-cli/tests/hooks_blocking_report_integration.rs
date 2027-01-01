@@ -42,9 +42,9 @@ fn plant(dir: &Path) {
     common::git(dir, &["add", "-A"]);
 }
 
-/// What `urzua check ARGS` itself prints in `dir`.
+/// What `urzua check --form compact ARGS` itself prints in `dir`.
 fn check(dir: &Path, args: &[&str]) -> Value {
-    let out = urzua(dir, &[&["check"], args].concat());
+    let out = urzua(dir, &[&["check", "--form", "compact"], args].concat());
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -162,4 +162,109 @@ fn hooks_verify_carries_the_report_the_hook_printed() {
         serde_json::json!([report]),
         "{verify}"
     );
+}
+
+/// What a refusal over one finding may print, however many notices the
+/// repository has.
+const REFUSAL_LIMIT: usize = 4000;
+
+const ITEMS: usize = 200;
+
+/// A repository with one notice for each of `ITEMS` waived checklist items.
+fn many_notices(name: &str, extra: &str) -> common::TempDir {
+    let dir = common::TempDir::new(&format!("urzua-hook-report-{name}"));
+    for d in ["docs/milestones", ".urzua"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    common::git(&dir, &["init", "-q"]);
+    std::fs::write(
+        dir.join(".urzua/config.yaml"),
+        format!(
+            "schema_version: 2
+rules:
+  header.required-fields: error
+  status.waived-item-stale: info
+record_types:
+  milestone:
+    dir: docs/milestones
+    header_shape: yaml-frontmatter
+    required_fields: [Status]
+    known_fields: [Realized-by]
+    sections:
+      from: headings
+      required:
+        - {{name: Done means}}
+    statuses:
+      values: [Planned, InProgress, Done]
+      success: [Done]
+      progress: [InProgress, Done]
+      delivery:
+        delivered_tiers: [Implemented, Verified]
+        unevidenced_tiers: [Not started]
+        not_done: [Planned, InProgress]
+        set_status: Done
+        items:
+          section: Done means
+          clause_separator: \" — \"
+          evidence_marker: \"evidence:\"
+          waiver_marker: \"waived:\"
+          partial_status: InProgress
+          waiver_categories:
+            - {{name: not-applicable}}
+{extra}"
+        ),
+    )
+    .unwrap();
+    let why = "because ".repeat(40);
+    let items: String = (1..=ITEMS)
+        .map(|n| format!("- Item {n}. — waived: not-applicable -- {why}\n"))
+        .collect();
+    std::fs::write(
+        dir.join("docs/milestones/MILE-1-a.md"),
+        format!("---\nStatus: Planned\n---\n# A\n\n## Done means\n\n{items}"),
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    common::git(&dir, &["commit", "-q", "--no-verify", "-m", "fixture"]);
+    std::fs::write(
+        dir.join("docs/milestones/MILE-2-b.md"),
+        "---\nRealized-by:\n---\n# B\n\n## Done means\n\n- It works.\n",
+    )
+    .unwrap();
+    common::git(&dir, &["add", "-A"]);
+    dir
+}
+
+#[test]
+fn a_refusal_stays_small_and_names_what_blocked_first_in_a_repository_with_many_notices() {
+    let dir = many_notices("many", "");
+    let full = urzua(&dir, &["check", "--base", "HEAD"]).stdout.len();
+    assert!(full > 10 * REFUSAL_LIMIT, "{full} bytes");
+    for hook in ["pre-commit", "pre-push"] {
+        let out = urzua(&dir, &["hooks", "run", hook]);
+        assert_eq!(out.status.code(), Some(1), "{hook}: {out:?}");
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            text.len() < REFUSAL_LIMIT,
+            "{hook}: {} bytes, the limit is {REFUSAL_LIMIT}: {text}",
+            text.len()
+        );
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["form"], "compact", "{hook}: {text}");
+        assert_eq!(report["blocking_findings"], 1, "{hook}: {text}");
+        let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}: {text}"));
+        assert!(at("MILE-2-b.md") < at("\"notices\""), "{hook}: {text}");
+    }
+}
+
+#[test]
+fn a_hook_whose_arguments_name_a_form_gets_that_form() {
+    for form in ["[check, --form, full]", "[check, --form=full]"] {
+        let dir = many_notices("form", &format!("hooks:\n  pre-push: {form}\n"));
+        let out = urzua(&dir, &["hooks", "run", "pre-push"]);
+        assert_eq!(out.status.code(), Some(1), "{form}: {out:?}");
+        let full: Value = serde_json::from_slice(&urzua(&dir, &["check"]).stdout).unwrap();
+        assert!(full["rules_executed"].is_array(), "{full}");
+        assert_only_the_report(&out.stderr, &full, form);
+    }
 }
