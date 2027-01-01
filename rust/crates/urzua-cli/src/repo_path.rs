@@ -19,7 +19,7 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 /// As many links as a kernel follows before it calls the path a loop.
-const HOPS: usize = 40;
+pub(crate) const HOPS: usize = 40;
 
 /// One step of walking a path.
 #[derive(Clone)]
@@ -254,7 +254,7 @@ fn without_dots(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();
     }
@@ -307,6 +307,34 @@ pub(crate) fn names(root: &Path, path: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = lexical(root, path).into_iter().collect();
     out.extend(enter(root, path).filter(|e| out.first() != Some(e)));
     out
+}
+
+/// The file a write to `path` changes, every link followed, as the repository
+/// names it, whether it exists yet or not. `None` when it cannot be resolved
+/// within `hops` links or is outside the repository.
+pub(crate) fn resolved(root: &Path, path: &Path, hops: usize) -> Option<PathBuf> {
+    enter(root, &follow(&absolute(path), hops)?)
+}
+
+/// Every name a write to `path` has in the repository, once each: [`names`], then
+/// [`resolved`]. A gate that covers any of them covers the write: the text is
+/// what the caller claims, and the last two are what is written.
+pub(crate) fn written_names(root: &Path, path: &Path, hops: usize) -> Vec<PathBuf> {
+    let mut out = names(root, path);
+    out.extend(resolved(root, path, hops).filter(|r| !out.contains(r)));
+    out
+}
+
+/// Where `path` leads when that is the caller's own file outside the repository:
+/// no link of the repository is on the way, so no checkout chose the place.
+pub(crate) fn callers_own(root: &Path, path: &Path) -> Option<PathBuf> {
+    let abs = absolute(path);
+    if is_link(&abs) && !abs.exists() {
+        return None;
+    }
+    let repo = Root::new(root);
+    let end = follow(&abs, HOPS)?;
+    (!repo.holds(&end) && repo.first_link(&abs).is_none()).then_some(end)
 }
 
 /// An absolute `path` as a report names it: repository-relative where the file

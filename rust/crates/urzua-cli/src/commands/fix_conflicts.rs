@@ -21,6 +21,7 @@ use super::fix::{
     Refusal, ResolvedAttestation,
 };
 use super::merge_pins::Unverified;
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::Workspace;
 
@@ -404,7 +405,7 @@ impl Ctx<'_> {
     }
 
     /// Writes the resolved record when `write` carries the identity: `Ok(Some)`
-    /// is the refusal of a path gate over it, and nothing is written.
+    /// is why it may not be written there, and nothing is written.
     fn write_resolved(
         &self,
         path: &Path,
@@ -415,12 +416,13 @@ impl Ctx<'_> {
             return Ok(None);
         };
         let gate = self.config.authority.as_ref();
-        if let Some(refusal) =
-            urzua_core::authority::path_gate_refusal(gate, path, Some(&w.attestation))
-        {
-            return Ok(Some(refusal));
-        }
-        urzua_io::write_atomic_in(self.repo_root, &self.repo_root.join(path), content)
+        let writer = Writer::attested(self.repo_root, gate, &w.attestation);
+        let target = match writer.check(path) {
+            Ok(target) => target,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        target
+            .replace(content)
             .map_err(|e| format!("could not write: {e}"))?;
         Ok(None)
     }

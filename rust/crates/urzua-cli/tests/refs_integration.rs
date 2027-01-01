@@ -408,3 +408,45 @@ fn the_snapshot_notice_is_said_only_when_the_citation_rule_is_selected_observed_
     let (_, all, _) = urzua(&dir, &["check"], &[]);
     assert!(all["notices"].to_string().contains("known-refs"), "{all}");
 }
+
+#[test]
+fn a_refresh_judges_the_gate_on_the_file_its_snapshot_links_to() {
+    let outside = common::TempDir::new("urzua-refs-outside");
+    for (gate, inside, why) in [
+        ("shared", true, Some("path gate")),
+        (".urzua/known-refs.json", true, Some("path gate")),
+        ("elsewhere", false, Some("outside the repository")),
+        ("elsewhere", true, None),
+    ] {
+        let dir = fixture("linked", RULE, BODY, Some(SNAPSHOT));
+        std::fs::create_dir_all(dir.join("shared")).unwrap();
+        let to = if inside {
+            dir.join("shared")
+        } else {
+            outside.to_path_buf()
+        };
+        let (named, real) = (dir.join(".urzua/known-refs.json"), to.join("refs.json"));
+        std::fs::rename(&named, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &named).unwrap();
+        common::gate_paths(&dir, &[gate]);
+        let (base, _) = serve(vec![
+            recorded("issues-page1.http"),
+            recorded("issues-page2.http"),
+            recorded("issues-page3.http"),
+        ]);
+        let (code, report, _) = urzua(&dir, &["refs", "refresh"], &[("URZUA_GITHUB_API", &base)]);
+        let text = std::fs::read_to_string(&real).unwrap();
+        match why {
+            Some(why) => {
+                assert_eq!(code, 2, "{report}");
+                assert!(report["error"].as_str().unwrap().contains(why), "{report}");
+                assert_eq!(text, SNAPSHOT);
+            }
+            None => {
+                assert_eq!(code, 0, "{report}");
+                assert_ne!(text, SNAPSHOT);
+                assert!(named.is_symlink());
+            }
+        }
+    }
+}

@@ -218,6 +218,11 @@ fn mask_tests(b: &mut [u8]) -> Vec<String> {
 /// repository file for `check`.
 const DIRECT_READS: &[(&str, usize, &str)] = &[
     (
+        "urzua-cli/src/checked_write.rs",
+        1,
+        "makes a file that is not there yet, and reads none",
+    ),
+    (
         "urzua-cli/src/base_config.rs",
         1,
         "a file the repository only links to",

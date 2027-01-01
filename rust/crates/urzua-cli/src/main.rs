@@ -20,6 +20,7 @@ use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, DetailValue, Notice, NoticeSeverity, Report};
 
 mod base_config;
+mod checked_write;
 mod commands;
 mod compact_json;
 mod diff_scope;
@@ -1012,8 +1013,15 @@ enum MigrateTarget {
     /// Rewrite the config from the previous schema version to the current one,
     /// in place, keeping its comments. Reports every key it added, changed,
     /// renamed, moved or dropped, and reports nothing to do when the config is
-    /// already current. A version outside what this build reads is refused.
-    Config,
+    /// already current. A version outside what this build reads is refused. A
+    /// config under a path gate of its own `authority` table is rewritten only
+    /// for a person in the gate's group.
+    Config {
+        /// Who runs this: a config under a path gate is rewritten only with `human`
+        /// and a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
+    },
 
     /// Field-rollout assistant for a newly-required field. Only --report
     /// exists so far: a read-only preview of which existing records would
@@ -1349,7 +1357,9 @@ fn dispatch_migrate(config: Option<PathBuf>, target: MigrateTarget) -> ExitCode 
     match target {
         MigrateTarget::Ids { apply } => commands::migrate::run_ids(config, apply),
         MigrateTarget::Filenames { apply } => commands::migrate_filenames::run(config, apply),
-        MigrateTarget::Config => commands::migrate::run_config(config),
+        MigrateTarget::Config { actor } => {
+            commands::migrate::run_config(config, actor.map(Into::into))
+        }
         MigrateTarget::Schema {
             report: true,
             field: Some(field),

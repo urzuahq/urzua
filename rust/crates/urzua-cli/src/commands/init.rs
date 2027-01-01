@@ -10,6 +10,7 @@ use urzua_core::header::{self, HeaderShape};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, Report, ReportStatus};
 
+use crate::checked_write::Writer;
 use crate::discovery::find_repo_root;
 use crate::{emit, NOTICE_HEADER_SHAPE, NOTICE_RULE_APPLICABILITY};
 
@@ -1338,26 +1339,17 @@ fn propose_record_types(
     Ok((proposed, notices))
 }
 
-/// Writes the adopted config, creating its directory. Only the default
-/// location is confined to the repository.
+/// Writes the config, creating its directory. One named with `--config` may be
+/// the caller's own file outside the repository.
 pub(crate) fn write_config(
-    repo_root: &std::path::Path,
+    writer: Writer<'_>,
     config_path: &std::path::Path,
-    explicit_config: bool,
     rendered: &str,
 ) -> Result<(), String> {
-    if !explicit_config {
-        urzua_io::confine_to_root(repo_root, config_path)?;
-    }
-    if let Some(parent) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Err(e) = urzua_io::create_folders(parent) {
-            return Err(format!("could not create {}: {e}", parent.display()));
-        }
-    }
-    if let Err(e) = urzua_io::write_atomic(config_path, rendered) {
-        return Err(format!("could not write {}: {e}", config_path.display()));
-    }
-    Ok(())
+    writer
+        .check_config(config_path)?
+        .replace(rendered)
+        .map_err(|e| format!("could not write {}: {e}", config_path.display()))
 }
 
 /// What `init` was asked: `--dry-run`, and greenfield mode's `--types`/`--dir`.
@@ -1371,13 +1363,17 @@ pub struct InitArgs {
 pub(crate) struct InitContext<'a> {
     pub(crate) repo_root: &'a Path,
     pub(crate) config_path: &'a Path,
-    pub(crate) explicit_config: bool,
     pub(crate) config_exists: bool,
     pub(crate) dry_run: bool,
     pub(crate) discovered: &'a [PathBuf],
 }
 
 impl InitContext<'_> {
+    /// `init` writes the repository's first configuration, so no gate is declared yet.
+    pub(crate) fn writer(&self) -> Writer<'_> {
+        Writer::unattested(self.repo_root, None)
+    }
+
     pub(crate) fn relative_config_path(&self) -> PathBuf {
         crate::repo_path::shown(self.repo_root, self.config_path)
     }
@@ -1394,9 +1390,6 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
         Err(e) => return emit(&CouldNotRun::new(FailureKind::Environment, e)),
     };
 
-    // `--config X` names the file to write (SPEC-5); only the default location
-    // is derived from the repository, so only it is confined to it.
-    let explicit_config = config.is_some();
     let config_path = config.unwrap_or_else(|| crate::discovery::default_config_path(&repo_root));
     let config_exists = config_path.exists();
     let dry_run = args.dry_run;
@@ -1417,7 +1410,6 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
     let ctx = InitContext {
         repo_root: &repo_root,
         config_path: &config_path,
-        explicit_config,
         config_exists,
         dry_run,
         discovered: &discovered.paths,
@@ -1432,7 +1424,6 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
     let InitContext {
         repo_root,
         config_path,
-        explicit_config,
         config_exists,
         dry_run,
         discovered,
@@ -1485,7 +1476,7 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
         });
     }
 
-    if let Err(why) = write_config(repo_root, config_path, explicit_config, &rendered) {
+    if let Err(why) = write_config(ctx.writer(), config_path, &rendered) {
         return emit(&CouldNotRun::new(FailureKind::Environment, why));
     }
 

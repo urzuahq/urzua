@@ -641,7 +641,7 @@ configuration file. It is not a report: it has no `status` and no `schema_versio
 ```text
 urzua migrate ids [--apply]
 urzua migrate filenames [--apply]
-urzua migrate config
+urzua migrate config [--actor <agent|human>]
 urzua migrate schema --report --field <name>
 ```
 
@@ -663,7 +663,8 @@ urzua migrate schema --report --field <name>
 - **`config`** rewrites the config from the previous schema version to the current one, in place,
   keeping comments, and reports every key it added, changed, renamed, moved or dropped. When the
   config is current it reports `outcome: nothing-to-do`. A version outside what this build reads is
-  refused.
+  refused. A config under a path gate of its own `authority` table is rewritten only with `--actor human`
+  and a `gh`-verified login in the gate's group.
 - **`schema --report`** previews which existing records lack a real value for `--field`, before the
   field is added to the config as required. `--assist-waivers` and `--apply` are not implemented.
 

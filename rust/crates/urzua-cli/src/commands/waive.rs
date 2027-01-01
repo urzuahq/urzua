@@ -85,9 +85,8 @@ fn execute(config_path: Option<PathBuf>, args: WaiveArgs) -> Result<WaiveReport,
 /// One draft's file write, as `new` writes a record.
 fn write_draft(ctx: &Ctx, b: &Built) -> Result<(), String> {
     let root = &ctx.session.repo_root;
-    let dir = root.join(&type_config(ctx).dir);
     let gate = ctx.session.config.authority.as_ref();
-    write_new_record(gate, root, &dir, &root.join(&b.path), &b.content)
+    write_new_record(gate, root, &root.join(&b.path), &b.content)
 }
 
 fn execute_with(

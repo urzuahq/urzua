@@ -3,7 +3,6 @@
 //! -- scans the type's directory for the highest existing prefix and takes
 //! the next one.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -17,6 +16,7 @@ use urzua_core::report::{
 
 use super::new_refs::{self, FetchFailure, LockOutcome};
 
+use crate::checked_write::Writer;
 use crate::session::Workspace;
 use crate::{emit, NOTICE_IDENTITY};
 
@@ -143,9 +143,9 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
         today: &urzua_io::today(),
     });
 
-    let (write_dir, file_path) = record_file_path(type_config, dir, &filename);
+    let file_path = record_file_path(type_config, dir, &filename);
     let gate = config.authority.as_ref();
-    if let Err(why) = write_new_record(gate, repo_root, &write_dir, &file_path, &content) {
+    if let Err(why) = write_new_record(gate, repo_root, &file_path, &content) {
         return fail(Failure::environment(why));
     }
 
@@ -167,22 +167,20 @@ fn run_numbered(target: NewTarget<'_>) -> ExitCode {
     })
 }
 
-/// The folder the record is written into and its file: `<dir>/<filename>`,
+/// The file the record is written to: `<dir>/<filename>`,
 /// or under `layout: folder` `<dir>/<filename without .md>/<entry>`
 /// (`ADR-111`).
 fn record_file_path(
     type_config: &urzua_core::config::RecordTypeConfig,
     dir: &Path,
     filename: &str,
-) -> (PathBuf, PathBuf) {
+) -> PathBuf {
     match type_config.folder_entry() {
         Some(entry) => {
             let stem = urzua_core::record::strip_md_extension(filename).unwrap_or(filename);
-            let folder = dir.join(stem);
-            let file = folder.join(entry);
-            (folder, file)
+            dir.join(stem).join(entry)
         }
-        None => (dir.to_path_buf(), dir.join(filename)),
+        None => dir.join(filename),
     }
 }
 
@@ -258,14 +256,8 @@ fn run_named(
     };
     let (content, to_fill, option_defaults) =
         urzua_core::new_record::scaffold_record_detailed(&spec, template.as_deref());
-    let (write_dir, file_path) = record_file_path(type_config, dir, &filename);
-    if let Err(why) = write_new_record(
-        config.authority.as_ref(),
-        repo_root,
-        &write_dir,
-        &file_path,
-        &content,
-    ) {
+    let file_path = record_file_path(type_config, dir, &filename);
+    if let Err(why) = write_new_record(config.authority.as_ref(), repo_root, &file_path, &content) {
         return fail(Failure::environment(why));
     }
     push_closing_notices(&mut notices, identity.warning, type_config, record_type);
@@ -897,53 +889,25 @@ fn render_record(
     )
 }
 
-/// [`write_new_file`], refused when a path gate covers the new file: neither
-/// `new` nor `waive` takes an actor, so neither can say a person runs it.
+/// Writes the record, never over an existing file. Neither `new` nor `waive`
+/// takes an actor, so neither can say a person runs it under a path gate.
 pub(crate) fn write_new_record(
     authority: Option<&urzua_core::authority::AuthorityDecl>,
     repo_root: &std::path::Path,
-    dir: &std::path::Path,
     file_path: &std::path::Path,
     content: &str,
 ) -> Result<(), String> {
-    let rel = file_path.strip_prefix(repo_root).unwrap_or(file_path);
-    if let Some(refusal) = urzua_core::authority::path_gate_refusal(authority, rel, None) {
-        return Err(refusal);
-    }
-    write_new_file(repo_root, dir, file_path, content)
-}
-
-/// Writes the record, refusing a path that leaves the repository and never
-/// overwriting an existing file.
-pub(crate) fn write_new_file(
-    repo_root: &std::path::Path,
-    dir: &std::path::Path,
-    file_path: &std::path::Path,
-    content: &str,
-) -> Result<(), String> {
-    // A record directory that is (or sits below) a symlink out of the
-    // repository must not receive the new file.
-    urzua_io::confine_to_root(repo_root, file_path)?;
-    if let Err(e) = std::fs::create_dir_all(dir) {
-        return Err(format!("could not create {}: {e}", dir.display()));
-    }
-    // `create_new` is atomic (matching `FixLock`'s own pattern) -- a
-    // separate `exists()` check followed by `write` would leave a race
-    // window where a concurrent `new` invocation for the same slug clobbers
-    // the other's file instead of refusing.
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(file_path)
-        .and_then(|mut f| f.write_all(content.as_bytes()))
-    {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
-            "{} already exists -- refusing to overwrite",
-            file_path.display()
-        )),
-        Err(e) => Err(format!("could not write {}: {e}", file_path.display())),
-    }
+    let target = Writer::unattested(repo_root, authority).check(file_path)?;
+    target.create(content).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "{} already exists -- refusing to overwrite",
+                file_path.display()
+            )
+        } else {
+            format!("could not write {}: {e}", file_path.display())
+        }
+    })
 }
 
 /// Numbers `new` in the working tree, then skips past any a local branch or

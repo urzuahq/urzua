@@ -8,6 +8,7 @@
 // Each test crate compiles this module and uses only part of it.
 #![allow(dead_code)]
 
+pub mod source;
 pub mod waive;
 
 use std::ops::Deref;

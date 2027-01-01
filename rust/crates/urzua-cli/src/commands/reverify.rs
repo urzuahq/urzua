@@ -24,6 +24,7 @@ use urzua_core::reverify::{
 };
 use urzua_core::rules::{self, ClaimExpiredOpts, ClaimSkip};
 
+use crate::checked_write::Writer;
 use crate::commands::fix::{
     back_pointer_evidence, environment_of, excused_evidence_notice, identity_notices,
     into_failures, refuse, refuse_config, refuse_usage, repo_relative_ids, resolve_attestation,
@@ -666,14 +667,8 @@ impl RenewalWrite<'_> {
         if !review.refused.is_empty() {
             return Err(format!("refused: {}", review.refused.join("; ")));
         }
-        if let Some(refusal) = urzua_core::authority::path_gate_refusal(
-            self.config.authority.as_ref(),
-            &review.record,
-            Some(attestation),
-        ) {
-            return Err(refusal);
-        }
-        let full = self.repo_root.join(&review.record);
+        let gates = self.config.authority.as_ref();
+        let target = Writer::attested(self.repo_root, gates, attestation).check(&review.record)?;
         let fresh = read_for_edit(self.repo_root, &review.record)?;
         let record_type = self
             .records
@@ -709,7 +704,8 @@ impl RenewalWrite<'_> {
             self.reason,
             &form,
         )?;
-        urzua_io::write_atomic_in(self.repo_root, &full, &new)
+        target
+            .replace(&new)
             .map_err(|e| format!("could not write: {e}"))
     }
 }
