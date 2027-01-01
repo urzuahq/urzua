@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01MB7DB9SF42W5H6PACZSMBHP9
-Status: Open
+Status: Rejected
 Found-in: 'an edit of BUG-331 that the editor hook refused twice on 2026-12-31; reproduced on 0.5.6'
 Realized-by:
 Implements:
@@ -8,6 +8,9 @@ Implements:
 # 333 — The editor hook refuses a scoped locator and names a pin command that cannot run until the edit lands
 
 ## What was wrong
+
+**Closed as a duplicate of `BUG-267`**, which is older and now holds what this record adds. One statement below is wrong:
+citing the whole file, pinning it and then moving the pin does not work. `urzua check --base` refuses the moved pin.
 
 An agent that adds a `test:<file>#<name>` locator to a record through the editor cannot follow what the refusals say:
 
@@ -44,3 +47,4 @@ No test takes the editor hook's refusal and runs the command it names.
 > | Date | Change | Class |
 > |---|---|---|
 > | 2027-01-01 | Filed `Open`. **Why:** found in the first day's count of the editor hook's refusals; both refusals and both ways round were reproduced on 0.5.6. | **structural** |
+> | 2027-01-01 | `Status: Open` → `Rejected`, as a duplicate of `BUG-267`; the text names the statement that was wrong. **Why:** the defect is real and was already recorded on 2026-12-09; the pin-then-move way had not been tried against the base. | **substantive** |
