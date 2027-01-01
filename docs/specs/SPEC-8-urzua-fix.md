@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.109'
+Version: '0.108'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
