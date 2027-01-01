@@ -14,7 +14,7 @@ ships. It exists from the first release that includes it; for earlier releases (
 
 ### With Homebrew
 
-On Apple Silicon macOS or x86_64 Linux:
+On Apple Silicon macOS, or on x86_64 Linux, where this command is not tested:
 
 ```sh
 brew install urzuahq/tap/urzua
@@ -27,8 +27,9 @@ requirement, so build from source there.
 
 ### With cargo
 
-On any platform with a Rust toolchain and `git`, an Intel Mac included, this builds the latest release from its tag and
-installs `urzua` to cargo's `bin` directory:
+With Rust 1.87 or newer and `git`, this builds the latest release from its tag and installs `urzua` to
+cargo's `bin` directory. It is the way to install on an Intel Mac; the command is tested on x86_64
+Linux only:
 
 ```sh
 tag=$(curl -fsSLI --proto '=https' --tlsv1.2 -o /dev/null -w '%{url_effective}' https://github.com/urzuahq/urzua/releases/latest)
