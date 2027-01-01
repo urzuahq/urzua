@@ -837,7 +837,61 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// What a rule's population says it did not judge, in `check`'s compact form.
+pub struct PopulationGaps {
+    pub unreadable: usize,
+    pub examined_nothing: bool,
+    pub out_of_scope: bool,
+    pub deferred_by_scope: bool,
+    pub excused_lines: bool,
+    pub no_heading_matched: bool,
+}
+
 impl Population {
+    /// Names every field, with no `..`, so a field added to the full report
+    /// does not compile until someone chooses what the compact form does.
+    pub fn gaps(&self) -> PopulationGaps {
+        let Population {
+            unit: _,
+            eligible: _,
+            examined,
+            out_of_scope,
+            unreadable,
+            deferred_by_scope,
+            excused_lines,
+            matched_headings,
+            no_header: _,
+            no_identity: _,
+            out_of_types: _,
+        } = self;
+        PopulationGaps {
+            unreadable: *unreadable,
+            examined_nothing: *examined == 0,
+            out_of_scope: *out_of_scope > 0,
+            deferred_by_scope: *deferred_by_scope > 0,
+            excused_lines: *excused_lines > 0,
+            no_heading_matched: *matched_headings == Some(0),
+        }
+    }
+
+    /// A population that serializes every field it can.
+    #[cfg(test)]
+    pub(crate) fn with_every_field() -> Self {
+        Population {
+            unit: PopulationUnit::Field,
+            eligible: 9,
+            examined: 1,
+            out_of_scope: 2,
+            unreadable: 3,
+            deferred_by_scope: 3,
+            excused_lines: 1,
+            matched_headings: Some(0),
+            no_header: 0,
+            no_identity: 0,
+            out_of_types: 1,
+        }
+    }
+
     pub fn unit(&self) -> PopulationUnit {
         self.unit
     }

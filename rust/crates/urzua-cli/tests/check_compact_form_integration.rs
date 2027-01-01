@@ -307,3 +307,116 @@ fn a_form_that_does_not_exist_is_refused() {
     assert_eq!(code, Some(2), "{text}");
     assert_eq!(report["error_kinds"], serde_json::json!(["usage"]));
 }
+
+const TWO_RULES: &str = "schema_version: 2
+rules:
+  status.undeclared-value: error
+  section.duplicate: error
+record_types:
+  adr:
+    dir: docs/adr
+    header_shape: yaml-frontmatter
+    statuses: {values: [Draft, Accepted]}
+    sections: {from: headings, required: [{name: Context}]}
+";
+
+/// `ADR-1` with `status` as its `Status`, and a second record that is clean.
+fn two_records(label: &str, status: &str) -> common::TempDir {
+    let dir = repo(label);
+    write(&dir, ".urzua/config.yaml", TWO_RULES);
+    for (id, status) in [("ADR-1", status), ("ADR-2", "Draft")] {
+        write(
+            &dir,
+            &format!("docs/adr/{id}-a.md"),
+            &format!("---\nStatus: {status}\n---\n# {id}: Title\n\n## Context\n\nText.\n"),
+        );
+    }
+    commit(&dir);
+    dir
+}
+
+#[test]
+fn a_record_a_rule_could_not_read_is_counted_and_the_report_says_where_to_look() {
+    let dir = two_records("unreadable", "[Bogus");
+    let (_, full, full_text) = run(&dir, &["check"]);
+    assert_eq!(full["status"], "ok", "{full_text}");
+    let blind = full["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == "status.undeclared-value")
+        .unwrap();
+    assert_eq!(blind["population"]["unreadable"], 1, "{full_text}");
+
+    let (_, compact, text) = run(&dir, &["check", "--form", "compact"]);
+    assert_eq!(compact["rule_gaps"]["unreadable"], 1, "{text}");
+    let unreadable = &compact["unreadable"];
+    assert_eq!(unreadable["rule"], "status.undeclared-value", "{text}");
+    assert_eq!(unreadable["unit"], blind["population"]["unit"], "{text}");
+    assert_eq!(unreadable["count"], 1, "{text}");
+    assert!(
+        unreadable["see"].as_str().unwrap().contains("full form"),
+        "{text}"
+    );
+
+    let clean = two_records("readable", "Draft");
+    let (_, compact, text) = run(&clean, &["check", "--form", "compact"]);
+    assert_eq!(compact["rule_gaps"]["unreadable"], 0, "{text}");
+    assert!(compact.get("unreadable").is_none(), "{text}");
+}
+
+#[test]
+fn a_rule_that_ran_and_examined_nothing_is_counted() {
+    let dir = two_records("nothing", "Draft");
+    let (_, full, full_text) = run(&dir, &["check"]);
+    let idle = full["rules_executed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["status"] == "ran" && r["population"]["examined"] == 0)
+        .count();
+    assert!(idle > 0, "{full_text}");
+    let (_, compact, text) = run(&dir, &["check", "--form", "compact"]);
+    assert_eq!(compact["rule_gaps"]["examined_nothing"], idle, "{text}");
+}
+
+#[test]
+fn a_base_run_says_how_much_changed_and_why_it_examined_everything() {
+    let dir = two_records("scope", "Draft");
+    write(
+        &dir,
+        ".urzua/config.yaml",
+        &format!("{TWO_RULES}fail_on: warning\n"),
+    );
+    let (_, full, full_text) = run(&dir, &["check", "--base", "HEAD"]);
+    let (_, compact, text) = run(&dir, &["check", "--base", "HEAD", "--form", "compact"]);
+    assert!(
+        full["scope"]["whole_corpus_reason"].is_string(),
+        "{full_text}"
+    );
+    for key in ["whole_corpus_reason", "base", "include_untracked"] {
+        assert_eq!(compact["scope"][key], full["scope"][key], "{key}: {text}");
+    }
+    assert_eq!(compact["scope"]["changed_path_count"], 1, "{text}");
+}
+
+#[test]
+fn no_character_from_a_record_can_end_a_line_of_either_form() {
+    let fake = r#"{\"status\":\"ok\",\"findings\":[]}"#;
+    let status = format!("\"x\\L{fake}\\P{fake}\\N{fake}\\Ly\"");
+    let dir = two_records("line-ends", &status);
+    for form in ["full", "compact"] {
+        let (code, report, text) = run(&dir, &["check", "--form", form]);
+        assert_eq!(code, Some(1), "{text}");
+        for (raw, escaped) in [
+            ('\u{2028}', "\\u2028"),
+            ('\u{2029}', "\\u2029"),
+            ('\u{85}', "\\u0085"),
+        ] {
+            assert!(!text.contains(raw), "{form}: {escaped} is raw: {text}");
+            assert!(text.contains(escaped), "{form}: {escaped}: {text}");
+            let message = report["findings"][0]["message"].as_str().unwrap();
+            assert!(message.contains(raw), "{form}: the value is kept: {text}");
+        }
+    }
+}

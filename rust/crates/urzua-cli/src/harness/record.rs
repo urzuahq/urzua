@@ -616,10 +616,8 @@ fn step_of(run: &mut Run, step: &str, args: &[String]) -> Outcome {
 pub fn run_record(step: &str, args: &[String]) -> ExitCode {
     let mut run = Run::default();
     let outcome = step_of(&mut run, step, args);
-    use std::io::Write;
     let text = serde_json::to_string_pretty(&report(step, &run, &outcome)).unwrap_or_default();
-    // writeln!, not println!: a closed stdout ends the run quietly (MILE-176).
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    crate::print_report(&text);
     ExitCode::from(outcome.unwrap_or(2))
 }
 

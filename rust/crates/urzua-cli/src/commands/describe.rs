@@ -307,12 +307,11 @@ pub(crate) struct ArgDecl {
 }
 
 pub fn run(cli: Command) -> ExitCode {
-    use std::io::Write;
     let text =
         describe(cli).and_then(|d| serde_json::to_string_pretty(&d).map_err(|e| e.to_string()));
     match text {
         Ok(text) => {
-            let _ = writeln!(std::io::stdout().lock(), "{text}");
+            crate::print_report(&text);
             ExitCode::SUCCESS
         }
         Err(e) => crate::emit(&urzua_core::report::CouldNotRun::new(

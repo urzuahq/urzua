@@ -93,16 +93,32 @@ impl Layout {
     }
 }
 
+/// Writes a report's text to stdout: the one place every command's report is
+/// printed. A closed stdout (`urzua check | head -1`) must end the run
+/// quietly, not panic (MILE-176), so the write result is dropped.
+pub(crate) fn print_report(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout().lock(), "{}", escape_line_ends(text));
+}
+
+/// JSON leaves these three raw, and some readers end a line at each, so text
+/// from a record could start a line of its own. They occur only inside JSON
+/// strings, where the escape is the same value.
+pub(crate) fn escape_line_ends(json: &str) -> String {
+    json.replace('\u{85}', "\\u0085")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 /// [`emit`] for the verdict of `urzua harness run`, which prints no
 /// `next_action` key (`MILE-372`); it keeps `schema_version`.
 pub(crate) fn emit_verdict<T: Report>(report: &T) -> ExitCode {
-    use std::io::Write;
     let text = serde_json::to_string_pretty(&WithSchemaVersion {
         report,
         schema_version: REPORT_SCHEMA_VERSION,
     })
     .unwrap_or_else(|e| could_not_serialise(&e));
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    print_report(&text);
     report.exit_code()
 }
 
@@ -114,11 +130,6 @@ struct WithSchemaVersion<'a, T: serde::Serialize> {
 }
 
 fn emit_as<T: Report>(report: &T, layout: Layout) -> ExitCode {
-    use std::io::Write;
-    // writeln!, not println!: a closed stdout (`urzua check | head -1`) must
-    // end the run quietly, not panic (MILE-176). The reader leaving is not an
-    // error of ours, so the write result is dropped and the exit code stays
-    // the report's.
     let last: Vec<Notice> = temporaries_removed()
         .into_iter()
         .chain(folders_not_synced())
@@ -134,7 +145,7 @@ fn emit_as<T: Report>(report: &T, layout: Layout) -> ExitCode {
         // appended to it) is a could-not-run, never a panic.
         Err(e) => (could_not_serialise(&e), ExitCode::from(2)),
     };
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    print_report(&text);
     code
 }
 
@@ -1060,7 +1071,7 @@ fn install_panic_hook() {
         // write_all + let-ignore, never println!/a panicking macro here -- a
         // broken pipe during the hook itself would double-panic and abort
         // with no output at all, defeating the hook's entire purpose.
-        let _ = std::io::stdout().write_all(out.to_string().as_bytes());
+        let _ = std::io::stdout().write_all(escape_line_ends(&out.to_string()).as_bytes());
         let _ = std::io::stdout().write_all(b"\n");
         // The documented code for "could not run" is 2; Rust's default for an
         // unwinding panic out of main is 101 (MILE-176).
