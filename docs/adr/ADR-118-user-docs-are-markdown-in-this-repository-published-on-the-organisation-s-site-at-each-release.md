@@ -20,7 +20,13 @@ urzua cannot check a citation into another repository, so `MILE-70` has no recor
 how to settle that and answered on 2026-11-29: "(a) small urzua ADR" (decision 246), described there as "user docs are
 the org site's, decided in <site ADR link>".
 
+The site's ADR-1 rejected two other formats: HTML pages written by hand, which drift from the tools and copy text that
+already exists here; and building the pages at deploy, which would leave the site's gate checking the source and not the
+page that is served. The maintainer chose "markdown in tool repos" on 2026-11-29 (decision 235).
+
 ## Options considered
+
+Ways to record that choice here:
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -33,7 +39,8 @@ the org site's, decided in <site ADR link>".
 In the context of urzua's user documentation, facing a milestone that needs its format and hosting decided, we decided
 that:
 
-- the pages are written as Markdown in this repository, under `docs/reference/`, in the change that ships the feature
+- the pages are written as Markdown in this repository, under `docs/reference/`. That a feature's page lands in the
+  change that ships the feature is `MILE-70`'s own item, not part of decision 246
 - the organisation's site publishes them at https://urzuahq.github.io/docs/urzua/, generated from a release tag, as the
   site's ADR-1 decides. urzua builds and hosts no site of its own
 - on GitHub the same Markdown is readable for `main`, which can be ahead of the release
@@ -48,13 +55,13 @@ Easy. The Markdown stays here whatever publishes it.
 ## Consequences
 
 - `MILE-70`'s item on format and hosting can cite this record.
-- The site lags: on 2027-01-01 it shows 0.5.5, while 0.5.6 is out. Taking a release is the site's step, approved by a
-  person there. urzua's release does not wait for it.
+- The site can be a release behind. Taking a release is a separate change on the site, and urzua's release does not wait
+  for it.
 - A page that is new in `docs/reference/` appears on the site only when the site's list of pages names it.
 
 ## References
 
-- `MILE-70`; `ADR-29`, which has each change carry its changelog entry for the same reason.
+- `MILE-70`
 - The site's ADR-1, linked above.
 
 > **Revision log**
