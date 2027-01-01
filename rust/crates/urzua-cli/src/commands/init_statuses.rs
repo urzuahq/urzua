@@ -28,6 +28,16 @@ pub struct ProposedStatuses {
     /// The records that state no status.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub records_without: Vec<String>,
+    /// The records whose status is not known, because the file or its header
+    /// could not be read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub records_unread: Vec<UnreadRecord>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UnreadRecord {
+    pub file: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -89,6 +99,18 @@ impl ProposedStatuses {
                 "{} record(s) state no status: {}",
                 self.records_without.len(),
                 self.records_without.join(", ")
+            ));
+        }
+        if !self.records_unread.is_empty() {
+            let unread: Vec<String> = self
+                .records_unread
+                .iter()
+                .map(|u| format!("{} ({})", u.file, u.why))
+                .collect();
+            notes.push(format!(
+                "{} record(s) could not be read, so whether they state a status is not known: {}",
+                unread.len(),
+                unread.join(", ")
             ));
         }
         notes
@@ -153,11 +175,19 @@ fn read(repo_root: &Path, files: &[&PathBuf]) -> ProposedStatuses {
     let mut groups: Vec<(String, Vec<Spelling>)> = Vec::new();
     let mut not_proposed: Vec<StatusInFiles> = Vec::new();
     let mut records_without = Vec::new();
+    let mut records_unread = Vec::new();
     for rel in files {
         let shown = rel.to_string_lossy().to_string();
-        let Some((field, value)) = status_of(&repo_root.join(rel)) else {
-            records_without.push(shown);
-            continue;
+        let (field, value) = match status_of(&repo_root.join(rel)) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                records_without.push(shown);
+                continue;
+            }
+            Err(why) => {
+                records_unread.push(UnreadRecord { file: shown, why });
+                continue;
+            }
         };
         *fields.entry(field).or_default() += 1;
         if !is_a_state(&value) {
@@ -219,28 +249,35 @@ fn read(repo_root: &Path, files: &[&PathBuf]) -> ProposedStatuses {
         other_spellings,
         not_proposed,
         records_without,
+        records_unread,
     }
 }
 
 /// The status a record states and the field it is in, in any letter case;
-/// `None` when it has none, or a blank or placeholder one.
-fn status_of(path: &Path) -> Option<(String, String)> {
-    let content = std::fs::read_to_string(path).ok()?;
+/// `None` when it has none, or a blank or placeholder one. An `Err` is a file or
+/// a header that could not be read, and says nothing about the status.
+fn status_of(path: &Path) -> Result<Option<(String, String)>, String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let header = header::parse_with_shape(&content, HeaderShape::YamlFrontmatter);
-    let value = urzua_core::authority::gate_status(&header, status_field())?;
+    if let Some(why) = header.parse_error {
+        return Err(why);
+    }
+    let Some(value) = urzua_core::authority::gate_status(&header, status_field()) else {
+        return Ok(None);
+    };
     // `Pending` is a marker elsewhere and a status here.
     if classify_placeholders(Some(value), None) == FieldState::Placeholder {
-        return None;
+        return Ok(None);
     }
     let field = if header.get(status_field()).is_some() {
-        status_field().to_string()
+        status_field()
     } else {
         header
             .fields
             .iter()
             .map(|f| f.key.as_str())
-            .find(|k| k.eq_ignore_ascii_case(status_field()))?
-            .to_string()
+            .find(|k| k.eq_ignore_ascii_case(status_field()))
+            .unwrap_or(status_field())
     };
-    Some((field, value.to_string()))
+    Ok(Some((field.to_string(), value.to_string())))
 }

@@ -143,7 +143,7 @@ greenfield re-run whose `--types` and `--dir` would write exactly the config tha
 with a notice saying so.
 
 Output: `status`, `dry_run`, `config_path`, `proposed` (each with `name`, `dir`, `record_count`,
-`prefix`, `header_shape`, and for an adopted type with a header `statuses`: `field`, `values`, `other_spellings`, `not_proposed`, `records_without`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
+`prefix`, `header_shape`, and for an adopted type with a header `statuses`: `field`, `values`, `other_spellings`, `not_proposed`, `records_without`, and `records_unread` with each `file` and `why`), `written`, `config_yaml` (the file as one string) and `notices`. Greenfield
 adds `templates`, each `{type, path, state}` with `state` `written`, `kept` or `would-write`; adopt has
 no such key. The starter config sets `authority: {decider_table: base, waivable: never}` and
 `harness: {outside_writes: shared}`. Back-filling stable ids is a separate step: [`migrate

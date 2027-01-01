@@ -75,7 +75,7 @@ records, and prints the config it would write. It moves, renames and rewrites no
 
 For a type with a header, the entry also has `statuses`: the values your records state, which `init` writes as
 `statuses.values`, other spellings of them (`accepted` beside `Accepted`), statuses that say more than a state
-(`Superseded by ADR-3`) and the records with none. `init` does not guess which value means accepted: say so under
+(`Superseded by ADR-3`), the records with none and, apart from those, the records it could not read. `init` does not guess which value means accepted: say so under
 `statuses.success`.
 
 `notices` tell you what `init` could not infer. Three matter most:

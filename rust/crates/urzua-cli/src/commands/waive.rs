@@ -208,8 +208,6 @@ fn number(
     Ok((lock, numbering))
 }
 
-/// Opens the repository and proves the draft can be written and would be
-/// ineffective, before `check` runs: every refusal is exit 2 with nothing written.
 /// The refusal where the configuration declares no suppression type: there is
 /// nowhere to draft to, and the next command adds the type.
 fn no_waiver_type(session: &Session, config: Option<&std::path::Path>) -> Failure {
@@ -228,6 +226,8 @@ fn no_waiver_type(session: &Session, config: Option<&std::path::Path>) -> Failur
     )
 }
 
+/// Opens the repository and proves the draft can be written and would be
+/// ineffective, before `check` runs: every refusal is exit 2 with nothing written.
 fn open_ctx(config_path: Option<PathBuf>, by: Option<String>) -> Result<Ctx, Failure> {
     let session = Session::open(config_path.clone())?;
     let type_name = session.config.suppression_type().to_string();

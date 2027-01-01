@@ -1663,7 +1663,7 @@ authority:
   declare (or a type that declares no statuses), a group `deciders` does not declare, or that mixes the two
   forms, is a load error naming `authority.gates[N]`. For a type that declares no `statuses.values` the error
   names that key, `record_types.<type>.statuses.values`, and the statuses the type's records use with how many
-  use each, or says that none states one; it proposes none of them. A key that is present but empty is refused, not read
+  use each, or says that none states one; a record whose file or header could not be read is counted apart. It proposes none of them. A key that is present but empty is refused, not read
   as absent. A `paths` entry is read in the same canonical form as `published_paths` (a leading `./` and a
   trailing `/` dropped), so `./.agent` gates what `.agent` does; an entry that is absolute, has a `..`
   component or a backslash, or names no path (`.`), is a load error, since it could match nothing.

@@ -87,8 +87,12 @@ fn in_use(root: &Path, record_type: &RecordTypeConfig) -> String {
             unread += 1;
             continue;
         };
-        read += 1;
         let header = urzua_core::header::parse_with_shape(&text, record_type.header_shape);
+        if header.parse_error.is_some() {
+            unread += 1;
+            continue;
+        }
+        read += 1;
         match urzua_core::authority::gate_status(&header, field) {
             None => without += 1,
             Some(status) => match counts.iter_mut().find(|(s, _)| s == status) {
@@ -108,7 +112,11 @@ fn in_use(root: &Path, record_type: &RecordTypeConfig) -> String {
     if read + unread == 0 {
         format!("no record in {dirs} states one yet, so the values are yours to choose")
     } else if counts.is_empty() {
-        format!("no record in {dirs} states a `{field}` ({read} read)")
+        let unread = match unread {
+            0 => String::new(),
+            n => format!(", {n} that could not be read"),
+        };
+        format!("no record in {dirs} states a `{field}` ({read} read{unread})")
     } else {
         format!("the records in {dirs} use {}", parts.join(", "))
     }

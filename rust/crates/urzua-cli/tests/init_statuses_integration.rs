@@ -161,3 +161,41 @@ fn a_type_whose_records_state_no_status_declares_none_and_names_them() {
     assert_eq!(statuses["values"], json!([]));
     assert_eq!(statuses["records_without"].as_array().unwrap().len(), 2);
 }
+
+/// A record nobody could read is not one that states no status.
+#[test]
+fn a_record_that_could_not_be_read_is_named_apart_from_one_with_no_status() {
+    let dir = common::TempDir::new("urzua-init-statuses-unread");
+    common::git(&dir, &["init", "-q"]);
+    let adr = dir.path().join("docs/adr");
+    std::fs::create_dir_all(&adr).unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(adr.join(name), bytes).unwrap();
+    write("ADR-1-a.md", b"---\nStatus: Accepted\n---\n# A\n");
+    write("ADR-2-b.md", b"---\nStatus: Accepted\n---\n# \xff\xfe\n");
+    write("ADR-3-c.md", b"---\nStatus: [Accepted\n---\n# C\n");
+    write("ADR-4-d.md", b"# D\n\nNo header.\n");
+    common::git(&dir, &["add", "-A"]);
+    let report = run(dir.path(), &["init"]);
+    let adr = &report["proposed"][0];
+    let statuses = &adr["statuses"];
+    assert_eq!(statuses["values"], json!(["Accepted"]));
+    assert_eq!(statuses["records_without"], json!(["docs/adr/ADR-4-d.md"]));
+    let unread = statuses["records_unread"].as_array().unwrap();
+    let files: Vec<&str> = unread.iter().filter_map(|u| u["file"].as_str()).collect();
+    assert_eq!(files, ["docs/adr/ADR-2-b.md", "docs/adr/ADR-3-c.md"]);
+    assert!(unread
+        .iter()
+        .all(|u| !u["why"].as_str().unwrap().is_empty()));
+    let notes: Vec<&str> = adr["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n.as_str())
+        .collect();
+    let of = |needle: &str| *notes.iter().find(|n| n.contains(needle)).unwrap();
+    assert!(!of("state no status").contains("ADR-2"), "{notes:?}");
+    assert!(!of("state no status").contains("ADR-3"), "{notes:?}");
+    for file in files {
+        assert!(of("could not be read").contains(file), "{notes:?}");
+    }
+}

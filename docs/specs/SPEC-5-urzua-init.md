@@ -251,10 +251,11 @@ The entry's `statuses` object reports what was read:
 | `values` | what is written to `statuses.values`; empty when no record states a status, and then nothing is written |
 | `other_spellings` | `{value, written_as, files}`: a status that differs from a value only in letter case, spacing or punctuation. The spelling most records use is the value; on a tie, the first read |
 | `not_proposed` | `{value, files}`: a status that says more than a state, because it holds a digit, a link or a `\|` (`Superseded by ADR-3`) |
-| `records_without` | records with no status, or a blank or placeholder one, or no readable header |
+| `records_without` | records that were read and state no status: no header, no such field, or a blank or placeholder value |
+| `records_unread` | `{file, why}`: records whose status is not known, because the file could not be read (not UTF-8, say) or its header does not parse or is in a removed form. Never counted as stating none, in the object or the `notes` |
 
-With a value written, `status.undeclared-value` is proposed at `warn`, so the last three groups are findings until
-the record or the list changes. Where every record writes the field in another letter case (`status`), the values are
+With a value written, `status.undeclared-value` is proposed at `warn`, so a status under `other_spellings` or
+`not_proposed` is a finding until the record or the list changes. Where every record writes the field in another letter case (`status`), the values are
 still written and that rule is withheld, since it reads `Status` and would examine nothing; a note names the
 `relation_fields` declaration that lets it read them. A type with no header gets no `statuses`.
 

@@ -67,3 +67,26 @@ fn with_no_status_in_any_record_the_refusal_says_so() {
     );
     assert!(error.contains("no record"), "{error}");
 }
+
+#[test]
+fn a_header_that_does_not_parse_is_not_counted_as_a_record_with_no_status() {
+    for (label, records, expected) in [
+        (
+            "unparsed",
+            &[
+                ("DECISION-1-a.md", "Status: Agreed"),
+                ("DECISION-2-b.md", "Status: [Agreed"),
+            ][..],
+            "'Agreed' (1), 1 that could not be read",
+        ),
+        (
+            "only-unparsed",
+            &[("DECISION-1-a.md", "Status: [Agreed")][..],
+            "0 read, 1 that could not be read",
+        ),
+    ] {
+        let error = refusal(label, "", records);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("with none"), "{error}");
+    }
+}
