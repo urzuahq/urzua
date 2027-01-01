@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.252'
+Version: '0.253'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:1648cbc2f17f36c1a3160dd70e64e2353e10948cf89f82d7e577b59060a20a02, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -1032,6 +1032,34 @@ Every finding's `file` is relative to the repository root, including a finding a
 (`.urzua/config.yaml`), so a report compares and baselines across checkouts (`BUG-185`), also when `--config`
 reaches it through a symbolic link outside the repository (`BUG-312`). A `--config`
 outside the repository has no relative form and is named as given.
+
+### The compact form (`MILE-321`)
+
+`--form full|compact` chooses the form of the report, and overrides the configuration's `check.form` (`SPEC-3`)
+for one run. Without either the report is the full form, whose keys and bytes this section does not change. The
+compact form is the same run, printed as one line of JSON for an agent that pays for every byte. It conforms to
+the contract's gate report. `status`, `blocking`, the exit code, `files_examined`, `examined`,
+`records_read_by_any_rule`, `rules_selected`, `as_of`, `schema_version` and the `next_action` keys are the full
+form's. The rest is:
+
+- **`form`** is `compact` and **`full_form`** says how to get the full form. The full form has neither.
+- **`findings`** holds every unwaived finding, unchanged, and the ones that block under the threshold in force
+  come first. Each part keeps the full form's order. **`blocking_findings`** is how many block. Everything before
+  `findings` has a bounded size except `rules_selected`, so output that a reader cuts short still shows what blocked.
+- **`finding_counts`** and **`waived_counts`** count the unwaived and the waived findings as `error`, `warning`
+  and `info`. A waived finding is a count and is not listed.
+- **`rules`** counts the entries of `rules_executed` as `ran`, `not-applicable` and `not-enabled`.
+- **`notices`** has one entry for each kind and severity, warnings first: `kind`, `count`, and the `severity`,
+  `subject` and `message` of the first notice of that kind. The kind is the notice's subject, or `file` for a
+  subject that holds a `/`, since a notice about a file has that file's path as its subject. A message longer than
+  300 characters is cut there and ends in `…`. A notice's `detail` is not printed. The one notice appended after the
+  run (a temporary file removed, a folder not synced) is printed as it is, with no `kind` or `count`.
+- **`scope`** has `source` and `base` only.
+
+A `not-run` report that carries an `error` has no compact form; it is the same report under either. `urzua mcp`
+returns the full form, and the harness's in-process runs never read `check.form`. A reader of `rules_executed` must ask
+for the full form in a repository that declares `compact`; the gate action's `skip-rules` is one, and it reports the
+`--base` run as not run when the key is missing.
 
 ### Schema version (`MILE-359`, `ADR-108`)
 
@@ -2229,3 +2257,5 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-31 | Bumped to `0.250`. Adds "Code blocks in a record": every rule reads a fence the same way, and an inline span of three backticks or a fence indented by four columns opens no block that runs on. **Why:** `BUG-332`: such a line hid a title, a revision log or a citation after it. | **substantive** |
 > | 2026-12-31 | Bumped to `0.251`. "Code blocks in a record" says that a fence ends with its list item, when a closing line counts, and where the reading differs from CommonMark. **Why:** review of `BUG-332`'s fix: a fence nobody closed hid the checklist items after it, and a quoted sample log in a list item was read as the record's log. | **substantive** |
 > | 2026-12-31 | Bumped to `0.252`. "Code blocks in a record": a closing line further left than its list item closes the fence, and the shapes that still hide what follows are listed. **Why:** review of `BUG-332`'s fix: a fence in a list item closed at the left margin hid every item after it. | **substantive** |
+> | 2027-01-01 | Bumped to `0.253`. Adds "The compact form": `--form compact` and `check.form` print the run as one line, with the findings that block first and the rules, waived findings and notices as counts. The full form is unchanged. **Why:** `MILE-321`: a check of this repository prints about 110 KB, most of it notices and per-rule entries, and an agent's terminal cuts it off before the finding that blocked. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 47098eee1adc -> 1648cbc2f17f. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

@@ -220,7 +220,7 @@ fn identity() -> Option<String> {
 /// `urzua check <path>`; a refusal when it examined no record.
 fn check_record(run: &mut Run, path: &str, done: &str) -> Outcome {
     let (rc, report) = run
-        .urzua(&["check", path])
+        .urzua(&["check", "--form", "compact", path])
         .map_err(|e| refuse("environment", format!("could not run urzua check: {e}")))?;
     let examined = first_of(&report, "files_examined")
         .and_then(|v| v.as_u64())

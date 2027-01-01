@@ -107,6 +107,15 @@ pub fn is_full_commit(s: &str) -> bool {
 }
 
 impl Finding {
+    /// Whether the finding makes the run exit 1 under `fail_on` (the flag wins
+    /// over the configuration): an unwaived warning blocks under `warning`.
+    pub fn blocks(&self, fail_on: crate::config::FailOn) -> bool {
+        self.waived.is_none()
+            && (self.severity == FindingSeverity::Error
+                || (fail_on == crate::config::FailOn::Warning
+                    && self.severity == FindingSeverity::Warning))
+    }
+
     /// A finding with no line, no covering waiver, no declared field
     /// severity and no resolved action: what a rule knows when it reports.
     /// `action_source` is required so that no finding is built without
@@ -1141,6 +1150,10 @@ pub struct CheckReport {
     /// else on stdout.
     #[serde(skip)]
     pub fail_on: crate::config::FailOn,
+    /// The form in force (`check.form` / `--form`), which the printer reads.
+    /// Never serialized: the full form says nothing about forms.
+    #[serde(skip)]
+    pub form: crate::config::ReportForm,
 }
 
 impl CheckReport {
@@ -2760,6 +2773,7 @@ mod tests {
             findings: vec![],
             notices: vec![warning_notice()],
             fail_on: Default::default(),
+            form: Default::default(),
         };
         assert_eq!(Report::exit_code(&report), ExitCode::from(0));
     }
@@ -2806,6 +2820,7 @@ mod tests {
             }],
             notices: vec![],
             fail_on,
+            form: Default::default(),
         }
     }
 

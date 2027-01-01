@@ -280,6 +280,28 @@ file leaves the table as the commit has it, so `needs` stays.
 
 `urzua judge` prints the same object on `status.decider-group-needed` ([judge.md](judge.md)).
 
+## The compact form
+
+`urzua check --form compact` prints the same run as one line of JSON for a reader that pays for every
+byte. `check: {form: compact}` in the config makes it the default, and `--form full` overrides that for one
+run. The full form is the default otherwise. The exit code, `status`, `blocking` and the `next_action` keys are
+the same in both forms. A report with an `error` has one form only.
+
+| Field | Meaning |
+|---|---|
+| `form`, `full_form` | `compact`, and how to get the full form. The full form has neither key. |
+| `findings` | The unwaived findings, whole. The ones that block come first, so output that is cut short still shows them. |
+| `blocking_findings` | How many of `findings`, counted from the first, block. |
+| `finding_counts`, `waived_counts` | The unwaived and the waived findings, each as `error`, `warning` and `info` counts. Waived findings are not listed. |
+| `rules` | How many entries of `rules_executed` are `ran`, `not-applicable` and `not-enabled`. |
+| `notices` | One entry for each kind and severity, warnings first: `kind`, `count`, and the `severity`, `subject` and `message` of the first one. `kind` is the notices' subject, or `file` for every notice whose subject is a path. A message longer than 300 characters is cut and ends in `…`. |
+| `scope` | `source` and `base` only. |
+
+`files_examined`, `examined`, `records_read_by_any_rule`, `rules_selected`, `as_of` and `schema_version` are as in
+the full form. `rules_executed`, and a notice's `detail`, are only in the full form, so a script that reads them (the
+gate action's `skip-rules` does) needs the full form: pass `--form full`, or leave `check.form` out of the config.
+`urzua mcp` always returns the full form.
+
 ## Reading a report in a script
 
 ```sh

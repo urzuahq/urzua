@@ -99,6 +99,10 @@ pub struct Config {
     /// took. Absent means it does not, and touches no remote.
     #[serde(default, skip_serializing_if = "NewDecl::is_default")]
     pub new: NewDecl,
+    /// What `urzua check` prints (`MILE-321`, `SPEC-3`). Absent means the full
+    /// report.
+    #[serde(default, skip_serializing_if = "CheckDecl::is_default")]
+    pub check: CheckDecl,
     /// The values `urzua waive --from-report` writes and bounds a run by
     /// (`MILE-234`, `SPEC-3`). Absent means today's values.
     #[serde(default, skip_serializing_if = "WaiveDecl::is_default")]
@@ -391,6 +395,30 @@ impl Default for NewDecl {
             stale_lock_seconds: Self::default_stale_lock(),
         }
     }
+}
+
+/// The `check` key (`MILE-321`, `SPEC-3`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckDecl {
+    /// The form of the report `urzua check` prints; `--form` overrides it.
+    #[serde(default)]
+    pub form: ReportForm,
+}
+
+impl CheckDecl {
+    pub fn is_default(&self) -> bool {
+        *self == CheckDecl::default()
+    }
+}
+
+/// How much of a `check` run its report carries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportForm {
+    #[default]
+    Full,
+    Compact,
 }
 
 /// The `waive` key (`MILE-234`, `SPEC-3`): the values `urzua waive --from-report`

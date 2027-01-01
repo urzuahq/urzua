@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5J3T1JRZ9DY1C0PZJF
-Version: '0.230'
+Version: '0.231'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:dda794c33eefba97db420c7639f60f487d1f81e76c0f10814d35e6f4f014394b, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
+Realized-by: code:rust/crates/urzua-core/src/config.rs@sha256:818643401e685353b617b93f3fe44b4dfa4a28ab7662c4f8dfb29c157f6844ad, test:rust/crates/urzua-cli/tests/own_config_integration.rs@sha256:c526587db161234864150106f5c2c7eb0ba72113ca5f9f9b6c437743e4b3dfac, test:rust/crates/urzua-cli/tests/field_levels_integration.rs@sha256:255395e7d2caa34947cef28f463e2ec050e3eba798a4dc7573a3cad946fee1ae
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`.urzua/config.yaml` -- the schema for record types, required/known fields, and per-type behavior.'
@@ -1898,6 +1898,17 @@ new:
 - **`identity.open-pr-collision`** (`SPEC-2`) is the opt-in `check` rule that reads the refs this fetches; it
   takes no option of its own and is a warning at its default level.
 
+## The form of the check report: `check`
+
+```yaml
+check:
+  form: compact   # full | compact; the default is full
+```
+
+`form` is the form of the report `urzua check` prints (`MILE-321`; the shape is in `SPEC-2`, "The compact form").
+`--form` overrides it for one run, as `--fail-on` does `fail_on`. It changes what is printed and never what is judged
+or the exit code. An unknown key under `check` and any other value of `form` are load errors (exit 2).
+
 ## Authoring values: `waive` and `migrate`
 
 `MILE-234` moves the values `urzua waive --from-report` and `urzua migrate filenames` carried in code into
@@ -3775,4 +3786,7 @@ proves this configuration produces the three findings.
 > | 2026-12-24 | Bumped to `0.228`. Reading the base's configuration: with nothing at a relative path, only a moved place on the way to the file refuses; an untouched default that cannot be read refuses; the caller has to run urzua at the repository's root as well as give an absolute path. **Why:** the fourth review of pull request 928. `BUG-312`. | **substantive** |
 > | 2026-12-28 | Bumped to `0.229`. `required: false` says that a record may have no log, not that a log it has is passed over: the row is appended where there is one, and a notice names each record written without one. **Why:** `BUG-325`: a log `fix --rebaseline` had started got no row from the next `fix --apply`, and nothing said so. | **substantive** |
 > | 2026-12-28 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` 2d69e326f517 -> dda794c33eef. Reason: config.rs: the doc comment of RevisionLogDecl says that required: false lets a record without a log be written, and that a log that is there takes its row; no code changed (BUG-325). What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.230`. Adds the top-level key `check`, whose `form` chooses the form of the check report. **Why:** `MILE-321`: a repository read mostly by agents declares the short report once. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/config.rs` dda794c33eef -> 818643401e68. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.230`. `hooks.print_success` prints the check's report as one JSON line instead of a sentence. **Why:** `MILE-368`: a git hook that runs urzua prints urzua's own report and nothing else (`ADR-107` item 1). | **substantive** |
+> | 2027-01-01 | Version set on merge (attested by beauwilliams, identity: gh-verified, actor: agent): `Version` is set to 0.231 by this merge, the next number above the higher side's 0.230, because `version_bump` requires a new version for the rows this merge combines. A row added on a branch states version 0.230, which was true there and is superseded by this merge. **Why:** `urzua fix --conflicts` resolved a conflict that lay only in re-pin lines; a person's row is never rewritten. | **evidence** |
