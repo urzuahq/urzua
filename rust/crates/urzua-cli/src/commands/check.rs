@@ -16,7 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::config::{Config, RuleLevel, RuleSetting};
+use urzua_core::compact_report::CompactCheckReport;
+use urzua_core::config::{Config, ReportForm, RuleLevel, RuleSetting};
 use urzua_core::refs_snapshot::RefsSnapshot;
 use urzua_core::report::FailingAs;
 use urzua_core::report::FailureKind;
@@ -475,6 +476,8 @@ pub struct CheckArgs {
     pub paths: Vec<PathBuf>,
     pub base: Option<String>,
     pub fail_on: Option<urzua_core::config::FailOn>,
+    /// `--form`: overrides the configuration's `check.form`.
+    pub form: Option<ReportForm>,
     pub stdin_path: Option<PathBuf>,
     /// The proposed content for `stdin_path`, when the caller has it already
     /// (`urzua harness run edit` judges in process); otherwise it is read from
@@ -497,6 +500,9 @@ pub struct CheckArgs {
 
 pub fn run(config_path: Option<PathBuf>, args: CheckArgs) -> ExitCode {
     match execute(config_path, args) {
+        Ok(report) if report.form == ReportForm::Compact => {
+            crate::emit_one_line(&CompactCheckReport::of(&report))
+        }
         Ok(report) => emit(&report),
         Err(e) => emit(&CouldNotRun::from_failure(e)),
     }
@@ -848,6 +854,7 @@ fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckRepo
     let CheckArgs {
         base,
         fail_on,
+        form,
         rules: requested_rules,
         actors: actors_path,
         actors_expected,
@@ -915,7 +922,6 @@ fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckRepo
     notices.extend(unmatched);
     refuse_what_is_not_committed(opened.reads.as_ref(), session)?;
     let fail_on = fail_on.unwrap_or(context.fail_on);
-    let blocking = gate_blocking(&findings, fail_on);
     // Counted over the same records `files_examined` counts (`BUG-40`). Rules run
     // over the whole corpus because a reference resolves against records outside
     // the scope (`BUG-67`); what is *reported on* is the scope.
@@ -937,10 +943,11 @@ fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckRepo
         rules_selected: selection,
         scope: scope_info(session, scope, (base, at)),
         baseline,
-        blocking,
+        blocking: findings.iter().any(|f| f.blocks(fail_on)),
         findings,
         notices,
         fail_on,
+        form: form.unwrap_or(session.config.check.form),
     })
 }
 
@@ -4065,18 +4072,6 @@ fn empty_corpus_notice(untracked: bool) -> Notice {
         message: message.to_string(),
         detail: None,
     }
-}
-
-/// `blocking` is true exactly when the run exits 1 (the flag wins over the
-/// configuration), so a reader with no exit code, an MCP client, branches on it
-/// under any threshold: an unwaived warning blocks under `fail_on: warning`.
-fn gate_blocking(findings: &[Finding], fail_on: urzua_core::config::FailOn) -> bool {
-    findings.iter().any(|f| {
-        f.waived.is_none()
-            && (f.severity == FindingSeverity::Error
-                || (fail_on == urzua_core::config::FailOn::Warning
-                    && f.severity == FindingSeverity::Warning))
-    })
 }
 
 /// Why a full report is `not-run`: a report that established nothing says so in

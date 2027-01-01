@@ -60,25 +60,65 @@ pub(crate) const NOTICE_TEMPORARY_TRACKED: &str = "temporary-tracked";
 /// the payload -- each `Report` stays its own real, fully-typed struct; this
 /// just gives every one of them the same last step.
 pub(crate) fn emit<T: Report>(report: &T) -> ExitCode {
-    emit_as(report, false)
+    emit_as(report, Layout::Pretty)
 }
 
 /// [`emit`] with each array of scalars and each flat object on one line, for a
 /// report an agent reads whole and for which line count is most of the bytes.
 pub(crate) fn emit_compact<T: Report>(report: &T) -> ExitCode {
-    emit_as(report, true)
+    emit_as(report, Layout::Inline)
+}
+
+/// [`emit`] with the whole report on one line.
+pub(crate) fn emit_one_line<T: Report>(report: &T) -> ExitCode {
+    emit_as(report, Layout::OneLine)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    Pretty,
+    Inline,
+    OneLine,
+}
+
+impl Layout {
+    fn text<T: serde::Serialize>(self, value: &T) -> serde_json::Result<String> {
+        match self {
+            Layout::Pretty => serde_json::to_string_pretty(value),
+            Layout::Inline => {
+                serde_json::to_string_pretty(value).map(|t| compact_json::inline_flat(&t))
+            }
+            Layout::OneLine => serde_json::to_string(value),
+        }
+    }
+}
+
+/// Writes a report's text to stdout: the one place every command's report is
+/// printed. A closed stdout (`urzua check | head -1`) must end the run
+/// quietly, not panic (MILE-176), so the write result is dropped.
+pub(crate) fn print_report(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout().lock(), "{}", escape_line_ends(text));
+}
+
+/// JSON leaves these three raw, and some readers end a line at each, so text
+/// from a record could start a line of its own. They occur only inside JSON
+/// strings, where the escape is the same value.
+pub(crate) fn escape_line_ends(json: &str) -> String {
+    json.replace('\u{85}', "\\u0085")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 /// [`emit`] for the verdict of `urzua harness run`, which prints no
 /// `next_action` key (`MILE-372`); it keeps `schema_version`.
 pub(crate) fn emit_verdict<T: Report>(report: &T) -> ExitCode {
-    use std::io::Write;
     let text = serde_json::to_string_pretty(&WithSchemaVersion {
         report,
         schema_version: REPORT_SCHEMA_VERSION,
     })
     .unwrap_or_else(|e| could_not_serialise(&e));
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    print_report(&text);
     report.exit_code()
 }
 
@@ -89,29 +129,23 @@ struct WithSchemaVersion<'a, T: serde::Serialize> {
     schema_version: u32,
 }
 
-fn emit_as<T: Report>(report: &T, inline: bool) -> ExitCode {
-    use std::io::Write;
-    // writeln!, not println!: a closed stdout (`urzua check | head -1`) must
-    // end the run quietly, not panic (MILE-176). The reader leaving is not an
-    // error of ours, so the write result is dropped and the exit code stays
-    // the report's.
+fn emit_as<T: Report>(report: &T, layout: Layout) -> ExitCode {
     let last: Vec<Notice> = temporaries_removed()
         .into_iter()
         .chain(folders_not_synced())
         .collect();
     let printed = if last.is_empty() {
-        serde_json::to_string_pretty(&with_next_action(report))
+        layout.text(&with_next_action(report))
     } else {
-        with_notices(report, &last)
+        with_notices(report, &last).and_then(|value| layout.text(&value))
     };
     let (text, code) = match printed {
-        Ok(text) if inline => (compact_json::inline_flat(&text), report.exit_code()),
         Ok(text) => (text, report.exit_code()),
         // A report that cannot be written as a JSON object (the two keys are
         // appended to it) is a could-not-run, never a panic.
         Err(e) => (could_not_serialise(&e), ExitCode::from(2)),
     };
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    print_report(&text);
     code
 }
 
@@ -164,7 +198,7 @@ fn temporaries_removed() -> Option<Notice> {
 
 /// `report` with `last` after its own notices. It goes through a `Value`, which
 /// sorts the keys: these are known only after the report is built.
-fn with_notices<T: Report>(report: &T, last: &[Notice]) -> serde_json::Result<String> {
+fn with_notices<T: Report>(report: &T, last: &[Notice]) -> serde_json::Result<serde_json::Value> {
     let mut value = serde_json::to_value(with_next_action(report))?;
     if let Some(keys) = value.as_object_mut() {
         if let Some(notices) = keys
@@ -177,7 +211,7 @@ fn with_notices<T: Report>(report: &T, last: &[Notice]) -> serde_json::Result<St
             }
         }
     }
-    serde_json::to_string_pretty(&value)
+    Ok(value)
 }
 
 fn could_not_serialise(e: &serde_json::Error) -> String {
@@ -253,6 +287,22 @@ impl From<FailOnArg> for urzua_core::config::FailOn {
         match arg {
             FailOnArg::Error => Self::Error,
             FailOnArg::Warning => Self::Warning,
+        }
+    }
+}
+
+/// `--form`'s values; mapped onto core's `ReportForm`, which stays free of clap.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum FormArg {
+    Full,
+    Compact,
+}
+
+impl From<FormArg> for urzua_core::config::ReportForm {
+    fn from(arg: FormArg) -> Self {
+        match arg {
+            FormArg::Full => Self::Full,
+            FormArg::Compact => Self::Compact,
         }
     }
 }
@@ -334,6 +384,12 @@ enum Command {
         /// overriding the configuration's `fail_on`. The JSON is unchanged.
         #[arg(long, value_enum)]
         fail_on: Option<FailOnArg>,
+        /// The form of the JSON report, overriding the configuration's
+        /// `check.form`: `full`, or `compact` for one line with the findings
+        /// that block first and the rules, notices and waived findings as
+        /// counts. The exit code is the same.
+        #[arg(long, value_enum)]
+        form: Option<FormArg>,
         /// Read proposed content for this one record path from stdin and judge it
         /// against every enabled rule without writing; the path need not exist
         /// yet. Reports on that record only (`scope.source` is `stdin`). For an
@@ -1015,7 +1071,7 @@ fn install_panic_hook() {
         // write_all + let-ignore, never println!/a panicking macro here -- a
         // broken pipe during the hook itself would double-panic and abort
         // with no output at all, defeating the hook's entire purpose.
-        let _ = std::io::stdout().write_all(out.to_string().as_bytes());
+        let _ = std::io::stdout().write_all(escape_line_ends(&out.to_string()).as_bytes());
         let _ = std::io::stdout().write_all(b"\n");
         // The documented code for "could not run" is 2; Rust's default for an
         // unwinding panic out of main is 101 (MILE-176).
@@ -1051,6 +1107,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
         Command::Check {
             base,
             fail_on,
+            form,
             stdin_path,
             at,
             rules,
@@ -1063,6 +1120,7 @@ fn dispatch(config: Option<PathBuf>, command: Command) -> ExitCode {
                 paths,
                 base,
                 fail_on: fail_on.map(Into::into),
+                form: form.map(Into::into),
                 stdin_path,
                 at,
                 rules,

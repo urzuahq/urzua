@@ -417,12 +417,19 @@ fn every_top_level_key_but_types_and_rules_is_under_repository() {
     let (_, r) = run(&own_root(), &["explain", "--types", "--full"]);
     let repository = r["repository"].as_object().unwrap();
     // `export` is optional and means nothing without a hosted address for the
-    // records, so this repository's configuration need not declare it. `waive`
-    // and `migrate` only tune values their commands already default.
-    for key in keys
-        .iter()
-        .filter(|k| !["record_types", "rules", "export", "waive", "migrate"].contains(&k.as_str()))
-    {
+    // records, so this repository's configuration need not declare it. `check`,
+    // `waive` and `migrate` only tune what their commands already default.
+    for key in keys.iter().filter(|k| {
+        ![
+            "record_types",
+            "rules",
+            "export",
+            "check",
+            "waive",
+            "migrate",
+        ]
+        .contains(&k.as_str())
+    }) {
         assert!(
             repository.get(key).is_some_and(|e| e["at"].is_string()),
             "top-level key `{key}` is not under `repository`; this repository's configuration declares every one"
