@@ -254,10 +254,12 @@ fn has_pending_word(lower: &str) -> bool {
 }
 
 /// Matches unedited placeholder references like `RFC-NNNN` or `ADR-NNNN`,
-/// copied from the template's `Derives-from: RFC-NNNN (optional)` line. Four
-/// literal `n`s in a row is not a real record number in any real value.
+/// copied from the template's `Derives-from: RFC-NNNN (optional)` line. A whole
+/// word only: a generated id can hold four `n`s in a row by chance.
 fn is_placeholder_reference(lower: &str) -> bool {
-    lower.contains("nnnn")
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.len() >= 4 && word.bytes().all(|b| b == b'n'))
 }
 
 #[cfg(test)]
@@ -342,6 +344,25 @@ mod tests {
         // omission. Treating it as Blank would flag every ADR/RFC that has
         // never been superseded.
         assert_eq!(classify(Some("—")), FieldState::Present);
+    }
+
+    #[test]
+    fn a_generated_id_that_happens_to_hold_four_ns_is_present() {
+        for id in ["01M8J9BDJW3NNNN9M7RV4J47FB", "01M8J9BDJW3G7Q9M7RV4J4NNNN"] {
+            assert_eq!(classify(Some(id)), FieldState::Present, "{id}");
+        }
+        for unedited in [
+            "RFC-NNNN",
+            "RFC-NNNN (optional)",
+            "ADR-1, ADR-NNNN",
+            "docs/rfc/RFC-NNNN-slug.md",
+        ] {
+            assert_eq!(
+                classify(Some(unedited)),
+                FieldState::Placeholder,
+                "{unedited}"
+            );
+        }
     }
 
     #[test]
