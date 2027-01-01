@@ -389,7 +389,8 @@ fn assert_round_trip(dir: &Path, hook: &Path, label: &str) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{label}: {stderr}");
     assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-12-broken.md"),
+        stderr.contains(r#""file":"docs/adr/ADR-12-broken.md""#)
+            && stderr.contains("header.required-fields"),
         "{label}: {stderr}"
     );
     std::fs::remove_file(dir.join("docs/adr/ADR-12-broken.md")).unwrap();
@@ -467,7 +468,7 @@ fn husky_v8_runs_the_block_once_after_its_source_line() {
         record(&dir, "ADR-20-once", false);
         let out = commit(&dir);
         let runs = String::from_utf8_lossy(&out.stderr)
-            .matches("no blocking findings")
+            .matches("\"blocking\":")
             .count();
         assert!(runs <= 1, "the block ran {runs} times");
     }
