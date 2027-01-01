@@ -135,9 +135,35 @@ jobs:
           persist-credentials: false
       - uses: urzuahq/platform/ci/actions/workflow-lint@1fd7ead8283645a52c410cc7f71c5c889ec21521 # v0.11.8
 
+  # The install page's own commands, run against the latest release. They need
+  # the network and a published release, so they gate no pull request.
+  install-page:
+    name: install page (${{ matrix.command }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, command: gh}
+          - {os: ubuntu-latest, command: cargo}
+          - {os: macos-latest, command: gh}
+          - {os: macos-latest, command: brew}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install-page-test.sh "$COMMAND"
+        env:
+          COMMAND: ${{ matrix.command }}
+          GH_TOKEN: ${{ github.token }}
+
   full:
     name: full
-    needs: [rust, release-invariants, gate-action, install-script, homebrew-formula, test-changed-script, gate-released, workflow-lint]
+    needs: [rust, release-invariants, gate-action, install-script, homebrew-formula, test-changed-script, gate-released, install-page, workflow-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

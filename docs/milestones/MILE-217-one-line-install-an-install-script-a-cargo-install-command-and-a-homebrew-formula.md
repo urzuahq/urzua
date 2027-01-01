@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M7FVJXYK9D0AGF2RXG76GTS3
-Status: InProgress
+Status: Done
 Phase: '1'
 Track: release-process
 Blocked-on: null
@@ -19,10 +19,10 @@ the audit of 2026-11-15 found that day one needs a manual archive download or a 
 
 ## Done means
 
-- The install page gives one command that installs the latest release on Linux x86_64 and Apple Silicon, and a CI job runs that command and then `urzua --version`.
+- The install page gives one command that installs the latest release on Linux x86_64 and Apple Silicon, and a CI job runs that command and then `urzua --version`. — evidence: code:.github/workflows/full.yml@sha256:7ff17e9e09a23e0f844734e947612617f790b3792c266761f9b9ea389e0cc249, test:scripts/install-page-test.sh@sha256:4515551950110175f546fe41453098d5dde72a38d919728ddd8ceccc9562ccca
 - The install script refuses an archive whose build provenance does not verify, shown by a test with a tampered archive. — evidence: code:scripts/install.sh@sha256:bdf702391dd9184a10013e1305cf870c12813920c74678f4e7f70ac450878c95, test:scripts/install-test.sh@sha256:cd8b216d2a197c9e9e18585fae8f55730e2c83c1ae2c608efaa18e2c491e37f1
-- The `cargo install` command on the install page builds the released version, checked in CI.
-- A Homebrew formula installs the release, or a decision record says why it is not offered.
+- The `cargo install` command on the install page builds the released version, checked in CI. — evidence: code:.github/workflows/full.yml@sha256:7ff17e9e09a23e0f844734e947612617f790b3792c266761f9b9ea389e0cc249, test:scripts/install-page-test.sh@sha256:4515551950110175f546fe41453098d5dde72a38d919728ddd8ceccc9562ccca
+- A Homebrew formula installs the release, or a decision record says why it is not offered. — evidence: code:scripts/homebrew-formula.sh@sha256:80583d2c64b6110f44a2556df5823167b6a2f6005b05008a8a5f988ef31b4a1e, test:scripts/homebrew-formula-test.sh@sha256:8b2ec2e05fb824f89d9150f122812c1d91241d2f1594e2a72f617162a7100709, test:scripts/install-page-test.sh@sha256:4515551950110175f546fe41453098d5dde72a38d919728ddd8ceccc9562ccca
 
 > **Revision log**
 >
@@ -39,3 +39,5 @@ the audit of 2026-11-15 found that day one needs a manual archive download or a 
 > | 2026-12-07 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `scripts/install.sh` beaaf0ac9f23 -> bdf702391dd9. Reason: publish-release.yml: the x86_64 Linux build runs in a rust:1.87.0-bullseye container pinned by digest (glibc 2.31) and a guard step fails the job when the binary needs a glibc newer than 2.31 or no versioned symbol is found; install.sh: the stated glibc minimum is 2.31; nothing else in either file changed (BUG-259) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-14 | Delivered in part: the fourth item. `scripts/homebrew-formula.sh` renders `Formula/urzua.rb` from a release's archives and published digests, refusing a missing or mismatched one (`scripts/homebrew-formula-test.sh`, `make homebrew-formula-test`), and the install page gives `brew install urzuahq/tap/urzua`. **Remains:** the workflow that runs it after each release (`homebrew-tap.yml`) is a patch for the maintainer to apply, because `.github/workflows` is a protected path, followed by a run that writes the formula for the current release; the item cites no evidence until that formula installs. `Status` is left to `urzua fix`. | **structural** |
 > | 2026-12-24 | `Target` 2026-12-22 -> 2027-01-08, release R3; `Status` unchanged. Left: a CI job that runs the install command and `urzua --version`; a `cargo install` command on the install page, which has none, and a CI job for it; and evidence for the Homebrew item, whose formula is in the tap at 0.5.0. **Why:** the maintainer agreed to "Mark R2 as shipped on your site, with the leftovers moved to 8 January" with "Yes to all" (decision 5171, 2026-12-24, in chat). | **structural** |
+> | 2027-01-01 | `Status: InProgress` → `Done`, with evidence on the three items left. A nightly job runs the install page's own commands against the latest release and compares `urzua --version`. Run 53076070014 of `full.yml` installed 0.5.6 with `gh` on Linux and macOS, with `cargo install` on Linux and with Homebrew on macOS. **Why:** every item is delivered. Publishing to the crates registry (row of 2026-11-16) is no item of this milestone and was not done. | **structural** |
+> | 2027-01-01 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 4 locators pinned, 4 file-level, 0 scoped. Evidence: code:.github/workflows/full.yml@sha256:7ff17e9e09a2, test:scripts/install-page-test.sh@sha256:451555195011, code:scripts/homebrew-formula.sh@sha256:80583d2c64b6, test:scripts/homebrew-formula-test.sh@sha256:8b2ec2e05fb8 Reason: the nightly run of 1 January installed the latest release with each command on the install page, and the scripts are the ones it ran **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
