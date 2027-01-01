@@ -122,4 +122,5 @@ This directory holds urzua's ADRs, one `ADR-N-slug.md` file each. This index is 
 - [A record's Embodiment can say that only part of it is built](ADR-115-a-record-s-embodiment-can-say-that-only-part-of-it-is-built.md)
 - [Work in urzuahq repositories is tracked as urzua records, and each repository states the rule in its own agent instructions](ADR-116-work-in-urzuahq-repositories-is-tracked-as-urzua-records-and-each-repository-states-the-rule-in-its-own-agent-instructions.md)
 - [One command supersedes a record, and check holds its status and its link to each other](ADR-117-one-command-supersedes-a-record-and-check-holds-its-status-and-its-link-to-each-other.md)
+- [User docs are Markdown in this repository, published on the organisation's site at each release](ADR-118-user-docs-are-markdown-in-this-repository-published-on-the-organisation-s-site-at-each-release.md)
 <!-- urzua:index:end -->
