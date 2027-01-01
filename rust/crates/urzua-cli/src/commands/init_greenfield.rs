@@ -12,6 +12,7 @@ use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, DetailValue, Notice, NoticeSeverity, ReportStatus};
 use yaml_serde::{Mapping, Value};
 
+use crate::checked_write::{Target, Writer};
 use crate::commands::init::{
     assemble_config, is_hidden_path, is_record_shaped, proposed_rules_mapping,
     withheld_rule_notices, InitContext, InitReport, ProposedRecordType, NOTICE_INIT_SCAN,
@@ -557,7 +558,7 @@ pub(crate) fn no_suppression_notice(ctx: &InitContext, rendered: &Config) -> Opt
     {
         return None;
     }
-    let argv = suppression_argv(ctx.explicit_config.then_some(ctx.config_path));
+    let argv = suppression_argv(ctx.named_config());
     let command = urzua_core::report::shell_command(&argv);
     let mut notice = Notice::new(
         NoticeSeverity::Info,
@@ -1087,36 +1088,96 @@ pub(crate) fn template_path(p: &Profile) -> PathBuf {
     Path::new(".urzua/templates").join(format!("{}.md", p.name))
 }
 
-pub(crate) fn write_templates(
-    repo_root: &Path,
-    profiles: &[&'static Profile],
+/// The files one run writes, every one judged before the first is written.
+pub(crate) struct Targets {
+    /// One per selected type; `None` where the template is already there.
+    templates: Vec<Option<Target>>,
+    /// One `.gitkeep` per selected type; `None` where the directory is already
+    /// there.
+    directories: Vec<Option<Target>>,
+    /// `None` where the configuration is not written.
+    config: Option<Target>,
+}
+
+impl Targets {
+    pub(crate) fn check(
+        ctx: &InitContext,
+        writer: Writer<'_>,
+        layouts: &[(&'static Profile, PathBuf)],
+        config: bool,
+    ) -> Result<Targets, String> {
+        let config = config
+            .then(|| {
+                let read_only = std::fs::metadata(ctx.config_path)
+                    .is_ok_and(|meta| meta.permissions().readonly());
+                if read_only {
+                    return Err(format!("{} is read-only", ctx.config_path.display()));
+                }
+                writer.check_config(ctx.config_path)
+            })
+            .transpose()?;
+        let unless = |there: bool, rel: PathBuf| (!there).then(|| writer.check(&rel)).transpose();
+        let (mut templates, mut directories) = (Vec::new(), Vec::new());
+        for (p, dir) in layouts {
+            let template = template_path(p);
+            templates.push(unless(ctx.repo_root.join(&template).exists(), template)?);
+            let there = ctx.repo_root.join(dir).is_dir();
+            directories.push(unless(there, dir.join(".gitkeep"))?);
+        }
+        Ok(Targets {
+            templates,
+            directories,
+            config,
+        })
+    }
+
+    /// Writes them, the configuration (`rendered`) last; a dry run only says
+    /// what it would write.
+    pub(crate) fn write(
+        &self,
+        ctx: &InitContext,
+        layouts: &[(&'static Profile, PathBuf)],
+        rendered: &str,
+    ) -> Result<(Vec<TemplateOutcome>, Vec<DirectoryOutcome>), String> {
+        let templates = write_templates(&self.templates, layouts, ctx.dry_run)?;
+        let directories = write_directories(&self.directories, layouts, ctx.dry_run)?;
+        if let Some(target) = self.config.as_ref().filter(|_| !ctx.dry_run) {
+            crate::commands::init::write_config(target, ctx.config_path, rendered)?;
+        }
+        Ok((templates, directories))
+    }
+}
+
+fn written(
+    target: Option<&Target>,
+    path: &Path,
+    text: &str,
+    dry_run: bool,
+) -> Result<&'static str, String> {
+    match target {
+        None => Ok("kept"),
+        Some(_) if dry_run => Ok("would-write"),
+        Some(target) => target
+            .replace(text)
+            .map(|()| "written")
+            .map_err(|e| format!("could not write {}: {e}", path.display())),
+    }
+}
+
+fn write_templates(
+    targets: &[Option<Target>],
+    layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<TemplateOutcome>, String> {
-    let mut out = Vec::new();
-    for p in profiles {
-        let rel = template_path(p);
-        let full = repo_root.join(&rel);
-        let state = if full.exists() {
-            "kept"
-        } else if dry_run {
-            "would-write"
-        } else {
-            if let Some(parent) = full.parent() {
-                urzua_io::confine_to_root(repo_root, &full)?;
-                urzua_io::create_folders(parent)
-                    .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-            }
-            urzua_io::write_atomic_in(repo_root, &full, p.template)
-                .map_err(|e| format!("could not write {}: {e}", full.display()))?;
-            "written"
-        };
-        out.push(TemplateOutcome {
+    let write = |((p, _), target): (&(&Profile, PathBuf), &Option<Target>)| {
+        let path = template_path(p);
+        Ok(TemplateOutcome {
             record_type: p.name.to_string(),
-            path: rel,
-            state,
-        });
-    }
-    Ok(out)
+            state: written(target.as_ref(), &path, p.template, dry_run)?,
+            path,
+        })
+    };
+    layouts.iter().zip(targets).map(write).collect()
 }
 
 /// What happened to one selected type's record directory.
@@ -1135,61 +1196,20 @@ pub(crate) struct DirectoryOutcome {
 /// declared and not yet used, never as a misdeclared path (`BUG-73`'s class: a
 /// config `init` writes must hold on the repository it was written for). An
 /// existing directory is never touched.
-pub(crate) fn write_directories(
-    repo_root: &Path,
+fn write_directories(
+    targets: &[Option<Target>],
     layouts: &[(&'static Profile, PathBuf)],
     dry_run: bool,
 ) -> Result<Vec<DirectoryOutcome>, String> {
-    let mut out = Vec::new();
-    for (p, rel) in layouts {
-        let full = repo_root.join(rel);
-        let state = if full.is_dir() {
-            "kept"
-        } else if dry_run {
-            "would-write"
-        } else {
-            urzua_io::confine_to_root(repo_root, &full)?;
-            urzua_io::create_folders(&full)
-                .map_err(|e| format!("could not create {}: {e}", full.display()))?;
-            let keep = full.join(".gitkeep");
-            urzua_io::write_atomic_in(repo_root, &keep, "")
-                .map_err(|e| format!("could not write {}: {e}", keep.display()))?;
-            "written"
-        };
-        out.push(DirectoryOutcome {
+    let write = |((p, dir), target): (&(&Profile, PathBuf), &Option<Target>)| {
+        let keep = dir.join(".gitkeep");
+        Ok(DirectoryOutcome {
             record_type: p.name.to_string(),
-            path: rel.clone(),
-            state,
-        });
-    }
-    Ok(out)
-}
-
-/// Why one of the files this run writes cannot be written, asked before the
-/// first is.
-pub(crate) fn all_writable(
-    ctx: &InitContext,
-    layouts: &[(&'static Profile, PathBuf)],
-    config: bool,
-) -> Result<(), String> {
-    if config {
-        crate::commands::init::config_writable(ctx)?;
-    }
-    for (p, dir) in layouts {
-        let template = template_path(p);
-        if !ctx.repo_root.join(&template).exists() {
-            urzua_io::confine_to_root(ctx.repo_root, &template)?;
-        }
-        let full = ctx.repo_root.join(dir);
-        if full.is_dir() {
-            continue;
-        }
-        if full.exists() {
-            return Err(format!("{} is not a directory", full.display()));
-        }
-        urzua_io::confine_to_root(ctx.repo_root, dir)?;
-    }
-    Ok(())
+            path: dir.clone(),
+            state: written(target.as_ref(), &keep, "", dry_run)?,
+        })
+    };
+    layouts.iter().zip(targets).map(write).collect()
 }
 
 /// What greenfield says of the configuration that exists, or why it refuses.
@@ -1269,35 +1289,18 @@ pub(crate) fn run(ctx: &InitContext, types: &[String], dir: Option<&Path>) -> Ex
             Err(refused) => return emit(&*refused),
         }
     }
-    let written = !ctx.dry_run && !ctx.config_exists;
-    if let Err(why) = all_writable(ctx, &layouts, !ctx.config_exists) {
-        return emit(&CouldNotRun::new(FailureKind::Environment, why));
-    }
-
-    let templates = match write_templates(ctx.repo_root, &profiles, ctx.dry_run) {
-        Ok(t) => t,
+    let done = Targets::check(ctx, ctx.writer(), &layouts, !ctx.config_exists)
+        .and_then(|targets| targets.write(ctx, &layouts, &rendered));
+    let (templates, directories) = match done {
+        Ok(pair) => pair,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
-    let directories = match write_directories(ctx.repo_root, &layouts, ctx.dry_run) {
-        Ok(d) => d,
-        Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
-    };
-    if written {
-        if let Err(why) = crate::commands::init::write_config(
-            ctx.repo_root,
-            ctx.config_path,
-            ctx.explicit_config,
-            &rendered,
-        ) {
-            return emit(&CouldNotRun::new(FailureKind::Environment, why));
-        }
-    }
     emit(&InitReport {
         status: ReportStatus::Ok,
         dry_run: ctx.dry_run,
         config_path: ctx.relative_config_path(),
         proposed,
-        written,
+        written: !ctx.dry_run && !ctx.config_exists,
         config_yaml: ctx.dry_run.then_some(rendered),
         templates,
         directories,

@@ -21,6 +21,7 @@ use urzua_core::report::{
 };
 use urzua_core::rules::RULE_CITATION_ISSUE_EXISTS;
 
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::Workspace;
 
@@ -79,7 +80,7 @@ pub fn run_refresh(config_path: Option<PathBuf>) -> ExitCode {
         None => RefsRefreshOutcome::Created,
     };
     if outcome != RefsRefreshOutcome::Current {
-        if let Err(e) = write_atomically(&repo_root, &path, &text) {
+        if let Err(e) = write_snapshot(&repo_root, config.authority.as_ref(), &path, &text) {
             return emit(&CouldNotRun::new(
                 FailureKind::Environment,
                 format!("could not write {}: {e}", refs.snapshot),
@@ -110,17 +111,14 @@ pub fn run_refresh(config_path: Option<PathBuf>) -> ExitCode {
 
 /// Replace `path` only once the whole text exists, so a failed write never
 /// leaves half a snapshot that a later `check` would read as a stale one.
-fn write_atomically(
+fn write_snapshot(
     repo_root: &std::path::Path,
+    authority: Option<&urzua_core::authority::AuthorityDecl>,
     path: &std::path::Path,
     text: &str,
-) -> std::io::Result<()> {
-    urzua_io::confine_to_root(repo_root, path)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))?;
-    if let Some(parent) = path.parent() {
-        urzua_io::create_folders(parent)?;
-    }
-    urzua_io::write_atomic(path, text)
+) -> Result<(), String> {
+    let target = Writer::unattested(repo_root, authority).check(path)?;
+    target.replace(text).map_err(|e| e.to_string())
 }
 
 /// One HTTP response, as much as the refresh reads.

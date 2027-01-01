@@ -16,6 +16,7 @@ use urzua_core::report::{
 };
 use urzua_core::rules::{regenerate_index, render_index_entries, IndexArtifact, IndexContent};
 
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::{Session, Workspace};
 
@@ -60,9 +61,8 @@ pub fn run(config_path: Option<PathBuf>, apply: bool) -> ExitCode {
                 artifact,
                 &records,
                 &full_text,
-                &repo_root,
+                Writer::unattested(&repo_root, authority.as_ref()),
                 apply,
-                authority.as_ref(),
             )
         })
         .collect();
@@ -108,9 +108,8 @@ fn regenerate_artifact(
     artifact: &IndexArtifact,
     records: &[Record],
     full_text: &HashMap<PathBuf, String>,
-    repo_root: &Path,
+    writer: Writer<'_>,
     apply: bool,
-    authority: Option<&urzua_core::authority::AuthorityDecl>,
 ) -> IndexResult {
     let spec = &artifact.spec;
     let entries = render_index_entries(spec, records, full_text)
@@ -135,21 +134,11 @@ fn regenerate_artifact(
         (Some(_), false) => IndexOutcome::Stale,
         (None, false) => IndexOutcome::Missing,
         (current, true) => {
-            if let Some(refusal) =
-                urzua_core::authority::path_gate_refusal(authority, Path::new(&spec.path), None)
-            {
-                return fail(refusal);
-            }
-            let full = repo_root.join(&spec.path);
-            if let Err(e) = urzua_io::confine_to_root(repo_root, &full) {
-                return fail(e);
-            }
-            if let Some(parent) = full.parent() {
-                if let Err(e) = urzua_io::create_folders(parent) {
-                    return fail(format!("could not create {}: {e}", parent.display()));
-                }
-            }
-            match urzua_io::write_atomic_in(repo_root, &full, &wanted) {
+            let target = match writer.check(Path::new(&spec.path)) {
+                Ok(target) => target,
+                Err(e) => return fail(e),
+            };
+            match target.replace(&wanted) {
                 Ok(()) if current.is_some() => IndexOutcome::Written,
                 Ok(()) => IndexOutcome::Created,
                 Err(e) => return fail(format!("could not write {}: {e}", spec.path)),

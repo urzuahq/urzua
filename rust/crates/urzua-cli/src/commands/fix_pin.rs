@@ -24,6 +24,7 @@ use super::fix::{
 };
 use super::fix_conflicts::read_for_edit;
 use super::fix_from_commit::add_and_pin;
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::Session;
 
@@ -396,14 +397,8 @@ impl Write<'_> {
         edit: impl FnOnce(&str, (&str, &Attestation, &str)) -> Result<String, String>,
     ) -> Result<(), String> {
         let config = &self.session.config;
-        if let Some(refusal) = urzua_core::authority::path_gate_refusal(
-            config.authority.as_ref(),
-            &record.path,
-            Some(self.attestation),
-        ) {
-            return Err(refusal);
-        }
-        let full = self.session.repo_root.join(&record.path);
+        let (root, gates) = (&self.session.repo_root, config.authority.as_ref());
+        let target = Writer::attested(root, gates, self.attestation).check(&record.path)?;
         let fresh = read_for_edit(&self.session.repo_root, &record.path)?;
         let (fresh, created) = with_evidence_log(
             self.history,
@@ -420,7 +415,8 @@ impl Write<'_> {
             self.reason.to_string()
         };
         let new = edit(&fresh, (&today, self.attestation, &reason))?;
-        urzua_io::write_atomic_in(&self.session.repo_root, &full, &new)
+        target
+            .replace(&new)
             .map_err(|e| format!("could not write: {e}"))
     }
 }

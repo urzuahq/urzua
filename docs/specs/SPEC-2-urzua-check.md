@@ -1,9 +1,9 @@
 ---
 Stable-Id: 01M6R3NK5GM1RYRRX2XVMZ0ZAK
-Version: '0.252'
+Version: '0.254'
 Date: 2026-08-20
 Status: Shipped
-Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:47098eee1adc2ba3a2d1577cd5aa8e2fb03e57300200e8b32cad72f50eea99e2, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
+Realized-by: code:rust/crates/urzua-cli/src/commands/check.rs@sha256:1648cbc2f17f36c1a3160dd70e64e2353e10948cf89f82d7e577b59060a20a02, code:rust/crates/urzua-core/src/rules.rs@sha256:53b60c8826657766d7f88d6d774ac498fe6c1ea9ab63261d005f20feb19e48c0, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d, test:rust/crates/urzua-cli/tests/fail_on_integration.rs@sha256:2232e4cec5c3987d9f082f2a42b70838ac88fa82377b1cd4eb409aa9c513c201
 Embodiment: Verified
 Author: beauwilliams
 Subject: '`urzua check` -- discovery, rule execution, and the JSON output contract.'
@@ -1032,6 +1032,107 @@ Every finding's `file` is relative to the repository root, including a finding a
 (`.urzua/config.yaml`), so a report compares and baselines across checkouts (`BUG-185`), also when `--config`
 reaches it through a symbolic link outside the repository (`BUG-312`). A `--config`
 outside the repository has no relative form and is named as given.
+
+### The compact form (`MILE-321`)
+
+`--form full|compact` chooses the form of the report, and overrides the configuration's `check.form` (`SPEC-3`)
+for one run. Without either the report is the full form, whose keys and values this section does not change. The
+compact form is the same run, printed as one line of JSON for an agent that pays for every byte. It conforms to
+the contract's gate report. `status`, `blocking`, the exit code, `files_examined`, `examined`,
+`records_read_by_any_rule`, `rules_selected`, `as_of`, `schema_version` and the `next_action` keys are the full
+form's. The rest is:
+
+- **`form`** is `compact` and **`full_form`** says how to get the full form. The full form has neither.
+- **`findings`** holds every unwaived finding, unchanged, and the ones that block under the threshold in force
+  come first. Each part keeps the full form's order. **`blocking_findings`** is how many block. Everything before
+  `findings` has a bounded size except `rules_selected`, so output that a reader cuts short still shows what blocked.
+- **`finding_counts`** and **`waived_counts`** count the unwaived and the waived findings as `error`, `warning`
+  and `info`. A waived finding is a count and is not listed.
+- **`rules`** counts the entries of `rules_executed` as `ran`, `not-applicable` and `not-enabled`.
+- **`rule_gaps`** counts the rules whose population says they judged less than they were handed, by cause:
+  `unreadable`, `examined_nothing` (the rule ran and its `examined` is 0), `out_of_scope`, `deferred_by_scope`,
+  `excused_lines` and `no_heading_matched` (`matched_headings` is 0). Each is a count of rules, since the units of
+  their populations differ, and each is always present. One rule may count under several causes.
+- **`unreadable`** is present when a rule could not read something, such as a record whose header does not parse. It
+  has the `rule` that could not read the most, its `unit`, the `count`, and in `see` where the full form counts the
+  rest. Neither form has the names of the files.
+- **`notices`** has one entry for each kind and severity, warnings first: `kind`, `count`, and the `severity`,
+  `subject` and `message` of the first notice of that kind. The kind is the notice's subject, or `file` for a
+  subject that holds a `/`, since a notice about a file has that file's path as its subject. A message longer than
+  300 characters is cut there and ends in `…`. A notice's `detail` is not printed. The one notice appended after the
+  run (a temporary file removed, a folder not synced) is printed as it is, with no `kind` or `count`.
+- **`scope`** has `source`, `base`, `include_untracked` and `untracked_included`, `at` and `whole_corpus_reason` where
+  the full form has them, and the lengths of its lists as `record_type_count`, `changed_path_count` and
+  `dependent_count`.
+- **`baseline`** is there when the full form has it, without the list of records.
+
+Every field of the full form has one of three choices. *Kept*: the value is printed, for `findings` in each unwaived
+one. *Counted*: a count or a sum-up stands for it. *Pointed to*: only `full_form` leads to it. Anything that can say a
+run judged less than it seems is kept or counted. A test compares this table with the fields a full report prints, and
+the code names every field, so a field added to the full form fails the build until it has a choice here.
+
+| Field of the full form | Choice | In the compact form |
+|---|---|---|
+| `status` | kept | |
+| `as_of.date` | kept | |
+| `as_of.source` | kept | |
+| `files_examined` | kept | |
+| `examined.files` | kept | |
+| `examined.name_ids` | kept | |
+| `examined.attachments` | kept | |
+| `records_read_by_any_rule` | kept | |
+| `rules_executed[].rule` | pointed to | `unreadable.rule` names one |
+| `rules_executed[].status` | counted | `rules` |
+| `rules_executed[].population.unit` | pointed to | `unreadable.unit` for that rule |
+| `rules_executed[].population.eligible` | pointed to | the causes below say why it exceeds `examined` |
+| `rules_executed[].population.examined` | counted | `rule_gaps.examined_nothing` |
+| `rules_executed[].population.out_of_scope` | counted | `rule_gaps.out_of_scope` |
+| `rules_executed[].population.unreadable` | counted | `rule_gaps.unreadable`, `unreadable` |
+| `rules_executed[].population.deferred_by_scope` | counted | `rule_gaps.deferred_by_scope` |
+| `rules_executed[].population.excused_lines` | counted | `rule_gaps.excused_lines` |
+| `rules_executed[].population.matched_headings` | counted | `rule_gaps.no_heading_matched` |
+| `rules_executed[].population.out_of_types` | counted | part of `out_of_scope` |
+| `rules_selected` | kept | |
+| `scope.source` | kept | |
+| `scope.base` | kept | |
+| `scope.record_types` | counted | `scope.record_type_count` |
+| `scope.include_untracked` | kept | |
+| `scope.untracked_included` | kept | |
+| `scope.changed_paths` | counted | `scope.changed_path_count` |
+| `scope.dependents` | counted | `scope.dependent_count` |
+| `scope.whole_corpus_reason` | kept | |
+| `scope.at` | kept | |
+| `baseline.ref` | kept | |
+| `baseline.commit` | kept | |
+| `baseline.pre_existing` | kept | |
+| `baseline.pre_existing_records` | counted | `baseline.pre_existing` |
+| `baseline.introduced` | kept | |
+| `blocking` | kept | |
+| `findings[].rule` | kept | |
+| `findings[].severity` | kept | also `finding_counts` |
+| `findings[].file` | kept | |
+| `findings[].line` | kept | |
+| `findings[].message` | kept | |
+| `findings[].waived` | counted | `waived_counts` |
+| `findings[].suggested_action` | kept | |
+| `findings[].detail` | kept | |
+| `findings[].needs` | kept | |
+| `notices[].severity` | kept | one entry for each kind and severity |
+| `notices[].subject` | counted | `kind`, with the first one's subject |
+| `notices[].message` | counted | the first one's, up to 300 characters |
+| `notices[].detail` | pointed to | |
+
+A `not-run` report that carries an `error` has no compact form; it is the same report under either. `urzua mcp`
+returns the full form, and the harness's in-process runs never read `check.form`. A reader of `rules_executed` must ask
+for the full form in a repository that declares `compact`; the gate action's `skip-rules` is one, and it reports the
+`--base` run as not run when the key is missing.
+
+### Characters that end a line
+
+Every report on stdout has U+0085, U+2028 and U+2029 as `\u0085`, `\u2028` and `\u2029`. JSON allows them raw inside a
+string, and some readers end a line at each, so text from a record could look like a line, or a whole report, of its
+own. The JSON value and the report's shape are the same. Only the bytes of a report that holds one of the three differ
+from those before `0.254`. `urzua mcp` is not covered: its frames end at `\n` only, as the protocol says.
 
 ### Schema version (`MILE-359`, `ADR-108`)
 
@@ -2229,3 +2330,6 @@ different states, and collapsing them is how "0 errors" comes to mean "never exe
 > | 2026-12-31 | Bumped to `0.250`. Adds "Code blocks in a record": every rule reads a fence the same way, and an inline span of three backticks or a fence indented by four columns opens no block that runs on. **Why:** `BUG-332`: such a line hid a title, a revision log or a citation after it. | **substantive** |
 > | 2026-12-31 | Bumped to `0.251`. "Code blocks in a record" says that a fence ends with its list item, when a closing line counts, and where the reading differs from CommonMark. **Why:** review of `BUG-332`'s fix: a fence nobody closed hid the checklist items after it, and a quoted sample log in a list item was read as the record's log. | **substantive** |
 > | 2026-12-31 | Bumped to `0.252`. "Code blocks in a record": a closing line further left than its list item closes the fence, and the shapes that still hide what follows are listed. **Why:** review of `BUG-332`'s fix: a fence in a list item closed at the left margin hid every item after it. | **substantive** |
+> | 2027-01-01 | Bumped to `0.253`. Adds "The compact form": `--form compact` and `check.form` print the run as one line, with the findings that block first and the rules, waived findings and notices as counts. The full form is unchanged. **Why:** `MILE-321`: a check of this repository prints about 110 KB, most of it notices and per-rule entries, and an agent's terminal cuts it off before the finding that blocked. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/check.rs` 47098eee1adc -> 1648cbc2f17f. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.254`. The compact form counts the rules that judged less than they were handed (`rule_gaps`), names the rule that could not read the most (`unreadable`) and keeps the baseline's counts and more of the scope; a table gives the choice for every field of the full form. Every report on stdout escapes U+0085, U+2028 and U+2029, the full form included: the same JSON value in other bytes. **Why:** the independent review of `MILE-321`'s pull request: a record with a broken header read as `ok` with no sign, and text from a record could look like a second report. | **substantive** |

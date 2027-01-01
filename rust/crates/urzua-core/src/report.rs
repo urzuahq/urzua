@@ -107,6 +107,15 @@ pub fn is_full_commit(s: &str) -> bool {
 }
 
 impl Finding {
+    /// Whether the finding makes the run exit 1 under `fail_on` (the flag wins
+    /// over the configuration): an unwaived warning blocks under `warning`.
+    pub fn blocks(&self, fail_on: crate::config::FailOn) -> bool {
+        self.waived.is_none()
+            && (self.severity == FindingSeverity::Error
+                || (fail_on == crate::config::FailOn::Warning
+                    && self.severity == FindingSeverity::Warning))
+    }
+
     /// A finding with no line, no covering waiver, no declared field
     /// severity and no resolved action: what a rule knows when it reports.
     /// `action_source` is required so that no finding is built without
@@ -828,7 +837,61 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// What a rule's population says it did not judge, in `check`'s compact form.
+pub struct PopulationGaps {
+    pub unreadable: usize,
+    pub examined_nothing: bool,
+    pub out_of_scope: bool,
+    pub deferred_by_scope: bool,
+    pub excused_lines: bool,
+    pub no_heading_matched: bool,
+}
+
 impl Population {
+    /// Names every field, with no `..`, so a field added to the full report
+    /// does not compile until someone chooses what the compact form does.
+    pub fn gaps(&self) -> PopulationGaps {
+        let Population {
+            unit: _,
+            eligible: _,
+            examined,
+            out_of_scope,
+            unreadable,
+            deferred_by_scope,
+            excused_lines,
+            matched_headings,
+            no_header: _,
+            no_identity: _,
+            out_of_types: _,
+        } = self;
+        PopulationGaps {
+            unreadable: *unreadable,
+            examined_nothing: *examined == 0,
+            out_of_scope: *out_of_scope > 0,
+            deferred_by_scope: *deferred_by_scope > 0,
+            excused_lines: *excused_lines > 0,
+            no_heading_matched: *matched_headings == Some(0),
+        }
+    }
+
+    /// A population that serializes every field it can.
+    #[cfg(test)]
+    pub(crate) fn with_every_field() -> Self {
+        Population {
+            unit: PopulationUnit::Field,
+            eligible: 9,
+            examined: 1,
+            out_of_scope: 2,
+            unreadable: 3,
+            deferred_by_scope: 3,
+            excused_lines: 1,
+            matched_headings: Some(0),
+            no_header: 0,
+            no_identity: 0,
+            out_of_types: 1,
+        }
+    }
+
     pub fn unit(&self) -> PopulationUnit {
         self.unit
     }
@@ -1141,6 +1204,10 @@ pub struct CheckReport {
     /// else on stdout.
     #[serde(skip)]
     pub fail_on: crate::config::FailOn,
+    /// The form in force (`check.form` / `--form`), which the printer reads.
+    /// Never serialized: the full form says nothing about forms.
+    #[serde(skip)]
+    pub form: crate::config::ReportForm,
 }
 
 impl CheckReport {
@@ -2760,6 +2827,7 @@ mod tests {
             findings: vec![],
             notices: vec![warning_notice()],
             fail_on: Default::default(),
+            form: Default::default(),
         };
         assert_eq!(Report::exit_code(&report), ExitCode::from(0));
     }
@@ -2806,6 +2874,7 @@ mod tests {
             }],
             notices: vec![],
             fail_on,
+            form: Default::default(),
         }
     }
 

@@ -7,22 +7,20 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::Config;
-use urzua_core::harness::{limits::SYMLINK_HOPS, Limits};
 use urzua_core::report::{
     CouldNotRun, DetailValue, FailureKind, Notice, NoticeSeverity, ReportStatus,
 };
 use yaml_serde::{Mapping, Value};
 
+use crate::checked_write::Writer;
 use crate::commands::init::{
     proposed_rules_mapping, InitContext, InitReport, ProposedRecordType, NOTICE_INIT_SCAN,
 };
 use crate::commands::init_greenfield::{
-    all_writable, declared, governs_no_record, no_suppression_notice, raise_defect_rules,
-    sequencing_config, supersession_pair, template_path, type_mapping, unclassified_notice,
-    write_directories, write_templates, Profile,
+    declared, governs_no_record, no_suppression_notice, raise_defect_rules, sequencing_config,
+    supersession_pair, type_mapping, unclassified_notice, Profile, Targets,
 };
 use crate::emit;
-use crate::repo_path;
 
 type Layouts = [(&'static Profile, PathBuf)];
 
@@ -86,10 +84,7 @@ pub(crate) fn left_as_it_is(
     if missing.is_empty() {
         return CouldNotRun::new(FailureKind::Environment, why);
     }
-    let mut argv = add_argv(
-        &missing.join(","),
-        ctx.explicit_config.then_some(ctx.config_path),
-    );
+    let mut argv = add_argv(&missing.join(","), ctx.named_config());
     if let Some(dir) = dir {
         argv.extend(["--dir".to_string(), dir.to_string_lossy().to_string()]);
     }
@@ -130,11 +125,13 @@ pub(crate) fn run(
     layouts: &Layouts,
     proposed: Vec<ProposedRecordType>,
 ) -> ExitCode {
-    let added = match refusal(ctx, existing, layouts)
+    let writer = Writer::unattested(ctx.repo_root, existing.config.authority.as_ref());
+    let planned = refusal(existing, layouts)
         .map_or(Ok(()), Err)
-        .and_then(|()| add(ctx, existing, layouts, &proposed))
-    {
-        Ok(added) => added,
+        .and_then(|()| Targets::check(ctx, writer, layouts, true))
+        .and_then(|targets| Ok((targets, add(ctx, existing, layouts, &proposed)?)));
+    let (targets, added) = match planned {
+        Ok(pair) => pair,
         Err(why) => {
             return emit(&CouldNotRun::new(
                 FailureKind::Environment,
@@ -147,19 +144,7 @@ pub(crate) fn run(
         }
     };
     let profiles: Vec<&'static Profile> = layouts.iter().map(|(p, _)| *p).collect();
-    let written = write_templates(ctx.repo_root, &profiles, ctx.dry_run).and_then(|templates| {
-        let directories = write_directories(ctx.repo_root, layouts, ctx.dry_run)?;
-        if !ctx.dry_run {
-            crate::commands::init::write_config(
-                ctx.repo_root,
-                ctx.config_path,
-                ctx.explicit_config,
-                &added.text,
-            )?;
-        }
-        Ok((templates, directories))
-    });
-    let (templates, directories) = match written {
+    let (templates, directories) = match targets.write(ctx, layouts, &added.text) {
         Ok(pair) => pair,
         Err(why) => return emit(&CouldNotRun::new(FailureKind::Environment, why)),
     };
@@ -207,7 +192,7 @@ fn added_notice(ctx: &InitContext, profiles: &[&Profile], rules: &[String]) -> N
 
 /// Why these types cannot be added to this configuration, before any text is
 /// built.
-fn refusal(ctx: &InitContext, existing: &Existing, layouts: &Layouts) -> Option<String> {
+fn refusal(existing: &Existing, layouts: &Layouts) -> Option<String> {
     for (p, _) in layouts {
         if p.structure.superseded.is_some() || p.structure.sequencing.is_some() {
             return Some(format!(
@@ -222,29 +207,7 @@ fn refusal(ctx: &InitContext, existing: &Existing, layouts: &Layouts) -> Option<
             ));
         }
     }
-    let in_repo = layouts
-        .iter()
-        .flat_map(|(p, dir)| [template_path(p), dir.join(".gitkeep")])
-        .map(|rel| ctx.repo_root.join(rel));
-    let authority = existing.config.authority.as_ref();
-    std::iter::once(ctx.config_path.to_path_buf())
-        .chain(in_repo)
-        .flat_map(|path| names_written(ctx.repo_root, &path))
-        .find_map(|rel| urzua_core::authority::path_gate_refusal(authority, &rel, None))
-        .or_else(|| all_writable(ctx, layouts, true).err())
-}
-
-/// The names a gate is asked about for a write to `path`: as given, and as the
-/// file its links lead to, whether or not that exists yet.
-fn names_written(root: &Path, path: &Path) -> Vec<PathBuf> {
-    let mut names = repo_path::names(root, path);
-    let hops = Limits::default().get_usize(SYMLINK_HOPS);
-    let real = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| repo_path::follow(&cwd.join(path), hops))
-        .and_then(|real| repo_path::enter(root, &real));
-    names.extend(real.filter(|r| !names.contains(r)));
-    names
+    None
 }
 
 /// What a person pastes: each type's entry, and the pair it needs.

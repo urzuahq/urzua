@@ -696,23 +696,15 @@ fn resolve_links(abs: &Path) -> Option<PathBuf> {
 /// not exist yet included. `None` when the path cannot be resolved or resolves
 /// outside the repository.
 fn resolved_rel(repo_root: &Path, path: &Path) -> Option<PathBuf> {
-    let cwd = std::env::current_dir().ok()?;
-    let abs = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    };
-    crate::repo_path::enter(repo_root, &resolve_links(&abs)?)
+    let hops = super::limits::get(urzua_core::harness::limits::SYMLINK_HOPS);
+    crate::repo_path::resolved(repo_root, path, hops)
 }
 
-/// Every name an edit of `path` has in the repository, once each: with `..`
-/// taken off its text, as the kernel walks it, and as the file its links lead
-/// to. A guardrail that covers any of them covers the edit: the text is what the
-/// request claims, and the last two are what it writes.
+/// Every name an edit of `path` has in the repository, once each
+/// (`repo_path::written_names`, which the commands that write files judge too).
 fn edit_names(repo_root: &Path, path: &Path) -> Vec<PathBuf> {
-    let mut names = crate::repo_path::names(repo_root, path);
-    names.extend(resolved_rel(repo_root, path).filter(|r| !names.contains(r)));
-    names
+    let hops = super::limits::get(urzua_core::harness::limits::SYMLINK_HOPS);
+    crate::repo_path::written_names(repo_root, path, hops)
 }
 
 /// The most paths of one request that are judged

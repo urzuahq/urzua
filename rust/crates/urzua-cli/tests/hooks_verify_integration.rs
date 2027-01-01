@@ -464,11 +464,12 @@ fn fail_on_in_the_hook_arguments_prints_the_findings_it_blocks_on() {
     let out = commit(&dir, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("1 blocking finding(s)"), "{stderr}");
-    assert!(
-        stderr.contains("header.required-fields docs/adr/ADR-2-b.md"),
-        "{stderr}"
-    );
+    let report: serde_json::Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(report["blocking"], true, "{report}");
+    let finding = &report["findings"][0];
+    assert_eq!(finding["rule"], "header.required-fields", "{report}");
+    assert_eq!(finding["severity"], "warning", "{report}");
+    assert_eq!(finding["file"], "docs/adr/ADR-2-b.md", "{report}");
 }
 
 #[test]
@@ -510,11 +511,7 @@ fn husky_v8_with_the_source_line_later_still_runs_the_block_once() {
     let out = commit(&dir, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert_eq!(
-        stderr.matches("no blocking findings").count(),
-        1,
-        "{stderr}"
-    );
+    assert_eq!(stderr.matches("\"blocking\":false").count(), 1, "{stderr}");
 }
 
 #[test]

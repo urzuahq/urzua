@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.108'
+Version: '0.109'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:7c80cd64d478813769b9d6b4985bc58ebb69bafb950ccad1711b569aa66168e9, code:rust/crates/urzua-core/src/fix.rs@sha256:b00ffb85e318a35c27b619d208a41ffe109e509e7284d7080688519c8d88f27c, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:78e1a894fb575e054bac9f82d56ef32dd34247a102fdc7348eacc9a0a6c853e0, code:rust/crates/urzua-core/src/fix.rs@sha256:f01273111fd5624703f262336b67fcb55c4530c2a44bd63ab90f8c881b7e8a2b, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -796,10 +796,26 @@ maintainer review):
 - **`waive --apply`**, **`index --apply`**, **`migrate ids --apply`**, **`migrate filenames --apply`** and **`new`** take
   no actor, so they cannot say who runs them: under a path gate they refuse, naming the group, and the change is made by
   hand by one of its members. `migrate filenames` checks every file it would rewrite or rename first and writes nothing
-  when any is covered, so a migration never lands half done. `migrate config` takes no `--apply` and is unchanged.
+  when any is covered, so a migration never lands half done. **`refs refresh`** refuses a gated snapshot the same way.
+- **`migrate config`** is judged by the gates of the configuration it rewrites, and writes a gated one only with
+  `--actor human` and a verified login in the gate's group (`SPEC-14`).
 
-A repository with no path gate behaves exactly as before. A path given as `./x`, `a//x`, `x/` or `a/../x` is
-normalised inside `path_gate_refusal`, so no caller's spelling escapes a gate.
+A path given as `./x`, `a//x`, `x/` or `a/../x` is normalised inside `path_gate_refusal`, so no caller's spelling
+escapes a gate.
+
+**A command judges the path gate on the file it writes.** Each command above, and `init`, writes through one check
+(`checked_write::Writer`). It judges the path as named and the file that path leads to with every symbolic link
+followed, a linked folder above it and a file that does not exist yet included, and refuses a file outside the
+repository and a link whose target does not exist. A gate that covers either place covers the write, and the message
+names both. A rename is judged at the places it renames from and to as well. The editor hook reads the same names of a
+path (`repo_path::written_names`). The command then writes at the place that was judged, and refuses when the path leads
+elsewhere by the time it writes. A file is replaced by a new one, so another name of the old file (a hard link) keeps the
+old text. The gates are those of the configuration the command runs under.
+
+These write without that check: the hook and harness installers, `roadmap --html` and `board`, which write a page to the
+file the caller names, and the engine's own caches, locks, logs and scratch files. The test
+`every_writer_goes_through_the_check_or_has_a_reason_not_to` holds the list, and fails on a source file that writes and is
+not on it.
 
 **What this gate rests on.** `--actor human` is the caller's claim, as everywhere else (`ADR-89`), so the gate rests on
 the `gh`-verified login being in the gate's group. An agent running under a maintainer's own token can pass
@@ -1072,3 +1088,6 @@ asserted by test, not assumed by convention.
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.107`. This merge puts together the text of `BUG-327`, `BUG-328` and `BUG-329` on the lock and the write; the rows above state the versions their branches had. **Why:** the three were written side by side. | **structural** |
 > | 2026-12-29 | Bumped to `0.108`. The `temporary-tracked` notice says to make sure that no urzua command is running before the file is deleted. **Why:** it called every such file a stopped command's, and `git add -A` during a write can stage a running command's (`BUG-329`). | **substantive** |
+> | 2027-01-01 | Bumped to `0.109`. States that a command judges the path gate on the file it writes, through one check shared by every command that writes a repository file, what `refs refresh` and `migrate config` do under a gate, and which writers the check does not cover. **Why:** one check decides where a command may write, and a test keeps every writer on it. | **substantive** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` b00ffb85e318 -> f01273111fd5. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 7c80cd64d478 -> 78e1a894fb57. Reason: commands/fix.rs: a repair and a re-pin are written through the shared check, which judges the path gate on the file written; what fix detects and writes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

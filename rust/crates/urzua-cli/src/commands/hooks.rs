@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::config::{FailOn, HookManaged, HooksDecl};
+use urzua_core::config::{HookManaged, HooksDecl};
 use urzua_core::report::FailingAs;
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Failure, NextAction, Notice, NoticeSeverity, Report};
@@ -323,7 +323,7 @@ fn shell_quote(s: &str) -> String {
 /// command prints one (`ADR-114` item 1).
 pub(crate) fn not_run_report(error: &str) -> String {
     crate::report_value(&CouldNotRun::new(FailureKind::Environment, error))
-        .map(|v| v.to_string())
+        .map(|v| crate::escape_line_ends(&v.to_string()))
         .unwrap_or_else(|e| e)
 }
 
@@ -2291,9 +2291,10 @@ fn uninstall_one(
 }
 
 /// `urzua hooks run <hook>`: what the installed block calls. Runs the
-/// configured check and prints a summary a person or agent can act on to
-/// stderr. Exit 0 when clean or not run (the not-run report is printed and the
-/// action goes through, `ADR-114` item 1), 1 on blocking findings.
+/// configured check and, when it blocks, prints the check's own report as one
+/// JSON line on stderr, the stream the installed block relays. Exit 0 when
+/// clean or not run (the not-run report is printed and the action goes
+/// through, `ADR-114` item 1), 1 on blocking findings.
 pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     let ws = match Workspace::open(&[PathBuf::from(".")], config.clone()) {
         Ok(ws) => ws,
@@ -2324,20 +2325,27 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     if let Some(c) = &config {
         cmd.arg("--config").arg(c);
     }
-    let out = match cmd.args(&args).current_dir(&ws.repo_root).output() {
+    let out = match cmd
+        .args(in_compact_form(&args))
+        .current_dir(&ws.repo_root)
+        .output()
+    {
         Ok(o) => o,
         Err(e) => return not_run_hook(&hook, &format!("{shown} could not start: {e}")),
     };
     let report: serde_json::Value =
         serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
     match out.status.code() {
-        Some(0) => {
+        Some(0) if report.is_object() => {
             if decl.print_success {
-                eprintln!("{hook}: {shown}: no blocking findings");
+                eprintln!("{}", on_one_line(&out.stdout, &report));
             }
             ExitCode::SUCCESS
         }
-        Some(1) => blocked(&hook, &shown, &report, fail_on_of(&args, ws.config.fail_on)),
+        Some(1) if report.is_object() => {
+            eprintln!("{}", on_one_line(&out.stdout, &report));
+            ExitCode::from(1)
+        }
         _ => {
             let why = report
                 .get("message")
@@ -2350,36 +2358,28 @@ pub fn run_hook(config: Option<PathBuf>, hook: String) -> ExitCode {
     }
 }
 
-/// The threshold the hook's own arguments set (`--fail-on`), else the
-/// configuration's, so the findings printed are the ones that blocked.
-fn fail_on_of(args: &[String], configured: FailOn) -> FailOn {
-    let value = args.iter().enumerate().find_map(|(i, a)| {
-        a.strip_prefix("--fail-on=")
-            .map(str::to_string)
-            .or_else(|| (a == "--fail-on").then(|| args.get(i + 1).cloned().unwrap_or_default()))
-    });
-    match value.as_deref() {
-        Some("warning" | "warn") => FailOn::Warning,
-        Some("error") => FailOn::Error,
-        _ => configured,
+/// The hook's `check` arguments, asking for the compact report (`MILE-321`)
+/// unless they name a form themselves.
+fn in_compact_form(args: &[String]) -> Vec<String> {
+    let mut args = args.to_vec();
+    if !args
+        .iter()
+        .any(|a| a == "--form" || a.starts_with("--form="))
+    {
+        // After the command, so that a `--` before the paths does not swallow it.
+        args.splice(1..1, ["--form", "compact"].map(String::from));
     }
+    args
 }
 
-fn blocked(hook: &str, shown: &str, report: &serde_json::Value, fail_on: FailOn) -> ExitCode {
-    let blocking = blocking_findings(report, fail_on);
-    eprintln!(
-        "{hook}: {shown}: {} blocking finding(s); this {} was stopped",
-        blocking.len(),
-        if hook == "pre-push" { "push" } else { "commit" }
-    );
-    for line in &blocking {
-        eprintln!("  {line}");
+/// What `check` printed, with its own key order when it is one line already:
+/// that order keeps the findings that block ahead of what may be cut off.
+fn on_one_line(stdout: &[u8], report: &serde_json::Value) -> String {
+    let text = String::from_utf8_lossy(stdout);
+    match text.trim() {
+        line if !line.contains('\n') => line.to_string(),
+        _ => crate::escape_line_ends(&report.to_string()),
     }
-    if let Some(next) = report.get("next_action").and_then(|v| v.as_str()) {
-        eprintln!("{hook}: suggested: {next}");
-    }
-    eprintln!("{hook}: the full report: {shown}");
-    ExitCode::from(1)
 }
 
 fn not_run_hook(hook: &str, why: &str) -> ExitCode {
@@ -2390,30 +2390,6 @@ fn not_run_hook(hook: &str, why: &str) -> ExitCode {
         ))
     );
     ExitCode::SUCCESS
-}
-
-/// `rule file:line: message` for each unwaived finding at or above `fail_on`.
-fn blocking_findings(report: &serde_json::Value, fail_on: FailOn) -> Vec<String> {
-    let Some(findings) = report.get("findings").and_then(|f| f.as_array()) else {
-        return Vec::new();
-    };
-    findings
-        .iter()
-        .filter(|f| f.get("waived").is_none_or(|w| w.is_null()))
-        .filter(|f| match f.get("severity").and_then(|s| s.as_str()) {
-            Some("error") => true,
-            Some("warning") => fail_on == FailOn::Warning,
-            _ => false,
-        })
-        .map(|f| {
-            let s = |k: &str| f.get(k).and_then(|v| v.as_str()).unwrap_or("");
-            let at = match f.get("line").and_then(|l| l.as_u64()) {
-                Some(l) => format!("{}:{l}", s("file")),
-                None => s("file").to_string(),
-            };
-            format!("{} {at}: {}", s("rule"), s("message"))
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -2499,23 +2475,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_hooks_own_fail_on_decides_what_is_printed() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            fail_on_of(&args(&["check", "--fail-on", "warning"]), FailOn::Error),
-            FailOn::Warning
-        );
-        assert_eq!(
-            fail_on_of(&args(&["check", "--fail-on=error"]), FailOn::Warning),
-            FailOn::Error
-        );
-        assert_eq!(
-            fail_on_of(&args(&["check"]), FailOn::Warning),
-            FailOn::Warning
-        );
-    }
-
     fn version(v: &str) -> Vec<u64> {
         v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
     }
@@ -2557,16 +2516,5 @@ mod tests {
         assert_eq!(repos_indent("repos:\n  - repo: x\n").unwrap(), "  ");
         assert!(repos_indent("repos:\n  - repo: x\nci:\n  a: 1\n").is_err());
         assert!(repos_indent("repos: []\n").is_err());
-    }
-
-    #[test]
-    fn blocking_findings_respect_fail_on_and_waivers() {
-        let r = serde_json::json!({"findings": [
-            {"rule": "a", "severity": "error", "file": "x.md", "line": 3, "message": "m"},
-            {"rule": "b", "severity": "warning", "file": "y.md", "message": "w"},
-            {"rule": "c", "severity": "error", "file": "z.md", "message": "z", "waived": "W-1"}
-        ]});
-        assert_eq!(blocking_findings(&r, FailOn::Error), vec!["a x.md:3: m"]);
-        assert_eq!(blocking_findings(&r, FailOn::Warning).len(), 2);
     }
 }

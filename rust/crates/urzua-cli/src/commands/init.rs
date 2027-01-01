@@ -10,6 +10,7 @@ use urzua_core::header::{self, HeaderShape};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Notice, NoticeSeverity, Report, ReportStatus};
 
+use crate::checked_write::{Target, Writer};
 use crate::commands::init_statuses::ProposedStatuses;
 use crate::discovery::find_repo_root;
 use crate::{emit, NOTICE_HEADER_SHAPE, NOTICE_RULE_APPLICABILITY};
@@ -1367,42 +1368,11 @@ fn propose_record_types(
     Ok((proposed, notices))
 }
 
-/// Why the configuration cannot be written. Only the default location is
-/// confined to the repository.
-pub(crate) fn config_writable(ctx: &InitContext) -> Result<(), String> {
-    if !ctx.explicit_config {
-        urzua_io::confine_to_root(ctx.repo_root, ctx.config_path)?;
-    }
-    let shown = ctx.config_path.display();
-    match std::fs::metadata(ctx.config_path) {
-        Ok(meta) if meta.permissions().readonly() => Err(format!("{shown} is read-only")),
-        Err(e) if crate::repo_path::is_link(ctx.config_path) => Err(format!(
-            "{shown} is a symlink whose target cannot be read: {e}"
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// Writes the adopted config, creating its directory. Only the default
-/// location is confined to the repository.
-pub(crate) fn write_config(
-    repo_root: &std::path::Path,
-    config_path: &std::path::Path,
-    explicit_config: bool,
-    rendered: &str,
-) -> Result<(), String> {
-    if !explicit_config {
-        urzua_io::confine_to_root(repo_root, config_path)?;
-    }
-    if let Some(parent) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Err(e) = urzua_io::create_folders(parent) {
-            return Err(format!("could not create {}: {e}", parent.display()));
-        }
-    }
-    if let Err(e) = urzua_io::write_atomic(config_path, rendered) {
-        return Err(format!("could not write {}: {e}", config_path.display()));
-    }
-    Ok(())
+/// Writes the config at the place that was checked, creating its directory.
+pub(crate) fn write_config(target: &Target, path: &Path, rendered: &str) -> Result<(), String> {
+    target
+        .replace(rendered)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// What `init` was asked: `--dry-run`, and greenfield mode's `--types`/`--dir`.
@@ -1416,13 +1386,23 @@ pub struct InitArgs {
 pub(crate) struct InitContext<'a> {
     pub(crate) repo_root: &'a Path,
     pub(crate) config_path: &'a Path,
-    pub(crate) explicit_config: bool,
     pub(crate) config_exists: bool,
     pub(crate) dry_run: bool,
     pub(crate) discovered: &'a [PathBuf],
 }
 
 impl InitContext<'_> {
+    /// The writer of a repository's first configuration, where no gate is declared yet.
+    pub(crate) fn writer(&self) -> Writer<'_> {
+        Writer::unattested(self.repo_root, None)
+    }
+
+    /// The configuration to name in a command, when it is not the default one.
+    pub(crate) fn named_config(&self) -> Option<&Path> {
+        let default = crate::discovery::default_config_path(self.repo_root);
+        (self.config_path != default).then_some(self.config_path)
+    }
+
     pub(crate) fn relative_config_path(&self) -> PathBuf {
         crate::repo_path::shown(self.repo_root, self.config_path)
     }
@@ -1439,9 +1419,6 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
         Err(e) => return emit(&CouldNotRun::new(FailureKind::Environment, e)),
     };
 
-    // `--config X` names the file to write (SPEC-5); only the default location
-    // is derived from the repository, so only it is confined to it.
-    let explicit_config = config.is_some();
     let config_path = config.unwrap_or_else(|| crate::discovery::default_config_path(&repo_root));
     let config_exists = config_path.exists();
     let dry_run = args.dry_run;
@@ -1463,7 +1440,6 @@ pub fn run(config: Option<PathBuf>, args: InitArgs) -> ExitCode {
     let ctx = InitContext {
         repo_root: &repo_root,
         config_path: &config_path,
-        explicit_config,
         config_exists,
         dry_run,
         discovered: &discovered.paths,
@@ -1478,7 +1454,6 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
     let InitContext {
         repo_root,
         config_path,
-        explicit_config,
         config_exists,
         dry_run,
         discovered,
@@ -1535,7 +1510,11 @@ fn run_adopt(ctx: &InitContext, dir: Option<&Path>) -> ExitCode {
         });
     }
 
-    if let Err(why) = write_config(repo_root, config_path, explicit_config, &rendered) {
+    let written = ctx
+        .writer()
+        .check_config(config_path)
+        .and_then(|target| write_config(&target, config_path, &rendered));
+    if let Err(why) = written {
         return emit(&CouldNotRun::new(FailureKind::Environment, why));
     }
 

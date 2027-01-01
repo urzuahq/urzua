@@ -8,13 +8,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use urzua_core::fix::{ActorKind, Attestation, IdentitySource};
 use urzua_core::record::Record;
 use urzua_core::report::FailingAs;
 use urzua_core::report::{
     Failure, MigrateSchemaReport, Notice, NoticeSeverity, Report, ReportStatus,
 };
 
+use super::fix::resolve_attestation;
 use super::fix_conflicts::read_for_edit;
+use crate::checked_write::{Target, Writer};
 use crate::discovery::{default_config_path, find_repo_root};
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
@@ -227,7 +230,6 @@ fn backfill_stable_id(
     let content = full_text.get(&r.path)?;
 
     let id = urzua_id::StableId::generate();
-    let full_path = repo_root.join(&r.path);
     let failed = |error: String| {
         Some(MigrateIdsResult {
             record: r.path.clone(),
@@ -254,12 +256,12 @@ fn backfill_stable_id(
             Ok(text) => text,
             Err(e) => return failed(e),
         };
-    if let Some(refusal) =
-        urzua_core::authority::path_gate_refusal(config.authority.as_ref(), &r.path, None)
-    {
-        return failed(refusal);
-    }
-    match urzua_io::write_atomic_in(repo_root, &full_path, &new_content) {
+    let writer = Writer::unattested(repo_root, config.authority.as_ref());
+    let target = match writer.check(&r.path) {
+        Ok(target) => target,
+        Err(e) => return failed(e),
+    };
+    match target.replace(&new_content) {
         Ok(()) => Some(MigrateIdsResult {
             record: r.path.clone(),
             outcome: MigrateIdsOutcome::Applied,
@@ -350,12 +352,35 @@ impl Report for MigrateConfigReport {
 /// current version is left alone and reported as nothing to do. A version
 /// outside the window is never read further: it is the same structured error
 /// `check` gives. The rewrite is checked to load before anything is written, so
-/// a file that cannot be upgraded cleanly is left exactly as it was.
-pub fn run_config(config_path: Option<PathBuf>) -> ExitCode {
-    emit_or_not_run(run_config_inner(config_path))
+/// a file that cannot be upgraded cleanly is left exactly as it was. A path gate
+/// the config itself declares over its file is met as `fix --apply` meets one.
+pub fn run_config(config_path: Option<PathBuf>, actor: Option<ActorKind>) -> ExitCode {
+    emit_or_not_run(run_config_inner(config_path, actor))
 }
 
-fn run_config_inner(config_path: Option<PathBuf>) -> Result<ExitCode, Failure> {
+/// The config file, judged by the gates the config declares. Who runs the
+/// command is asked only when a gate would otherwise refuse it.
+fn config_target(
+    repo_root: &Path,
+    path: &Path,
+    config: &urzua_core::config::Config,
+    actor: Option<ActorKind>,
+) -> Result<Target, String> {
+    let gates = config.authority.as_ref();
+    if let Ok(target) = Writer::unattested(repo_root, gates).check_config(path) {
+        return Ok(target);
+    }
+    let by = match actor {
+        Some(actor) => resolve_attestation(None, actor, repo_root, config)?.attestation,
+        None => Attestation::new("", IdentitySource::GitConfig, ActorKind::Unspecified),
+    };
+    Writer::attested(repo_root, gates, &by).check_config(path)
+}
+
+fn run_config_inner(
+    config_path: Option<PathBuf>,
+    actor: Option<ActorKind>,
+) -> Result<ExitCode, Failure> {
     let repo_root = find_repo_root(&[]).failing(urzua_core::report::FailureKind::Environment)?;
     let path = config_path.unwrap_or_else(|| default_config_path(&repo_root));
     let content = std::fs::read_to_string(&path)
@@ -400,13 +425,15 @@ fn run_config_inner(config_path: Option<PathBuf>) -> Result<ExitCode, Failure> {
     // The file is only replaced by text that loads: the same typed parse
     // `check` runs, so a config the upgrade cannot make valid is reported, not
     // written.
-    urzua_core::config::parse(&migrated.text).map_err(|e| {
+    let config = urzua_core::config::parse(&migrated.text).map_err(|e| {
         format!(
             "the upgraded config would not load ({e}); {} is unchanged -- fix that and run `urzua migrate config` again",
             path.display()
         )
     }).failing(urzua_core::report::FailureKind::Config)?;
-    urzua_io::write_atomic(&path, &migrated.text)
+    config_target(&repo_root, &path, &config, actor)
+        .failing(urzua_core::report::FailureKind::Environment)?
+        .replace(&migrated.text)
         .map_err(|e| format!("could not write {}: {e}", path.display()))
         .failing(urzua_core::report::FailureKind::Environment)?;
     Ok(emit(&MigrateConfigReport {

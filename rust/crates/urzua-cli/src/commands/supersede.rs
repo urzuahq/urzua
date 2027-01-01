@@ -27,6 +27,7 @@ use super::fix::{
     resolve_attestation, unlogged_notice, usage_of, validate_reason,
 };
 use super::fix_conflicts::{read_for_edit, unmerged_refusal};
+use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::{Session, Workspace};
 
@@ -157,7 +158,12 @@ fn execute(
                 report.notices.extend(unlogged_notice(&unlogged));
             }
             None => {
-                let gate = supersede::gate_refusal(&session.config, &plan, None);
+                let writer =
+                    Writer::unattested(&session.repo_root, session.config.authority.as_ref());
+                let gate = supersede::gate_refusal(&session.config, &plan, None).or_else(|| {
+                    let mut writes = plan.writes.iter();
+                    writes.find_map(|w| writer.check(&w.record).err())
+                });
                 report.gated = gate.is_some();
                 report.notices.extend(gate.map(gated_notice));
                 report.status = FixStatus::RepairsAvailable;
@@ -327,7 +333,13 @@ impl Applying<'_> {
         new: &Record,
     ) -> Result<(Vec<FixFailure>, BTreeSet<PathBuf>), Failure> {
         let config = &self.session.config;
-        if let Some(why) = supersede::gate_refusal(config, plan, Some(self.attestation)) {
+        let root = &self.session.repo_root;
+        let writer = Writer::attested(root, config.authority.as_ref(), self.attestation);
+        let refusal = supersede::gate_refusal(config, plan, Some(self.attestation)).or_else(|| {
+            let mut writes = plan.writes.iter();
+            writes.find_map(|w| writer.check(&w.record).err())
+        });
+        if let Some(why) = refusal {
             return Err(refuse_usage(format!("{why}; neither record is changed")));
         }
         for record in [old, new] {
@@ -362,14 +374,14 @@ impl Applying<'_> {
             });
         }
         self.reads_back(&changes, old, new)?;
-        let root = &self.session.repo_root;
         let failed = write_all_or_none(
             &changes,
             &Files {
                 read: &|record| urzua_io::read_to_string(&root.join(record)),
                 write: &|record, text| {
                     (self.beside)(Moment::Writing(record));
-                    urzua_io::write_atomic_in(root, &root.join(record), text)
+                    let refused = |e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e);
+                    writer.check(record).map_err(refused)?.replace(text)
                 },
             },
         )?;

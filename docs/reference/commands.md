@@ -153,8 +153,8 @@ ids`](#migrate). See [Adopt an existing corpus](adopt.md).
 ## check
 
 ```text
-urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--rules <id>,...]
-            [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
+urzua check [PATHS]... [--base <ref>] [--fail-on error|warning] [--form full|compact]
+            [--rules <id>,...] [--stdin-path <path> [--at <rev>]] [--actors <file>] [--actors-expected]
 ```
 
 Validates the records. Exits 1 when a finding blocks. Every flag and every output field is described
@@ -649,7 +649,7 @@ configuration file. It is not a report: it has no `status` and no `schema_versio
 ```text
 urzua migrate ids [--apply]
 urzua migrate filenames [--apply]
-urzua migrate config
+urzua migrate config [--actor <agent|human>]
 urzua migrate schema --report --field <name>
 ```
 
@@ -671,7 +671,8 @@ urzua migrate schema --report --field <name>
 - **`config`** rewrites the config from the previous schema version to the current one, in place,
   keeping comments, and reports every key it added, changed, renamed, moved or dropped. When the
   config is current it reports `outcome: nothing-to-do`. A version outside what this build reads is
-  refused.
+  refused. A config under a path gate of its own `authority` table is rewritten only with `--actor human`
+  and a `gh`-verified login in the gate's group.
 - **`schema --report`** previews which existing records lack a real value for `--field`, before the
   field is added to the config as required. `--assist-waivers` and `--apply` are not implemented.
 
@@ -794,9 +795,10 @@ framework it writes no hook file: the report's `stanza` is the `repo: local` ent
 `--write-config` appends it to `.pre-commit-config.yaml`.
 
 `run` is what the hooks call: it runs the arguments `hooks.pre-commit` or `hooks.pre-push` names in the
-config (default `check --base HEAD` and `check`; only `check` may be named) and prints, on
-stderr, the blocking findings' rule, file and message and the command for the full report. A clean run
-prints nothing (`hooks.print_success: true` prints `no blocking findings`). A blocking
+config (default `check --base HEAD` and `check`; only `check` may be named). When a finding
+blocks, it prints that check's own report on stderr, one JSON object on one line, and nothing else. The report is
+the [compact form](check.md#the-compact-form) unless the hook's arguments name a `--form`. A clean run
+prints nothing (`hooks.print_success: true` prints its report the same way). A blocking
 finding always stops the commit or push. When urzua is missing, is a release without `hooks run`, or
 cannot run, the hook prints the `not-run` report, one JSON object saying the records were NOT checked, how to
 install or upgrade urzua and that CI will check them, and lets the commit through. See
@@ -817,7 +819,7 @@ behaves exactly as it always does. pre-push gets the remote `urzua-verify urzua-
 empty stdin; a hook running longer than `hooks.verify_timeout_seconds` is stopped and reported; a
 `core.hooksPath` outside the repository needs `--allow-outside`. Output: `status` (`explained`, `ok`,
 `unreached`, `not-run`), `run`, `hooks` (`{hook, path, managed, reached, exit_code, timed_out, invocation,
-urzua_output, note}`). Exit 1 when a hook is not reached or timed out.
+urzua_output, note}`, `urzua_output` being the reports urzua printed in the hook's output). Exit 1 when a hook is not reached or timed out.
 
 ## import
 

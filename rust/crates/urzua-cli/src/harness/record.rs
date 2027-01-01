@@ -220,7 +220,7 @@ fn identity() -> Option<String> {
 /// `urzua check <path>`; a refusal when it examined no record.
 fn check_record(run: &mut Run, path: &str, done: &str) -> Outcome {
     let (rc, report) = run
-        .urzua(&["check", path])
+        .urzua(&["check", "--form", "compact", path])
         .map_err(|e| refuse("environment", format!("could not run urzua check: {e}")))?;
     let examined = first_of(&report, "files_examined")
         .and_then(|v| v.as_u64())
@@ -616,10 +616,8 @@ fn step_of(run: &mut Run, step: &str, args: &[String]) -> Outcome {
 pub fn run_record(step: &str, args: &[String]) -> ExitCode {
     let mut run = Run::default();
     let outcome = step_of(&mut run, step, args);
-    use std::io::Write;
     let text = serde_json::to_string_pretty(&report(step, &run, &outcome)).unwrap_or_default();
-    // writeln!, not println!: a closed stdout ends the run quietly (MILE-176).
-    let _ = writeln!(std::io::stdout().lock(), "{text}");
+    crate::print_report(&text);
     ExitCode::from(outcome.unwrap_or(2))
 }
 
