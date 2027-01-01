@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.108'
+Version: '0.109'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -1088,4 +1088,5 @@ asserted by test, not assumed by convention.
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` a737a0626d93 -> 7c80cd64d478. Reason: commands/fix.rs: each mode passes its own name to the lock it takes (BUG-329); what fix detects, writes and refuses is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-29 | Bumped to `0.107`. This merge puts together the text of `BUG-327`, `BUG-328` and `BUG-329` on the lock and the write; the rows above state the versions their branches had. **Why:** the three were written side by side. | **structural** |
 > | 2026-12-29 | Bumped to `0.108`. The `temporary-tracked` notice says to make sure that no urzua command is running before the file is deleted. **Why:** it called every such file a stopped command's, and `git add -A` during a write can stage a running command's (`BUG-329`). | **substantive** |
+> | 2027-01-01 | Bumped to `0.109`. States that a command judges the path gate on the file it writes, through one check shared by every command that writes a repository file, what `refs refresh` and `migrate config` do under a gate, and which writers the check does not cover. **Why:** one check decides where a command may write, and a test keeps every writer on it. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/fix.rs` b00ffb85e318 -> f01273111fd5. Reason: check.rs, main.rs, report.rs and config.rs: check gains --form and the check.form key, and Finding::blocks replaces check's private test of what blocks; the full report is the same bytes (MILE-321). fix.rs, graph.rs, migrate.rs, property.rs and type_scope.rs: the key's default in test configurations. record.rs: harness record asks check for the compact form. explain_types_integration.rs: names the key **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

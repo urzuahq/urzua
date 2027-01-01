@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5PKKQRJF9WFZJA105B
-Version: '0.41'
+Version: '0.42'
 Date: 2026-08-20
 Status: Accepted
 Embodiment: Verified
@@ -462,3 +462,4 @@ None open. The four questions `MILE-114` carried are decided or recorded:
 > | 2026-12-27 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 42a2b22530e2 -> 597d1536a50a. Reason: init_greenfield.rs: a profile whose template carries no revision log (skill and command) is written with revision_log: {required: false}; the other five profiles are written as before (BUG-325) **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2026-12-28 | Bumped to `0.41`. Once a `skill` or `command` record has a log, `fix --apply` appends its row to it. **Why:** `BUG-325`, as the review of pull request 940 found it: the exemption `init` writes made `fix` pass over a log that was there. | **substantive** |
 > | 2026-12-29 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/init.rs` b29baddd7358 -> dffd900add20, `rust/crates/urzua-cli/src/commands/init_greenfield.rs` 597d1536a50a -> 887da5aa4ee2. Reason: commands/init.rs: the folder of the configuration is made by a helper that notes the one above it for the folder sync (BUG-328); what init writes is unchanged; commands/init_greenfield.rs: the folders it makes are noted for the folder sync (BUG-328); what init writes is unchanged. What this record claims of it still holds **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-01 | Bumped to `0.42`. A link of the repository that leads outside it is refused for a configuration `--config` names, as for the default one. **Why:** a command judges the path gate on the file it writes, through one check (`SPEC-8`). | **substantive** |
