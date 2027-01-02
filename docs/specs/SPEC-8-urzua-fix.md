@@ -1,10 +1,10 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.111'
+Version: '0.112'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:78e1a894fb575e054bac9f82d56ef32dd34247a102fdc7348eacc9a0a6c853e0, code:rust/crates/urzua-core/src/fix.rs@sha256:f01273111fd5624703f262336b67fcb55c4530c2a44bd63ab90f8c881b7e8a2b, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
+Realized-by: code:rust/crates/urzua-cli/src/commands/fix.rs@sha256:60205dcf4783e949e5e22464d72a5f4ff72de6eabd9a5e1ad631f7475f3f2fd4, code:rust/crates/urzua-core/src/fix.rs@sha256:f01273111fd5624703f262336b67fcb55c4530c2a44bd63ab90f8c881b7e8a2b, test:rust/crates/urzua-cli/tests/fix_paths_integration.rs@sha256:f027210b18d1762b6afe888fbc2dc1161e06dd2ebd51e0aec2d7ee0abd4302d9, test:rust/crates/urzua-cli/tests/fix_rebaseline_integration.rs@sha256:2f9a0c807bfb0a3b80408a37550bcb491dce0724fe83d36c9e8f91a9c2b5ba17, test:rust/crates/urzua-cli/tests/fix_drift_integration.rs@sha256:ff69343ca324400bde79c266372f9a213728d4d4ef8202beca6e12e54aa35352
 Author: beauwilliams
 Subject: '`urzua fix` -- detecting and applying Embodiment corrections computed from evidence.'
 Implements: ADR-15, ADR-18, ADR-19, ADR-20
@@ -870,6 +870,15 @@ It works on any record of any type and status; no expiry period is needed.
   `pin-uncommitted` warning notice naming it, so the file is committed with the record.
 - `urzua fix --pin --apply --ids <record,...> --actor agent --reason '<why this evidence carries the claim>'` pins them
   and appends a `Pinned` row naming each locator and its hash.
+- `--add LOCATOR` (one record) adds a locator to the record as it is on disk and pins it in the same write, with the same
+  `Pinned` row (`BUG-267`). The editor hook refuses a scoped locator without a pin and a pin typed by hand, so this is how
+  an agent gets either into a record; a status that rests on the evidence is a second edit. `LOCATOR` carries its
+  category (`code:src/a.rs#f`) and no hash. The locator goes at the end of the evidence field, or, with `--item N`, of the
+  evidence clause of the `N`th Done-means item, which gets a clause when its one line has none. A locator the record
+  cites there without a pin is pinned where it stands. Refused, with nothing written: a hash, a missing category, a
+  missing file, a scope that finds nothing, a locator already pinned there, an item number the record does not have, an
+  item that is waived, and an evidence field or an item whose lines the command cannot extend (a folded or quoted-list
+  field, an item over several lines with no clause), which asks for the locator by hand.
 - `--replace OLD=NEW` (one record) moves a pin to another locator, a new scope or a renamed file: `OLD` is the pinned
   locator as `path` or `path#scope`, prefixed with its tier (any evidence category: `spec:`, `code:`, `test:`, `record:`) when the record cites it in more than one
   (a bare `OLD` that matches two tiers is refused, naming the spelling of each tier it is cited in), `NEW` the locator that replaces it (optionally `code:`, `test:` or a declared category), hashed now. The
@@ -878,11 +887,13 @@ It works on any record of any type and status; no expiry period is needed.
   only locator is removed by hand, except the only locator of a waived item's first-line evidence clause,
   which is removed with the clause's separator and marker, since a waived item needs no evidence clause
   (`ADR-96` section 1, rule 4; `BUG-261`).
+- An `OLD` the record cites without a pin is refused: for `--replace`, `next_action` is the `--add` command that pins it
+  first; for `--remove`, the message says to take it out by editing the record, since an unpinned locator needs no row.
 - `urzua fix --from-commit <rev>` (`MILE-413`) writes the evidence a closing trailer implies. It reads the trailers of the one commit `<rev>` whose keys `claim.status-agreement` declares under `trailers` (`MILE-412`; the same parser and the same keys as `check --base`), and for each record they name it adds to the record's evidence field the files that commit added, copied, modified or renamed to (against its first parent), classed by `embodiment.back-pointer-resolution`: a file under `back_pointer_paths` is a `test:` locator when it is under `test_paths` and a `code:` locator otherwise, and any other file is not proposed. A test locator is the whole file, as `fix --pin` pins a file; naming single tests is left to `--replace OLD=NEW`. A locator the record already cites is not added again. Without `--apply` it lists, per record, `added` and the `pins` it would write; with `--apply` (with `--reason`, `--by` and `--actor` as for `--pin`, and no `--ids`, since the trailers name the records) it writes the locators and pins them through the same `Pinned` row `fix --pin` writes and the same revision-log plan, in one write. It never changes a `Status`: the next `urzua fix --apply` computes it from the evidence. A trailer naming a reference that resolves to no record is a `failed` entry naming the reference (exit 1) and the other records are still written. With no trailer declared the report's `status` is `no-trailers-declared`, with a warning notice, and nothing is read; with no `back_pointer_paths` declared a warning notice says no file can be classed and no locator is proposed; a record whose evidence already cites every file is listed with `action: unchanged`. Pins hash the working tree, so a `<rev>` that is not the checked-out commit carries a warning notice. A record whose evidence field spans several lines, is a block scalar or ends in a comment is a `failed` entry asking for the locators by hand.
 
 Each write takes `--reason` (held to `attestation.reason`), an identity and `--actor`, takes the fix lock, re-reads the
 record and passes the path-gate check above. The finding of `diff.pin-changed-unattested` prints the command for its case,
-and the scoped-locator-without-a-pin finding of `embodiment.locator-exists` suggests the listing.
+and the scoped-locator-without-a-pin finding of `embodiment.locator-exists` suggests the listing and names the `--add` command in its message.
 
 ## The evaluation date (`--as-of`)
 
@@ -1129,3 +1140,5 @@ asserted by test, not assumed by convention.
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 2a1e705db7e9. Reason: commands/fix.rs: a repair that moves a status also meets the status gates of the repository's default configuration; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.111`. States that every write of a record asks the status gates of the repository's default configuration, what it asks when a status cannot be read, that a default configuration git tracks is not taken for none when it is gone, and that `fix --conflicts` alone asks no status gate. **Why:** one check holds the whole of the decision whether a command may write. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2a1e705db7e9 -> 78e1a894fb57. Reason: commands/fix.rs: the status gates of the default configuration are asked by the shared writer, so the check here is gone; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-02 | Bumped to `0.112`. `fix --pin --add LOCATOR [--item N]` adds a locator to a record and pins it in one write, and `--replace` or `--remove` of a locator without a pin says what to do first. **Why:** `BUG-267`: the editor hook refuses a scoped locator without a pin, and `fix --pin` pinned only locators already in the record. | **substantive** |
+> | 2027-01-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 60205dcf4783. Reason: fix.rs: --add and --item are handed to fix --pin; detection, repair and the re-baseline did not change **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

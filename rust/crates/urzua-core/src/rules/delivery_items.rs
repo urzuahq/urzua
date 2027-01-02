@@ -395,10 +395,12 @@ fn evidence_standing(
             .parsed
             .as_ref()
             .map_or_else(|_| entry.raw.clone(), |l| l.path.clone());
-        if file_locator_defect(entry, "the evidence clause", env).is_some() {
-            return EvidenceStanding::Fails {
-                cause: missing_locator_cause(&entry.category, &path, env),
+        if let Some((variant, message)) = file_locator_defect(entry, "the evidence clause", env) {
+            let cause = match variant {
+                "locator-missing" => missing_locator_cause(&entry.category, &path, env),
+                _ => with_item(variant, message, item.n),
             };
+            return EvidenceStanding::Fails { cause };
         }
         if record_locator_defect(entry, "the evidence clause", env).is_some() {
             return EvidenceStanding::Fails {
@@ -751,14 +753,19 @@ pub fn status_done_items_shape(
 /// The Done-means section name of a type that declares `delivery.items`, else
 /// empty.
 pub fn items_section(config: &Config, record_type: &str) -> String {
-    config
-        .record_types
-        .get(record_type)
-        .and_then(|t| t.status_decl())
-        .and_then(|d| d.delivery)
-        .and_then(|d| d.items)
+    items_decl(config, record_type)
         .map(|i| i.section)
         .unwrap_or_default()
+}
+
+/// How a type writes its Done-means items, when it declares them.
+pub fn items_decl(config: &Config, record_type: &str) -> Option<ItemsDecl> {
+    config
+        .record_types
+        .get(record_type)?
+        .status_decl()?
+        .delivery?
+        .items
 }
 
 fn opted_in(declared: &HashMap<String, StatusDecl>, record_type: &str) -> bool {

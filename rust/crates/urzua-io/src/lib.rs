@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod as_committed;
+mod branch_files;
 mod commit_checkout;
 mod date;
 mod folders;
@@ -17,6 +18,9 @@ mod process;
 mod revision;
 
 pub use as_committed::{NotAsCommitted, Reads};
+pub use branch_files::{
+    branch_files, branch_history_is_cut, files_at, read_objects, sha256_forms, BranchFiles,
+};
 pub use commit_checkout::CommitCheckout;
 pub use folders::{create_folders, entry_changed, folders_not_synced, sync_folders};
 pub use lock::{is_temporary, tidied, FixLock};

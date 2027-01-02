@@ -198,6 +198,8 @@ pub struct RuleCtx<'a> {
     /// The stale `@sha256` evidence pins of every record, read by the caller
     /// (`embodiment.pin-stale`); empty and examining nothing when the rule is off.
     pub stale_pins: &'a StalePinScan,
+    /// The changed pins that match no version of their file (`BUG-334`).
+    pub pin_versions: &'a PinVersions,
     /// Tracked record files that are symlinks out of their governed tree;
     /// never loaded (`identity.record-symlink-escapes`).
     pub escaping_records: &'a [EscapingRecord],

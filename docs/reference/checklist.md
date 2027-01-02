@@ -134,7 +134,7 @@ An evidence clause is a comma-separated list of `category:path` locators and not
 |---|---|
 | `code:src/lib.rs` | Yes. A file; the category `code` computes `Implemented`. |
 | `test:tests/export.rs` | Yes. `test` computes `Verified`. |
-| `code:src/lib.rs#parse_report` | Yes. A symbol scope inside the file; `#L10-L20` is a line range. A scope needs a pin to be judged: add `@sha256:<64 hex>` (`urzua fix --pin --apply` writes it). |
+| `code:src/lib.rs#parse_report` | Yes. A symbol scope inside the file; `#L10-L20` is a line range. A scope needs a pin to be judged: add `@sha256:<64 hex>` (`urzua fix --pin --apply --ids <record> --add 'code:src/lib.rs#parse_report' --item <n>` adds the locator to the item with its pin). |
 | `code:src/lib.rs, test:tests/export.rs` | Yes. The tier is the highest category present. |
 | `spec:docs/spec/export.md` | A file, yes, but `spec` computes `Specified`, which counts only when `Specified` is in `items.resolving_tiers`. |
 | `record:docs/adr/ADR-1-use-x.md` | A record cited by its path, under the category `record`; see below. |

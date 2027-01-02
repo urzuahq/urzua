@@ -1,6 +1,7 @@
 //! `diff.pin-changed-unattested`: in a record the base holds, every pin the
 //! head carries is either unchanged at the same occurrence or accounted for by
-//! rows the pinning tools write.
+//! rows the pinning tools write; and every pin a change adds or moves, in a new
+//! record too, matches some version of its file.
 
 use super::*;
 use crate::fix::pin::Replaced;
@@ -12,17 +13,18 @@ use crate::report::{census_records, Outcome};
 /// hash its pin holds (`None` when unpinned), in evidence order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Pin {
-    in_item: bool,
+    /// The Done-means item that cites it, from 1; `None` for the evidence field.
+    item: Option<usize>,
     category: String,
     locator: String,
     hash: Option<String>,
 }
 
-fn pins_of(config: &Config, text: &str, in_item: bool, out: &mut Vec<Pin>) {
+fn pins_of(config: &Config, text: &str, item: Option<usize>, out: &mut Vec<Pin>) {
     for entry in crate::locator::realized_by_evidence(text, &config.embodiment) {
         let pin = match entry.parsed {
             Ok(l) => Pin {
-                in_item,
+                item,
                 category: entry.category.clone(),
                 locator: l.display(),
                 hash: match &l.anchor {
@@ -31,7 +33,7 @@ fn pins_of(config: &Config, text: &str, in_item: bool, out: &mut Vec<Pin>) {
                 },
             },
             Err(_) => Pin {
-                in_item,
+                item,
                 category: entry.category,
                 locator: entry.raw,
                 hash: None,
@@ -50,14 +52,12 @@ fn citations(config: &Config, record: &Record) -> Vec<Pin> {
     );
     let mut out = Vec::new();
     if let Some(v) = record.header.get(field) {
-        pins_of(config, v, false, &mut out);
+        pins_of(config, v, None, &mut out);
     }
-    if let Some(text) = record
-        .items
-        .as_ref()
-        .and_then(crate::done_items::DoneItems::locator_text)
-    {
-        pins_of(config, &text, true, &mut out);
+    for item in record.items.iter().flat_map(|i| &i.items) {
+        if let Some(clause) = item.evidence.as_ref().filter(|c| c.valid) {
+            pins_of(config, &clause.text, Some(item.n), &mut out);
+        }
     }
     out
 }
@@ -120,12 +120,6 @@ fn added_events(config: &Config, record: &Record, now: &str, then: &str) -> Vec<
 fn tiered(named: &str) -> (Option<String>, String) {
     let (tier, rest) = crate::locator::split_tier(named);
     (tier.map(str::to_string), rest.to_string())
-}
-
-/// Whether a row's tier covers a citation's: a row written without one covers
-/// every tier.
-fn tier_ok(row: &Option<String>, category: &str) -> bool {
-    row.as_deref().is_none_or(|c| c == category)
 }
 
 fn row_events(row: &str) -> Vec<Event> {
@@ -208,89 +202,138 @@ fn short(hash: &str) -> &str {
     hash.get(..12).unwrap_or(hash)
 }
 
-/// Whether the events lead `locator` from `base` to `head`: a chain of moves,
-/// each from a hash the chain has reached to its own new hash (a branch that
-/// re-pinned, merged and re-pinned again), or a renewal that acknowledged the
-/// locator's drift and lists it at the head's hash.
-fn moved(events: &[Event], locator: &str, base: &str, head: &str) -> bool {
-    let mut reached: Vec<&str> = vec![base];
+/// A pin as the rows follow it; `category` is `None` where a row named no tier.
+#[derive(Debug, Clone)]
+struct Node {
+    category: Option<String>,
+    locator: String,
+    hash: String,
+}
+
+impl Node {
+    fn of(pin: &Pin) -> Option<Node> {
+        Some(Node {
+            category: Some(pin.category.clone()),
+            locator: pin.locator.clone(),
+            hash: pin.hash.clone()?,
+        })
+    }
+
+    fn is(&self, category: &Option<String>, locator: &str, hash: &str) -> bool {
+        let tier = category.is_none() || self.category.is_none() || *category == self.category;
+        tier && self.locator == locator && same(&self.hash, hash)
+    }
+
+    fn is_node(&self, other: &Node) -> bool {
+        self.is(&other.category, &other.locator, &other.hash)
+    }
+}
+
+/// Every pin the rows lead to from `reached`, those included: a re-pin or a
+/// merge from a hash already reached, a renewal that acknowledged the locator's
+/// drift, and a move to another locator. A branch may re-pin, move and re-pin
+/// again, so each row can start where another ended.
+fn reach(events: &[Event], mut reached: Vec<Node>) -> Vec<Node> {
     loop {
         let before = reached.len();
         for e in events {
-            match e {
-                Event::Move {
-                    locator: l,
-                    from,
-                    to,
-                } if l == locator => {
-                    let from_reached = from.iter().any(|f| reached.iter().any(|r| same(f, r)));
-                    if from_reached && !reached.iter().any(|r| same(r, to)) {
-                        reached.push(to);
-                    }
+            let next: Vec<Node> = reached.iter().filter_map(|n| step(e, n)).collect();
+            for n in next {
+                if !reached.iter().any(|r| r.is_node(&n)) {
+                    reached.push(n);
                 }
-                Event::Renewed { locator: l, to } if l == locator && same(to, head) => {
-                    return true;
-                }
-                _ => {}
             }
         }
-        if reached.iter().any(|r| same(r, head)) {
-            return true;
-        }
         if reached.len() == before {
-            return false;
+            return reached;
         }
     }
 }
 
-fn base_has(base: &[Pin], category: &Option<String>, locator: &str, hash: &str) -> bool {
-    base.iter().any(|p| {
-        tier_ok(category, &p.category)
-            && p.locator == locator
-            && p.hash.as_deref().is_some_and(|h| same(h, hash))
-    })
-}
-
-/// A first pin, or the new side of a replacement whose old side the base held.
-fn added_ok(events: &[Event], base: &[Pin], category: &str, locator: &str, head: &str) -> bool {
-    // The first pin or the replacement's new side, then any re-pins after it.
-    events.iter().any(|e| match e {
-        Event::First {
-            category: c,
-            locator: l,
-            to,
-        } => tier_ok(c, category) && l == locator && moved(events, locator, to, head),
+/// Where the row of `event` takes the pin `at`, if it starts there.
+fn step(event: &Event, at: &Node) -> Option<Node> {
+    let to = |hash: &String| {
+        Some(Node {
+            hash: hash.clone(),
+            ..at.clone()
+        })
+    };
+    match event {
+        Event::Move {
+            locator,
+            from,
+            to: hash,
+        } if *locator == at.locator && from.iter().any(|f| same(f, &at.hash)) => to(hash),
+        Event::Renewed { locator, to: hash } if *locator == at.locator => to(hash),
         Event::Replace {
             from_category,
             to_category,
             replaced: r,
-        } => {
-            tier_ok(to_category, category)
-                && r.to_locator == locator
-                && moved(events, locator, &r.to_hash, head)
-                && base_has(base, from_category, &r.from_locator, &r.from_hash)
-        }
-        _ => false,
-    })
+        } if at.is(from_category, &r.from_locator, &r.from_hash) => Some(Node {
+            category: to_category.clone().or_else(|| at.category.clone()),
+            locator: r.to_locator.clone(),
+            hash: r.to_hash.clone(),
+        }),
+        _ => None,
+    }
 }
 
-/// A removal, or the old side of a replacement.
-fn removed_ok(events: &[Event], category: &str, locator: &str, base: &str) -> bool {
+/// Whether the rows lead the base's pin to the head's, or remove the one and
+/// pin the other.
+fn changed_ok(events: &[Event], base: &[Pin], was: &Pin, is: &Pin) -> bool {
+    let (Some(was_at), Some(is_at)) = (Node::of(was), Node::of(is)) else {
+        return false;
+    };
+    reach(events, vec![was_at])
+        .iter()
+        .any(|n| n.is_node(&is_at))
+        || (removed_ok(events, was) && added_ok(events, base, is))
+}
+
+/// A first pin, or the new side of a move of a pin the base held or a row
+/// pinned, followed through any rows after it.
+fn added_ok(events: &[Event], base: &[Pin], head: &Pin) -> bool {
+    let first = || {
+        events.iter().filter_map(|e| match e {
+            Event::First {
+                category,
+                locator,
+                to,
+            } => Some(Node {
+                category: category.clone(),
+                locator: locator.clone(),
+                hash: to.clone(),
+            }),
+            _ => None,
+        })
+    };
+    let held = reach(
+        events,
+        base.iter().filter_map(Node::of).chain(first()).collect(),
+    );
+    let moved = events
+        .iter()
+        .filter(|e| matches!(e, Event::Replace { .. }))
+        .flat_map(|e| held.iter().filter_map(|n| step(e, n)));
+    let Some(head) = Node::of(head) else {
+        return false;
+    };
+    reach(events, first().chain(moved).collect())
+        .iter()
+        .any(|n| n.is_node(&head))
+}
+
+/// A removal, or the old side of a move, of the base's pin or of what the rows
+/// made of it.
+fn removed_ok(events: &[Event], base: &Pin) -> bool {
+    let held = reach(events, Node::of(base).into_iter().collect());
     events.iter().any(|e| match e {
         Event::Remove {
-            category: c,
-            locator: l,
+            category,
+            locator,
             hash,
-        } => tier_ok(c, category) && l == locator && same(hash, base),
-        Event::Replace {
-            from_category,
-            replaced: r,
-            ..
-        } => {
-            tier_ok(from_category, category)
-                && r.from_locator == locator
-                && same(&r.from_hash, base)
-        }
+        } => held.iter().any(|n| n.is(category, locator, hash)),
+        Event::Replace { .. } => held.iter().any(|n| step(e, n).is_some()),
         _ => false,
     })
 }
@@ -299,7 +342,8 @@ fn removed_ok(events: &[Event], category: &str, locator: &str, base: &str) -> bo
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Problem {
     variant: &'static str,
-    locator: String,
+    /// The pin the problem is on: the head's, or the base's for a removed one.
+    pin: Pin,
     what: String,
 }
 
@@ -322,7 +366,7 @@ fn unpaired(base: &[Pin], head: &[Pin]) -> (Vec<usize>, Vec<usize>) {
                     && base[j].category == h.category
                     && base[j].locator == h.locator
                     && base[j].hash == h.hash
-                    && (!same_site || base[j].in_item == h.in_item)
+                    && (!same_site || base[j].item.is_some() == h.item.is_some())
             });
             match found {
                 Some(j) => b_used[j] = true,
@@ -359,10 +403,10 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
             Some(k) => {
                 let j = b_pool.remove(k);
                 let b = base[j].hash.as_deref().unwrap_or_default();
-                if !moved(events, locator, b, h) {
+                if !changed_ok(events, base, &base[j], &head[i]) {
                     out.push(Problem {
                         variant: "pin-changed-unattested",
-                        locator: locator.clone(),
+                        pin: head[i].clone(),
                         what: format!(
                             "the pin on '{locator}' changed from {} to {} with no row the pinning tools write for that change",
                             short(b),
@@ -372,10 +416,10 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
                 }
             }
             None => {
-                if !added_ok(events, base, &head[i].category, locator, h) {
+                if !added_ok(events, base, &head[i]) {
                     out.push(Problem {
                         variant: "pin-added-unattested",
-                        locator: locator.clone(),
+                        pin: head[i].clone(),
                         what: format!(
                             "a pin on '{locator}' ({}) was added with no row the pinning tools write: a first pin, a new pinned locator, a changed scope and a pin moved to another file each need one",
                             short(h)
@@ -388,7 +432,7 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
     for j in b_pool {
         let locator = &base[j].locator;
         let b = base[j].hash.as_deref().unwrap_or_default();
-        if removed_ok(events, &base[j].category, locator, b) || collapsed(base, head, j) {
+        if removed_ok(events, &base[j]) || collapsed(base, head, j) {
             continue;
         }
         let what = if head.iter().any(|p| p.locator == *locator) {
@@ -404,7 +448,7 @@ fn unattested(base: &[Pin], head: &[Pin], events: &[Event]) -> Vec<Problem> {
         };
         out.push(Problem {
             variant: "pin-removed",
-            locator: locator.clone(),
+            pin: base[j].clone(),
             what,
         });
     }
@@ -421,24 +465,123 @@ fn collapsed(base: &[Pin], head: &[Pin], j: usize) -> bool {
     head.iter().filter(at).any(|p| p.hash == b.hash) && unpinned(head) <= unpinned(base)
 }
 
+/// How every command in a message ends.
+fn attested() -> String {
+    format!("--actor agent --reason \"{ATTEST_REASON}\"` (`--actor human` when a person runs it)")
+}
+
+/// `fix --pin --add` for `pin`, which works on the record as it is on disk.
+fn add_command(pin: &Pin, record: &str) -> String {
+    let item = pin.item.map_or(String::new(), |n| format!(" --item {n}"));
+    format!(
+        "`urzua fix --pin --apply --ids {record} --add '{}:{}'{item} {}",
+        pin.category,
+        pin.locator,
+        attested()
+    )
+}
+
 /// The command that writes the row a problem lacks, for its message.
 fn remedy(p: &Problem, record: &str) -> String {
-    let tail = format!(
-        "--actor agent --reason \"{ATTEST_REASON}\"` (`--actor human` when a person runs it)"
-    );
+    let (tail, locator) = (attested(), &p.pin.locator);
     match p.variant {
         "pin-changed-unattested" => format!(
             "put the merge base's pin back, then re-pin with `urzua fix --rebaseline --apply --ids {record} {tail}"
         ),
         "pin-added-unattested" => format!(
-            "take the hand-typed `@sha256:` off '{}' and pin it with `urzua fix --pin --apply --ids {record} {tail}; to move a pin to another locator (a new scope, a renamed file), restore the old locator and run `urzua fix --pin --apply --ids {record} --replace '<old locator>=<new locator>' {tail}",
-            p.locator
+            "leave the hash to the tool: first run {}, which adds the locator to the record as it is on disk and pins it (where the record already holds it with a hand-typed `@sha256:`, take that off first); then, in a second edit, set a status that rests on it; to move a pin to another locator (a new scope, a renamed file), restore the old locator and run `urzua fix --pin --apply --ids {record} --replace '<old locator>=<new locator>' {tail}",
+            add_command(&p.pin, record)
         ),
         _ => format!(
-            "restore the pin; if the record no longer rests on it, run `urzua fix --pin --apply --ids {record} --remove '{}' {tail}, or `--replace '{}=<new locator>'` when other evidence carries the claim",
-            p.locator, p.locator
+            "restore the pin; if the record no longer rests on it, run `urzua fix --pin --apply --ids {record} --remove '{locator}' {tail}, or `--replace '{locator}=<new locator>'` when other evidence carries the claim"
         ),
     }
+}
+
+/// A pin a change adds or moves, whose hash its file has to have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinToMatch {
+    pub category: String,
+    pub locator: crate::locator::Locator,
+    pub hash: String,
+}
+
+/// One that no version read has, and what the locator hashes to now (`None`
+/// where it resolves to nothing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmatchedPin {
+    pub pin: PinToMatch,
+    pub now: Option<String>,
+}
+
+/// What the caller found for the pins [`pins_to_match`] lists: reading files and
+/// their history is its part.
+#[derive(Debug, Clone, Default)]
+pub struct PinVersions {
+    pub unmatched: HashMap<PathBuf, Vec<UnmatchedPin>>,
+    /// The records are an edit not written yet, so a pin has to match its file
+    /// as it is now and no commit is read.
+    pub proposed: bool,
+    /// The merge base's copy of a proposed record, whose pins may be put back.
+    pub merge_base: HashMap<PathBuf, String>,
+}
+
+fn parsed(config: &Config, record: &Record, text: &str) -> Record {
+    let mut copy = Record::parse_declared(config, PathBuf::new(), &record.record_type, text);
+    delivery_items::attach_done_items_to(&mut copy, config, text);
+    copy
+}
+
+fn holds(pins: &[Pin], pin: &Pin) -> bool {
+    pins.iter()
+        .any(|p| p.category == pin.category && p.locator == pin.locator && p.hash == pin.hash)
+}
+
+/// The pins of `record` that none of the committed `copies` of it holds, each
+/// once: what a change added or moved.
+pub fn pins_to_match(config: &Config, record: &Record, copies: &[&str]) -> Vec<PinToMatch> {
+    let held: Vec<Pin> = copies
+        .iter()
+        .flat_map(|text| citations(config, &parsed(config, record, text)))
+        .collect();
+    let mut seen: Vec<Pin> = Vec::new();
+    for pin in citations(config, record) {
+        if pin.hash.is_some() && !holds(&held, &pin) && !holds(&seen, &pin) {
+            seen.push(pin);
+        }
+    }
+    seen.into_iter()
+        .filter_map(|p| {
+            Some(PinToMatch {
+                locator: crate::locator::parse_locator(&p.locator).ok()?,
+                category: p.category,
+                hash: p.hash?,
+            })
+        })
+        .collect()
+}
+
+/// The message of a pin no version of its file has. It does not say the hash
+/// was made up: a squash or a rebase loses the version a right one matched.
+fn unmatched_message(u: &UnmatchedPin, pin: &Pin, record: &str, proposed: bool) -> String {
+    let (locator, hash, tail) = (&pin.locator, short(&u.pin.hash), attested());
+    let now = match &u.now {
+        Some(h) => format!("it is {} now", short(h)),
+        None => "it resolves to nothing now".to_string(),
+    };
+    if proposed {
+        return format!(
+            "the pin on '{locator}' ({hash}) does not match the file as it is, and {now}; leave the pin out of the edit and run {} on the record as it is on disk, or, for a pin the record already has, `urzua fix --rebaseline --apply --ids {record} {tail}",
+            add_command(pin, record)
+        );
+    }
+    let remedy = match &u.now {
+        Some(_) => format!("read what the file holds now, then re-pin with `urzua fix --rebaseline --apply --ids {record} {tail}"),
+        None => format!("move it to evidence that exists with `urzua fix --pin --apply --ids {record} --replace '{locator}=<new locator>' {tail}"),
+    };
+    format!(
+        "the pin on '{locator}' ({hash}) matches no version on the branch: not the file at the head, nor at any commit since the merge base, and {now}; {remedy}"
+    )
 }
 
 /// The `Stable-Id` the base copy carried and the head changed or dropped: a
@@ -460,22 +603,32 @@ fn stable_id_change(before: &Record, now: &Record) -> Option<String> {
     }
 }
 
+/// The change a `--base` run judges: every path it touched, and those it added.
+#[derive(Clone, Copy)]
+pub struct ChangedPaths<'a> {
+    pub changed: Option<&'a [PathBuf]>,
+    pub added: Option<&'a [PathBuf]>,
+}
+
 /// `diff.pin-changed-unattested`: on a `--base` run, every pin of a changed
 /// record that the merge base holds (a renamed record is judged against its
 /// copy under the old name) is unchanged at its occurrence or accounted for by
-/// tool-written rows; a record new in the diff is not judged.
+/// tool-written rows; and every pin the change added or moved, in a record new
+/// in the diff too, matches a version of its file (`versions`).
 pub fn diff_pin_changed_unattested(
     records: &[Record],
     config: &Config,
     full_text: &HashMap<PathBuf, String>,
     base_text: &HashMap<PathBuf, String>,
-    changed: Option<&[PathBuf]>,
+    paths: ChangedPaths<'_>,
+    versions: &PinVersions,
 ) -> (RuleExecution, Vec<Finding>) {
     const RULE_ID: &str = RULE_DIFF_PIN_CHANGED_UNATTESTED;
-    let Some(changed) = changed else {
+    let Some(changed) = paths.changed else {
         return not_applicable(RULE_ID);
     };
     let changed: HashSet<&PathBuf> = changed.iter().collect();
+    let added: HashSet<&PathBuf> = paths.added.unwrap_or_default().iter().collect();
     let mut findings = Vec::new();
     let (population, examined) = census_records(
         PopulationUnit::Record,
@@ -485,41 +638,57 @@ pub fn diff_pin_changed_unattested(
             if !changed.contains(&record.path) {
                 return Outcome::Absent;
             }
-            let (Some(now), Some(then)) =
-                (full_text.get(&record.path), base_text.get(&record.path))
-            else {
+            let Some(now) = full_text.get(&record.path) else {
                 return Outcome::Absent;
             };
-            let mut before = crate::record::Record::parse_declared(
-                config,
-                std::path::PathBuf::new(),
-                &record.record_type,
-                then,
-            );
-            delivery_items::attach_done_items_to(&mut before, config, then);
-            let events = added_events(config, record, now, then);
-            let shown = record.path.display().to_string();
-            if let Some(message) = stable_id_change(&before, record) {
+            let head = citations(config, record);
+            let then = base_text.get(&record.path);
+            if then.is_none()
+                && !(added.contains(&record.path) && head.iter().any(|p| p.hash.is_some()))
+            {
+                return Outcome::Absent;
+            }
+            let mut report = |variant: &'static str, message: String| {
                 findings.push(Finding::new(
                     RULE_ID,
                     FindingSeverity::Error,
                     record.path.clone(),
-                    ActionSource::new("stable-id-changed"),
+                    ActionSource::new(variant),
                     message,
                 ));
+            };
+            let shown = record.path.display().to_string();
+            let mut problems = Vec::new();
+            if let Some(then) = then {
+                let before = parsed(config, record, then);
+                if let Some(message) = stable_id_change(&before, record) {
+                    report("stable-id-changed", message);
+                }
+                let events = added_events(config, record, now, then);
+                problems = unattested(&citations(config, &before), &head, &events);
             }
-            for p in unattested(
-                &citations(config, &before),
-                &citations(config, record),
-                &events,
-            ) {
-                findings.push(Finding::new(
-                    RULE_ID,
-                    FindingSeverity::Error,
-                    record.path.clone(),
-                    ActionSource::new(p.variant),
-                    format!("{}; {}", p.what, remedy(&p, &shown)),
-                ));
+            if let Some(text) = versions.merge_base.get(&record.path) {
+                let put_back = citations(config, &parsed(config, record, text));
+                problems.retain(|p| p.variant == "pin-removed" || !holds(&put_back, &p.pin));
+            }
+            for p in &problems {
+                report(p.variant, format!("{}; {}", p.what, remedy(p, &shown)));
+            }
+            for u in versions.unmatched.get(&record.path).into_iter().flatten() {
+                let locator = u.pin.locator.display();
+                let Some(pin) = head.iter().find(|p| {
+                    p.category == u.pin.category
+                        && p.locator == locator
+                        && p.hash.as_ref() == Some(&u.pin.hash)
+                }) else {
+                    continue;
+                };
+                if !problems.iter().any(|p| p.pin == *pin) {
+                    report(
+                        "pin-matches-no-version",
+                        unmatched_message(u, pin, &shown, versions.proposed),
+                    );
+                }
             }
             Outcome::Examined
         },
@@ -539,7 +708,7 @@ mod tests {
         entries
             .iter()
             .map(|(l, h)| Pin {
-                in_item: false,
+                item: None,
                 category: "code".into(),
                 locator: l.to_string(),
                 hash: h.map(str::to_string),
@@ -571,7 +740,7 @@ mod tests {
             ("src/a.rs", Some(B)),
             ("src/a.rs", Some(A)),
         ]);
-        head[2].in_item = true;
+        head[2].item = Some(1);
         assert!(unattested(&base, &head, &[]).is_empty());
     }
 
@@ -688,7 +857,7 @@ mod tests {
         let collapsed = occ(&[("src/a.rs", Some(A))]);
         assert!(unattested(&base, &collapsed, &[]).is_empty());
         let mut moved_site = collapsed.clone();
-        moved_site[0].in_item = true;
+        moved_site[0].item = Some(1);
         assert!(unattested(&base, &moved_site, &[]).is_empty());
         assert_eq!(
             variants(unattested(&base, &occ(&[("src/u.rs", None)]), &[])),

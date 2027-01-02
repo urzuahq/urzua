@@ -17,7 +17,7 @@ pub(crate) fn read_pin(
     texts: &FileTexts,
     locator: &Locator,
 ) -> PinRead {
-    let Some(scope) = &locator.scope else {
+    if locator.scope.is_none() {
         if let Some(read) = read_files_pin(repo_root, config, texts, &locator.path) {
             return read;
         }
@@ -32,19 +32,25 @@ pub(crate) fn read_pin(
             },
             None => PinRead::Unreadable,
         };
-    };
+    }
     if !is_tracked_file(texts, &locator.path) {
         return PinRead::Unreadable;
     }
-    let file = texts.get(&locator.path);
-    let text = match &*file {
-        FileText::Missing => return PinRead::Unreadable,
-        FileText::NotUtf8 => return PinRead::Failed(ScopeError::NotUtf8.to_string()),
+    read_scope(config, locator, &texts.get(&locator.path)).unwrap_or(PinRead::Unreadable)
+}
+
+/// What the scope of `locator` hashes to in `file`; `None` for a locator with
+/// no scope.
+pub(crate) fn read_scope(config: &Config, locator: &Locator, file: &FileText) -> Option<PinRead> {
+    let scope = locator.scope.as_ref()?;
+    let text = match file {
+        FileText::Missing => return Some(PinRead::Unreadable),
+        FileText::NotUtf8 => return Some(PinRead::Failed(ScopeError::NotUtf8.to_string())),
         FileText::Text(text) => text,
     };
     let resolved = locator::select_resolver(&config.locator_resolvers, &locator.path)
         .and_then(|resolver| locator::resolve_scope_in(text, resolver, scope));
-    match resolved {
+    Some(match resolved {
         Err(e) => PinRead::Failed(e.to_string()),
         Ok(span) => {
             let pinned = text.span_text(span);
@@ -58,7 +64,7 @@ pub(crate) fn read_pin(
                 files: Vec::new(),
             }
         }
-    }
+    })
 }
 
 /// Whether `path` is a file inside the repository that git tracks: the same

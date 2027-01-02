@@ -38,6 +38,8 @@ pub struct FixArgs {
     pub pin: bool,
     pub replace: Option<String>,
     pub remove: Option<String>,
+    pub add: Option<String>,
+    pub item: Option<usize>,
     pub base: Option<String>,
     pub from_commit: Option<String>,
 }
@@ -82,7 +84,7 @@ pub(crate) fn rule_enabled(config: &Config, rule: &str) -> bool {
 
 /// `run` with every refusal as an `Err`, so each step can stop with `?`.
 fn run_checked(config_path: Option<PathBuf>, mut args: FixArgs) -> Result<ExitCode, Refusal> {
-    if args.pin || args.replace.is_some() || args.remove.is_some() || args.from_commit.is_some() {
+    if args.pin || args.from_commit.is_some() {
         return run_pin(config_path, &args);
     }
     let reason = check_usage(&args)?;
@@ -290,6 +292,10 @@ fn run_pin(config_path: Option<PathBuf>, args: &FixArgs) -> Result<ExitCode, Ref
             reason: args.reason.as_deref(),
             replace: args.replace.as_deref(),
             remove: args.remove.as_deref(),
+            add: args.add.as_deref().map(|locator| super::fix_pin_add::Add {
+                locator,
+                item: args.item,
+            }),
             base: args.base.as_deref(),
             from_commit: args.from_commit.as_deref(),
         },

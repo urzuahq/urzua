@@ -106,6 +106,8 @@ struct Context<'a> {
     claim_seeds: HashMap<PathBuf, u64>,
     /// The evidence pins that no longer match their file (`embodiment.pin-stale`).
     stale_pins: rules::StalePinScan,
+    /// The changed pins that match no version of their file (`BUG-334`).
+    pin_versions: rules::PinVersions,
     now_unix: i64,
     refs_snapshot: Result<RefsSnapshot, String>,
     record_index: rules::RecordIndex<'a>,
@@ -442,6 +444,7 @@ impl<'a> Context<'a> {
             tree: &self.tree,
             escaping_records: &s.escaping_records,
             stale_pins: &self.stale_pins,
+            pin_versions: &self.pin_versions,
             live_paths: &self.live_paths,
             may_exist,
             dir_exists,
@@ -2331,6 +2334,7 @@ struct DiffInputs {
     /// The changed records whose gated move carries a receipt row (`ADR-102`).
     receipts: Option<HashSet<PathBuf>>,
     base_text: HashMap<PathBuf, String>,
+    pin_versions: rules::PinVersions,
     base_drift: HashMap<PathBuf, HashSet<String>>,
     added_row_days: HashMap<PathBuf, rules::RowWindows>,
     added_paths: Option<Vec<PathBuf>>,
@@ -2561,6 +2565,36 @@ fn sorted_added(changes: &urzua_io::GitChanges) -> Vec<PathBuf> {
     added
 }
 
+/// What a change did that a reviewer is to confirm.
+fn change_notices(
+    session: &Session,
+    changed: &urzua_io::GitChanges,
+    base_text: &HashMap<PathBuf, String>,
+) -> Vec<Notice> {
+    merge_recomputed_notice(session, changed, base_text)
+        .into_iter()
+        .chain(pins_replaced_notice(session, changed, base_text))
+        .chain(replaced_directory_notices(session, changed))
+        .collect()
+}
+
+/// The changed pins no version of their file has, read only for the rule that
+/// reports them.
+fn load_pin_versions(
+    session: &Session,
+    changes: Option<&urzua_io::GitChanges>,
+    base_text: &HashMap<PathBuf, String>,
+    (scope, selection): (&ReportScope, Option<&[String]>),
+    notices: &mut Vec<Notice>,
+) -> rules::PinVersions {
+    match changes {
+        Some(c) if selection_wants(selection, &[rules::RULE_DIFF_PIN_CHANGED_UNATTESTED]) => {
+            crate::pin_versions::load(session, c, base_text, scope.prospective.is_some(), notices)
+        }
+        _ => rules::PinVersions::default(),
+    }
+}
+
 /// Stage 2c: read what the diff rules judge a change against.
 fn read_diff_inputs(
     session: &Session,
@@ -2581,10 +2615,15 @@ fn read_diff_inputs(
     let pin_level = base_pin_level(session, changes, notices);
     let base_text = load_base_text(session, changes, pin_level, notices)?;
     if let Some(changed) = scope.changed.as_ref() {
-        notices.extend(merge_recomputed_notice(session, changed, &base_text));
-        notices.extend(pins_replaced_notice(session, changed, &base_text));
-        notices.extend(replaced_directory_notices(session, changed));
+        notices.extend(change_notices(session, changed, &base_text));
     }
+    let pin_versions = load_pin_versions(
+        session,
+        changes.filter(|_| pin_level != RuleLevel::Off),
+        &base_text,
+        (scope, selection),
+        notices,
+    );
     let base_drift = load_base_drift(session, changes, &base_text);
     let added_row_days = load_added_row_days(session, changes, &base_text);
     let added_paths = changes.map(sorted_added);
@@ -2636,6 +2675,7 @@ fn read_diff_inputs(
     Ok(DiffInputs {
         receipts: crate::harness::receipt::for_check(session, changes),
         base_text,
+        pin_versions,
         base_drift,
         added_row_days,
         added_paths,
@@ -3381,6 +3421,7 @@ fn load_context<'a>(
             claim_line_times,
             claim_seeds,
             stale_pins: load_stale_pins(session, selection),
+            pin_versions: diff.pin_versions,
             now_unix: urzua_io::now_unix(),
             refs_snapshot,
             record_index,
@@ -4219,16 +4260,16 @@ fn merge_recomputed_notice(
     })
 }
 
-/// The pins a pull request moved to another locator or removed with a tool row
-/// (`urzua fix --pin --replace` / `--remove`): the rule accepts each, and this
-/// notice puts every evidence swap in front of the reviewer without reading
-/// the log rows. First pins are not listed.
+/// The pins a pull request added, moved to another locator or removed with a
+/// tool row (`urzua fix --pin`): the rule accepts each, and this notice puts
+/// every one in front of the reviewer without reading the log rows.
 fn pins_replaced_notice(
     session: &Session,
     changed: &urzua_io::GitChanges,
     base_text: &HashMap<PathBuf, String>,
 ) -> Option<Notice> {
     use urzua_core::fix::pin::{parse_removed_row, parse_replaced_row};
+    use urzua_core::reverify::parse_pinned_row;
     let mut items: Vec<String> = Vec::new();
     let mut paths: Vec<&PathBuf> = changed.changed.iter().collect();
     paths.sort();
@@ -4253,6 +4294,19 @@ fn pins_replaced_notice(
                     path.display(),
                     hash.get(..12).unwrap_or(&hash)
                 ));
+            } else {
+                items.extend(
+                    parse_pinned_row(row)
+                        .into_iter()
+                        .flatten()
+                        .map(|(locator, hash)| {
+                            format!(
+                                "{}: {locator}@{} pinned first",
+                                path.display(),
+                                hash.get(..12).unwrap_or(&hash)
+                            )
+                        }),
+                );
             }
         }
     }
@@ -4260,7 +4314,7 @@ fn pins_replaced_notice(
         severity: NoticeSeverity::Warning,
         subject: "pins-replaced-or-removed".to_string(),
         message: format!(
-            "this change replaced or removed pinned evidence with urzua fix --pin: {}; confirm in review that the record's claim rests on what is pinned now",
+            "this change pinned, replaced or removed evidence with urzua fix --pin: {}; confirm in review that the record's claim rests on what is pinned now",
             items.join("; ")
         ),
         detail: None,

@@ -2,7 +2,7 @@
 Stable-Id: 01M6R3NK4CFP9CSWVTMWMZ9460
 Status: Accepted
 Embodiment: Verified
-Realized-by: code:rust/crates/urzua-cli/src/main.rs@sha256:4454f1d36e5d1afc8d62c21d4d28db462af4b623f3b6eb1fe2a29dd0ac687be1, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d
+Realized-by: code:rust/crates/urzua-cli/src/main.rs@sha256:77f95d0470219de73cae0812dc1dd5ae5ca5e98911a98a557c72c77317e34a1a, test:rust/crates/urzua-cli/tests/check_integration.rs@sha256:22db17be93b7962cbacd9f8e3e7bf2b3d723cc5551598d0629a46e1bce8a711d
 Date: 2026-09-06
 Accepted-on: 2026-09-06
 Author: beauwilliams
@@ -198,3 +198,4 @@ which motivates deciding this now rather than after v1.0.0.
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` 40398f027001 -> 21124e0aaa9d. Reason: the compact check report counts what rules could not judge and names every field of the full report, and every report is printed through one function that escapes U+0085, U+2028 and U+2029; the cited behaviour is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` 21124e0aaa9d -> c409ca967685. Reason: main.rs: migrate config takes --actor and the checked_write module is declared; no other command or argument changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` c409ca967685 -> 4454f1d36e5d. Reason: main.rs: the git_dir module is declared; no command or argument changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/main.rs` 4454f1d36e5d -> 77f95d047021. Reason: main.rs: fix takes --add and --item, and the module pin_versions is declared; no other command or flag changed **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

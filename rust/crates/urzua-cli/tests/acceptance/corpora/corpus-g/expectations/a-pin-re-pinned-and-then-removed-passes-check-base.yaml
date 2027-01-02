@@ -1,0 +1,18 @@
+id: a-pin-re-pinned-and-then-removed-passes-check-base
+corpus: corpus-g
+bugs: [BUG-275]
+# The change re-pins src/cache.rs and then removes it, so the removal row names the re-pinned hash
+# and the re-baseline row leads to it from the base's.
+mutation_exempt: "a positive control: diff.pin-changed-unattested runs at the stricter of the head's and the base's level, so switching it off in the head leaves it on; the case asserts the finding is absent"
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nfail_on: warning\nrecord_types:\n  adr:\n    dir: records\n    prefix: ADR\n    required_fields: [Status, Embodiment, Realized-by]\n    header_shape: yaml-frontmatter\nrules:\n  diff.pin-changed-unattested: error\n  embodiment.locator-exists: error\n"
+      records/ADR-0022-re-pinned-then-removed.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/queue.rs, code:src/cache.rs@sha256:2222222222222222222222222222222222222222222222222222222222222222\n---\n# ADR-0022 — Re-pinned then removed\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+setup:
+  - [fix, --rebaseline, --apply, --ids, records/ADR-0022-re-pinned-then-removed.md, --by, acceptance, --actor, agent, --reason, the cache file changed and the claim holds]
+  - [fix, --pin, --apply, --ids, records/ADR-0022-re-pinned-then-removed.md, --remove, src/cache.rs, --by, acceptance, --actor, agent, --reason, the record no longer cites the cache]
+invocation: [check, --base, HEAD]
+expect_exit: 0
+expect_rules_ran: [diff.pin-changed-unattested]
+expect_no_findings:
+  - {rule: diff.pin-changed-unattested, file: records/ADR-0022-re-pinned-then-removed.md}

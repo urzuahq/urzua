@@ -19,7 +19,7 @@ pub(crate) const NOTICE_LOG_BASE: &str = "fix.revision-log-base";
 const LOG_HISTORY_DEPTH: usize = 20;
 
 /// The ref a base copy is read from when `--base` is not given.
-const DEFAULT_BASE: &str = "origin/HEAD";
+pub(crate) const DEFAULT_BASE: &str = "origin/HEAD";
 
 /// What an evidence write does about a record's revision log.
 pub(crate) enum EvidenceLog {

@@ -29,6 +29,7 @@ mod file_texts;
 mod gate;
 mod git_dir;
 mod harness;
+mod pin_versions;
 mod pins;
 mod repo_path;
 mod scope_cache;
@@ -781,6 +782,20 @@ enum Command {
         /// With --pin: remove the pinned locator OLD from the evidence.
         #[arg(long, value_name = "OLD", requires = "pin")]
         remove: Option<String>,
+        /// With --pin: add a locator with its category (`code:src/a.rs#f`) to
+        /// the evidence field of the record as it is on disk, and pin it, in
+        /// one write. One already there without a pin is pinned where it is.
+        #[arg(
+            long,
+            value_name = "LOCATOR",
+            requires = "pin",
+            conflicts_with_all = ["replace", "remove"]
+        )]
+        add: Option<String>,
+        /// With --add: the Done-means item, counted from 1, whose evidence
+        /// clause takes the locator instead of the evidence field.
+        #[arg(long, value_name = "N", requires = "add")]
+        item: Option<usize>,
         /// With --rebaseline or --pin: the ref whose merge base with HEAD is
         /// read before a revision log is created, so a log deleted on the
         /// branch is restored, not replaced (default origin/HEAD).
@@ -1306,6 +1321,8 @@ fn dispatch_fix(config: Option<PathBuf>, fix: Command) -> ExitCode {
         pin,
         replace,
         remove,
+        add,
+        item,
         base,
         from_commit,
     } = fix
@@ -1329,6 +1346,8 @@ fn dispatch_fix(config: Option<PathBuf>, fix: Command) -> ExitCode {
             pin,
             replace,
             remove,
+            add,
+            item,
             base,
             from_commit,
         },
