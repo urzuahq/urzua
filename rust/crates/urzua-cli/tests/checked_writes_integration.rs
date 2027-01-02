@@ -906,12 +906,14 @@ fn only_fix_conflicts_writes_without_asking_the_status_gates() {
 // The source scan: a command writes a repository file only through `checked_write`.
 // ---------------------------------------------------------------------------
 
-/// What writes, makes or renames a file, or judges a path without writing it.
+/// What writes, makes, renames or removes a file, or judges a path without writing it.
 const RAW: &[&str] = &[
     "fs::write",
     "fs::rename",
     "fs::copy",
     "fs::hard_link",
+    "fs::remove_file",
+    "fs::remove_dir",
     "std::fs::{",
     "std::fs::*",
     "fs as ",
@@ -946,11 +948,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "urzua-cli/src/commands/hooks_verify.rs",
         "a probe's scratch directory",
     ),
-    (
-        "urzua-cli/src/commands/hooks.rs",
-        "the hook installer, which refuses links itself",
-    ),
-    ("urzua-cli/src/harness/mod.rs", "the harness installer"),
     (
         "urzua-cli/src/harness/post_command.rs",
         "the harness's own state",
@@ -1021,6 +1018,7 @@ fn the_scan_sees_each_way_to_write() {
         "use std::fs::{write};",
         "use std::fs as disk;",
         "urzua_io::write_atomic_at(p, t)",
+        "std::fs::remove_file(p)",
         "std::fs::File::create(p)",
         "authority::path_gate_refusal(a, p, None)",
     ] {

@@ -266,6 +266,15 @@ pub(crate) fn release(tree: &Path) {
     confined.retain(|(t, _)| t != tree);
 }
 
+/// Runs `f` with each git run inside `tree` asking the repository that is there,
+/// whichever one the environment names.
+pub fn apart<T>(tree: &Path, f: impl FnOnce() -> T) -> T {
+    confine(tree, Vec::new());
+    let result = f();
+    release(tree);
+    result
+}
+
 /// The settings for a run inside a confined tree, `None` when the run is in
 /// none.
 fn confined_settings(target: Option<PathBuf>) -> Option<Vec<Setting>> {

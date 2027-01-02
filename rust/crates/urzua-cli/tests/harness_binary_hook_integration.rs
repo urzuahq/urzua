@@ -50,9 +50,16 @@ fn urzua(dir: &Path, args: &[&str]) -> (i32, serde_json::Value) {
     (out.status.code().unwrap(), v)
 }
 
+fn installer(dir: &Path, args: &[&str]) -> (i32, serde_json::Value) {
+    let out = common::install_as("Alice", dir, args);
+    let v = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+    (out.status.code().unwrap(), v)
+}
+
 fn installed(name: &str) -> common::TempDir {
     let dir = repo(name, CONFIG);
-    let (code, v) = urzua(&dir, &["harness", "install"]);
+    let (code, v) = installer(&dir, &["harness", "install"]);
     assert_eq!(code, 0, "{v}");
     dir
 }
@@ -71,7 +78,7 @@ fn files_under(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 #[test]
 fn install_writes_no_executable_file_and_no_hash_and_names_what_it_skipped() {
     let dir = repo("plain", CONFIG);
-    let (code, v) = urzua(&dir, &["harness", "install"]);
+    let (code, v) = installer(&dir, &["harness", "install"]);
     assert_eq!(code, 0, "{v}");
     let mut written = Vec::new();
     files_under(&dir.join(".claude"), &mut written);
@@ -107,7 +114,7 @@ fn install_writes_no_executable_file_and_no_hash_and_names_what_it_skipped() {
         "no-instructions",
         &CONFIG.replace("  instructions_file: AGENTS.md\n", ""),
     );
-    let (_, v) = urzua(&bare, &["harness", "install"]);
+    let (_, v) = installer(&bare, &["harness", "install"]);
     assert!(
         v["notices"]
             .to_string()
@@ -267,7 +274,7 @@ fn leave_the_old_bundle(dir: &Path) {
 fn status_doctor_and_install_name_a_leftover_script_and_pinned_entry_with_the_removal_steps() {
     let dir = repo("leftover", CONFIG);
     leave_the_old_bundle(&dir);
-    let (code, v) = urzua(&dir, &["harness", "install"]);
+    let (code, v) = installer(&dir, &["harness", "install"]);
     assert_eq!(
         code, 2,
         "a pinned entry has the key of the entry install writes: {v}"
@@ -292,7 +299,7 @@ fn status_doctor_and_install_name_a_leftover_script_and_pinned_entry_with_the_re
     // The manual steps, done: the install then succeeds and status is ok.
     std::fs::remove_dir_all(dir.join(".claude/hooks")).unwrap();
     std::fs::write(dir.join(".claude/settings.json"), "{}\n").unwrap();
-    let (code, v) = urzua(&dir, &["harness", "install"]);
+    let (code, v) = installer(&dir, &["harness", "install"]);
     assert_eq!(code, 0, "{v}");
     let (code, v) = urzua(&dir, &["harness", "status"]);
     assert_eq!(code, 0, "{v}");
@@ -512,7 +519,7 @@ fn update_alone_converts_a_repository_installed_by_0_4_7_whose_files_match_the_l
     assert_eq!(code, 1, "the 0.4.7 layout is drift: {v}");
     assert!(v["problems"].to_string().contains("older bundle"), "{v}");
 
-    let (code, v) = urzua(&dir, &["harness", "update"]);
+    let (code, v) = installer(&dir, &["harness", "update"]);
     assert_eq!(code, 0, "one command: {v}");
     let (code, v) = urzua(&dir, &["harness", "status"]);
     assert_eq!((code, v["status"].as_str()), (0, Some("ok")), "{v}");

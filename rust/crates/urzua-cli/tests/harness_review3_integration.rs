@@ -86,11 +86,11 @@ fn urzua() -> Command {
 /// Installs the claude-code adapter into the fixture (the translator, the
 /// settings commands, the lock).
 fn install(dir: &Path) {
-    let out = urzua()
-        .args(["harness", "install", "--adapter", "claude-code"])
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out = common::install_as(
+        "Alice",
+        dir,
+        &["harness", "install", "--adapter", "claude-code"],
+    );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 }
 
@@ -511,11 +511,7 @@ fn session(dir: &Path) -> serde_json::Value {
 
 fn wire_git_hooks(dir: &Path) {
     // The managed block is the only hook text urzua reads as wired (`MILE-220`).
-    let out = urzua()
-        .args(["hooks", "install"])
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", dir, &["hooks", "install"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 }
 
@@ -674,11 +670,11 @@ fn a_settings_file_nested_a_hundred_thousand_deep_is_refused_not_a_crash() {
         format!("{}{}", "[".repeat(100_000), "]".repeat(100_000)),
     )
     .unwrap();
-    let out = urzua()
-        .args(["harness", "install", "--adapter", "claude-code"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as(
+        "Alice",
+        &dir,
+        &["harness", "install", "--adapter", "claude-code"],
+    );
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let v = json(&out);
     assert_eq!(v["status"], "not-run", "{v}");
@@ -883,21 +879,13 @@ fn install_update_and_uninstall_round_trip_the_settings() {
     let dir = fixture("s1-roundtrip", &config(""));
     install(&dir);
     let before = std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap();
-    let out = urzua()
-        .args(["harness", "update"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "update"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(
         before,
         std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap()
     );
-    let out = urzua()
-        .args(["harness", "uninstall"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "uninstall"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let left = std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap_or_default();
     assert!(!left.contains("urzua harness hook"), "{left}");

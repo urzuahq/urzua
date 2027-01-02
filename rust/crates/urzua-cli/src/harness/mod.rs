@@ -35,10 +35,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use urzua_core::config::Config;
+use urzua_core::fix::ActorKind;
 use urzua_core::harness::{HarnessDecl, GUARDRAILS};
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Failure, Notice, NoticeSeverity, Report};
 
+use crate::checked_write::{Entry, Runner, Target};
 use crate::emit;
 use crate::session::Workspace;
 use json::J;
@@ -176,6 +179,46 @@ impl HarnessReport {
     fn with_kind(mut self, kind: FailureKind) -> Self {
         self.error_kind = Some(kind);
         self
+    }
+
+    /// No item may say that it was written when the run refused: each says what
+    /// the run would do once what refused it is cleared.
+    fn nothing_was_done(&mut self) {
+        for item in &mut self.items {
+            item.state = match item.state.as_str() {
+                "created" => "would-create",
+                "merged" => "would-merge",
+                "written" => "would-write",
+                "updated" => "would-update",
+                "forced" => "would-force",
+                "removed" => "would-remove",
+                other => other,
+            }
+            .to_string();
+        }
+    }
+
+    /// Makes the changes in order, every one judged before the first is made. With
+    /// `dry_run` they are only judged.
+    fn make(&mut self, by: &Runner, changes: Vec<Change>) -> Result<(), String> {
+        let judged = judged(by, changes).inspect_err(|_| self.nothing_was_done())?;
+        if self.dry_run {
+            return Ok(());
+        }
+        let all = judged.len();
+        for (done, (path, text, ready)) in judged.into_iter().enumerate() {
+            let changed = match ready {
+                Ready::Write(target) => target.replace(text.as_deref().unwrap_or_default()),
+                Ready::Remove(entry) => entry.remove(by.root, Path::new(&path)),
+            };
+            let verb = if text.is_some() { "write" } else { "remove" };
+            changed.map_err(|e| {
+                format!(
+                    "could not {verb} {path}: {e}; {done} of {all} files were changed before it"
+                )
+            })?;
+        }
+        Ok(())
     }
 
     fn drift(mut self) -> Self {
@@ -376,29 +419,40 @@ fn read(root: &Path, rel: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn write(root: &Path, rel: &str, text: &str) -> Result<(), String> {
-    let path = root.join(rel);
-    if let Some(dir) = path.parent() {
-        urzua_io::create_folders(dir)
-            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    }
-    urzua_io::write_atomic(&path, text).map_err(|e| format!("could not write {rel}: {e}"))
+/// A file to write, or, without a text, to remove.
+type Change = (String, Option<String>);
+
+/// A [`Change`] that was judged and may be made.
+enum Ready {
+    Write(Target),
+    Remove(Entry),
 }
 
-/// Deletes a file and the empty directories it leaves, up to the repository root.
-fn delete(root: &Path, rel: &str) -> Result<(), String> {
-    let path = root.join(rel);
-    std::fs::remove_file(&path).map_err(|e| format!("could not remove {rel}: {e}"))?;
-    urzua_io::entry_changed(&path);
-    let mut dir = path.parent();
-    while let Some(d) = dir {
-        if d == root || std::fs::remove_dir(d).is_err() {
-            break;
+/// Each of the changes, or the refusal of the first that is refused. A file that
+/// would keep its text is no change.
+fn judged(
+    by: &Runner,
+    changes: Vec<Change>,
+) -> Result<Vec<(String, Option<String>, Ready)>, String> {
+    let mut wanted = Vec::new();
+    for (path, text) in changes {
+        if text.is_none() || read(by.root, &path)? != text {
+            wanted.push((path, text));
         }
-        urzua_io::entry_changed(d);
-        dir = d.parent();
     }
-    Ok(())
+    let ready = by.judge(|writer| {
+        let one = |(path, text): &Change| match text {
+            Some(text) => {
+                let target = writer.check(Path::new(path))?;
+                target.judge(text)?;
+                Ok(Ready::Write(target))
+            }
+            None => writer.check_entry(Path::new(path)).map(Ready::Remove),
+        };
+        wanted.iter().map(one).collect::<Result<Vec<_>, _>>()
+    })?;
+    let both = wanted.into_iter().zip(ready);
+    Ok(both.map(|((path, text), r)| (path, text, r)).collect())
 }
 
 /// A settings file as the merge sees it: its text and parse, or absent.
@@ -428,10 +482,6 @@ fn load_settings(root: &Path, rel: &str) -> Result<Settings, String> {
     })
 }
 
-fn save_settings(root: &Path, rel: &str, s: &Settings) -> Result<(), String> {
-    write(root, rel, &settings_text(s))
-}
-
 /// A settings file as it is written back.
 fn settings_text(s: &Settings) -> String {
     let ends_with_newline = s.text.as_deref().is_none_or(|t| t.ends_with('\n'));
@@ -442,16 +492,17 @@ fn settings_text(s: &Settings) -> String {
     out
 }
 
-fn open(config: Option<PathBuf>) -> Result<Env, Failure> {
+fn open(config: Option<PathBuf>) -> Result<(Env, Config), Failure> {
     let ws = Workspace::open(&[PathBuf::from(".")], config)?;
     if let Some(h) = &ws.config.harness {
         limits::activate(&h.limits);
     }
-    Ok(Env {
+    let env = Env {
         root: ws.repo_root,
         types: declared_types(&ws.config),
-        harness: ws.config.harness,
-    })
+        harness: ws.config.harness.clone(),
+    };
+    Ok((env, ws.config))
 }
 
 fn not_run(failure: Failure) -> ExitCode {
@@ -530,10 +581,10 @@ fn shared_settings<'a>(
 
 /// Opens the repository and its lock. A repository whose harness is not
 /// installed is a not-run; `hint` ends the message.
-fn open_installed(config: Option<PathBuf>, hint: &str) -> Result<(Env, Lock), ExitCode> {
-    let env = open(config).map_err(not_run)?;
+fn open_installed(config: Option<PathBuf>, hint: &str) -> Result<(Env, Config, Lock), ExitCode> {
+    let (env, config) = open(config).map_err(not_run)?;
     match load_lock(&env) {
-        Ok(Some(lock)) => Ok((env, lock)),
+        Ok(Some(lock)) => Ok((env, config, lock)),
         Ok(None) => Err(not_run(Failure::environment(format!(
             "no {LOCK_PATH}: the harness is not installed{hint}"
         )))),
@@ -545,12 +596,25 @@ const INSTALL_HINT: &str = " (run `urzua harness install --adapter NAME`)";
 
 // ---------------------------------------------------------------- install
 
-pub fn run_install(config: Option<PathBuf>, adapter: Option<String>, dry_run: bool) -> ExitCode {
-    let env = match open(config) {
-        Ok(e) => e,
+pub fn run_install(
+    config: Option<PathBuf>,
+    adapter: Option<String>,
+    dry_run: bool,
+    actor: Option<ActorKind>,
+) -> ExitCode {
+    let (env, config) = match open(config) {
+        Ok(opened) => opened,
         Err(m) => return not_run(m),
     };
-    emit(&install(&env, adapter, dry_run))
+    emit(&install(&env, &by(&env, &config, actor), adapter, dry_run))
+}
+
+fn by<'a>(env: &'a Env, config: &'a Config, actor: Option<ActorKind>) -> Runner<'a> {
+    Runner {
+        root: &env.root,
+        config,
+        actor,
+    }
 }
 
 /// What an install has decided to write, collected before anything is written.
@@ -562,7 +626,7 @@ struct InstallPlan {
     block_write: Option<(String, String)>,
 }
 
-fn install(env: &Env, flag: Option<String>, dry_run: bool) -> HarnessReport {
+fn install(env: &Env, by: &Runner, flag: Option<String>, dry_run: bool) -> HarnessReport {
     let adapters = chosen_adapters(env, flag);
     let mut report = HarnessReport::new("install", dry_run, adapters.clone());
     if adapters.is_empty() {
@@ -610,17 +674,7 @@ fn install(env: &Env, flag: Option<String>, dry_run: bool) -> HarnessReport {
         report.notice(NoticeSeverity::Warning, message);
     }
     if !plan.conflicts.is_empty() {
-        // Nothing is written, so no item may say it was: report what the
-        // install would do once the conflict is cleared.
-        for item in &mut report.items {
-            item.state = match item.state.as_str() {
-                "created" => "would-create",
-                "merged" => "would-merge",
-                "written" => "would-write",
-                other => other,
-            }
-            .to_string();
-        }
+        report.nothing_was_done();
         return report.refuse(plan.conflicts.join("; "));
     }
     for (file, s) in &plan.shared {
@@ -644,10 +698,7 @@ fn install(env: &Env, flag: Option<String>, dry_run: bool) -> HarnessReport {
         None,
         past(dry_run, "written", "would-write"),
     );
-    if dry_run {
-        return report;
-    }
-    match write_install(env, &plan, &new_lock) {
+    match report.make(by, install_changes(plan, &new_lock)) {
         Ok(()) => report,
         Err(m) => report.refuse(m),
     }
@@ -801,24 +852,27 @@ fn install_lock(want: &Desired, adapters: Vec<String>) -> Lock {
     new_lock
 }
 
-fn write_install(env: &Env, plan: &InstallPlan, new_lock: &Lock) -> Result<(), String> {
-    for (path, content) in &plan.file_writes {
-        write(&env.root, path, content)?;
-    }
-    for (file, s) in &plan.shared {
-        save_settings(&env.root, file, s)?;
-    }
-    if let Some((file, text)) = &plan.block_write {
-        write(&env.root, file, text)?;
-    }
-    write(&env.root, LOCK_PATH, &new_lock.to_text())
+fn install_changes(plan: InstallPlan, new_lock: &Lock) -> Vec<Change> {
+    let shared = plan
+        .shared
+        .iter()
+        .map(|(f, s)| (f.clone(), settings_text(s)));
+    let lock = (LOCK_PATH.to_string(), new_lock.to_text());
+    plan.file_writes
+        .iter()
+        .cloned()
+        .chain(shared)
+        .chain(plan.block_write.clone())
+        .chain([lock])
+        .map(|(path, text)| (path, Some(text)))
+        .collect()
 }
 
 // ----------------------------------------------------------------- status
 
 pub fn run_status(config: Option<PathBuf>) -> ExitCode {
-    let (env, lock) = match open_installed(config, INSTALL_HINT) {
-        Ok(pair) => pair,
+    let (env, _, lock) = match open_installed(config, INSTALL_HINT) {
+        Ok(opened) => opened,
         Err(code) => return code,
     };
     emit(&status(&env, &lock))
@@ -1019,12 +1073,23 @@ fn status_blocks(
 
 // ----------------------------------------------------------------- update
 
-pub fn run_update(config: Option<PathBuf>, force: bool, dry_run: bool) -> ExitCode {
-    let (env, lock) = match open_installed(config, INSTALL_HINT) {
-        Ok(pair) => pair,
+pub fn run_update(
+    config: Option<PathBuf>,
+    force: bool,
+    dry_run: bool,
+    actor: Option<ActorKind>,
+) -> ExitCode {
+    let (env, config, lock) = match open_installed(config, INSTALL_HINT) {
+        Ok(opened) => opened,
         Err(code) => return code,
     };
-    emit(&update(&env, &lock, force, dry_run))
+    emit(&update(
+        &env,
+        &by(&env, &config, actor),
+        &lock,
+        force,
+        dry_run,
+    ))
 }
 
 /// An update in progress: the report, the lock it is building, and the writes
@@ -1045,7 +1110,7 @@ struct UpdateRun<'a> {
     block_writes: Vec<(String, String)>,
 }
 
-fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
+fn update(env: &Env, by: &Runner, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
     let mut run = match plan_update(env, old, force, dry_run) {
         Ok(run) => run,
         Err(report) => return *report,
@@ -1062,12 +1127,11 @@ fn update(env: &Env, old: &Lock, force: bool, dry_run: bool) -> HarnessReport {
     }
     run.report.problems.extend(unknown);
     run.report.problems.extend(unprovided);
-    if !dry_run {
-        if let Err(m) = run.apply() {
-            return run.report.refuse(m);
-        }
-    }
+    let changes = run.changes();
     let mut report = run.report;
+    if let Err(m) = report.make(by, changes) {
+        return report.refuse(m);
+    }
     if run.kept {
         report.notice(
             NoticeSeverity::Warning,
@@ -1334,54 +1398,38 @@ impl UpdateRun<'_> {
         Ok(())
     }
 
-    /// The text `apply` would leave at `rel`: `Some(None)` for a removal,
-    /// `None` where it does not write `rel`. The last write `apply` makes wins.
+    /// The text the update would leave at `rel`: `Some(None)` for a removal,
+    /// `None` where it does not write `rel`. The last write it makes wins.
     fn planned(&self, rel: &str) -> Option<Option<String>> {
-        if rel == LOCK_PATH {
-            return Some(Some(self.lock.to_text()));
-        }
-        if let Some((_, text)) = self.block_writes.iter().rev().find(|(f, _)| f == rel) {
-            return Some(Some(text.clone()));
-        }
-        if let Some(s) = self.shared.get(rel) {
-            return Some(Some(settings_text(s)));
-        }
-        if self.deletes.iter().any(|p| p == rel) {
-            return Some(None);
-        }
-        self.file_writes
+        let mut changes = self.changes();
+        changes
             .iter()
-            .rev()
-            .find(|(p, _)| p == rel)
-            .map(|(_, text)| Some(text.clone()))
+            .rposition(|(path, _)| path == rel)
+            .map(|at| changes.swap_remove(at).1)
     }
 
-    fn apply(&self) -> Result<(), String> {
-        let root = &self.env.root;
-        for (path, content) in &self.file_writes {
-            write(root, path, content)?;
-        }
-        for path in &self.deletes {
-            delete(root, path)?;
-        }
-        for (file, s) in &self.shared {
-            save_settings(root, file, s)?;
-        }
-        for (file, text) in &self.block_writes {
-            write(root, file, text)?;
-        }
-        write(root, LOCK_PATH, &self.lock.to_text())
+    fn changes(&self) -> Vec<Change> {
+        let text = |(path, text): &(String, String)| (path.clone(), Some(text.clone()));
+        let shared = self.shared.iter();
+        self.file_writes
+            .iter()
+            .map(text)
+            .chain(self.deletes.iter().map(|path| (path.clone(), None)))
+            .chain(shared.map(|(file, s)| (file.clone(), Some(settings_text(s)))))
+            .chain(self.block_writes.iter().map(text))
+            .chain([(LOCK_PATH.to_string(), Some(self.lock.to_text()))])
+            .collect()
     }
 }
 
 // -------------------------------------------------------------- uninstall
 
-pub fn run_uninstall(config: Option<PathBuf>, dry_run: bool) -> ExitCode {
-    let (env, lock) = match open_installed(config, ", nothing to remove") {
-        Ok(pair) => pair,
+pub fn run_uninstall(config: Option<PathBuf>, dry_run: bool, actor: Option<ActorKind>) -> ExitCode {
+    let (env, config, lock) = match open_installed(config, ", nothing to remove") {
+        Ok(opened) => opened,
         Err(code) => return code,
     };
-    emit(&uninstall(&env, &lock, dry_run))
+    emit(&uninstall(&env, &by(&env, &config, actor), &lock, dry_run))
 }
 
 /// An uninstall in progress: the report and the removals it has decided on.
@@ -1397,7 +1445,7 @@ struct UninstallRun<'a> {
     block_writes: Vec<(String, String)>,
 }
 
-fn uninstall(env: &Env, lock: &Lock, dry_run: bool) -> HarnessReport {
+fn uninstall(env: &Env, by: &Runner, lock: &Lock, dry_run: bool) -> HarnessReport {
     let mut run = UninstallRun {
         env,
         lock,
@@ -1422,12 +1470,11 @@ fn uninstall(env: &Env, lock: &Lock, dry_run: bool) -> HarnessReport {
         past(dry_run, "removed", "would-remove"),
     );
 
-    if !dry_run {
-        if let Err(m) = run.apply() {
-            return run.report.refuse(m);
-        }
-    }
+    let changes = run.changes();
     let mut report = run.report;
+    if let Err(m) = report.make(by, changes) {
+        return report.refuse(m);
+    }
     if run.kept {
         report.notice(
             NoticeSeverity::Warning,
@@ -1514,28 +1561,21 @@ impl UninstallRun<'_> {
         Ok(())
     }
 
-    fn apply(&self) -> Result<(), String> {
-        let root = &self.env.root;
-        for path in &self.deletes {
-            delete(root, path)?;
-        }
-        for (file, s) in &self.shared {
-            if s.doc.is_empty_container() && s.text.is_some() {
-                // Nothing but what the install added: the file goes with it.
-                delete(root, file)?;
-            } else if s.text.is_some() {
-                save_settings(root, file, s)?;
-            }
+    fn changes(&self) -> Vec<Change> {
+        let gone = |path: &String| (path.clone(), None);
+        let mut out: Vec<Change> = self.deletes.iter().map(gone).collect();
+        for (file, s) in self.shared.iter().filter(|(_, s)| s.text.is_some()) {
+            // Nothing but what the install added: the file goes with it.
+            let text = (!s.doc.is_empty_container()).then(|| settings_text(s));
+            out.push((file.clone(), text));
         }
         for (file, text) in &self.block_writes {
-            if text.trim().is_empty() {
-                delete(root, file)?;
-            } else {
-                write(root, file, text)?;
-            }
+            let text = (!text.trim().is_empty()).then(|| text.clone());
+            out.push((file.clone(), text));
         }
         // The lock goes last.
-        delete(root, LOCK_PATH)
+        out.push(gone(&LOCK_PATH.to_string()));
+        out
     }
 }
 
@@ -1609,7 +1649,7 @@ impl Report for LimitsReport {
 /// an MCP call (it never parses the configuration itself).
 pub fn run_limits(config: Option<PathBuf>) -> ExitCode {
     match open(config) {
-        Ok(env) => emit(&LimitsReport {
+        Ok((env, _)) => emit(&LimitsReport {
             status: "ok",
             limits: env.limits().effective().into_iter().collect(),
         }),

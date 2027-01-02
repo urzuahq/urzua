@@ -122,6 +122,32 @@ pub(crate) fn follow(abs: &Path, hops: usize) -> Option<PathBuf> {
     }
 }
 
+/// The folders a write to `path` goes by: that of its text, of each link that is
+/// followed and of the file it ends at.
+pub(crate) fn folders_on_the_way(path: &Path) -> Vec<PathBuf> {
+    let abs = absolute(path);
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut note = |at: &Path| {
+        let folder = at.parent().map(Path::to_path_buf);
+        out.extend(folder.filter(|f| !out.contains(f)));
+    };
+    if let Some(text) = without_dots(&abs) {
+        note(&text);
+    }
+    let mut walk = Walk::new(&abs, HOPS);
+    loop {
+        match walk.step() {
+            Moved::On => {}
+            Moved::Through(link) => note(&link),
+            Moved::End => {
+                note(&walk.at);
+                return out;
+            }
+            Moved::Lost => return out,
+        }
+    }
+}
+
 /// The repository root, recognised by what directory it is and not only by its
 /// text: a case-insensitive file system and a bind mount give one directory
 /// several spellings none of which is a link.

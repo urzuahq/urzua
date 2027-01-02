@@ -859,6 +859,10 @@ enum HooksTarget {
         /// `.pre-commit-config.yaml` instead of only printing it.
         #[arg(long)]
         write_config: bool,
+        /// Who runs this: a file under a path gate is changed only with `human` and
+        /// a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
     },
     /// Report whether each hook runs urzua. Exit 1 when one does not.
     Status,
@@ -867,6 +871,10 @@ enum HooksTarget {
         /// List what would change and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Who runs this: a file under a path gate is changed only with `human` and
+        /// a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
     },
     /// Prove a hook reaches urzua by running it: without `--run`, say what would
     /// run; with it, run each hook once as git would (for real: its other
@@ -904,6 +912,10 @@ enum HarnessTarget {
         /// List what would change and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Who runs this: a file under a path gate is changed only with `human` and
+        /// a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
     },
     /// Compare the lock with the files, the hook entries, the instructions
     /// block and the binary: missing, modified and out-of-date. Exit 1 on any.
@@ -917,6 +929,10 @@ enum HarnessTarget {
         /// List what would change and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Who runs this: a file under a path gate is changed only with `human` and
+        /// a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
     },
     /// Remove the files whose hash matches the lock, take the hook entries and
     /// the marked block out of the shared files, report what a person changed
@@ -925,6 +941,10 @@ enum HarnessTarget {
         /// List what would change and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Who runs this: a file under a path gate is changed only with `human` and
+        /// a login `gh` verifies that is in the gate's group.
+        #[arg(long)]
+        actor: Option<ActorArg>,
     },
     /// List the adapters this binary embeds.
     Adapters,
@@ -1377,9 +1397,12 @@ fn dispatch_hooks(config: Option<PathBuf>, target: HooksTarget) -> ExitCode {
         HooksTarget::Install {
             dry_run,
             write_config,
-        } => commands::hooks::run_install(config, dry_run, write_config),
+            actor,
+        } => commands::hooks::run_install(config, dry_run, write_config, actor.map(Into::into)),
         HooksTarget::Status => commands::hooks::run_status(config),
-        HooksTarget::Uninstall { dry_run } => commands::hooks::run_uninstall(config, dry_run),
+        HooksTarget::Uninstall { dry_run, actor } => {
+            commands::hooks::run_uninstall(config, dry_run, actor.map(Into::into))
+        }
         HooksTarget::Run { hook } => commands::hooks::run_hook(config, hook),
         HooksTarget::Verify {
             hook,
@@ -1391,12 +1414,20 @@ fn dispatch_hooks(config: Option<PathBuf>, target: HooksTarget) -> ExitCode {
 
 fn dispatch_harness(config: Option<PathBuf>, target: HarnessTarget) -> ExitCode {
     match target {
-        HarnessTarget::Install { adapter, dry_run } => {
-            harness::run_install(config, adapter, dry_run)
-        }
+        HarnessTarget::Install {
+            adapter,
+            dry_run,
+            actor,
+        } => harness::run_install(config, adapter, dry_run, actor.map(Into::into)),
         HarnessTarget::Status => harness::run_status(config),
-        HarnessTarget::Update { force, dry_run } => harness::run_update(config, force, dry_run),
-        HarnessTarget::Uninstall { dry_run } => harness::run_uninstall(config, dry_run),
+        HarnessTarget::Update {
+            force,
+            dry_run,
+            actor,
+        } => harness::run_update(config, force, dry_run, actor.map(Into::into)),
+        HarnessTarget::Uninstall { dry_run, actor } => {
+            harness::run_uninstall(config, dry_run, actor.map(Into::into))
+        }
         HarnessTarget::Adapters => harness::run_adapters(),
         HarnessTarget::Limits => harness::run_limits(config),
         HarnessTarget::Hook { adapter, event } => harness::run_hook(&adapter, &event),
