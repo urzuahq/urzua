@@ -140,6 +140,10 @@
         "status": "ran"
       },
       {
+        "rule": "revision-log.row-removed",
+        "status": "not-applicable"
+      },
+      {
         "population": {
           "eligible": 3,
           "examined": 2,

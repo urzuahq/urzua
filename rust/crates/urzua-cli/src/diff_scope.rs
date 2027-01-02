@@ -126,8 +126,8 @@ enum UnreadableCopy {
     RenamePairing,
     /// To judge the deletion itself (`diff.decider-required`).
     Deletion,
-    /// To judge a renamed record's pins against its old copy.
-    PinPairing,
+    /// To judge a renamed record against its old copy, for the rule named.
+    CopyPairing(&'static str),
 }
 
 impl UnreadableCopy {
@@ -140,10 +140,10 @@ impl UnreadableCopy {
                     path.display()
                 ),
             ),
-            Self::PinPairing => (
-                rules::RULE_DIFF_PIN_CHANGED_UNATTESTED,
+            Self::CopyPairing(rule) => (
+                rule,
                 format!(
-                    "{}: could not read the merge base's copy of a deleted record, so a record renamed from it is not paired and its pins are not judged: {e}",
+                    "{}: could not read the merge base's copy of a deleted record, so a record renamed from it is not paired and is judged as new: {e}",
                     path.display()
                 ),
             ),
@@ -185,6 +185,7 @@ pub(crate) fn renamed_from(
     record: &Record,
     changes: &urzua_io::GitChanges,
     renames: &HashMap<PathBuf, PathBuf>,
+    rule: &'static str,
     notices: &mut Vec<Notice>,
 ) -> Option<PathBuf> {
     let mut warned = HashSet::new();
@@ -194,7 +195,7 @@ pub(crate) fn renamed_from(
         None,
         &record.record_type,
         changes,
-        UnreadableCopy::PinPairing,
+        UnreadableCopy::CopyPairing(rule),
         notices,
         &mut warned,
     );

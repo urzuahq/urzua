@@ -369,14 +369,16 @@ fn pair_moved_locators(pins: &mut [PinSides]) -> Option<String> {
 }
 
 /// The rows of the side the commit is judged against, in its own order, then
-/// each row only the other side has: the result differs from that side only by
+/// each row only the other side has (a row written twice is two rows): the result differs from that side only by
 /// rows appended to its log, which is what a decided record's log may take
 /// (`section.decided-body-changed`).
 fn ordered_rows<'r>(in_place: &'r [LogRow], appended: &'r [LogRow]) -> Vec<&'r LogRow> {
-    let mut out: Vec<&LogRow> = Vec::new();
-    for row in in_place.iter().chain(appended) {
-        if !out.iter().any(|o| row_key(&o.raw) == row_key(&row.raw)) {
-            out.push(row);
+    let mut out: Vec<&LogRow> = in_place.iter().collect();
+    let mut shared: Vec<String> = in_place.iter().map(|r| row_key(&r.raw)).collect();
+    for row in appended {
+        match shared.iter().position(|k| *k == row_key(&row.raw)) {
+            Some(i) => drop(shared.swap_remove(i)),
+            None => out.push(row),
         }
     }
     out
@@ -1145,6 +1147,25 @@ pub fn has_unquoted_conflict_markers(content: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_a_side_holds_twice_stays_twice() {
+        let rows = |texts: &[&str]| -> Vec<LogRow> {
+            texts
+                .iter()
+                .map(|t| LogRow {
+                    raw: t.to_string(),
+                    class: String::new(),
+                })
+                .collect()
+        };
+        let merged = |a: &[&str], b: &[&str]| -> Vec<String> {
+            let (a, b) = (rows(a), rows(b));
+            ordered_rows(&a, &b).iter().map(|r| r.raw.clone()).collect()
+        };
+        assert_eq!(merged(&["x", "x", "y"], &["x", "z"]), ["x", "x", "y", "z"]);
+        assert_eq!(merged(&["x"], &["x", "x  "]), ["x", "x  "]);
+    }
 
     #[test]
     fn markers_after_an_inline_span_of_three_backticks_are_not_a_quotation() {

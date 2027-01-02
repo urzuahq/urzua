@@ -113,7 +113,7 @@ Even Google's own [AIP process](https://google.aip.dev/1) (200+ API decisions th
 Real rules, running against this repository's own `docs/` in CI on every commit. See [status](#status) for what's implemented versus designed but not yet built.
 
 <!-- readme-rules:start -->
-This build ships 93 rules in 27 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
+This build ships 94 rules in 27 families. A rule's id starts with its family. Each rule's description is in the [rule table](docs/specs/SPEC-2-urzua-check.md) and in `urzua rules`.
 
 | Family | Rules | Rule ids |
 |---|---|---|
@@ -137,7 +137,7 @@ This build ships 93 rules in 27 families. A rule's id starts with its family. Ea
 | `override` | 1 | `override.unreviewed` |
 | `pointer` | 3 | `pointer.resolution`, `pointer.target-status`, `pointer.target-type` |
 | `relation` | 5 | `relation.cross-type-disallowed`, `relation.pair-reciprocity`, `relation.supersession-reciprocity`, `relation.supersession-status`, `relation.target-status-undeclared` |
-| `revision-log` | 2 | `revision-log.change-class-required`, `revision-log.version-bump-required` |
+| `revision-log` | 3 | `revision-log.change-class-required`, `revision-log.row-removed`, `revision-log.version-bump-required` |
 | `schedule` | 3 | `schedule.past-target`, `schedule.priority-cap`, `schedule.priority-missing` |
 | `section` | 7 | `section.amendment-dated`, `section.decided-body-changed`, `section.duplicate`, `section.level-skipped`, `section.order`, `section.required`, `section.shape` |
 | `sequence` | 3 | `sequence.cycle`, `sequence.status-agreement`, `sequence.unresolved-blocker` |

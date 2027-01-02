@@ -1,0 +1,27 @@
+id: a-revision-row-dropped-since-the-base-is-reported
+corpus: corpus-n
+# The first commit gives both records a second row and declares the rule off; the second turns it on.
+# SPEC-1 then lost that row, as a merge resolved by keeping one side loses it. SPEC-2 keeps both of its
+# rows, in another order and with other padding, and adds one. The rule runs at the stricter of the
+# head's and the base's level, so switching it off in the head (the proof mutation) leaves both off and
+# the finding goes away.
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nrules:\n  header.required-fields: error\n  revision-log.row-removed: off\n  revision-log.version-bump-required: error\nrecord_types:\n  spec:\n    dir: docs/specs\n    prefix: SPEC\n    required_fields: [Status, Version]\n    header_shape: yaml-frontmatter\n    revision_log:\n      marker: \"**Revision log**\"\n      version_bump:\n        field: Version\n        classes: [substantive, structural]\n"
+      docs/specs/SPEC-1-queue.md: "---\nStatus: Accepted\nVersion: '0.2'\n---\n# 1 - Queue\n\nBody.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-11-01 | Initial. | **substantive** |\n> | 2026-11-04 | Chose the tail. | **structural** |\n"
+      docs/specs/SPEC-2-stream.md: "---\nStatus: Accepted\nVersion: '0.2'\n---\n# 2 - Stream\n\nBody.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-11-01 | Initial. | **substantive** |\n> | 2026-11-04 | Chose the tail. | **structural** |\n"
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nrules:\n  header.required-fields: error\n  revision-log.row-removed: error\n  revision-log.version-bump-required: error\nrecord_types:\n  spec:\n    dir: docs/specs\n    prefix: SPEC\n    required_fields: [Status, Version]\n    header_shape: yaml-frontmatter\n    revision_log:\n      marker: \"**Revision log**\"\n      version_bump:\n        field: Version\n        classes: [substantive, structural]\n"
+      docs/specs/SPEC-1-queue.md: "---\nStatus: Accepted\nVersion: '0.2'\n---\n# 1 - Queue\n\nBody.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-11-01 | Initial. | **substantive** |\n"
+      docs/specs/SPEC-2-stream.md: "---\nStatus: Accepted\nVersion: '0.3'\n---\n# 2 - Stream\n\nBody.\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-11-04   |  Chose the tail. | **structural** |\n> | 2026-11-01 | Initial. | **substantive** |\n> | 2026-11-05 | Renamed a field. | **structural** |\n"
+invocation: [check, --base, HEAD~1]
+expect_exit: 1
+expect_findings:
+  - rule: revision-log.row-removed
+    file: docs/specs/SPEC-1-queue.md
+    severity: error
+    message_contains: "Chose the tail."
+expect_no_findings:
+  - {rule: revision-log.row-removed, file: docs/specs/SPEC-2-stream.md}
+proves:
+  - revision-log.row-removed

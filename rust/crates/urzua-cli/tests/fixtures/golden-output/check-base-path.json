@@ -114,6 +114,17 @@
       },
       {
         "population": {
+          "eligible": 4,
+          "examined": 0,
+          "out_of_scope": 0,
+          "unit": "record",
+          "unreadable": 0
+        },
+        "rule": "revision-log.row-removed",
+        "status": "ran"
+      },
+      {
+        "population": {
           "eligible": 3,
           "examined": 2,
           "out_of_scope": 0,
