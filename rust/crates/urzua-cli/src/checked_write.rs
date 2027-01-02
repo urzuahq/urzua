@@ -2,9 +2,9 @@
 //!
 //! [`Writer::check`] judges the path as named and the file its links lead to, and
 //! refuses a file outside the repository or in a git directory. Besides the gates
-//! of the configuration a command runs under it asks those of the repository's
-//! default configuration ([`repository_gates`]), its status gates at each write
-//! ([`Target::judge`]). Only it makes a [`Target`], and a
+//! of the configuration a command runs under it asks those of the default
+//! configuration ([`repository_gates`]) of every repository the file is in, the
+//! status gates at each write ([`Target::judge`]). Only it makes a [`Target`], and a
 //! `Target` is the only thing here that writes, at the place that was judged.
 //! `tests/checked_writes_integration.rs` fails on a writer that goes round it.
 
@@ -15,14 +15,17 @@ use std::sync::{Arc, Mutex};
 
 use urzua_core::authority::{same_status, status_gate_refusal, AuthorityDecl};
 use urzua_core::config::{Config, RecordTypeConfig, RelationRole};
-use urzua_core::fix::Attestation;
+use urzua_core::fix::{ActorKind, Attestation, IdentitySource};
 use urzua_core::record::Record;
 use urzua_core::rules::relation_field_name;
 
+use crate::commands::fix::resolve_attestation;
+use crate::commands::hooks::{random_hex, shell_quote};
 use crate::discovery::default_config_path;
 use crate::{git_dir, repo_path};
 
-/// Why the gates of the repository's default configuration are not known.
+/// Why the gates of a repository's default configuration are not known.
+#[derive(Clone)]
 struct Unknown {
     why: String,
     /// The text git keeps of a configuration that is gone from the working tree.
@@ -40,17 +43,15 @@ fn loaded(text: String) -> Result<Arc<Config>, String> {
     last.as_ref().expect("just set").1.clone()
 }
 
-/// The repository's default configuration, whose gates bind a command that runs
-/// under another one too. `None` only when there is none: no file, and none that
+/// The default configuration of the repository at `root`, whose gates bind a
+/// command that runs under another one too. `elsewhere`: the command runs in
+/// another repository. `None` only when there is none: no file, and none that
 /// git tracks.
-fn repository_gates(root: &Path) -> Result<Option<Arc<Config>>, Unknown> {
+fn repository_gates(root: &Path, elsewhere: bool) -> Result<Option<Arc<Config>>, Unknown> {
     let path = default_config_path(root);
-    let shown = repo_path::shown(root, &path);
+    let named = named_default(root, elsewhere);
     let unknown = |why: String| Unknown {
-        why: format!(
-            "refused: what the repository's {} gates is unknown: {why}",
-            shown.display()
-        ),
+        why: format!("refused: what {named} gates is unknown: {why}"),
         kept: None,
     };
     let does_not_load = |e: String| unknown(format!("it does not load: {e}"));
@@ -65,18 +66,81 @@ fn repository_gates(root: &Path) -> Result<Option<Arc<Config>>, Unknown> {
     if std::fs::symlink_metadata(folder).is_ok() && !folder.is_dir() {
         return Err(unknown(format!(
             "{} is not a folder, or is a link that leads to none; repair or remove it",
-            repo_path::shown(root, folder).display()
+            match elsewhere {
+                true => folder.to_path_buf(),
+                false => repo_path::shown(root, folder),
+            }
+            .display()
         )));
     }
-    match git_dir::kept_copy(root, &path).map_err(unknown)? {
+    let kept = match elsewhere {
+        true => urzua_io::git::apart(root, || git_dir::kept_copy(root, &path)),
+        false => git_dir::kept_copy(root, &path),
+    };
+    match kept.map_err(unknown)? {
         None => Ok(None),
-        Some(copy) => Err(Unknown {
-            kept: copy.text,
-            ..unknown(format!(
-                "git tracks it and it is not in the working tree. Restore it with `{}`, or commit its deletion if the repository is to have none",
-                copy.restore
-            ))
-        }),
+        Some(copy) => {
+            let restore = match elsewhere {
+                true => copy.restore.replacen(
+                    "git ",
+                    &format!("git -C {} ", shell_quote(&root.to_string_lossy())),
+                    1,
+                ),
+                false => copy.restore,
+            };
+            Err(Unknown {
+                kept: copy.text,
+                ..unknown(format!(
+                    "git tracks it and it is not in the working tree. Restore it with `{restore}`, or commit its deletion if the repository is to have none"
+                ))
+            })
+        }
+    }
+}
+
+/// The default configuration of the repository at `root` as a refusal names it.
+fn named_default(root: &Path, elsewhere: bool) -> String {
+    match elsewhere {
+        true => default_config_path(root).display().to_string(),
+        false => "the repository's .urzua/config.yaml".to_string(),
+    }
+}
+
+/// [`repository_gates`] of another repository, read once per command.
+fn gates_elsewhere(root: &Path) -> Result<Option<Arc<Config>>, Unknown> {
+    type Read = Result<Option<Arc<Config>>, Unknown>;
+    static READ: Mutex<BTreeMap<PathBuf, Read>> = Mutex::new(BTreeMap::new());
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    read.entry(root.to_path_buf())
+        .or_insert_with(|| repository_gates(root, true))
+        .clone()
+}
+
+/// Whoever runs a command that takes `--actor` and writes no revision row.
+#[derive(Clone, Copy)]
+pub(crate) struct Runner<'a> {
+    pub(crate) root: &'a Path,
+    /// The configuration the command runs under.
+    pub(crate) config: &'a Config,
+    pub(crate) actor: Option<ActorKind>,
+}
+
+impl Runner<'_> {
+    /// What `judge` makes of a writer. Who runs the command is asked only when it
+    /// would otherwise refuse.
+    pub(crate) fn judge<T>(
+        &self,
+        judge: impl Fn(Writer<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let gates = self.config.authority.as_ref();
+        if let Ok(passed) = judge(Writer::unattested(self.root, gates)) {
+            return Ok(passed);
+        }
+        let by = match self.actor {
+            Some(actor) => resolve_attestation(None, actor, self.root, self.config)?.attestation,
+            None => Attestation::new("", IdentitySource::GitConfig, ActorKind::Unspecified),
+        };
+        judge(Writer::attested(self.root, gates, &by))
     }
 }
 
@@ -86,9 +150,9 @@ pub(crate) struct Writer<'a> {
     root: &'a Path,
     authority: Option<&'a AuthorityDecl>,
     attestation: Option<&'a Attestation>,
-    /// The run makes the default configuration again, so one that is gone from
-    /// the working tree is judged by the copy git keeps.
-    remakes_default: bool,
+    /// The configuration the run makes. Where it is the default one of a
+    /// repository, and gone from the working tree, the copy git keeps is asked.
+    makes: Option<&'a Path>,
 }
 
 impl<'a> Writer<'a> {
@@ -98,7 +162,7 @@ impl<'a> Writer<'a> {
             root,
             authority,
             attestation: None,
-            remakes_default: false,
+            makes: None,
         }
     }
 
@@ -111,26 +175,39 @@ impl<'a> Writer<'a> {
             root,
             authority,
             attestation: Some(attestation),
-            remakes_default: false,
+            makes: None,
         }
     }
 
     /// The writer of `init`, which makes the configuration at `config_path`.
-    pub(crate) fn initial(root: &'a Path, config_path: &Path) -> Writer<'a> {
-        let at = |p: &Path| repo_path::follow(&repo_path::absolute(p), repo_path::HOPS);
-        let made = at(config_path);
+    pub(crate) fn initial(root: &'a Path, config_path: &'a Path) -> Writer<'a> {
         Writer {
-            remakes_default: made.is_some() && made == at(&default_config_path(root)),
+            makes: Some(config_path),
             ..Writer::unattested(root, None)
         }
     }
 
+    /// Whether the run makes the default configuration of the repository at `root`.
+    fn makes_default_of(&self, root: &Path) -> bool {
+        let at = |p: &Path| repo_path::follow(&repo_path::absolute(p), repo_path::HOPS);
+        let made = self.makes.and_then(at);
+        made.is_some() && made == at(&default_config_path(root))
+    }
+
     fn default_gates(&self) -> Result<Option<Arc<Config>>, String> {
-        match repository_gates(self.root) {
+        self.known(self.root, repository_gates(self.root, false))
+    }
+
+    fn known(
+        &self,
+        root: &Path,
+        gates: Result<Option<Arc<Config>>, Unknown>,
+    ) -> Result<Option<Arc<Config>>, String> {
+        match gates {
             Ok(default) => Ok(default),
             Err(Unknown {
                 kept: Some(text), ..
-            }) if self.remakes_default => loaded(text).map(Some).map_err(|e| {
+            }) if self.makes_default_of(root) => loaded(text).map(Some).map_err(|e| {
                 format!("refused: the configuration git tracks does not load, so what it gates is unknown: {e}; commit its deletion first")
             }),
             Err(unknown) => Err(unknown.why),
@@ -140,10 +217,16 @@ impl<'a> Writer<'a> {
     /// The file `path` (absolute, or relative to the repository root) writes, or
     /// why it may not be written. It need not exist.
     pub(crate) fn check(&self, path: &Path) -> Result<Target, String> {
-        self.check_with(path, self.default_gates()?)
+        self.check_with(path, self.default_gates()?, false)
     }
 
-    fn check_with(&self, path: &Path, default: Option<Arc<Config>>) -> Result<Target, String> {
+    /// `config_file`: the file is the configuration whose gates the writer holds.
+    fn check_with(
+        &self,
+        path: &Path,
+        default: Option<Arc<Config>>,
+        config_file: bool,
+    ) -> Result<Target, String> {
         let named = self.root.join(path);
         let names = repo_path::written_names(self.root, &named, repo_path::HOPS);
         self.judge(&named, &names, default.as_deref())?;
@@ -154,8 +237,10 @@ impl<'a> Writer<'a> {
         if let Some(dir) = git_dir::holding(&real).filter(|dir| !self.root.starts_with(dir)) {
             return Err(in_git_dir(&named, &dir));
         }
+        let mut status = self.judge_elsewhere(&named, config_file)?;
+        status.extend(self.status_judge(default, names, below));
         Ok(Target {
-            status: self.status_judge(default, names, below),
+            status,
             place: Place::Repository(self.root.to_path_buf()),
             named,
             real,
@@ -163,10 +248,11 @@ impl<'a> Writer<'a> {
     }
 
     /// [`Writer::check`] for a file the caller names, relative to the working
-    /// directory: it may be their own file outside the repository, but not one
-    /// that a link of the repository leads out to.
+    /// directory: it may be their own file outside the repository, under the gates
+    /// of the repository it is in, but not one that a link of this repository leads
+    /// out to.
     pub(crate) fn check_named(&self, path: &Path) -> Result<Target, String> {
-        self.callers_own(path)
+        self.callers_own(path, false)
             .unwrap_or_else(|| self.check(&repo_path::absolute(path)))
     }
 
@@ -174,16 +260,13 @@ impl<'a> Writer<'a> {
     /// written although it does not load: the command that rewrites it read its
     /// gates from the text it writes.
     pub(crate) fn check_config(&self, path: &Path) -> Result<Target, String> {
-        if let Some(own) = self.callers_own(path) {
+        if let Some(own) = self.callers_own(path, true) {
             return own;
         }
         let named = repo_path::absolute(path);
-        let real = |p: &Path| p.canonicalize().ok();
-        let is_default =
-            real(&named).is_some_and(|r| Some(r) == real(&default_config_path(self.root)));
         match self.default_gates() {
-            Err(_) if is_default => self.check_with(&named, None),
-            gates => self.check_with(&named, gates?),
+            Err(_) if is_default_of(self.root, &named) => self.check_with(&named, None, true),
+            gates => self.check_with(&named, gates?, true),
         }
     }
 
@@ -194,7 +277,71 @@ impl<'a> Writer<'a> {
         self.check(rel)
     }
 
-    fn callers_own(&self, path: &Path) -> Option<Result<Target, String>> {
+    /// [`Writer::check`] for the hook file at `path`, in the working tree or in the
+    /// folder of the git directory that git runs this repository's hooks from.
+    pub(crate) fn check_hook(&self, path: &Path) -> Result<Target, String> {
+        let named = self.root.join(path);
+        let real = repo_path::follow(&named, repo_path::HOPS)
+            .ok_or_else(|| format!("could not resolve {}", named.display()))?;
+        let in_git = git_dir::holding(&real).is_some_and(|dir| !self.root.starts_with(dir));
+        let folder = real.parent().unwrap_or(&real);
+        if !in_git || !git_dir::runs_hooks_from(self.root, folder) {
+            return self.check(&named);
+        }
+        // No gate covers a file git does not track, but one can cover the name.
+        let mut names = repo_path::names(self.root, &named);
+        names.retain(|n| !git_dir::names_git(n));
+        if !names.is_empty() {
+            self.judge(&named, &names, self.default_gates()?.as_deref())?;
+        }
+        self.judge_elsewhere(&named, false)?;
+        Ok(Target {
+            status: Vec::new(),
+            place: Place::GitHooks,
+            named,
+            real,
+        })
+    }
+
+    /// Asks the path gates of each other repository `named`, or the file it leads
+    /// to, is in, and gives back their status gates.
+    fn judge_elsewhere(&self, named: &Path, config_file: bool) -> Result<Vec<StatusJudge>, String> {
+        let home = self.root.canonicalize().map_err(|e| e.to_string())?;
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for folder in repo_path::folders_on_the_way(named) {
+            for root in git_dir::repositories_around(&folder) {
+                if root != home && !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+        }
+        let mut judges = Vec::new();
+        for root in roots {
+            let mut names = repo_path::written_names(&root, named, repo_path::HOPS);
+            names.retain(|n| !git_dir::names_git(n));
+            if names.is_empty() {
+                continue;
+            }
+            let shown = repo_path::shown(&root, named);
+            let own = self.authority.filter(|_| config_file);
+            if let Some(why) = self.path_refusal(own, &names, &shown) {
+                return Err(why);
+            }
+            let default = match gates_elsewhere(&root) {
+                Err(_) if config_file && is_default_of(&root, named) => continue,
+                gates => self.known(&root, gates)?,
+            };
+            let Some(default) = default else { continue };
+            let of = named_default(&root, true);
+            if let Some(why) = self.path_refusal(default.authority.as_ref(), &names, &shown) {
+                return Err(of_default(&of, why));
+            }
+            judges.extend(StatusJudge::of(default, self.attestation, names, root, of));
+        }
+        Ok(judges)
+    }
+
+    fn callers_own(&self, path: &Path, config_file: bool) -> Option<Result<Target, String>> {
         let named = repo_path::absolute(path);
         let real = repo_path::callers_own(self.root, &named)?;
         if real
@@ -206,9 +353,11 @@ impl<'a> Writer<'a> {
         if let Some(dir) = git_dir::holding(&real) {
             return Some(Err(in_git_dir(&named, &dir)));
         }
-        Some(Ok(Target {
-            status: None,
-            place: Place::CallersOwn(self.root.to_path_buf()),
+        let place = Place::CallersOwn(self.root.to_path_buf());
+        let judged = self.judge_elsewhere(&named, config_file);
+        Some(judged.map(|status| Target {
+            status,
+            place,
             named,
             real,
         }))
@@ -220,19 +369,14 @@ impl<'a> Writer<'a> {
         mut names: Vec<PathBuf>,
         real: PathBuf,
     ) -> Option<StatusJudge> {
-        let default =
-            default.filter(|c| c.authority.as_ref().is_some_and(|a| a.has_status_gate()))?;
         if !names.contains(&real) {
             names.push(real);
         }
-        Some(StatusJudge {
-            default,
-            by: self.attestation.cloned(),
-            names,
-        })
+        let of = named_default(self.root, false);
+        StatusJudge::of(default?, self.attestation, names, self.root.into(), of)
     }
 
-    /// [`Writer::check`] for a path that is renamed from or to. A rename changes
+    /// [`Writer::check`] for a path that is renamed from or to, or removed. That changes
     /// the entry in its folder and not the file a link there leads to, so the
     /// entry's own place is judged as well.
     pub(crate) fn check_entry(&self, path: &Path) -> Result<Entry, String> {
@@ -247,7 +391,12 @@ impl<'a> Writer<'a> {
             default.as_deref(),
         )?;
         let below = self.below_root(&entry)?;
-        let status = self.status_judge(default, repo_path::names(self.root, &target.named), below);
+        let mut status = self.judge_elsewhere(&entry, false)?;
+        status.extend(self.status_judge(
+            default,
+            repo_path::names(self.root, &target.named),
+            below,
+        ));
         Ok(Entry { at: entry, status })
     }
 
@@ -261,21 +410,31 @@ impl<'a> Writer<'a> {
         if let Some(at) = names.iter().find(|at| git_dir::names_git(at)) {
             return Err(in_git_dir(&shown, at));
         }
-        let gated = |authority, at: &PathBuf| {
+        if let Some(why) = self.path_refusal(self.authority, names, &shown) {
+            return Err(why);
+        }
+        let of = named_default(self.root, false);
+        let of_it = default.and_then(|c| c.authority.as_ref());
+        self.path_refusal(of_it, names, &shown)
+            .map_or(Ok(()), |why| Err(of_default(&of, why)))
+    }
+
+    /// The refusal of the first of `names` a path gate covers. `shown` is the one
+    /// the caller gave.
+    fn path_refusal(
+        &self,
+        authority: Option<&AuthorityDecl>,
+        names: &[PathBuf],
+        shown: &Path,
+    ) -> Option<String> {
+        names.iter().find_map(|at| {
             let why = urzua_core::authority::path_gate_refusal(authority, at, self.attestation)?;
-            Some(if *at == shown {
+            Some(if at == shown {
                 why
             } else {
                 format!("{why}; '{}' leads to that file", shown.display())
             })
-        };
-        let refusal = |at: &PathBuf| {
-            gated(self.authority, at).or_else(|| {
-                let why = gated(default?.authority.as_ref(), at)?;
-                Some(of_default(why))
-            })
-        };
-        names.iter().find_map(refusal).map_or(Ok(()), Err)
+        })
     }
 
     fn below_root(&self, real: &Path) -> Result<PathBuf, String> {
@@ -285,15 +444,25 @@ impl<'a> Writer<'a> {
     }
 }
 
-fn of_default(why: String) -> String {
-    format!("{why} (a gate of the repository's .urzua/config.yaml)")
+fn of_default(of: &str, why: String) -> String {
+    format!("{why} (a gate of {of})")
 }
 
-/// The status gates of the default configuration over the names a file has.
+/// Whether `named` leads to the default configuration of the repository at `root`.
+fn is_default_of(root: &Path, named: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().ok();
+    real(named).is_some_and(|r| Some(r) == real(&default_config_path(root)))
+}
+
+/// The status gates of one repository's default configuration over the names a
+/// file has there.
 struct StatusJudge {
     default: Arc<Config>,
     by: Option<Attestation>,
     names: Vec<PathBuf>,
+    root: PathBuf,
+    /// The configuration, as a refusal names it.
+    of: String,
 }
 
 /// A record's status as one type of the default configuration reads it.
@@ -308,6 +477,24 @@ enum Status {
 }
 
 impl StatusJudge {
+    /// `None` when `default` gates no status.
+    fn of(
+        default: Arc<Config>,
+        by: Option<&Attestation>,
+        names: Vec<PathBuf>,
+        root: PathBuf,
+        of: String,
+    ) -> Option<StatusJudge> {
+        let gates = default.authority.as_ref()?.has_status_gate();
+        gates.then(|| StatusJudge {
+            default,
+            by: by.cloned(),
+            names,
+            root,
+            of,
+        })
+    }
+
     /// The types of the default configuration that govern one of the names.
     fn types(&self) -> impl Iterator<Item = (&String, &RecordTypeConfig)> {
         let governs = |t: &RecordTypeConfig| self.names.iter().any(|n| t.governs_path(n));
@@ -355,11 +542,17 @@ impl StatusJudge {
     }
 
     /// Why the file may not go from `old` to `new`, each `None` where there is
-    /// no file. `before` names what `old` was read under.
-    fn refusal(&self, before: &StatusJudge, old: Option<&str>, new: &str) -> Option<String> {
+    /// no file. `before` names what `old` was read under, `None` outside this
+    /// judge's repository.
+    fn refusal(
+        &self,
+        before: Option<&StatusJudge>,
+        old: Option<&str>,
+        new: &str,
+    ) -> Option<String> {
         let authority = self.default.authority.as_ref()?;
         self.types().find_map(|(name, t)| {
-            let was = match before.types().any(|(n, _)| n == name) {
+            let was = match before.is_some_and(|b| b.types().any(|(n, _)| n == name)) {
                 true => self.status((name, t), old),
                 false => Status::Unmade,
             };
@@ -382,7 +575,7 @@ impl StatusJudge {
                 }
             }
         })
-        .map(of_default)
+        .map(|why| of_default(&self.of, why))
     }
 }
 
@@ -406,25 +599,27 @@ enum Place {
     Repository(PathBuf),
     /// The caller's own file, outside the repository at this path.
     CallersOwn(PathBuf),
+    /// A hook in the folder of the git directory that git runs hooks from.
+    GitHooks,
 }
 
 /// A file that was judged and may be written.
 pub(crate) struct Target {
-    status: Option<StatusJudge>,
+    status: Vec<StatusJudge>,
     place: Place,
     named: PathBuf,
     real: PathBuf,
 }
 
 impl Target {
-    /// Whether `text` may be written here: a status gate of the repository's
-    /// default configuration is asked when it changes the record's status, or
+    /// Whether `text` may be written here: a status gate of a default
+    /// configuration is asked when it changes the record's status, or
     /// makes a record that has one. [`Target::replace`] and [`Target::create`]
     /// ask too; a command that writes several files asks for each one first.
     pub(crate) fn judge(&self, text: &str) -> Result<(), String> {
-        let Some(judge) = &self.status else {
+        if self.status.is_empty() {
             return Ok(());
-        };
+        }
         if KEPT
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -435,15 +630,14 @@ impl Target {
         }
         let old = std::fs::read(&self.real).ok();
         let old = old.as_deref().map(String::from_utf8_lossy);
-        judge
-            .refusal(judge, old.as_deref(), text)
-            .map_or(Ok(()), Err)
+        let refusal = |j: &StatusJudge| j.refusal(Some(j), old.as_deref(), text);
+        self.status.iter().find_map(refusal).map_or(Ok(()), Err)
     }
 
     /// Replaces the file, making the folders it needs.
     pub(crate) fn replace(&self, text: &str) -> io::Result<()> {
         self.judge(text).map_err(denied)?;
-        if self.status.is_some() {
+        if !self.status.is_empty() {
             if let Ok(old) = std::fs::read_to_string(&self.real) {
                 let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
                 kept.entry(self.real.clone()).or_insert(old);
@@ -465,6 +659,38 @@ impl Target {
             urzua_io::create_folders(folder).map_err(|e| not_made(folder, &e))?;
         }
         urzua_io::write_atomic_at(&self.real, text)
+    }
+
+    /// [`Target::replace`] for a hook, which git runs: the file keeps its mode, and
+    /// one that is made is executable. Refused when it is no longer a regular file
+    /// with one name. The owner cannot be kept without privilege: the file belongs
+    /// to whoever runs the command.
+    pub(crate) fn replace_hook(&self, text: &str) -> io::Result<()> {
+        self.judge(text).map_err(denied)?;
+        self.still_there()?;
+        let path = &self.real;
+        let folder = path.parent().unwrap_or(Path::new("."));
+        urzua_io::create_folders(folder).map_err(|e| not_made(folder, &e))?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let temp = folder.join(format!(".{name}.urzua-{}", random_hex()));
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        let written = put_hook(file, &temp, path, text);
+        match written {
+            Ok(()) => urzua_io::entry_changed(path),
+            Err(_) => {
+                let _ = std::fs::remove_file(&temp);
+            }
+        }
+        written
+    }
+
+    /// Removes the file, which is no link.
+    pub(crate) fn remove(&self) -> io::Result<()> {
+        self.still_there()?;
+        remove(&self.real)
     }
 
     /// Writes a file that must not exist yet, making the folders it needs.
@@ -490,6 +716,8 @@ impl Target {
             Place::Repository(root) => urzua_io::confine_to_root(root, &self.named),
             Place::CallersOwn(root) => repo_path::callers_own(root, &self.named)
                 .ok_or_else(|| "it is no longer the caller's own file".to_string()),
+            Place::GitHooks => repo_path::follow(&self.named, repo_path::HOPS)
+                .ok_or_else(|| "it can no longer be resolved".to_string()),
         }
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
         if now == self.real {
@@ -502,29 +730,102 @@ impl Target {
     }
 }
 
+fn remove(path: &Path) -> io::Result<()> {
+    std::fs::remove_file(path)?;
+    urzua_io::entry_changed(path);
+    Ok(())
+}
+
+fn put_hook(mut file: std::fs::File, temp: &Path, path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    let now = std::fs::symlink_metadata(path).ok();
+    if now
+        .as_ref()
+        .is_some_and(|m| !m.file_type().is_file() || nlink(m) > 1)
+    {
+        return Err(io::Error::other(
+            "it is no longer a regular file with one name; nothing was written",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = now.map_or(0o755, |m| m.permissions().mode() & 0o7777);
+        std::fs::set_permissions(temp, std::fs::Permissions::from_mode(mode))?;
+    }
+    std::fs::rename(temp, path)
+}
+
+/// How many names a file has.
+pub(crate) fn nlink(meta: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.nlink()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        1
+    }
+}
+
+/// Whether a file can be made in `folder`, found by making one: permission bits
+/// alone miss a read-only mount.
+pub(crate) fn accepts_a_file(folder: &Path) -> io::Result<()> {
+    let probe = folder.join(format!(".urzua-hooks-probe-{}", random_hex()));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
 /// Of a kind of its own, so that no caller reads it as the file being there already.
 fn not_made(folder: &Path, e: &io::Error) -> io::Error {
     io::Error::other(format!("could not create {}: {e}", folder.display()))
 }
 
-/// A folder entry that was judged and may be renamed from or to.
+/// A folder entry that was judged and may be renamed from or to, or removed.
 pub(crate) struct Entry {
     at: PathBuf,
-    status: Option<StatusJudge>,
+    status: Vec<StatusJudge>,
 }
 
 impl Entry {
     /// Whether the file may have the name `to`: one that no record type governed
     /// before is a record that is made.
     pub(crate) fn judge(&self, to: &Entry) -> Result<(), String> {
-        let (Some(from), Some(judge)) = (&self.status, &to.status) else {
+        if to.status.is_empty() {
             return Ok(());
-        };
+        }
         let Ok(bytes) = std::fs::read(&self.at) else {
             return Ok(());
         };
         let text = String::from_utf8_lossy(&bytes);
-        judge.refusal(from, Some(&text), &text).map_or(Ok(()), Err)
+        let refusal = |judge: &StatusJudge| {
+            let before = self.status.iter().find(|from| from.root == judge.root);
+            judge.refusal(before, Some(&text), &text)
+        };
+        to.status.iter().find_map(refusal).map_or(Ok(()), Err)
+    }
+
+    /// Removes the entry, a link itself and not what it leads to, and then each
+    /// folder of `named`, the path it was judged by, that this leaves empty.
+    pub(crate) fn remove(&self, root: &Path, named: &Path) -> io::Result<()> {
+        remove(&self.at)?;
+        let mut folder = named.parent();
+        while let Some(rel) = folder.filter(|f| !f.as_os_str().is_empty()) {
+            if std::fs::remove_dir(root.join(rel)).is_err() {
+                break;
+            }
+            urzua_io::entry_changed(&root.join(rel));
+            folder = rel.parent();
+        }
+        Ok(())
     }
 
     /// Renames the entry, never over one that exists.

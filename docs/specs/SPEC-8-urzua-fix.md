@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.111'
+Version: '0.112'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -835,19 +835,41 @@ old text.
   pull request check judge the result. Its path gates hold as for the others.
 - **A page.** `board` and `roadmap --format html` write through the same check, to `--out` and to their default file, and
   take no actor. `roadmap --repo` meets the gates of each repository it reads. `--serve` writes no file.
-- **The caller's own file.** A file named by `--config` or `--out` may be outside the repository, and no gate covers it
-  there, unless a link of the repository leads out to it; then it is refused.
+- **The caller's own file.** A file named by `--config` or `--out` may be outside the repository, unless a link of the
+  repository leads out to it; then it is refused. In no git repository, or in one without `.urzua/config.yaml`, no gate
+  covers it. A device, a pipe and a terminal are written as before.
+- **Another repository.** When the file as named, a link on its way or the file it leads to is in the working tree of
+  another git repository, the path gates and the status gates of that repository's `.urzua/config.yaml` are asked too, by
+  the same rules: one that does not load, or that git tracks and that is not in the working tree, refuses the write. This
+  holds for a repository nested in the one the command runs in (a submodule, a worktree, a clone) and for one around it:
+  the gates of the inner and the outer both hold, and one person in both groups passes both. Which repositories are around
+  a file is asked once per folder.
 - **A git directory.** No command writes inside one for someone, in the repository or outside it: `.git` in any letter
   case, a separate git directory, a submodule's or a bare repository's, and the `.git` file that points to one. The editor
   hook asks the same question (`git_dir::holding`). A worktree kept inside its repository's git directory is written as any
-  other.
+  other, and is not in the working tree around that directory. `hooks install` and `hooks uninstall` alone write in one, in
+  the folder git runs this repository's hooks from.
+- **The installers.** `harness install`, `update` and `uninstall`, and `hooks install` and `uninstall`, write and remove
+  through the same check, and take `--actor`: a file under a path gate is changed only with `--actor human` and a
+  `gh`-verified login in the gate's group. Each judges every file before it changes the first, so a refusal leaves all as
+  they were; a dry run is refused as the run would be. A file that keeps its text is neither judged nor written.
+
+  | File | Decision |
+  |---|---|
+  | The commands the harness generates and the files an adapter brings | Judged as named and where a link leads; a link out of the repository is refused. `uninstall` removes the entry itself, so a link is removed and not the file it leads to. |
+  | The agent's settings file, `harness.instructions_file` | The same. `uninstall` takes out urzua's part, and removes the file when nothing else is in it. |
+  | `.urzua/harness.lock` | The same; it is written and removed last. |
+  | `pre-commit` and `pre-push` in the working tree (`hooks.path`, `core.hooksPath`, `.husky`) | Judged. A hook that is itself a link, or has another name, is refused (`SPEC-3`, "Git hooks"). |
+  | The same two in the folder of the git directory that git runs hooks from | Written. No path gate covers a file there, and one that covers a name in the working tree that leads there holds. |
+  | `.pre-commit-config.yaml` | Judged, for `--write-config` and for `uninstall`. |
+  | `core.hooksPath` in git's own configuration | Set by git, after every hook file was judged. |
 - **urzua's own files.** The lock, the post-command state, the drafting snapshots and the pages under `.urzua/cache`, and
   the override log, are never written through a link below the repository root: a command that needs the lock exits 2 and
   names the link, an override that cannot be recorded is refused, and the post-command check says its state was not saved.
   `.urzua` itself may be a link to another folder of the repository. No path gate is asked about these, the pages excepted.
 
-These write without the check: the hook and harness installers, the engine's caches and locks inside the git directory,
-and scratch files in a temporary folder. `export` and every other command that only prints write no file. The test
+These write without the check: the engine's caches and locks inside the git directory, the probe `hooks install` makes and
+removes at once to learn whether a folder can be written, and scratch files in a temporary folder. `export` and every other command that only prints write no file. The test
 `every_writer_goes_through_the_check_or_has_a_reason_not_to` holds the list, and fails on a source file that writes and is
 not on it.
 
@@ -1129,3 +1151,4 @@ asserted by test, not assumed by convention.
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 2a1e705db7e9. Reason: commands/fix.rs: a repair that moves a status also meets the status gates of the repository's default configuration; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.111`. States that every write of a record asks the status gates of the repository's default configuration, what it asks when a status cannot be read, that a default configuration git tracks is not taken for none when it is gone, and that `fix --conflicts` alone asks no status gate. **Why:** one check holds the whole of the decision whether a command may write. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2a1e705db7e9 -> 78e1a894fb57. Reason: commands/fix.rs: the status gates of the default configuration are asked by the shared writer, so the check here is gone; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-02 | Bumped to `0.112`. States that a write meets the gates of each repository whose working tree holds the file, that the harness and hook installers write and remove through the check, and what was decided for each file they touch. **Why:** one check holds the whole of the decision whether a command may write. | **substantive** |

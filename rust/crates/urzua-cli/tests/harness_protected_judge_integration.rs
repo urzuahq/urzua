@@ -369,11 +369,7 @@ fn the_judge_reads_the_payload_as_specified() {
 #[test]
 fn an_edit_equal_to_the_bundle_harness_update_writes_is_marked_as_matching() {
     let dir = fixture("bundle", &config(&judge("allow.sh", "")));
-    let out = common::urzua()
-        .args(["harness", "install"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "install"]);
     assert!(out.status.success(), "{out:?}");
     let installed = std::fs::read_to_string(dir.join(SETTINGS)).unwrap();
     std::fs::write(dir.join(SETTINGS), "{}\n").unwrap();
@@ -812,11 +808,7 @@ fn ci_with_a_trusted_configuration_outside_the_checkout_asks_its_judge() {
 #[test]
 fn ci_plans_the_harness_update_from_the_merge_base() {
     let dir = fixture("ci-bundle", &gated(&judge("allow.sh", "")));
-    let out = common::urzua()
-        .args(["harness", "install"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "install"]);
     assert!(out.status.success(), "{out:?}");
     let installed = std::fs::read_to_string(dir.join(SETTINGS)).unwrap();
     std::fs::write(dir.join(SETTINGS), "{}\n").unwrap();

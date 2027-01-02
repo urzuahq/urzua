@@ -53,6 +53,12 @@ fn urzua(dir: &Path, args: &[&str]) -> (i32, serde_json::Value, Output) {
     (out.status.code().unwrap(), v, out)
 }
 
+fn installer(dir: &Path, args: &[&str]) -> (i32, serde_json::Value, Output) {
+    let out = common::install_as("Alice", dir, args);
+    let v = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.code().unwrap(), v, out)
+}
+
 fn timeouts(dir: &Path) -> Vec<u64> {
     let s: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap())
@@ -91,7 +97,7 @@ fn a_config_declaring_no_limit_behaves_as_before() {
             "gate_walk_files": 50000,
         })
     );
-    let (code, v, _) = urzua(&dir, &["harness", "install"]);
+    let (code, v, _) = installer(&dir, &["harness", "install"]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(timeouts(&dir), [120]);
     let text = std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap();
@@ -105,7 +111,7 @@ fn a_raised_hook_timeout_is_installed_and_a_changed_one_is_drift_until_update() 
         "timeout",
         &config("  limits: {hook_timeout_seconds: 300}\n"),
     );
-    let (code, v, _) = urzua(&dir, &["harness", "install"]);
+    let (code, v, _) = installer(&dir, &["harness", "install"]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(timeouts(&dir), [300]);
     let (code, v, _) = urzua(&dir, &["harness", "status"]);
@@ -151,7 +157,7 @@ fn a_raised_hook_timeout_is_installed_and_a_changed_one_is_drift_until_update() 
         start.contains("is out of date") && start.contains("hook_timeout_seconds"),
         "the session-start check names the drift: {start}"
     );
-    let (code, v, _) = urzua(&dir, &["harness", "update"]);
+    let (code, v, _) = installer(&dir, &["harness", "update"]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(timeouts(&dir), [200]);
     let (code, v, _) = urzua(&dir, &["harness", "status"]);

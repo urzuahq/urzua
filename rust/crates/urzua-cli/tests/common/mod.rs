@@ -463,6 +463,18 @@ pub fn urzua_as(gh: &TempDir) -> std::process::Command {
     command
 }
 
+/// An installer run in `dir` by `login`, a person the host knows, for a fixture
+/// that gates the files it writes.
+pub fn install_as(login: &str, dir: &Path, args: &[&str]) -> std::process::Output {
+    let gh = gh_login_dir(login);
+    urzua_as(&gh)
+        .args(args)
+        .args(["--actor", "human"])
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
 /// `urzua harness hook claude-code <event>` run from `dir` with `payload` on
 /// stdin, as an agent's hook command runs it. `engine`, when given, is the argv
 /// of a stand-in engine (a debug build's seam); `project` is the session's

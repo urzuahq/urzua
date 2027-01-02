@@ -105,6 +105,11 @@ for a repository where a person changed them.
 | `urzua harness update [--force] [--dry-run]` | Rewrites the files whose hash still matches the lock. A file a person changed is reported and left alone unless `--force`. Run it after upgrading urzua. |
 | `urzua harness uninstall [--dry-run]` | Removes the files whose hash matches the lock, takes the hook entries and the block out of the shared files, reports what a person changed and leaves it, and deletes the lock last. |
 
+`install`, `update` and `uninstall` change a file under a path gate only for a person in the gate's group, who adds
+`--actor human`; otherwise they change nothing and say which gate refused ([Where a command may
+write](commands.md#where-a-command-may-write)). A job that runs one of them with nobody attesting needs the files it
+changes to be under no path gate.
+
 If [agent-harness-kit](https://github.com/urzuahq/agent-harness-kit) decides on edits here, put the whole
 edit entry that `agent-harness-kit settings claude-code` prints in the place of urzua's. These commands
 then show it as `handed-over`, count it as in order and leave it alone. Print and place it again when
@@ -204,6 +209,9 @@ authority:
     - paths: [".github/workflows", ".urzua/config.yaml"]
       by: maintainers
 ```
+
+List `.urzua/config.yaml` under `paths` wherever you use `authority`, as above: it declares the gates, and
+`urzua init` may make a deleted one again, which then declares none.
 
 See `SPEC-3`, "Who may accept a record", for the full table. In CI the same table is enforced on a
 pull request by the `diff.decider-required` rule, fed by the gate action's `actors` input

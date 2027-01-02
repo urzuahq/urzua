@@ -28,4 +28,4 @@ These are refused, and were not before:
 - **A linked `.urzua/cache`**, or a link in place of the lock or the override log: urzua never writes its own files through one. `board` and `roadmap --format html` without `--out` are refused, and `fix`, `reverify`, `supersede` and `migrate` with `--apply` stop and name the link: remove it.
 - **A write of such a command inside a git directory**, a separate one or a submodule's included.
 
-A repository with no `.urzua/config.yaml`, in the working tree or tracked, or one with no gate, meets no gate it did not before, and a file outside the repository is under none.
+A repository with no `.urzua/config.yaml`, in the working tree or tracked, or one with no gate, meets no gate it did not before, and a file in no repository is under none.

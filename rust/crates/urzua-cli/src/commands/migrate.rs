@@ -8,16 +8,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use urzua_core::fix::{ActorKind, Attestation, IdentitySource};
+use urzua_core::fix::ActorKind;
 use urzua_core::record::Record;
 use urzua_core::report::FailingAs;
 use urzua_core::report::{
     Failure, MigrateSchemaReport, Notice, NoticeSeverity, Report, ReportStatus,
 };
 
-use super::fix::resolve_attestation;
 use super::fix_conflicts::read_for_edit;
-use crate::checked_write::{Target, Writer};
+use crate::checked_write::{Runner, Target, Writer};
 use crate::discovery::{default_config_path, find_repo_root};
 use crate::emit;
 use crate::session::{emit_or_not_run, Session};
@@ -358,23 +357,19 @@ pub fn run_config(config_path: Option<PathBuf>, actor: Option<ActorKind>) -> Exi
     emit_or_not_run(run_config_inner(config_path, actor))
 }
 
-/// The config file, judged by the gates the config declares. Who runs the
-/// command is asked only when a gate would otherwise refuse it.
+/// The config file, judged by the gates the config declares.
 fn config_target(
     repo_root: &Path,
     path: &Path,
     config: &urzua_core::config::Config,
     actor: Option<ActorKind>,
 ) -> Result<Target, String> {
-    let gates = config.authority.as_ref();
-    if let Ok(target) = Writer::unattested(repo_root, gates).check_config(path) {
-        return Ok(target);
+    Runner {
+        root: repo_root,
+        config,
+        actor,
     }
-    let by = match actor {
-        Some(actor) => resolve_attestation(None, actor, repo_root, config)?.attestation,
-        None => Attestation::new("", IdentitySource::GitConfig, ActorKind::Unspecified),
-    };
-    Writer::attested(repo_root, gates, &by).check_config(path)
+    .judge(|writer| writer.check_config(path))
 }
 
 fn run_config_inner(

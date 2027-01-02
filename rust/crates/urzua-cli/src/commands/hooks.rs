@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urzua_core::config::{HookManaged, HooksDecl};
+use urzua_core::fix::ActorKind;
 use urzua_core::report::FailingAs;
 use urzua_core::report::FailureKind;
 use urzua_core::report::{CouldNotRun, Failure, NextAction, Notice, NoticeSeverity, Report};
 
+use crate::checked_write::{self, accepts_a_file, nlink, Runner, Writer};
 use crate::emit;
 use crate::session::Workspace;
 
@@ -156,16 +158,8 @@ fn write_problem(dir: &Path, roots: &[PathBuf]) -> Option<String> {
         .find(|a| a.exists())
         .unwrap_or(dir)
         .to_path_buf();
-    let probe = probed.join(format!(".urzua-hooks-probe-{}", random_hex()));
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
-    {
-        Ok(_) => {
-            let _ = std::fs::remove_file(&probe);
-            None
-        }
+    match accepts_a_file(&probed) {
+        Ok(()) => None,
         Err(e) if probed == dir => Some(format!("{} cannot be written: {e}", dir.display())),
         Err(e) => Some(format!(
             "{} does not exist and cannot be created: {} cannot be written: {e}",
@@ -315,7 +309,7 @@ pub(crate) fn shell_line(hook: &str) -> String {
 }
 
 /// `s` as one shell word, single-quoted.
-fn shell_quote(s: &str) -> String {
+pub(crate) fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
@@ -759,7 +753,7 @@ fn every_hook(
 /// Why `install` would refuse to point this clone at `hooks.path` and wire
 /// the hooks there, found by running every guard without writing anything.
 fn install_refusal(repo_root: &Path, off: &Unpointed, decl: &HooksDecl) -> Option<String> {
-    let (_, report) = planned(repo_root, off, decl);
+    let (_, report) = planned(repo_root, off, decl, None);
     report
         .problems
         .into_iter()
@@ -767,8 +761,14 @@ fn install_refusal(repo_root: &Path, off: &Unpointed, decl: &HooksDecl) -> Optio
         .filter(|_| report.exit == 2)
 }
 
-/// The layout `hooks.path` gives, and the dry run of the install there.
-fn planned(repo_root: &Path, off: &Unpointed, decl: &HooksDecl) -> (Layout, HooksReport) {
+/// The layout `hooks.path` gives, and the dry run of the install there. Without
+/// `by`, no gate is asked who runs it.
+fn planned(
+    repo_root: &Path,
+    off: &Unpointed,
+    decl: &HooksDecl,
+    by: Option<&Runner>,
+) -> (Layout, HooksReport) {
     let layout = Layout::Files {
         kind: "hooks-path",
         unwritable: write_problem(&off.dir, &allowed_roots(repo_root)),
@@ -791,7 +791,7 @@ fn planned(repo_root: &Path, off: &Unpointed, decl: &HooksDecl) -> (Layout, Hook
             unwritable: unwritable.as_deref(),
             needs_exec: *needs_exec,
         };
-        install_files(&mut report, decl, &target, true);
+        install_files(&mut report, decl, &target, by, true);
     }
     (layout, report)
 }
@@ -1594,7 +1594,20 @@ fn status(repo_root: &Path, layout: &Layout, decl: &HooksDecl) -> HooksReport {
     report
 }
 
-pub fn run_install(config: Option<PathBuf>, dry_run: bool, write_config: bool) -> ExitCode {
+fn by<'a>(ws: &'a Workspace, actor: Option<ActorKind>) -> Runner<'a> {
+    Runner {
+        root: &ws.repo_root,
+        config: &ws.config,
+        actor,
+    }
+}
+
+pub fn run_install(
+    config: Option<PathBuf>,
+    dry_run: bool,
+    write_config: bool,
+    actor: Option<ActorKind>,
+) -> ExitCode {
     let (ws, layout) = match open(config) {
         Ok(p) => p,
         Err(m) => return not_run(m),
@@ -1609,9 +1622,9 @@ pub fn run_install(config: Option<PathBuf>, dry_run: bool, write_config: bool) -
         if refuse_unsafe(&mut guarded, &ws.repo_root, decl) {
             return emit(&guarded);
         }
-        return emit(&install(&layout, decl, dry_run, write_config));
+        return emit(&install(&layout, &by(&ws, actor), dry_run, write_config));
     };
-    emit(&point_and_install(&ws.repo_root, &off, decl, dry_run))
+    emit(&point_and_install(&off, &by(&ws, actor), dry_run))
 }
 
 /// Refuses, listing each unsafe hook with the state and fix `status` gives it,
@@ -1635,15 +1648,11 @@ fn refuse_unsafe(report: &mut HooksReport, repo_root: &Path, decl: &HooksDecl) -
 
 /// Points this clone's `core.hooksPath` at the directory `hooks.path` names,
 /// then wires the hooks there. A value someone else set is never replaced.
-fn point_and_install(
-    repo_root: &Path,
-    off: &Unpointed,
-    decl: &HooksDecl,
-    dry_run: bool,
-) -> HooksReport {
+fn point_and_install(off: &Unpointed, by: &Runner, dry_run: bool) -> HooksReport {
+    let (repo_root, decl) = (by.root, &by.config.hooks);
     let p = &off.configured;
     if let Some(c) = &off.current {
-        let (layout, _) = planned(repo_root, off, decl);
+        let (layout, _) = planned(repo_root, off, decl, None);
         let mut report = HooksReport::new("install", dry_run, &layout);
         let keep = HOOKS
             .iter()
@@ -1658,7 +1667,7 @@ fn point_and_install(
     }
     // Every guard runs before anything is written: a refusal leaves both
     // core.hooksPath and the hook files as they were.
-    let (layout, mut plan) = planned(repo_root, off, decl);
+    let (layout, mut plan) = planned(repo_root, off, decl, Some(by));
     plan.dry_run = dry_run;
     if plan.exit == 2 {
         plan.problems = plan
@@ -1720,7 +1729,7 @@ fn point_and_install(
             unwritable: unwritable.as_deref(),
             needs_exec: *needs_exec,
         };
-        install_files(&mut report, decl, &target, false);
+        install_files(&mut report, decl, &target, Some(by), false);
         declared_problems(&mut report, &layout, decl);
     }
     report
@@ -1747,11 +1756,12 @@ fn declared_problems(report: &mut HooksReport, layout: &Layout, decl: &HooksDecl
     }
 }
 
-fn install(layout: &Layout, decl: &HooksDecl, dry_run: bool, write_config: bool) -> HooksReport {
+fn install(layout: &Layout, by: &Runner, dry_run: bool, write_config: bool) -> HooksReport {
+    let decl = &by.config.hooks;
     let mut report = HooksReport::new("install", dry_run, layout);
     match layout {
         Layout::Framework { config, git_hooks } => {
-            install_framework(&mut report, decl, config, git_hooks, dry_run, write_config)
+            install_framework(&mut report, by, (config, git_hooks), dry_run, write_config)
         }
         Layout::Files {
             kind,
@@ -1770,7 +1780,7 @@ fn install(layout: &Layout, decl: &HooksDecl, dry_run: bool, write_config: bool)
                 unwritable: unwritable.as_deref(),
                 needs_exec: *needs_exec,
             };
-            install_files(&mut report, decl, &target, dry_run);
+            install_files(&mut report, decl, &target, Some(by), dry_run);
             declared_problems(&mut report, layout, decl);
         }
     }
@@ -1880,7 +1890,13 @@ fn plan_hook(
     Ok(Some((insert_block(&content, false, hook), "extended")))
 }
 
-fn install_files(report: &mut HooksReport, decl: &HooksDecl, target: &Target, dry_run: bool) {
+fn install_files(
+    report: &mut HooksReport,
+    decl: &HooksDecl,
+    target: &Target,
+    by: Option<&Runner>,
+    dry_run: bool,
+) {
     let mut writes: Vec<Write> = Vec::new();
     for hook in HOOKS {
         let path = target.dir.join(hook);
@@ -1904,22 +1920,36 @@ fn install_files(report: &mut HooksReport, decl: &HooksDecl, target: &Target, dr
             },
         }
     }
+    let files = by.and_then(|by| judged(report, by, writes.iter().map(|w| w.path.as_path())));
     let refused = report.exit != 0;
+    let mut files = files.unwrap_or_default().into_iter();
     for w in writes {
         if refused && !dry_run {
             report.item(w.hook, &w.path, "not-written");
             continue;
         }
-        if dry_run {
+        let Some(file) = files.next().filter(|_| !dry_run) else {
             report.item(w.hook, &w.path, &would(w.state));
             continue;
-        }
-        if let Err(e) = write_atomic(&w.path, &w.content) {
+        };
+        if let Err(e) = file.replace_hook(&w.content) {
             report.refuse(format!("could not write {}: {e}", w.path.display()));
             continue;
         }
         report.item(w.hook, &w.path, w.state);
     }
+}
+
+/// The files as the shared check judged them, all of them before one is changed.
+/// `None`, with the report refused, when one may not be.
+fn judged<'p>(
+    report: &mut HooksReport,
+    by: &Runner,
+    files: impl Iterator<Item = &'p Path>,
+) -> Option<Vec<checked_write::Target>> {
+    let files: Vec<&Path> = files.collect();
+    let each = |writer: Writer| files.iter().map(|f| writer.check_hook(f)).collect();
+    by.judge(each).map_err(|why| report.refuse(why)).ok()
 }
 
 fn would(state: &str) -> String {
@@ -1930,67 +1960,6 @@ fn would(state: &str) -> String {
         "removed" => "would-remove".to_string(),
         "block-removed" => "would-remove-block".to_string(),
         other => format!("would-{other}"),
-    }
-}
-
-/// Writes `content` to a new temporary file beside `path`, under an
-/// unpredictable name created exclusively (so a symlink planted at that name
-/// is never followed), and renames it over `path`, keeping `path`'s mode (a
-/// new file is executable). The owner cannot be kept without privilege: the
-/// file belongs to whoever runs the command. The rename is refused when
-/// `path` is no longer a regular file with one name. The temporary file is
-/// removed on every failure.
-fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let dir = path.parent().unwrap_or(Path::new("."));
-    urzua_io::create_folders(dir)?;
-    let existing = std::fs::symlink_metadata(path).ok();
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("hook");
-    let tmp = dir.join(format!(".{name}.urzua-{}", random_hex()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)?;
-    let written = (|| {
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = existing
-                .as_ref()
-                .map_or(0o755, |m| m.permissions().mode() & 0o7777);
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
-        }
-        let now = std::fs::symlink_metadata(path).ok();
-        if now
-            .as_ref()
-            .is_some_and(|m| !m.file_type().is_file() || nlink(m) > 1)
-        {
-            return Err(std::io::Error::other(
-                "it is no longer a regular file with one name; nothing was written",
-            ));
-        }
-        std::fs::rename(&tmp, path)?;
-        urzua_io::entry_changed(path);
-        Ok(())
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
-}
-
-fn nlink(meta: &std::fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.nlink()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        1
     }
 }
 
@@ -2040,12 +2009,12 @@ fn repos_indent(text: &str) -> Result<String, String> {
 
 fn install_framework(
     report: &mut HooksReport,
-    decl: &HooksDecl,
-    config: &Path,
-    git_hooks: &Path,
+    by: &Runner,
+    (config, git_hooks): (&Path, &Path),
     dry_run: bool,
     write_config: bool,
 ) {
+    let decl = &by.config.hooks;
     let text = match read_optional(config) {
         Ok(t) => t.unwrap_or_default(),
         Err(m) => return report.refuse(m),
@@ -2057,7 +2026,7 @@ fn install_framework(
             .all(|h| text.contains(&format!("hooks run {h}")) && text.contains("urzua"));
     if declared {
         report.item("pre-commit-framework", config, "wired");
-    } else if !append_stanza(report, decl, config, &text, dry_run, write_config) {
+    } else if !append_stanza(report, by, config, &text, dry_run, write_config) {
         return;
     }
     let layout = Layout::Framework {
@@ -2089,12 +2058,13 @@ fn install_framework(
 /// `false` when the run stops here.
 fn append_stanza(
     report: &mut HooksReport,
-    decl: &HooksDecl,
+    by: &Runner,
     config: &Path,
     text: &str,
     dry_run: bool,
     write_config: bool,
 ) -> bool {
+    let decl = &by.config.hooks;
     let indent = repos_indent(text);
     report.stanza = Some(framework_stanza(indent.as_deref().unwrap_or("  "), decl));
     if !write_config {
@@ -2132,9 +2102,12 @@ fn append_stanza(
     }
     new.push_str(&framework_stanza(&indent, decl));
     new.push('\n');
+    let Some(file) = judged(report, by, [config].into_iter()) else {
+        return false;
+    };
     if dry_run {
         report.item("pre-commit-framework", config, "would-extend");
-    } else if let Err(e) = write_atomic(config, &new) {
+    } else if let Err(e) = file.iter().try_for_each(|f| f.replace_hook(&new)) {
         report.refuse(format!("could not write {}: {e}", config.display()));
         return false;
     } else {
@@ -2143,13 +2116,13 @@ fn append_stanza(
     true
 }
 
-pub fn run_uninstall(config: Option<PathBuf>, dry_run: bool) -> ExitCode {
+pub fn run_uninstall(config: Option<PathBuf>, dry_run: bool, actor: Option<ActorKind>) -> ExitCode {
     let (ws, layout) = match open(config) {
         Ok(p) => p,
         Err(m) => return not_run(m),
     };
     let mut report = HooksReport::new("uninstall", dry_run, &layout);
-    let (files, unwritable): (Vec<(&str, PathBuf)>, Option<String>) = match &layout {
+    let (files, unwritable): (Vec<(&'static str, PathBuf)>, Option<String>) = match &layout {
         Layout::Framework { config, .. } => (vec![("pre-commit-framework", config.clone())], None),
         Layout::Files {
             dir, unwritable, ..
@@ -2168,16 +2141,17 @@ pub fn run_uninstall(config: Option<PathBuf>, dry_run: bool) -> ExitCode {
             report.item(hook, path, "left");
         }
     }
+    let mut removals = Vec::new();
     for (hook, path) in files.into_iter().filter(|_| committed.is_none()) {
-        uninstall_one(
+        removals.extend(plan_removal(
             &mut report,
             hook,
-            &path,
+            path,
             unwritable.as_deref(),
             framework,
-            dry_run,
-        );
+        ));
     }
+    remove(&mut report, &by(&ws, actor), &removals, dry_run);
     if report.exit == 0 {
         unpoint(&mut report, &ws.repo_root, &ws.config.hooks, dry_run);
     }
@@ -2233,17 +2207,52 @@ fn unpoint(report: &mut HooksReport, repo_root: &Path, decl: &HooksDecl, dry_run
     }
 }
 
-/// Removes the blocks from one file, under the same guards as `install`: a
-/// symlinked file or a directory urzua will not write is refused, naming the
-/// lines to remove by hand.
-fn uninstall_one(
+/// A file whose blocks are taken out.
+struct Removal {
+    hook: &'static str,
+    path: PathBuf,
+    /// What stays, `None` when urzua made the file and nothing does.
+    rest: Option<String>,
+}
+
+fn remove(report: &mut HooksReport, by: &Runner, removals: &[Removal], dry_run: bool) {
+    let files = judged(report, by, removals.iter().map(|r| r.path.as_path()));
+    let refused = report.exit != 0;
+    let mut files = files.unwrap_or_default().into_iter();
+    for Removal { hook, path, rest } in removals {
+        let state = match rest {
+            None => "removed",
+            Some(_) => "block-removed",
+        };
+        if refused && !dry_run {
+            report.item(hook, path, "not-written");
+            continue;
+        }
+        let Some(file) = files.next().filter(|_| !dry_run) else {
+            report.item(hook, path, &would(state));
+            continue;
+        };
+        let done = match rest {
+            None => file.remove(),
+            Some(rest) => file.replace_hook(rest),
+        };
+        match done {
+            Ok(()) => report.item(hook, path, state),
+            Err(e) => report.refuse(format!("could not change {}: {e}", path.display())),
+        }
+    }
+}
+
+/// What taking the blocks out of one file leaves, under the same guards as
+/// `install`: a symlinked file or a directory urzua will not write is refused,
+/// naming the lines to remove by hand.
+fn plan_removal(
     report: &mut HooksReport,
-    hook: &str,
-    path: &Path,
+    hook: &'static str,
+    path: PathBuf,
     unwritable: Option<&str>,
     framework: bool,
-    dry_run: bool,
-) {
+) -> Option<Removal> {
     let by_hand = |why: &str| {
         format!(
             "{why}; remove the lines from `{BEGIN}` to `{END}` in {} by hand",
@@ -2251,43 +2260,44 @@ fn uninstall_one(
         )
     };
     if let Some(why) = unwritable {
-        return report.refuse(by_hand(why));
+        report.refuse(by_hand(why));
+        return None;
     }
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
         if meta.file_type().is_symlink() || nlink(&meta) > 1 {
-            return report.refuse(by_hand(&format!(
+            report.refuse(by_hand(&format!(
                 "{} is a symlink or a hard link; urzua never writes through one",
                 path.display()
             )));
+            return None;
         }
     }
-    let content = match read_optional(path) {
+    let content = match read_optional(&path) {
         Ok(Some(c)) => c,
-        Ok(None) => return report.item(hook, path, "absent"),
-        Err(m) => return report.refuse(m),
+        Ok(None) => {
+            report.item(hook, &path, "absent");
+            return None;
+        }
+        Err(m) => {
+            report.refuse(m);
+            return None;
+        }
     };
     if !content.contains(BEGIN) && !content.contains(END) {
-        return report.item(hook, path, "not-ours");
+        report.item(hook, &path, "not-ours");
+        return None;
     }
     let created = Marker::read(&content).created;
     let rest = match remove_blocks(&content) {
         Ok(r) => r,
-        Err(m) => return report.refuse(format!("{} {m}", path.display())),
+        Err(m) => {
+            report.refuse(format!("{} {m}", path.display()));
+            return None;
+        }
     };
     let delete = !framework && created && rest == SHEBANG;
-    let state = if delete { "removed" } else { "block-removed" };
-    if dry_run {
-        return report.item(hook, path, &would(state));
-    }
-    let done = if delete {
-        std::fs::remove_file(path).map(|()| urzua_io::entry_changed(path))
-    } else {
-        write_atomic(path, &rest)
-    };
-    match done {
-        Ok(()) => report.item(hook, path, state),
-        Err(e) => report.refuse(format!("could not change {}: {e}", path.display())),
-    }
+    let rest = (!delete).then_some(rest);
+    Some(Removal { hook, path, rest })
 }
 
 /// `urzua hooks run <hook>`: what the installed block calls. Runs the

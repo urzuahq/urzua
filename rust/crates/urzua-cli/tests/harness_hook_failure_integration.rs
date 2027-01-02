@@ -43,11 +43,7 @@ fn repo(name: &str, config: &str) -> common::TempDir {
 /// every test runs the command the agent runs.
 fn edit_command() -> String {
     let dir = repo("command", &harness(DENYING));
-    let out = common::urzua()
-        .args(["harness", "install"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "install"]);
     assert!(out.status.success(), "{out:?}");
     let s: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap())

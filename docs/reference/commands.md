@@ -70,7 +70,7 @@ file system that has no folder sync, as some network and shared ones, there is n
 ### Where a command may write
 
 Every command that writes a file for you (`init`, `new`, `waive`, `fix`, `reverify`, `supersede`, `migrate`, `index`,
-`refs refresh`, `board` and `roadmap --format html`) asks the same questions first, of the path you name and of the file its
+`refs refresh`, `board`, `roadmap --format html`, and the `harness` and `hooks` installers) asks the same questions first, of the path you name and of the file its
 links lead to:
 
 - **Does a path gate cover it?** The gates are those of the configuration the command runs under and, with
@@ -83,8 +83,17 @@ links lead to:
   `--actor` is refused. A write that keeps the status passes. `fix --conflicts` is not asked: it takes the status one
   side of the merge decided, and [`check --base`](check.md) judges the result.
 - **Is it in the repository?** A link that leads out of it is refused. A file you name with `--config` or `--out` may be your
-  own file outside the repository, where no gate applies.
-- **Is it in a git directory?** Then it is refused, wherever that directory is.
+  own file outside the repository. In no git repository, no gate applies.
+- **Is it in another git repository?** Then the gates of that repository's `.urzua/config.yaml` are asked too, as at home.
+  In a repository nested in another (a submodule, a worktree, a clone), the gates of both hold.
+- **Is it in a git directory?** Then it is refused, wherever that directory is. Only the hooks installer writes in one, in
+  the folder git runs your hooks from.
+
+`harness install`, `update` and `uninstall` and `hooks install` and `uninstall` judge every file before they change the
+first. Where a gate covers one, a person in the gate's group runs the command with `--actor human`.
+
+Where you use `authority`, gate `.urzua/config.yaml` itself: `init` may make a deleted configuration again, and a new one
+declares no gates.
 
 The files urzua keeps for itself (the lock, the files under `.urzua/cache` and the override log) are never written through a link: when
 `.urzua/cache` is one, the commands that need it say so and stop. Remove the link.
@@ -774,10 +783,10 @@ and a query that asks for an override is refused. [`judge`](judge.md) has every 
 ## harness
 
 ```text
-urzua harness install [--adapter <name>] [--dry-run]
+urzua harness install [--adapter <name>] [--dry-run] [--actor <human | agent>]
 urzua harness status
-urzua harness update [--force] [--dry-run]
-urzua harness uninstall [--dry-run]
+urzua harness update [--force] [--dry-run] [--actor <human | agent>]
+urzua harness uninstall [--dry-run] [--actor <human | agent>]
 urzua harness adapters
 urzua harness limits
 urzua harness run <edit | session-start | post-command | question | answer>
@@ -790,9 +799,9 @@ Installs and runs the agent harness. `hook` is what the agent's hook command cal
 ## hooks
 
 ```text
-urzua hooks install [--dry-run] [--write-config]
+urzua hooks install [--dry-run] [--write-config] [--actor <human | agent>]
 urzua hooks status
-urzua hooks uninstall [--dry-run]
+urzua hooks uninstall [--dry-run] [--actor <human | agent>]
 urzua hooks verify [<pre-commit | pre-push>] [--run] [--allow-outside]
 urzua hooks run <pre-commit | pre-push>
 ```

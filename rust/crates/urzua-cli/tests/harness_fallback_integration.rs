@@ -49,11 +49,7 @@ fn session(kind: &str) -> common::TempDir {
 /// The installed commands by event, from a scratch install.
 fn commands() -> std::collections::BTreeMap<String, String> {
     let dir = session("closed");
-    let out = common::urzua()
-        .args(["harness", "install"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let out = common::install_as("Alice", &dir, &["harness", "install"]);
     assert!(out.status.success(), "{out:?}");
     let s: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join(".claude/settings.json")).unwrap())
