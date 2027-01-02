@@ -167,6 +167,15 @@ re-pin each record after reading the change (`urzua fix --rebaseline` lists them
 set the rule's level under `rules:` (`embodiment.pin-stale: info` reports without failing the job,
 `off` turns it off).
 
+**A revision-log row that is gone fails `check --base`:** the rule `revision-log.row-removed` is on by default at
+`error`. Every row a record's revision log had at the merge base must still be there, also when the record was renamed.
+The usual cause is a merge conflict resolved by keeping one side. Put the row back, or run
+`urzua fix --conflicts` during the merge, which keeps both sides' rows where only pins, the version and rows differ. A
+row edited in place counts as gone: keep it as it was and add a row that corrects it. To remove a row on purpose, waive
+the rule for that record. Moving a row or changing its padding is not reported. The rule does not run with
+`--base HEAD`, which the pre-commit hook uses, because a row in your own last commit may still be corrected; during a
+merge, `--base MERGE_HEAD` reports the row before you commit.
+
 **A pin changed, added, moved or removed by hand fails `check --base`:** the rule `diff.pin-changed-unattested`
 is on by default at `error`. In a record the base holds, every pin must be unchanged or carry the row a pinning
 tool writes: `urzua fix --rebaseline --apply` for a stale pin, `urzua fix --pin --apply` for a first pin,

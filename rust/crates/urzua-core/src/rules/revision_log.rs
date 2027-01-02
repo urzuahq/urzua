@@ -323,7 +323,7 @@ pub fn revision_log_rows(
 
 /// A table row's cells, trimmed. `\|` is a literal pipe inside a cell (GFM),
 /// not a separator; the backslash stays in the cell text.
-fn split_cells(row: &str) -> Vec<&str> {
+pub(super) fn split_cells(row: &str) -> Vec<&str> {
     let row = row.trim();
     let row = row.strip_prefix('|').unwrap_or(row);
     let row = if row.ends_with('|') && !row.ends_with("\\|") {
@@ -490,7 +490,7 @@ fn header_layout(
 }
 
 /// Parses the pipe table that follows the opening line at `marker_idx`.
-fn parse_log_table(
+pub(super) fn parse_log_table(
     lines: &[&str],
     marker_idx: usize,
     shape: &crate::config::RevisionLogShape,

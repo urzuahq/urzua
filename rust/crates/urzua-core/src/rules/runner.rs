@@ -135,6 +135,9 @@ pub struct RuleCtx<'a> {
     /// The merge base's text of each changed record (`--base`), read by the
     /// caller; a record new in the diff has no entry. Empty without `--base`.
     pub base_text: &'a HashMap<PathBuf, String>,
+    /// What `revision-log.row-removed` reads of the merge base; `None` when
+    /// there is no base to judge a log by.
+    pub base_logs: Option<&'a super::BaseLogs>,
     /// The locators (`category:locator` or `category:ID`) of each changed record
     /// that had drifted at the merge base, read by the caller for the records
     /// that gained a drift-acknowledging `Re-verified` row. Empty without `--base`.

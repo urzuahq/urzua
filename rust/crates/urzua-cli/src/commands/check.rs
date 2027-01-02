@@ -75,6 +75,8 @@ struct ReportScope {
     /// How many records the diff reached before a path argument narrowed it.
     reached_before_narrowing: usize,
     prospective: Option<Prospective>,
+    /// `--base HEAD`: the work tree against its own last commit.
+    base_is_head: bool,
 }
 
 impl ReportScope {
@@ -150,6 +152,7 @@ struct Context<'a> {
     fail_on: urzua_core::config::FailOn,
     repo_root: PathBuf,
     base_text: HashMap<PathBuf, String>,
+    base_logs: Option<rules::BaseLogs>,
     base_drift: HashMap<PathBuf, HashSet<String>>,
     added_row_days: HashMap<PathBuf, rules::RowWindows>,
     templates: urzua_core::new_record::TemplateValues,
@@ -233,6 +236,7 @@ fn load_base_text(
                     record,
                     changes,
                     renames,
+                    rules::RULE_DIFF_PIN_CHANGED_UNATTESTED,
                     notices,
                 )
             });
@@ -268,6 +272,97 @@ fn load_base_text(
         }
     }
     Ok(out)
+}
+
+/// The level `revision-log.row-removed` runs at and what it reads. Nothing for
+/// a proposed record or `--base HEAD`: both compare with the branch's own last
+/// commit, whose rows the branch may still correct.
+fn read_base_logs(
+    session: &Session,
+    scope: &ReportScope,
+    notices: &mut Vec<Notice>,
+) -> (RuleLevel, Option<rules::BaseLogs>) {
+    let rule = rules::RULE_REVISION_LOG_ROW_REMOVED;
+    let changes = scope.changed.as_ref().filter(|_| !scope.base_is_head);
+    let level = base_rule_level(session, rule, changes, notices);
+    let logs = changes
+        .filter(|_| level != RuleLevel::Off)
+        .map(|c| load_base_logs(session, c, notices));
+    (level, logs)
+}
+
+/// What `revision-log.row-removed` reads of the merge base: each changed
+/// record's copy, paired across a rename, and the log identity its type had
+/// there. Read from the whole change: a pending merge that keeps one side of a
+/// record leaves it as `HEAD` has it, and that is how a row of the other side
+/// is lost.
+fn load_base_logs(
+    session: &Session,
+    changes: &urzua_io::GitChanges,
+    notices: &mut Vec<Notice>,
+) -> rules::BaseLogs {
+    let rule = rules::RULE_REVISION_LOG_ROW_REMOVED;
+    let (root, config) = (&session.repo_root, &session.config);
+    let changes = changes.unnarrowed();
+    let base_types = load_base_record_types(
+        session,
+        changes,
+        notices,
+        (
+            rule,
+            "a record's revision log at the merge base is found by the head's declarations",
+        ),
+    );
+    let mut out = rules::BaseLogs::default();
+    let mut renames: Option<HashMap<PathBuf, PathBuf>> = None;
+    for record in &session.records {
+        if !changes.changed.contains(&record.path) {
+            continue;
+        }
+        let base_path = if changes.added.contains(&record.path) {
+            let renames = renames.get_or_insert_with(|| {
+                urzua_io::renamed_paths_since(root, &changes.merge_base).unwrap_or_default()
+            });
+            match crate::diff_scope::renamed_from(
+                root, config, record, changes, renames, rule, notices,
+            ) {
+                Some(old) => old,
+                None => continue,
+            }
+        } else {
+            record.path.clone()
+        };
+        match urzua_io::read_at_commit(root, &changes.merge_base, &base_path) {
+            Ok(text) => drop(out.texts.insert(record.path.clone(), text)),
+            Err(e) => {
+                notices.push(Notice {
+                    severity: NoticeSeverity::Warning,
+                    subject: rule.to_string(),
+                    message: format!(
+                        "{}: could not read the merge base's copy, so its revision log is not compared: {e}",
+                        record.path.display()
+                    ),
+                    detail: None,
+                });
+                out.unreadable.insert(record.path.clone());
+                continue;
+            }
+        }
+        let declared = base_types.as_ref().and_then(|types| {
+            types
+                .values()
+                .find(|t| t.governs_path(&base_path))
+                .or_else(|| types.get(&record.record_type))
+        });
+        if let Some(declared) = declared {
+            out.ids
+                .insert(record.path.clone(), declared.revision_log_id());
+        }
+        if base_path != record.path {
+            out.renamed.push((base_path, record.path.clone()));
+        }
+    }
+    out
 }
 
 /// The one change a proposed record is: its path, against HEAD's copy. A path
@@ -419,6 +514,7 @@ impl<'a> Context<'a> {
             claim_seeds: &self.claim_seeds,
             now_unix: self.now_unix,
             base_text: &self.base_text,
+            base_logs: self.base_logs.as_ref(),
             base_drift: &self.base_drift,
             added_row_days: &self.added_row_days,
             changed_paths: self.changed_paths.as_deref(),
@@ -850,6 +946,11 @@ fn attachment_count(session: &Session, scope: &ReportScope) -> Option<usize> {
     ))
 }
 
+/// Whether a `--base` run compares the work tree with its own last commit.
+fn against_head(base: &Option<String>, at: &Option<String>) -> bool {
+    at.is_none() && matches!(base.as_deref(), Some("HEAD" | "@"))
+}
+
 fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckReport, Failure> {
     let CheckArgs {
         base,
@@ -871,7 +972,7 @@ fn run_opened_in_scope(opened: &mut Opened, args: CheckArgs) -> Result<CheckRepo
     let scope = narrow(
         session,
         std::mem::take(&mut opened.requested_scopes),
-        opened.changed.take(),
+        (opened.changed.take(), against_head(&base, &at)),
         opened.prospective.take(),
     )
     .failing(urzua_core::report::FailureKind::Environment)?;
@@ -1112,19 +1213,20 @@ fn symlink_refusal_off_notice(config: &Config) -> Option<Notice> {
     })
 }
 
-/// The level `diff.pin-changed-unattested` runs at: on a `--base` run the
+/// The level `rule` runs at, for the default-on rules that compare a record with
+/// its merge-base copy: on a `--base` run the
 /// stricter of the head's and the base revision's (its declared level, or the
 /// default-on level when its config declares none), so a pull request cannot
 /// turn the rule off or lower it in the change it judges. An info notice says
 /// when the base's level applies. Without a base, or when the base has no
 /// config, the head's.
-fn base_pin_level(
+fn base_rule_level(
     session: &Session,
+    rule: &str,
     changes: Option<&urzua_io::GitChanges>,
     notices: &mut Vec<Notice>,
 ) -> RuleLevel {
     use urzua_core::authority::BaseGate;
-    let rule = rules::RULE_DIFF_PIN_CHANGED_UNATTESTED;
     let head = rules::effective_level(&session.config, rule);
     let Some(changes) = changes else {
         return head;
@@ -1192,9 +1294,13 @@ fn base_pin_level(
     head.max(base)
 }
 
-/// `config` with the pin rule at `level` when that is above the head's own.
-fn hold_pin_level(gate_config: Option<Config>, head: &Config, level: RuleLevel) -> Option<Config> {
-    let rule = rules::RULE_DIFF_PIN_CHANGED_UNATTESTED;
+/// `config` with `rule` at `level` when that is above the head's own.
+fn hold_level(
+    gate_config: Option<Config>,
+    head: &Config,
+    rule: &str,
+    level: RuleLevel,
+) -> Option<Config> {
     let current = gate_config.as_ref().unwrap_or(head);
     if rules::effective_level(current, rule) >= level {
         return gate_config;
@@ -1768,7 +1874,7 @@ fn propose(
 fn narrow(
     session: &Session,
     requested: Vec<PathBuf>,
-    changed: Option<urzua_io::GitChanges>,
+    (changed, base_is_head): (Option<urzua_io::GitChanges>, bool),
     prospective: Option<Prospective>,
 ) -> Result<ReportScope, String> {
     let mut scoped = scope_to_requested_paths(&session.discovered.paths, &requested);
@@ -1796,6 +1902,7 @@ fn narrow(
         in_scope: scoped.into_iter().collect(),
         reached_before_narrowing,
         prospective,
+        base_is_head,
     })
 }
 
@@ -2331,6 +2438,7 @@ struct DiffInputs {
     /// The changed records whose gated move carries a receipt row (`ADR-102`).
     receipts: Option<HashSet<PathBuf>>,
     base_text: HashMap<PathBuf, String>,
+    base_logs: Option<rules::BaseLogs>,
     base_drift: HashMap<PathBuf, HashSet<String>>,
     added_row_days: HashMap<PathBuf, rules::RowWindows>,
     added_paths: Option<Vec<PathBuf>>,
@@ -2578,8 +2686,10 @@ fn read_diff_inputs(
         .as_ref()
         .map(|p| head_changes_for(repo_root, &p.path));
     let changes = scope.changed.as_ref().or(head_changes.as_ref());
-    let pin_level = base_pin_level(session, changes, notices);
+    let pin_rule = rules::RULE_DIFF_PIN_CHANGED_UNATTESTED;
+    let pin_level = base_rule_level(session, pin_rule, changes, notices);
     let base_text = load_base_text(session, changes, pin_level, notices)?;
+    let (log_level, base_logs) = read_base_logs(session, scope, notices);
     if let Some(changed) = scope.changed.as_ref() {
         notices.extend(merge_recomputed_notice(session, changed, &base_text));
         notices.extend(pins_replaced_notice(session, changed, &base_text));
@@ -2605,7 +2715,9 @@ fn read_diff_inputs(
     let base_record_types = committed_record_types(session, changes, &base_authority_rev, notices);
     let (gate_config, fail_on) =
         apply_base_gate(&session.config, &base_gate, changes.is_some(), notices);
-    let gate_config = hold_pin_level(gate_config, &session.config, pin_level);
+    let gate_config = hold_level(gate_config, &session.config, pin_rule, pin_level);
+    let log_rule = rules::RULE_REVISION_LOG_ROW_REMOVED;
+    let gate_config = hold_level(gate_config, &session.config, log_rule, log_level);
     let rule_config = gate_config.as_ref().unwrap_or(&session.config);
     let gated_types = gated_type_names(rule_config, &base_authority);
     let path_judgements = load_path_judgements(session, judged, rule_config, &base_authority);
@@ -2636,6 +2748,7 @@ fn read_diff_inputs(
     Ok(DiffInputs {
         receipts: crate::harness::receipt::for_check(session, changes),
         base_text,
+        base_logs,
         base_drift,
         added_row_days,
         added_paths,
@@ -3410,6 +3523,7 @@ fn load_context<'a>(
             fail_on: diff.fail_on,
             repo_root: repo_root.clone(),
             base_text: diff.base_text,
+            base_logs: diff.base_logs,
             base_drift: diff.base_drift,
             added_row_days: diff.added_row_days,
             templates: diff.templates,

@@ -1,6 +1,6 @@
 ---
 Stable-Id: 01M6R3NK5Q0XVK27P5T8FN72BN
-Version: '0.111'
+Version: '0.112'
 Date: 2026-09-07
 Status: Shipped
 Embodiment: Verified
@@ -611,6 +611,8 @@ no records, so a record carrying conflict markers need not parse. It cannot be c
   is `git diff -- :/<file>...`, the first command a person can run, and its reason gives the rest of
   the order of work as commands: resolve the conflicts in those files, run `git add -- :/<file>...`,
   then `urzua fix --conflicts` *(decided by the builder on 2026-11-16, pending maintainer review)*.
+- **A row that is there twice.** Each copy is a row: every row of the side kept in place stays, and the other side's
+  are added for each copy it has beyond those, so the result has no row fewer than either side (`BUG-336`).
 - **Version.** The higher of the two versions (refused when either is not dot-separated numbers). When
   the rows the merge adds against a side, or the merge row, are of a class `version_bump.classes`
   names and the version would equal that side's, its last number is incremented once more, so the
@@ -1129,3 +1131,4 @@ asserted by test, not assumed by convention.
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 78e1a894fb57 -> 2a1e705db7e9. Reason: commands/fix.rs: a repair that moves a status also meets the status gates of the repository's default configuration; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
 > | 2027-01-01 | Bumped to `0.111`. States that every write of a record asks the status gates of the repository's default configuration, what it asks when a status cannot be read, that a default configuration git tracks is not taken for none when it is gone, and that `fix --conflicts` alone asks no status gate. **Why:** one check holds the whole of the decision whether a command may write. | **substantive** |
 > | 2027-01-01 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-cli/src/commands/fix.rs` 2a1e705db7e9 -> 78e1a894fb57. Reason: commands/fix.rs: the status gates of the default configuration are asked by the shared writer, so the check here is gone; what fix detects and computes is unchanged **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |
+> | 2027-01-02 | Bumped to `0.112`. `fix --conflicts` keeps a revision row as many times as the side with the most copies has it. **Why:** `BUG-336`: a row the record held twice was written once, which `revision-log.row-removed` reports. | **substantive** |

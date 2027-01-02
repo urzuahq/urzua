@@ -376,7 +376,8 @@ Step 5 reports `"status": "resolved"` and keeps both sides' revision rows, addin
 No person wrote a reason for the merged state ... a reviewer of the pull request should confirm the merged pin."
 `check --base` lists that pin for the reviewer. A conflict anywhere else in the record, or a pinned file that was
 hand-merged, is `refused` with its reason and left alone; `next_action` names the first step that works. It never
-stages. Detail: [when your re-pins conflict](waivers-and-drift.md#when-your-re-pins-conflict).
+stages. If you resolve by hand and keep one side, `check --base` reports each revision row you dropped
+(`revision-log.row-removed`). Detail: [when your re-pins conflict](waivers-and-drift.md#when-your-re-pins-conflict).
 
 ### 8. Blank, placeholder and pending collapse into one state
 
@@ -763,7 +764,7 @@ are reported and counted and never block; `fail_on` (`error` by default) sets wh
 `--fail-on` overrides it for one run. `--base` reports only the records changed since the merge base, plus the
 records that refer to them: the report's `scope` has `source: "git-diff"`, `base` and `changed_paths`. This is what a
 pull request runs, so a legacy backlog never blocks a change that did not touch it. Diff rules
-(`status.transition-allowed`, `diff.decider-required`, `diff.pin-changed-unattested`) are `not-applicable` on a
+(`status.transition-allowed`, `diff.decider-required`, `diff.pin-changed-unattested`, `revision-log.row-removed`) are `not-applicable` on a
 plain `check` and run under `--base`. Every report also carries a `next_action`: one command to run next.
 Detail: [`check`](check.md).
 
