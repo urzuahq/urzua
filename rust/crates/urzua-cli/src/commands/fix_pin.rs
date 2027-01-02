@@ -1,6 +1,6 @@
 //! `urzua fix --pin`: the attested way to give a locator its first pin, to move
 //! a pin to another locator (`--replace OLD=NEW`) and to drop a pinned locator
-//! (`--remove OLD`). Each write appends a row `diff.pin-changed-unattested`
+//! (`--remove OLD`); `--add` is `fix_pin_add`'s. Each write appends a row `diff.pin-changed-unattested`
 //! reads, so a pull request that changes evidence this way passes and one that
 //! types a hash by hand does not.
 
@@ -24,6 +24,7 @@ use super::fix::{
 };
 use super::fix_conflicts::read_for_edit;
 use super::fix_from_commit::add_and_pin;
+use super::fix_pin_add::add;
 use crate::checked_write::Writer;
 use crate::emit;
 use crate::session::Session;
@@ -36,6 +37,7 @@ pub(crate) struct PinArgs<'a> {
     pub reason: Option<&'a str>,
     pub replace: Option<&'a str>,
     pub remove: Option<&'a str>,
+    pub add: Option<super::fix_pin_add::Add<'a>>,
     pub base: Option<&'a str>,
     pub from_commit: Option<&'a str>,
 }
@@ -179,10 +181,12 @@ fn unknown_ids(ids: &[String], selected: &[&Record]) -> Vec<FixFailure> {
         .collect()
 }
 
-pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<ExitCode, Refusal> {
-    if (args.replace.is_some() || args.remove.is_some()) && args.ids.len() != 1 {
+/// The flags of a change to one record name that record, and are not combined.
+fn check_flags(args: &PinArgs<'_>) -> Result<(), Refusal> {
+    let one_record = args.replace.is_some() || args.remove.is_some() || args.add.is_some();
+    if one_record && args.ids.len() != 1 {
         return Err(refuse_usage(
-            "urzua fix --pin --replace/--remove changes one record: name it with --ids <record>",
+            "urzua fix --pin --add/--replace/--remove changes one record: name it with --ids <record>",
         ));
     }
     if args.replace.is_some() && args.remove.is_some() {
@@ -190,6 +194,26 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
             "urzua fix --pin takes --replace or --remove, not both",
         ));
     }
+    Ok(())
+}
+
+/// `error` with what to do first when it refuses a `--replace` or `--remove` of a
+/// locator the record cites without a pin.
+fn with_first_step(
+    args: &PinArgs<'_>,
+    record: &Record,
+    config: &Config,
+    error: String,
+) -> (String, Option<NextAction>) {
+    let moved = args.replace.and_then(|s| s.split_once('=')).map(|s| s.0);
+    (moved.or(args.remove))
+        .filter(|_| error.starts_with(NO_PINNED_LOCATOR))
+        .and_then(|old| super::fix_pin_add::pin_first(record, config, old.trim(), moved.is_some()))
+        .unwrap_or((error, None))
+}
+
+pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<ExitCode, Refusal> {
+    check_flags(&args)?;
     let reason = validate_reason(
         args.apply,
         args.reason,
@@ -240,11 +264,15 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
         let proposed = commit_plan
             .as_ref()
             .and_then(|p| p.targets.iter().find(|t| t.record == record.path));
+        let paths = (config, repo_root.as_path());
         let dispatch = |write: Option<&Write<'_>>| match (proposed, args.replace, args.remove) {
             (Some(t), _, _) => add_and_pin(record, &t.proposed, (repo_root, config), &read, write),
             (_, Some(spec), _) => replace(record, config, &read, spec, write),
             (_, _, Some(old)) => remove(record, config, repo_root, old, write),
-            _ => first_pins(record, config, &read, write, !args.ids.is_empty()),
+            _ => match args.add {
+                Some(added) => add(record, paths, &read, added, write),
+                None => first_pins(record, config, &read, write, !args.ids.is_empty()),
+            },
         };
         let outcome = planned_outcome(
             &history,
@@ -260,10 +288,14 @@ pub(crate) fn run(config_path: Option<PathBuf>, args: PinArgs<'_>) -> Result<Exi
         match outcome {
             Ok(Some(entry)) => done.push(entry),
             Ok(None) => {}
-            Err(error) => failed.push(FixFailure {
-                record: record.path.clone(),
-                error,
-            }),
+            Err(error) => {
+                let (error, next) = with_first_step(&args, record, config, error);
+                failure_action = failure_action.or(next);
+                failed.push(FixFailure {
+                    record: record.path.clone(),
+                    error,
+                });
+            }
         }
     }
     let created = done.iter().any(|e| e.creates_revision_log);
@@ -496,6 +528,24 @@ fn first_pins(
     }))
 }
 
+/// How the refusal of a locator the record does not pin begins.
+const NO_PINNED_LOCATOR: &str = "the record has no pinned locator";
+
+/// What `locator` hashes to now, or why it does not.
+pub(super) fn hash_now(
+    locator: &Locator,
+    read: &dyn Fn(&Locator) -> PinRead,
+) -> Result<String, String> {
+    match read(locator) {
+        PinRead::Current { hash, .. } => Ok(hash),
+        PinRead::Failed(why) => Err(why),
+        PinRead::Unreadable => Err(format!(
+            "{} cannot be read: it is missing, or git does not track it (`git add` a new file first)",
+            locator.path
+        )),
+    }
+}
+
 /// The pinned entry of `record`'s evidence whose locator is `name`.
 fn pinned_entry(record: &Record, config: &Config, name: &str) -> Result<PinnedEntry, String> {
     let field = urzua_core::rules::relation_field_name(
@@ -541,8 +591,12 @@ fn pinned_entry(record: &Record, config: &Config, name: &str) -> Result<PinnedEn
                 spellings.join(" or ")
             ))
         }
-        Some(_) => Err(format!("'{name}' is pinned at more than one hash: re-pin with `urzua fix --rebaseline` first")),
-        None => Err(format!("the record has no pinned locator '{name}' (name it as `path` or `path#scope`, without the pin)")),
+        Some(_) => Err(format!(
+            "'{name}' is pinned at more than one hash: re-pin with `urzua fix --rebaseline` first"
+        )),
+        None => Err(format!(
+            "{NO_PINNED_LOCATOR} '{name}' (name it as `path` or `path#scope`, without the pin)"
+        )),
     }
 }
 
@@ -570,11 +624,7 @@ fn replace(
             locator.spelling
         ));
     }
-    let hash = match read(&locator) {
-        PinRead::Current { hash, .. } => hash,
-        PinRead::Failed(why) => return Err(why),
-        PinRead::Unreadable => return Err(format!("{} cannot be read", locator.path)),
-    };
+    let hash = hash_now(&locator, read)?;
     let new = PinnedEntry {
         category,
         spelling: locator.spelling.clone(),

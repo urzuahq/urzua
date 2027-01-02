@@ -351,6 +351,16 @@ fn locator_exists_for_record(
     Outcome::Examined
 }
 
+/// `message` with the flag that names item `n` to `fix --pin --add`, where the
+/// message names that command.
+pub(super) fn with_item(variant: &str, message: String, n: usize) -> String {
+    if variant == "locator-scope-unpinned" {
+        format!("{message}; this is item {n}, so add `--item {n}`")
+    } else {
+        message
+    }
+}
+
 /// The listing of the attested first pin, for a scoped locator with no pin:
 /// `urzua fix --pin --ids <record>` runs as printed and names the apply form.
 fn pin_action(variant: &str, record: &Record) -> Option<ActionSource> {
@@ -423,6 +433,15 @@ fn item_locator_findings(
         let place = format!("a {section} item (line {})", clause.line);
         for entry in crate::locator::realized_by_locators(&clause.text) {
             if let Some((variant, message)) = locator_defect(&entry, &place, env) {
+                let items = record.items.iter().flat_map(|i| &i.items);
+                let item = items
+                    .filter(|i| i.evidence.as_ref() == Some(*clause))
+                    .map(|i| i.n)
+                    .next();
+                let message = match item {
+                    Some(n) => with_item(variant, message, n),
+                    None => message,
+                };
                 findings.push(
                     Finding::new(
                         RULE_EMBODIMENT_LOCATOR_EXISTS,
@@ -576,7 +595,7 @@ pub(crate) fn file_locator_defect(
         Err(defect) => return Some(defect),
     };
     locator_kind_defect(l, field, env, kind, matched_any)
-        .or_else(|| locator_scope_defect(l, field, env, kind))
+        .or_else(|| locator_scope_defect(&entry.category, l, field, env, kind))
 }
 
 /// The finding variant and message of a locator that points at nothing.
@@ -683,6 +702,7 @@ fn locator_kind_defect(
 
 /// A locator's `#scope` has to resolve in the file it names, and be pinned.
 fn locator_scope_defect(
+    category: &str,
     l: &crate::locator::Locator,
     field: &str,
     env: &LocatorEnv<'_>,
@@ -717,7 +737,8 @@ fn locator_scope_defect(
             l.display()
         ))),
         Ok(_) if l.anchor.is_none() => Some(("locator-scope-unpinned", format!(
-            "{field} names '{}': scope given without a pin; drift is judged on the whole file (pin it with the attested command the suggested action lists, `urzua fix --pin --apply --ids <record> --actor agent --reason \"{PIN_REASON}\"`)",
+            "{field} names '{}': scope given without a pin; drift is judged on the whole file (`urzua fix --pin --apply --ids <record> --add '{category}:{}' --actor agent --reason \"{PIN_REASON}\"` pins it where it stands, or, where an edit that carries it was refused, adds it to the record as it is on disk and pins it; a status that rests on it is a second edit)",
+            l.display(),
             l.display()
         ))),
         Ok(_) => None,

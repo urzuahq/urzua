@@ -2,7 +2,7 @@
 Stable-Id: 01M865CZKBWAJR47YN9SPSMEMY
 Status: Fixed
 Found-in: an independent review of the pull request fixing BUG-227, which noted that diff.pin-changed-unattested compares locators without their tier
-Realized-by: code:rust/crates/urzua-core/src/rules/pin_attestation.rs#unpaired@sha256:5abe59ab49cd223a424bb26da734a8b94645b21bfece068d701cc87e37161bab, test:rust/crates/urzua-core/src/rules/pin_attestation.rs#a_pin_moved_to_another_tier_is_not_unchanged_observed_failing@sha256:f6b2d55be50939ad2037af97bab8168739658d99afcc50d7d7e8f10df4154bd4
+Realized-by: code:rust/crates/urzua-core/src/rules/pin_attestation.rs#unpaired@sha256:55e52b178675b99c76043496c261c54bbf80cf2aaf838e1aa867f4a090c3ad77, test:rust/crates/urzua-core/src/rules/pin_attestation.rs#a_pin_moved_to_another_tier_is_not_unchanged_observed_failing@sha256:f6b2d55be50939ad2037af97bab8168739658d99afcc50d7d7e8f10df4154bd4
 ---
 # 228 — a pin moved to another evidence tier at the same hash counts as unchanged
 
@@ -23,3 +23,4 @@ Fixed in `rust/crates/urzua-core/src/rules/pin_attestation.rs`: `Pin` carries th
 > | Date | Change | Class |
 > |---|---|---|
 > | 2026-11-24 | Pinned (attested by beauwilliams, identity: gh-verified, actor: agent): 2 locators pinned, 0 file-level, 2 scoped. Evidence: rust/crates/urzua-core/src/rules/pin_attestation.rs#unpaired@sha256:5abe59ab49cd, rust/crates/urzua-core/src/rules/pin_attestation.rs#a_pin_moved_to_another_tier_is_not_unchanged_observed_failing@sha256:f6b2d55be509 Reason: unattested pairs pins and exempts a collapsed duplicate only within one tier, and not when a kept copy lost its pin; each planted test failed on the code before this change (the tier swap and tier-crossing collapse) or with the unpinned-count check removed (the stripped copy), and passes after **Why:** a claim is renewed only over pinned code and test evidence. | **evidence** |
+> | 2027-01-02 | Re-baselined (attested by beauwilliams, identity: gh-verified, actor: agent): re-pinned `rust/crates/urzua-core/src/rules/pin_attestation.rs#unpaired` (lines 350-381) 5abe59ab49cd -> 55e52b178675. Reason: unpaired: the site is read from the item number in place of a flag; tier, locator and hash are compared as before **Why:** the pinned evidence changed and an agent re-verified that the claim still holds, to be confirmed by a reviewer in the PR. | **evidence** |

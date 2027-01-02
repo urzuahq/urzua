@@ -194,10 +194,10 @@ pub(crate) fn plan(session: &Session, rev: &str) -> Result<Plan, String> {
 
 /// The record's content with `proposed` added, and the first pins of exactly
 /// those locators.
-struct Staged {
-    text: String,
-    review: LocatorsReview,
-    pins: Vec<FirstPin>,
+pub(super) struct Staged {
+    pub(super) text: String,
+    pub(super) review: LocatorsReview,
+    pub(super) pins: Vec<FirstPin>,
 }
 
 fn stage(
@@ -210,6 +210,17 @@ fn stage(
     let field = relation_field_name(config, &record.record_type, RelationRole::EmbodimentLocator);
     let form = RecordForm::of(config, &record.record_type);
     let text = add_locators(content, &form, field, proposed)?;
+    pin_proposed(text, record, proposed, config, read)
+}
+
+/// The review of `text`, and the first pins of the `proposed` locators in it.
+pub(super) fn pin_proposed(
+    text: String,
+    record: &Record,
+    proposed: &[String],
+    config: &Config,
+    read: &dyn Fn(&Locator) -> PinRead,
+) -> Result<Staged, String> {
     let edited = crate::discovery::parse_prospective_record(config, &record.path, &text)?;
     let review = review_locators(&edited, config, &first_pin_categories(config), read);
     let pins: Vec<FirstPin> = FirstPin::from_review(&review.locators)

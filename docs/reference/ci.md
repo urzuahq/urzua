@@ -170,9 +170,13 @@ set the rule's level under `rules:` (`embodiment.pin-stale: info` reports withou
 **A pin changed, added, moved or removed by hand fails `check --base`:** the rule `diff.pin-changed-unattested`
 is on by default at `error`. In a record the base holds, every pin must be unchanged or carry the row a pinning
 tool writes: `urzua fix --rebaseline --apply` for a stale pin, `urzua fix --pin --apply` for a first pin,
+`urzua fix --pin --apply --add LOCATOR` for a locator the record does not cite yet,
 `urzua fix --pin --apply --replace OLD=NEW` for a new scope or a renamed file, `urzua fix --pin --apply --remove OLD`
 for a dropped locator (each with `--ids <record> --actor agent --reason "<...>"`). The finding prints the command
-for its case. A pull request that turns the rule off is still judged at the base revision's level; `off` applies
+for its case. A pin added or changed in the pull request must also match its file, at the head, at the base or at a
+commit between them: one that matches no version on the branch is an error whatever its row says, and a re-pin clears
+it. Where the checkout's history is cut, a pin that needs it is not judged, and a warning notice asks for
+`git fetch --unshallow`; check out with full history (`fetch-depth: 0`). A pull request that turns the rule off is still judged at the base revision's level; `off` applies
 from the next change on and adds a warning notice to every `check`.
 
 ```yaml

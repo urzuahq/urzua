@@ -21,6 +21,7 @@ pub mod fix;
 pub(crate) mod fix_conflicts;
 pub(crate) mod fix_from_commit;
 pub(crate) mod fix_pin;
+pub(crate) mod fix_pin_add;
 pub mod graph;
 pub mod hooks;
 pub mod hooks_verify;

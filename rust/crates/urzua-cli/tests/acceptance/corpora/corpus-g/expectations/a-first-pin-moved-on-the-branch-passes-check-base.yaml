@@ -1,0 +1,18 @@
+id: a-first-pin-moved-on-the-branch-passes-check-base
+corpus: corpus-g
+bugs: [BUG-267]
+# The base holds the record with an unpinned file. The change pins it and then moves the pin to a
+# scope, so the rule has to follow the `Pinned` row to the moved-pin row.
+mutation_exempt: "a positive control: diff.pin-changed-unattested runs at the stricter of the head's and the base's level, so switching it off in the head leaves it on; the case asserts the finding is absent"
+commits:
+  - write:
+      .urzua/config.yaml: "schema_version: 2\nfail_on: warning\nrecord_types:\n  adr:\n    dir: records\n    prefix: ADR\n    required_fields: [Status, Embodiment, Realized-by]\n    header_shape: yaml-frontmatter\nrules:\n  diff.pin-changed-unattested: error\n  embodiment.locator-exists: error\n"
+      records/ADR-0021-first-pin-moved.md: "---\nStatus: Accepted\nEmbodiment: Implemented\nRealized-by: code:src/cache.rs\n---\n# ADR-0021 — First pin moved\n\n> **Revision log**\n>\n> | Date | Change | Class |\n> |---|---|---|\n> | 2026-01-01 | Initial. | **structural** |\n"
+setup:
+  - [fix, --pin, --apply, --ids, records/ADR-0021-first-pin-moved.md, --by, acceptance, --actor, agent, --reason, this file carries the claim]
+  - [fix, --pin, --apply, --ids, records/ADR-0021-first-pin-moved.md, --replace, "src/cache.rs=src/cache.rs#L1-L1", --by, acceptance, --actor, agent, --reason, the first line carries the claim]
+invocation: [check, --base, HEAD]
+expect_exit: 0
+expect_rules_ran: [diff.pin-changed-unattested]
+expect_no_findings:
+  - {rule: diff.pin-changed-unattested, file: records/ADR-0021-first-pin-moved.md}

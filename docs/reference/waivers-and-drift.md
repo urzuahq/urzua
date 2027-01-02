@@ -188,8 +188,8 @@ Realized-by: "code:src/lib.rs@sha256:8c72b9bc...ac8, test:tests/db.rs@sha256:76e
 ```
 
 You rarely write hashes by hand. `fix --pin --apply` gives every unpinned `code:`, `test:` or
-declared-category locator its first pin, and `reverify --pin-only` pins every unpinned `code:` and `test:`
-locator; both record who did it and why. It needs `embodiment.claim-expired` declared (next section).
+declared-category locator its first pin, `fix --pin --apply --add code:src/lib.rs#Config` adds a locator to a record and pins it
+in the same write, and `reverify --pin-only` pins every unpinned `code:` and `test:` locator; both record who did it and why. It needs `embodiment.claim-expired` declared (next section).
 
 ```sh
 urzua reverify --pin-only --apply --ids docs/adr/ADR-0001-use-postgres.md \
@@ -219,8 +219,12 @@ with the re-pin below, or waive a record you have chosen to leave.
 
 Re-pin with the tool, never by editing the hash: on a pull request, `diff.pin-changed-unattested` (on by
 default at `error`) reports a pin that changed, was added, moved or removed without the row a pinning tool
-writes. A first pin is `urzua fix --pin --apply --ids <record> --actor agent --reason "<...>"`; a pin moved to a
+writes. A first pin is `urzua fix --pin --apply --ids <record> --actor agent --reason "<...>"`; `--add LOCATOR` adds
+a locator the record does not cite yet (`--item N` puts it in that `Done means` item); a pin moved to a
 new scope or a renamed file adds `--replace OLD=NEW`; a dropped pinned locator `--remove OLD`.
+
+The editor hook refuses a scoped locator typed without a pin and a pin typed by hand, so evidence goes in with `--add`
+first, and a status that rests on it, such as `Fixed`, is a second edit.
 
 Read the diff of the changed file, decide whether the claim still holds, and if it does re-pin:
 
